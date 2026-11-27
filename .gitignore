@@ -1,0 +1,32 @@
+# Unreal Engine 5 build and cache outputs
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+*.VC.db
+*.opensdf
+*.opendb
+*.sdf
+*.sln
+*.suo
+*.xcodeproj
+*.xcworkspace
+
+# C# / BepInEx plugin build outputs
+bin/
+obj/
+.vs/
+*.user
+
+# Local match dumps, recordings, and temporary captures
+dumps/
+recordings/
+*.fmlens
+*.pkm
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
