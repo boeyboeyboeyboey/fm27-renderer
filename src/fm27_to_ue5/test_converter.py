@@ -174,6 +174,51 @@ def test_real_gate1_clips() -> None:
         assert cal_report["frame_count"] == 222
         assert cal_report["fk_max_pos_err_cm"] < 0.02
 
+    # If UE 5.8 manny_ref_full.json is present, verify exact A-pose limb alignment (< 0.05 deg)
+    manny_full_path = out_dir / "manny_ref_full.json"
+    if manny_full_path.exists():
+        from fm27_to_ue5.converter import read_ue5_clip
+
+        manny_full = json.loads(manny_full_path.read_text(encoding="utf-8"))
+        m_by_name = {b["name"]: b for b in manny_full["bones"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            meta_path = rec_dir / "clip_20261128_010945.meta.json"
+            bin_path = rec_dir / "clip_20261128_010945.frames.bin"
+            out_bin, out_meta = convert_clip(
+                meta_path=meta_path,
+                bin_path=bin_path,
+                out_dir=tmp_dir,
+                profile_name="body",
+                manny_ref_path=manny_full_path,
+            )
+            _, _, _, _, cs_cal, _ = read_ue5_clip(out_bin, out_meta)
+            src = read_fm27_clip(meta_path, bin_path)
+            idx_by_name = {b["name"]: int(b["index"]) for b in json.loads(out_meta.read_text())["bones"]}
+            segs = [
+                ("pelvis", 1, "spine_01", 2),
+                ("upperarm_l", 17, "lowerarm_l", 18),
+                ("lowerarm_l", 18, "hand_l", 19),
+                ("upperarm_r", 46, "lowerarm_r", 47),
+                ("lowerarm_r", 47, "hand_r", 48),
+                ("thigh_l", 74, "calf_l", 75),
+                ("foot_l", 76, "ball_l", 77),
+                ("thigh_r", 80, "calf_r", 81),
+                ("foot_r", 82, "ball_r", 83),
+            ]
+            for s_ent, src_ent in [(0, 11), (1, 12)]:
+                pos_ue = unity_pos_to_ue5_cm(src.bone_transforms[0, src_ent, 0, :86, :3])
+                for an, ai, bn, bi in segs:
+                    v_true = quat_rotate_vec(Q_UE5_YAW_POS90, pos_ue[bi] - pos_ue[ai])
+                    v_true /= np.linalg.norm(v_true)
+                    pa = np.asarray(m_by_name[an]["cs_pos_cm"], dtype=np.float64)
+                    pb = np.asarray(m_by_name[bn]["cs_pos_cm"], dtype=np.float64)
+                    qm = np.asarray(m_by_name[an]["cs_rot_xyzw"], dtype=np.float64)
+                    v_m_local = quat_rotate_vec(quat_conj(qm), (pb - pa) / np.linalg.norm(pb - pa))
+                    v_pred = quat_rotate_vec(cs_cal[0, s_ent, idx_by_name[an], 3:], v_m_local)
+                    ang = float(np.degrees(np.arccos(np.clip(np.dot(v_true, v_pred), -1.0, 1.0))))
+                    assert ang < 0.05, f"Manny A-pose alignment err on ent {src_ent} {an}->{bn}: {ang:.3f} deg"
+
 
 def main() -> int:
     test_coordinate_and_quaternion_algebra()

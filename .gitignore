@@ -30,3 +30,10 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Generated/copied UE5 Content binaries (reproducible via build_gate2_scene.py + UE 5.8 Template Mannequins)
+ue5/FM27Gate2/Content/
+
+# Python bytecode caches
+__pycache__/
+*.pyc

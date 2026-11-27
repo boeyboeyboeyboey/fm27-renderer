@@ -276,6 +276,79 @@ def select_entities(
     return selected
 
 
+def _quat_from_two_vecs(v_from: np.ndarray, v_to: np.ndarray) -> np.ndarray:
+    """Return shortest-arc unit quaternion (x, y, z, w) rotating unit vector v_from to v_to."""
+    a = v_from / np.linalg.norm(v_from)
+    b = v_to / np.linalg.norm(v_to)
+    d = float(np.clip(np.dot(a, b), -1.0, 1.0))
+    if d > 1.0 - 1e-8:
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    if d < -1.0 + 1e-8:
+        ortho = np.array([0.0, 0.0, 1.0], dtype=np.float64) if abs(a[2]) < 0.9 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        axis = np.cross(a, ortho)
+        axis /= np.linalg.norm(axis)
+        return np.array([axis[0], axis[1], axis[2], 0.0], dtype=np.float64)
+    c = np.cross(a, b)
+    q = np.array([c[0], c[1], c[2], 1.0 + d], dtype=np.float64)
+    return q / np.linalg.norm(q)
+
+
+def _align_fm27_ref_to_manny_rest_pose(
+    fm27_tpose_ref: Dict[str, np.ndarray],
+    manny_bones_by_name: Dict[str, Dict[str, Any]],
+) -> Dict[str, np.ndarray]:
+    """Swing FM27's canonical T-pose ref orientations to match Manny's A-pose bone directions."""
+    segments = [
+        ("pelvis", "spine_01", np.array([0.0, 1.0, 0.0], dtype=np.float64)),
+        ("spine_05", "neck_01", np.array([-1.0, 0.0, 0.0], dtype=np.float64)),
+        ("clavicle_l", "upperarm_l", np.array([-1.0, 0.0, 0.0], dtype=np.float64)),
+        ("upperarm_l", "lowerarm_l", np.array([-1.0, 0.0, 0.0], dtype=np.float64)),
+        ("lowerarm_l", "hand_l", np.array([-1.0, 0.0, 0.0], dtype=np.float64)),
+        ("clavicle_r", "upperarm_r", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+        ("upperarm_r", "lowerarm_r", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+        ("lowerarm_r", "hand_r", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+        ("thigh_l", "calf_l", np.array([-1.0, 0.0, 0.0], dtype=np.float64)),
+        ("calf_l", "foot_l", np.array([-1.0, 0.0, 0.0], dtype=np.float64)),
+        ("foot_l", "ball_l", np.array([-1.0, 0.0, 0.0], dtype=np.float64)),
+        ("thigh_r", "calf_r", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+        ("calf_r", "foot_r", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+        ("foot_r", "ball_r", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+    ]
+    inv_yaw90 = quat_conj(Q_UE5_YAW_POS90)
+    aligned = dict(fm27_tpose_ref)
+    for a_name, b_name, local_dir_u in segments:
+        if a_name not in manny_bones_by_name or b_name not in manny_bones_by_name:
+            continue
+        pa = np.asarray(manny_bones_by_name[a_name]["cs_pos_cm"], dtype=np.float64)
+        pb = np.asarray(manny_bones_by_name[b_name]["cs_pos_cm"], dtype=np.float64)
+        diff = pb - pa
+        norm = float(np.linalg.norm(diff))
+        if norm < 1e-6:
+            continue
+        v_manny_actor = quat_rotate_vec(inv_yaw90, diff / norm)
+        local_dir_ue = np.array([local_dir_u[2], local_dir_u[0], local_dir_u[1]], dtype=np.float64)
+        v_fm_actor = quat_rotate_vec(fm27_tpose_ref[a_name], local_dir_ue)
+        q_swing = _quat_from_two_vecs(v_fm_actor, v_manny_actor)
+        aligned[a_name] = quat_normalize(quat_mul(q_swing, fm27_tpose_ref[a_name]))
+
+    # Propagate spine/limb rest-pose swings to intermediate and distal child bones.
+    for sp in ("spine_01", "spine_02", "spine_03", "spine_04"):
+        aligned[sp] = aligned["spine_05"]
+    aligned["neck_01"] = aligned["spine_05"]
+    aligned["neck_02"] = aligned["spine_05"]
+    for side in ("l", "r"):
+        q_delta_la = quat_mul(aligned[f"lowerarm_{side}"], quat_conj(fm27_tpose_ref[f"lowerarm_{side}"]))
+        aligned[f"hand_{side}"] = quat_normalize(quat_mul(q_delta_la, fm27_tpose_ref[f"hand_{side}"]))
+        q_delta_foot = quat_mul(aligned[f"foot_{side}"], quat_conj(fm27_tpose_ref[f"foot_{side}"]))
+        aligned[f"ball_{side}"] = quat_normalize(quat_mul(q_delta_foot, fm27_tpose_ref[f"ball_{side}"]))
+        for t in ("upperarm_twist_01", "upperarm_twist_02"):
+            aligned[f"{t}_{side}"] = aligned[f"upperarm_{side}"]
+        for t in ("lowerarm_twist_01", "lowerarm_twist_02"):
+            aligned[f"{t}_{side}"] = aligned[f"lowerarm_{side}"]
+        aligned[f"thigh_twist_01_{side}"] = aligned[f"thigh_{side}"]
+    return aligned
+
+
 def load_manny_ref_offsets(
     manny_ref_path: Optional[Path],
     profile: BoneProfile,
@@ -287,14 +360,21 @@ def load_manny_ref_offsets(
         manny_ref_raw = json.load(f)
 
     fm27_ref = get_fm27_canonical_ue5_ref_quats()
+    if isinstance(manny_ref_raw, dict) and "bones" in manny_ref_raw:
+        manny_by_name = {b["name"]: b for b in manny_ref_raw["bones"]}
+        fm27_ref = _align_fm27_ref_to_manny_rest_pose(fm27_ref, manny_by_name)
+        manny_quats = {name: b["cs_rot_xyzw"] for name, b in manny_by_name.items()}
+    else:
+        manny_quats = manny_ref_raw
+
     inv_yaw90 = quat_conj(Q_UE5_YAW_POS90)
     offsets = np.zeros((len(profile.bones), 4), dtype=np.float64)
     offsets[:, 3] = 1.0
 
     for bone in profile.bones:
-        if bone.manny_name not in manny_ref_raw:
+        if bone.manny_name not in manny_quats:
             raise ValueError(f"Manny reference JSON missing bone {bone.manny_name!r}")
-        q_m_ref = quat_normalize(np.asarray(manny_ref_raw[bone.manny_name], dtype=np.float64))
+        q_m_ref = quat_normalize(np.asarray(manny_quats[bone.manny_name], dtype=np.float64))
         q_f_ref = fm27_ref[bone.manny_name]
         # q_manny_cs(t) = q_yaw90 * q_fm27_ue(t) * q_bind_offset
         offsets[bone.out_index] = quat_normalize(quat_mul(quat_conj(q_f_ref), quat_mul(inv_yaw90, q_m_ref)))
