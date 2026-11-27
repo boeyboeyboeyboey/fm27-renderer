@@ -1,0 +1,101 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>FM27Gate1Probe</AssemblyName>
+    <RootNamespace>FM27Gate1Probe</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Nullable>disable</Nullable>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <FM27Dir Condition="'$(FM27Dir)' == ''">e:\Steam\steamapps\common\Football Manager 27</FM27Dir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(FM27Dir)\dotnet\System.*.dll" Exclude="$(FM27Dir)\dotnet\System.*.Native.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\dotnet\mscorlib.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\dotnet\netstandard.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\dotnet\Microsoft.CSharp.dll">
+      <Private>false</Private>
+    </Reference>
+
+    <Reference Include="$(FM27Dir)\BepInEx\core\BepInEx.Core.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\core\BepInEx.Unity.Common.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\core\0Harmony.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\core\Il2CppInterop.Runtime.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\core\Il2CppInterop.Common.dll">
+      <Private>false</Private>
+    </Reference>
+
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Il2Cppmscorlib.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Il2CppSystem.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Il2CppSystem.Core.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\UnityEngine.CoreModule.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Unity.Mathematics.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Unity.Collections.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Unity.RenderPipelines.Core.Runtime.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Unity.RenderPipelines.Universal.Runtime.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\Unity.Cinemachine.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\SI.Core.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\SI.Marshalling.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\SI.Match.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\SI.MatchTypes.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\SI.Anim.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\SIShared.Skinning.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\FM.Match.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\FM.Graphics.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

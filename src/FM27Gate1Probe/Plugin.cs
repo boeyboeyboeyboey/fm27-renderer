@@ -1,0 +1,142 @@
+using System;
+using System.Runtime.InteropServices;
+using BepInEx;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using FM.Match;
+using FM.Match.Animation;
+using HarmonyLib;
+
+namespace FM27Gate1Probe;
+
+[BepInPlugin("com.fm27renderer.gate1probe", "FM27 Gate 1 Probe", "0.1.0")]
+public sealed class Plugin : BasePlugin
+{
+    internal static ManualLogSource PluginLog;
+    private static Harmony _harmony;
+
+    private static bool _f8WasDown;
+    private static bool _f9WasDown;
+    private static bool _f10WasDown;
+    private static long _lastErrorTick;
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    public override void Load()
+    {
+        PluginLog = Log;
+        _harmony = new Harmony("com.fm27renderer.gate1probe");
+        _harmony.PatchAll(typeof(Hooks));
+        Log.LogInfo("FM27 Gate 1 Probe loaded. Match hotkeys: F8=Inspect, F9=Record 60s clip, F10=Toggle URP override.");
+    }
+
+    public override bool Unload()
+    {
+        MatchClipRecorder.StopRecording("plugin_unload");
+        UrpProbe.Reset();
+        _harmony?.UnpatchSelf();
+        return base.Unload();
+    }
+
+    private static bool IsGameFocused()
+    {
+        IntPtr hwnd = GetForegroundWindow();
+        if (hwnd == IntPtr.Zero)
+            return false;
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        return pid == (uint)Environment.ProcessId;
+    }
+
+    private static bool WasKeyPressed(int vKey, ref bool wasDown)
+    {
+        bool isDown = (GetAsyncKeyState(vKey) & 0x8000) != 0;
+        bool pressed = isDown && !wasDown;
+        wasDown = isDown;
+        return pressed;
+    }
+
+    internal static void LogRateLimited(string context, Exception ex)
+    {
+        long now = Environment.TickCount64;
+        if (now - _lastErrorTick < 5000)
+            return;
+        _lastErrorTick = now;
+        PluginLog?.LogError($"[{context}] {ex.GetType().Name}: {ex.Message}");
+    }
+
+    internal static class Hooks
+    {
+        [HarmonyPatch(typeof(MatchPlaybackController), nameof(MatchPlaybackController.Update))]
+        [HarmonyPostfix]
+        private static void MatchPlaybackController_Update_Postfix(MatchPlaybackController __instance)
+        {
+            try
+            {
+                if (!IsGameFocused())
+                {
+                    _f8WasDown = false;
+                    _f9WasDown = false;
+                    _f10WasDown = false;
+                    return;
+                }
+
+                if (WasKeyPressed(0x77, ref _f8WasDown))
+                {
+                    MatchClipRecorder.LogDiagnostics(__instance);
+                    UrpProbe.LogDiagnostics();
+                }
+
+                if (WasKeyPressed(0x78, ref _f9WasDown))
+                {
+                    MatchClipRecorder.ToggleRecording();
+                }
+
+                if (WasKeyPressed(0x79, ref _f10WasDown))
+                {
+                    UrpProbe.ToggleOverride();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("Update", ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(Match3DAnimation), nameof(Match3DAnimation.UpdateCharacterAnimation))]
+        [HarmonyPostfix]
+        private static void Match3DAnimation_UpdateCharacterAnimation_Postfix(Match3DAnimation __instance)
+        {
+            try
+            {
+                MatchClipRecorder.OnAnimationUpdated(__instance);
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("OnAnimationUpdated", ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(MatchPlaybackController), nameof(MatchPlaybackController.Shutdown))]
+        [HarmonyPrefix]
+        private static void MatchPlaybackController_Shutdown_Prefix()
+        {
+            try
+            {
+                MatchClipRecorder.StopRecording("match_shutdown");
+                MatchClipRecorder.ClearMatchContext();
+                UrpProbe.Reset();
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("Shutdown", ex);
+            }
+        }
+    }
+}
