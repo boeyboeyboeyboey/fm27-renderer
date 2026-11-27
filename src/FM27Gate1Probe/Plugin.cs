@@ -6,6 +6,7 @@ using BepInEx.Unity.IL2CPP;
 using FM.Match;
 using FM.Match.Animation;
 using HarmonyLib;
+using Unity.Cinemachine;
 
 namespace FM27Gate1Probe;
 
@@ -40,7 +41,7 @@ public sealed class Plugin : BasePlugin
     public override bool Unload()
     {
         MatchClipRecorder.StopRecording("plugin_unload");
-        UrpProbe.Reset();
+        UrpProbe.Reset(destroyVolume: true);
         _harmony?.UnpatchSelf();
         return base.Unload();
     }
@@ -123,6 +124,34 @@ public sealed class Plugin : BasePlugin
             }
         }
 
+        [HarmonyPatch(typeof(MatchPlaybackController), nameof(MatchPlaybackController.LateUpdate))]
+        [HarmonyPostfix]
+        private static void MatchPlaybackController_LateUpdate_Postfix()
+        {
+            try
+            {
+                UrpProbe.OnMatchLateUpdate();
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("MatchLateUpdate", ex);
+            }
+        }
+
+        [HarmonyPatch(typeof(CinemachineBrain), nameof(CinemachineBrain.LateUpdate))]
+        [HarmonyPostfix]
+        private static void CinemachineBrain_LateUpdate_Postfix(CinemachineBrain __instance)
+        {
+            try
+            {
+                UrpProbe.OnCinemachineLateUpdate(__instance);
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("CinemachineLateUpdate", ex);
+            }
+        }
+
         [HarmonyPatch(typeof(MatchPlaybackController), nameof(MatchPlaybackController.Shutdown))]
         [HarmonyPrefix]
         private static void MatchPlaybackController_Shutdown_Prefix()
@@ -131,7 +160,7 @@ public sealed class Plugin : BasePlugin
             {
                 MatchClipRecorder.StopRecording("match_shutdown");
                 MatchClipRecorder.ClearMatchContext();
-                UrpProbe.Reset();
+                UrpProbe.Reset(destroyVolume: true);
             }
             catch (Exception ex)
             {
