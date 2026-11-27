@@ -1,0 +1,376 @@
+"""Offline clip-to-shared-memory streamer emulating the FM27 Stage 3A BepInEx writer."""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import mmap
+from pathlib import Path
+import sys
+import time
+from typing import Optional, Tuple
+import numpy as np
+
+SRC_DIR = Path(__file__).resolve().parents[1]
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from fm27_to_ue5.converter import read_fm27_clip  # noqa: E402
+from fm27_to_ue5.live_bridge_schema import (  # noqa: E402
+    BONE_COUNT,
+    BONE_INDICES_35,
+    DEFAULT_MAP_NAME,
+    MAGIC_U64,
+    MAX_ENTITIES,
+    META_OFFSET,
+    RING_OFFSET,
+    RING_SLOT_COUNT,
+    SCHEMA_VERSION,
+    SLOT_BYTES,
+    TOTAL_BYTES,
+    FrameSlot,
+    GlobalHeader,
+    LiveEntityDescFlags,
+    LiveEntityFrameFlags,
+    LiveEntityKindCode,
+    LiveFrameFlags,
+    LiveStreamFlags,
+    MatchMetaBlock,
+)
+
+
+def _kind_to_code(kind: str) -> int:
+    mapping = {
+        "Player": LiveEntityKindCode.PLAYER,
+        "Referee": LiveEntityKindCode.REFEREE,
+        "AssistantReferee": LiveEntityKindCode.ASSISTANT_REFEREE,
+        "Manager": LiveEntityKindCode.MANAGER,
+    }
+    return int(mapping.get(kind, LiveEntityKindCode.OTHER))
+
+
+def _write_kit(dst, kit_dict: Optional[dict]) -> None:
+    if not kit_dict:
+        return
+    for dst_arr, key in (
+        (dst.shirt_bg, "ShirtBg"),
+        (dst.shirt_fg, "ShirtFg"),
+        (dst.shirt_number, "ShirtNumber"),
+        (dst.shorts_bg, "ShortsBg"),
+        (dst.socks_bg, "SocksBg"),
+    ):
+        vals = kit_dict.get(key, [0.0, 0.0, 0.0, 1.0])
+        for i in range(4):
+            dst_arr[i] = float(vals[i])
+
+
+def _look_rotation_unity_xyzw(cam_pos: np.ndarray, look_pt: np.ndarray) -> Tuple[float, float, float, float]:
+    fwd = look_pt - cam_pos
+    fwd /= max(1e-6, float(np.linalg.norm(fwd)))
+    up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    right = np.cross(up, fwd)
+    right /= max(1e-6, float(np.linalg.norm(right)))
+    true_up = np.cross(fwd, right)
+    # 3x3 rotation matrix columns = [right, true_up, fwd] -> quaternion xyzw
+    m00, m01, m02 = right[0], true_up[0], fwd[0]
+    m10, m11, m12 = right[1], true_up[1], fwd[1]
+    m20, m21, m22 = right[2], true_up[2], fwd[2]
+    tr = m00 + m11 + m22
+    if tr > 0.0:
+        s = np.sqrt(tr + 1.0) * 2.0
+        w = 0.25 * s
+        x = (m21 - m12) / s
+        y = (m02 - m20) / s
+        z = (m10 - m01) / s
+    elif m00 > m11 and m00 > m22:
+        s = np.sqrt(1.0 + m00 - m11 - m22) * 2.0
+        w = (m21 - m12) / s
+        x = 0.25 * s
+        y = (m01 + m10) / s
+        z = (m02 + m20) / s
+    elif m11 > m22:
+        s = np.sqrt(1.0 + m11 - m00 - m22) * 2.0
+        w = (m02 - m20) / s
+        x = (m01 + m10) / s
+        y = 0.25 * s
+        z = (m12 + m21) / s
+    else:
+        s = np.sqrt(1.0 + m22 - m00 - m11) * 2.0
+        w = (m10 - m01) / s
+        x = (m02 + m20) / s
+        y = (m12 + m21) / s
+        z = 0.25 * s
+    q = np.array([x, y, z, w], dtype=np.float64)
+    q /= max(1e-8, float(np.linalg.norm(q)))
+    return float(q[0]), float(q[1]), float(q[2]), float(q[3])
+
+
+def build_meta_block(clip, match_generation: int = 1, meta_seq: int = 2) -> MatchMetaBlock:
+    meta_dict = clip.meta
+    pitch = meta_dict.get("Pitch", {})
+    weather = meta_dict.get("Weather", {})
+    mb = MatchMetaBlock()
+    mb.meta_seq = meta_seq
+    mb.match_generation = match_generation
+    entities = meta_dict.get("Entities", [])[:MAX_ENTITIES]
+    mb.entity_descriptor_count = len(entities)
+    mb.pitch_length = float(pitch.get("Length", 105.0))
+    mb.pitch_width = float(pitch.get("Width", 68.0))
+    mb.wetness_strength = float(pitch.get("WetnessStrength", 0.0))
+    mb.fog_density = float(weather.get("FogDensity", 0.0))
+    mb.wind_strength = float(weather.get("WindStrength", 0.0))
+    mb.time_of_day = float(weather.get("TimeOfDay", 15.0))
+    mb.weather_day = int(weather.get("Day", 1))
+    mb.pitch_pattern = int(pitch.get("PitchPattern", 0))
+
+    home_kit = meta_dict.get("HomeKit") or {}
+    away_kit = meta_dict.get("AwayKit") or {}
+    mb.home_team_id = int(home_kit.get("TeamId", 0))
+    mb.away_team_id = int(away_kit.get("TeamId", 0))
+    _write_kit(mb.home_outfield, home_kit.get("Outfield"))
+    _write_kit(mb.home_goalkeeper, home_kit.get("Goalkeeper"))
+    _write_kit(mb.away_outfield, away_kit.get("Outfield"))
+    _write_kit(mb.away_goalkeeper, away_kit.get("Goalkeeper"))
+
+    for i, b_idx in enumerate(BONE_INDICES_35):
+        mb.bone_indices[i] = b_idx
+
+    height_scales = meta_dict.get("HeightScales", [])
+    for i, ent in enumerate(entities):
+        desc = mb.entities[i]
+        desc.entity_index = int(ent.get("Index", i))
+        desc.unique_id = int(ent.get("UniqueId", 0))
+        desc.team_index = int(ent.get("TeamIndex", -1))
+        desc.shirt_number = int(ent.get("ShirtNumber", 0))
+        kind_code = _kind_to_code(ent.get("Kind", "Other"))
+        desc.kind = kind_code
+        flags = 0
+        if ent.get("IsGoalkeeper"):
+            flags |= LiveEntityDescFlags.IS_GOALKEEPER
+        if ent.get("IsMale", True):
+            flags |= LiveEntityDescFlags.IS_MALE
+        if kind_code != LiveEntityKindCode.MANAGER and int(clip.active_bone_counts[i]) >= 86:
+            flags |= LiveEntityDescFlags.IS_HUMANOID_86
+        desc.flags = flags
+        desc.height_metres = float(ent.get("HeightMetres", 1.8))
+        desc.height_scale = float(height_scales[i]) if i < len(height_scales) else 1.0
+        desc.weight_kilograms = float(ent.get("WeightKilograms", 75.0))
+        name_bytes = str(ent.get("ShirtName", "")).encode("utf-8")[:39]
+        for j, bval in enumerate(name_bytes):
+            desc.shirt_name_utf8[j] = bval
+    return mb
+
+
+def build_frame_slot(clip, frame_idx: int, frame_seq: int, match_generation: int = 1) -> FrameSlot:
+    slot = FrameSlot()
+    slot.slot_seq = 2 * frame_seq
+    slot.frame_seq = frame_seq
+    slot.timestamp_us = int(time.perf_counter() * 1_000_000)
+    slot.match_generation = match_generation
+    slot.match_time = float(clip.match_times[frame_idx])
+    slot.time_slice = int(clip.time_slices[frame_idx])
+    slot.clock_minutes = int(clip.clock_minutes[frame_idx])
+    slot.clock_seconds = int(clip.clock_seconds[frame_idx])
+    slot.injury_time = 0
+    slot.match_period = 6  # FirstHalf
+    slot.match_state_flags = 1
+    slot.playback_mode = 3
+    slot.playback_speed = 1.0
+    slot.home_goals = int(clip.home_goals[frame_idx])
+    slot.away_goals = int(clip.away_goals[frame_idx])
+
+    bpos = clip.ball_pos[frame_idx]
+    brot = clip.ball_rot[frame_idx]
+    for i in range(3):
+        slot.ball.pos[i] = float(bpos[i])
+    for i in range(4):
+        slot.ball.rot[i] = float(brot[i])
+
+    flags = int(LiveFrameFlags.BALL_VALID | LiveFrameFlags.CAMERA_VALID | LiveFrameFlags.CAMERA_FROM_CINEMACHINE)
+    if frame_idx > 0:
+        dt = float(clip.match_times[frame_idx] - clip.match_times[frame_idx - 1])
+        if 1e-4 < dt < 0.25:
+            vel = (bpos - clip.ball_pos[frame_idx - 1]) / dt
+            for i in range(3):
+                slot.ball.vel[i] = float(vel[i])
+            flags |= int(LiveFrameFlags.BALL_VEL_VALID)
+
+    # Synthetic Unity-space broadcast camera matching Stage 2B framing.
+    cam_pos = np.array(
+        [
+            float(np.clip(bpos[0] * 0.18, -5.0, 5.0)) - 47.0,
+            21.5,
+            float(np.clip(bpos[2] * 0.72, -29.0, 29.0)),
+        ],
+        dtype=np.float64,
+    )
+    look_pt = np.array(
+        [
+            float(np.clip(bpos[0] * 0.45, -16.0, 16.0)),
+            1.1,
+            float(np.clip(bpos[2] * 0.85, -36.0, 36.0)),
+        ],
+        dtype=np.float64,
+    )
+    qx, qy, qz, qw = _look_rotation_unity_xyzw(cam_pos, look_pt)
+    for i in range(3):
+        slot.camera.pos[i] = float(cam_pos[i])
+    slot.camera.rot[0] = qx
+    slot.camera.rot[1] = qy
+    slot.camera.rot[2] = qz
+    slot.camera.rot[3] = qw
+    slot.camera.vert_fov_deg = 24.0
+    slot.camera.near_clip = 0.3
+    slot.camera.far_clip = 500.0
+    slot.camera.aspect = 16.0 / 9.0
+
+    pitch = clip.meta.get("Pitch", {})
+    bound_x = float(pitch.get("Width", 68.0)) * 0.5 + 3.0
+    bound_z = float(pitch.get("Length", 105.0)) * 0.5 + 3.0
+
+    entities_meta = clip.meta.get("Entities", [])
+    active_count = 0
+    active_mask = 0
+    on_pitch_mask = 0
+
+    for e in range(min(MAX_ENTITIES, len(entities_meta))):
+        kind_code = _kind_to_code(entities_meta[e].get("Kind", "Other"))
+        is_player = kind_code == LiveEntityKindCode.PLAYER
+        is_official = kind_code in (LiveEntityKindCode.REFEREE, LiveEntityKindCode.ASSISTANT_REFEREE)
+        if not (is_player or is_official) or int(clip.active_bone_counts[e]) < 86:
+            continue
+
+        wt = clip.world_transforms[frame_idx, e]
+        ef = slot.entities[e]
+        for i in range(3):
+            ef.root_pos[i] = float(wt[i])
+        for i in range(4):
+            ef.root_rot[i] = float(wt[3 + i])
+
+        pos35 = clip.bone_transforms[frame_idx, e, 0, BONE_INDICES_35, :3].astype(np.float32).reshape(-1)
+        rot35 = clip.bone_transforms[frame_idx, e, 1, BONE_INDICES_35, :4].astype(np.float32).reshape(-1)
+        ctypes.memmove(ef.bone_pos, pos35.tobytes(), pos35.nbytes)
+        ctypes.memmove(ef.bone_rot, rot35.tobytes(), rot35.nbytes)
+
+        e_flags = int(LiveEntityFrameFlags.VALID)
+        if is_player:
+            e_flags |= int(LiveEntityFrameFlags.IS_PLAYER)
+        if is_official:
+            e_flags |= int(LiveEntityFrameFlags.IS_OFFICIAL)
+        if abs(float(wt[0])) <= bound_x and abs(float(wt[2])) <= bound_z:
+            e_flags |= int(LiveEntityFrameFlags.ON_PITCH)
+            on_pitch_mask |= 1 << e
+
+        ef.entity_flags = e_flags
+        active_mask |= 1 << e
+        active_count += 1
+
+    slot.active_entity_count = active_count
+    slot.frame_flags = flags
+    slot.active_entity_mask = active_mask
+    slot.on_pitch_entity_mask = on_pitch_mask
+    return slot
+
+
+def stream_clip(
+    clip_base: Path,
+    map_name: str = DEFAULT_MAP_NAME,
+    fps: float = 60.0,
+    duration_s: float = 10.0,
+    loops: int = 0,
+) -> int:
+    clip = read_fm27_clip(
+        clip_base.with_suffix(".meta.json"),
+        clip_base.with_suffix(".frames.bin"),
+    )
+    frame_total = int(clip.match_times.shape[0])
+    mm = mmap.mmap(-1, TOTAL_BYTES, tagname=map_name, access=mmap.ACCESS_WRITE)
+    try:
+        mm[:] = b"\x00" * TOTAL_BYTES
+
+        hdr = GlobalHeader()
+        hdr.magic = MAGIC_U64
+        hdr.version = SCHEMA_VERSION
+        hdr.header_bytes = 256
+        hdr.meta_offset = META_OFFSET
+        hdr.meta_bytes = 4096
+        hdr.ring_offset = RING_OFFSET
+        hdr.slot_bytes = SLOT_BYTES
+        hdr.ring_slot_count = RING_SLOT_COUNT
+        hdr.max_entities = MAX_ENTITIES
+        hdr.bone_count = BONE_COUNT
+        hdr.writer_pid = 99999
+        hdr.session_id = int(time.time_ns())
+        hdr.match_generation = 1
+        hdr.stream_flags = int(LiveStreamFlags.MATCH_ACTIVE | LiveStreamFlags.STREAMING_ENABLED)
+        hdr.total_bytes = TOTAL_BYTES
+        mm[0 : ctypes.sizeof(GlobalHeader)] = bytes(hdr)
+
+        meta = build_meta_block(clip, match_generation=1, meta_seq=2)
+        mm[META_OFFSET : META_OFFSET + ctypes.sizeof(MatchMetaBlock)] = bytes(meta)
+
+        interval = 1.0 / max(1.0, fps)
+        start = time.perf_counter()
+        next_tick = start
+        seq = 0
+        completed_loops = 0
+        idx = 0
+
+        while True:
+            now = time.perf_counter()
+            if duration_s > 0 and (now - start) >= duration_s:
+                break
+            if loops > 0 and completed_loops >= loops:
+                break
+
+            seq += 1
+            slot_idx = (seq - 1) % RING_SLOT_COUNT
+            slot_off = RING_OFFSET + slot_idx * SLOT_BYTES
+
+            slot = build_frame_slot(clip, idx, seq, match_generation=1)
+            raw_slot = bytearray(bytes(slot))
+
+            # Seqlock write: odd -> payload -> even -> header
+            mm[slot_off : slot_off + 8] = int(2 * seq - 1).to_bytes(8, "little")
+            mm[slot_off + 8 : slot_off + SLOT_BYTES] = raw_slot[8:]
+            mm[slot_off : slot_off + 8] = int(2 * seq).to_bytes(8, "little")
+
+            hdr.write_seq = seq
+            hdr.latest_slot_index = slot_idx
+            hdr.last_heartbeat_ms = int(time.monotonic() * 1000)
+            mm[0 : ctypes.sizeof(GlobalHeader)] = bytes(hdr)
+
+            idx += 1
+            if idx >= frame_total:
+                idx = 0
+                completed_loops += 1
+
+            next_tick += interval
+            sleep_for = next_tick - time.perf_counter()
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+        return seq
+    finally:
+        mm.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Stream a recorded Gate 1 clip into Stage 3A shared memory.")
+    parser.add_argument(
+        "--clip",
+        default=r"E:\Projects\fm27-renderer\recordings\clip_20261128_010945",
+        help="Clip base path without .frames.bin/.meta.json",
+    )
+    parser.add_argument("--map-name", default=DEFAULT_MAP_NAME)
+    parser.add_argument("--fps", type=float, default=60.0)
+    parser.add_argument("--duration", type=float, default=10.0)
+    parser.add_argument("--loops", type=int, default=0)
+    args = parser.parse_args()
+
+    sent = stream_clip(Path(args.clip), map_name=args.map_name, fps=args.fps, duration_s=args.duration, loops=args.loops)
+    print(f"Streamed {sent} frames to {args.map_name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

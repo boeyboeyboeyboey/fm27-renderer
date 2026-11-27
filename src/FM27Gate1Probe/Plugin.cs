@@ -19,6 +19,7 @@ public sealed class Plugin : BasePlugin
     private static bool _f8WasDown;
     private static bool _f9WasDown;
     private static bool _f10WasDown;
+    private static bool _f11WasDown;
     private static long _lastErrorTick;
 
     [DllImport("user32.dll")]
@@ -33,14 +34,16 @@ public sealed class Plugin : BasePlugin
     public override void Load()
     {
         PluginLog = Log;
+        LiveBridgeEmitter.Initialize();
         _harmony = new Harmony("com.fm27renderer.gate1probe");
         _harmony.PatchAll(typeof(Hooks));
-        Log.LogInfo("FM27 Gate 1 Probe loaded. Match hotkeys: F8=Inspect, F9=Record 60s clip, F10=Toggle URP override.");
+        Log.LogInfo("FM27 Gate 1 Probe loaded. Match hotkeys: F8=Inspect, F9=Record 60s clip, F10=Toggle URP override, F11=Toggle live bridge.");
     }
 
     public override bool Unload()
     {
         MatchClipRecorder.StopRecording("plugin_unload");
+        LiveBridgeEmitter.Dispose();
         UrpProbe.Reset(destroyVolume: true);
         _harmony?.UnpatchSelf();
         return base.Unload();
@@ -85,6 +88,7 @@ public sealed class Plugin : BasePlugin
                     _f8WasDown = false;
                     _f9WasDown = false;
                     _f10WasDown = false;
+                    _f11WasDown = false;
                     return;
                 }
 
@@ -92,6 +96,7 @@ public sealed class Plugin : BasePlugin
                 {
                     MatchClipRecorder.LogDiagnostics(__instance);
                     UrpProbe.LogDiagnostics();
+                    PluginLog?.LogInfo($"[Diag:LiveBridge] {LiveBridgeEmitter.GetStatusSummary()}");
                 }
 
                 if (WasKeyPressed(0x78, ref _f9WasDown))
@@ -102,6 +107,11 @@ public sealed class Plugin : BasePlugin
                 if (WasKeyPressed(0x79, ref _f10WasDown))
                 {
                     UrpProbe.ToggleOverride();
+                }
+
+                if (WasKeyPressed(0x7A, ref _f11WasDown))
+                {
+                    LiveBridgeEmitter.ToggleStreaming();
                 }
             }
             catch (Exception ex)
@@ -117,6 +127,7 @@ public sealed class Plugin : BasePlugin
             try
             {
                 MatchClipRecorder.OnAnimationUpdated(__instance);
+                LiveBridgeEmitter.OnAnimationUpdated(__instance);
             }
             catch (Exception ex)
             {
@@ -144,6 +155,7 @@ public sealed class Plugin : BasePlugin
         {
             try
             {
+                LiveBridgeEmitter.OnCinemachineLateUpdate(__instance);
                 UrpProbe.OnCinemachineLateUpdate(__instance);
             }
             catch (Exception ex)
@@ -160,6 +172,7 @@ public sealed class Plugin : BasePlugin
             {
                 MatchClipRecorder.StopRecording("match_shutdown");
                 MatchClipRecorder.ClearMatchContext();
+                LiveBridgeEmitter.OnMatchShutdown();
                 UrpProbe.Reset(destroyVolume: true);
             }
             catch (Exception ex)
