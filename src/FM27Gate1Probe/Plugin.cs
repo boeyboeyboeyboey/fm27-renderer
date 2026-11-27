@@ -34,7 +34,6 @@ public sealed class Plugin : BasePlugin
     public override void Load()
     {
         PluginLog = Log;
-        LiveBridgeEmitter.Initialize();
         _harmony = new Harmony("com.fm27renderer.gate1probe");
         _harmony.PatchAll(typeof(Hooks));
         Log.LogInfo("FM27 Gate 1 Probe loaded. Match hotkeys: F8=Inspect, F9=Record 60s clip, F10=Toggle URP override, F11=Toggle live bridge.");
@@ -43,7 +42,8 @@ public sealed class Plugin : BasePlugin
     public override bool Unload()
     {
         MatchClipRecorder.StopRecording("plugin_unload");
-        LiveBridgeEmitter.Dispose();
+        if (LiveBridgeEmitter.IsInitialized)
+            LiveBridgeEmitter.Dispose();
         UrpProbe.Reset(destroyVolume: true);
         _harmony?.UnpatchSelf();
         return base.Unload();
@@ -155,7 +155,8 @@ public sealed class Plugin : BasePlugin
         {
             try
             {
-                LiveBridgeEmitter.OnCinemachineLateUpdate(__instance);
+                if (LiveBridgeEmitter.IsMatchStreaming)
+                    LiveBridgeEmitter.OnCinemachineLateUpdate(__instance);
                 UrpProbe.OnCinemachineLateUpdate(__instance);
             }
             catch (Exception ex)
@@ -172,7 +173,8 @@ public sealed class Plugin : BasePlugin
             {
                 MatchClipRecorder.StopRecording("match_shutdown");
                 MatchClipRecorder.ClearMatchContext();
-                LiveBridgeEmitter.OnMatchShutdown();
+                if (LiveBridgeEmitter.IsInitialized)
+                    LiveBridgeEmitter.OnMatchShutdown();
                 UrpProbe.Reset(destroyVolume: true);
             }
             catch (Exception ex)

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -20,6 +21,8 @@ namespace FM27Gate1Probe;
 
 internal static unsafe class LiveBridgeEmitter
 {
+    private const string DebugLogPath = @"E:\Projects\fm27-renderer\recordings\live_bridge_debug.log";
+
     private static MemoryMappedFile _mmf;
     private static MemoryMappedViewAccessor _accessor;
     private static byte* _basePtr;
@@ -27,6 +30,9 @@ internal static unsafe class LiveBridgeEmitter
 
     private static bool _initialized;
     private static bool _streamingEnabled = true;
+
+    internal static bool IsInitialized => _initialized;
+    internal static bool IsMatchStreaming => _initialized && _streamingEnabled && _hasPendingFrame;
     private static ulong _sessionId;
     private static uint _matchGeneration;
     private static ulong _metaSeq;
@@ -107,14 +113,31 @@ internal static unsafe class LiveBridgeEmitter
         Thread.MemoryBarrier();
 
         _initialized = true;
-        Plugin.PluginLog?.LogInfo(
-            $"[LiveBridge] Initialized MMF '{LiveBridgeSchema.MapName}' ({LiveBridgeSchema.TotalBytes}B, 8 slots x {LiveBridgeSchema.SlotBytes}B). Streaming=ON (F11 to toggle).");
+        string initMsg = $"[LiveBridge] Initialized MMF '{LiveBridgeSchema.MapName}' ({LiveBridgeSchema.TotalBytes}B, 8 slots x {LiveBridgeSchema.SlotBytes}B). Streaming=ON (F11 to toggle).";
+        Plugin.PluginLog?.LogInfo(initMsg);
+        LogTrace(initMsg);
+    }
+
+    private static void LogTrace(string msg)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(DebugLogPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+            File.AppendAllText(DebugLogPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {msg}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
     }
 
     internal static void Dispose()
     {
         if (!_initialized)
             return;
+
+        LogTrace("Dispose()");
 
         try
         {
@@ -172,6 +195,7 @@ internal static unsafe class LiveBridgeEmitter
         }
 
         Plugin.PluginLog?.LogInfo($"[LiveBridge] Live streaming {(_streamingEnabled ? "ENABLED" : "PAUSED")}.");
+        LogTrace($"ToggleStreaming -> {_streamingEnabled}");
     }
 
     internal static string GetStatusSummary()
@@ -184,6 +208,7 @@ internal static unsafe class LiveBridgeEmitter
 
     internal static void OnMatchShutdown()
     {
+        LogTrace($"OnMatchShutdown (writeSeq={_frameSeq})");
         if (_hasPendingFrame)
             FlushPendingWithFallbackCamera();
 
@@ -206,12 +231,23 @@ internal static unsafe class LiveBridgeEmitter
 
     internal static void OnAnimationUpdated(Match3DAnimation anim)
     {
-        if (!_initialized || _basePtr == null || anim == null)
+        if (anim == null)
             return;
 
         var animState = anim.m_animationState;
         var setup = anim.m_setup;
-        if (animState == null || setup == null)
+        var frame = anim.m_currentFrame;
+        if (animState == null || setup == null || frame == null)
+            return;
+        if (!animState.WorldTransforms.IsCreated || !animState.BoneTransforms.IsCreated)
+            return;
+        if (animState.BoneCount < 86)
+            return;
+
+        if (!_initialized)
+            Initialize();
+
+        if (!_initialized || _basePtr == null)
             return;
 
         if (setup.Pointer != _currentSetupPtr)
@@ -230,15 +266,6 @@ internal static unsafe class LiveBridgeEmitter
         {
             FlushPendingWithFallbackCamera();
         }
-
-        var frame = anim.m_currentFrame;
-        if (frame == null)
-            return;
-
-        if (!animState.WorldTransforms.IsCreated || !animState.BoneTransforms.IsCreated)
-            return;
-        if (animState.BoneCount < 86)
-            return;
 
         StageCurrentFrame(anim, animState, setup, frame);
     }
@@ -314,87 +341,94 @@ internal static unsafe class LiveBridgeEmitter
         _metaSeq++;
         ulong oddMeta = 2UL * _metaSeq - 1UL;
         ulong evenMeta = 2UL * _metaSeq;
+        LogTrace($"WriteMatchMetadata start gen={_matchGeneration} boneCount={animState.BoneCount} entCount={animState.EntityCount}");
         Volatile.Write(ref meta->MetaSeq, oddMeta);
         Thread.MemoryBarrier();
 
-        Unsafe.InitBlockUnaligned((byte*)meta + 8, 0, LiveBridgeSchema.MetaBytes - 8);
-
-        meta->MatchGeneration = _matchGeneration;
-        meta->PitchLength = pitch.pitchLength;
-        meta->PitchWidth = pitch.pitchWidth;
-        meta->WetnessStrength = pitch.wetnessStrength;
-        meta->FogDensity = weather.fogDensity;
-        meta->WindStrength = weather.windStrength;
-        meta->TimeOfDay = weather.time;
-        meta->WeatherDay = weather.day;
-        meta->PitchPattern = pitch.pitchPattern;
-
-        if (scene?.HomeTeam != null)
+        try
         {
-            var tk = scene.HomeTeam.m_teamKit;
-            meta->HomeTeamId = unchecked((int)tk.teamID);
-            WriteKitBlock(tk.playerKit, &meta->HomeOutfield);
-            WriteKitBlock(tk.goalKeeperKit, &meta->HomeGoalkeeper);
+            Unsafe.InitBlockUnaligned((byte*)meta + 8, 0, LiveBridgeSchema.MetaBytes - 8);
+
+            meta->MatchGeneration = _matchGeneration;
+            meta->PitchLength = pitch.pitchLength;
+            meta->PitchWidth = pitch.pitchWidth;
+            meta->WetnessStrength = pitch.wetnessStrength;
+            meta->FogDensity = weather.fogDensity;
+            meta->WindStrength = weather.windStrength;
+            meta->TimeOfDay = weather.time;
+            meta->WeatherDay = weather.day;
+            meta->PitchPattern = pitch.pitchPattern;
+
+            if (scene?.HomeTeam != null)
+            {
+                var tk = scene.HomeTeam.m_teamKit;
+                meta->HomeTeamId = unchecked((int)tk.teamID);
+                WriteKitBlock(tk.playerKit, &meta->HomeOutfield);
+                WriteKitBlock(tk.goalKeeperKit, &meta->HomeGoalkeeper);
+            }
+            if (scene?.AwayTeam != null)
+            {
+                var tk = scene.AwayTeam.m_teamKit;
+                meta->AwayTeamId = unchecked((int)tk.teamID);
+                WriteKitBlock(tk.playerKit, &meta->AwayOutfield);
+                WriteKitBlock(tk.goalKeeperKit, &meta->AwayGoalkeeper);
+            }
+
+            for (int b = 0; b < LiveBridgeSchema.BoneCount; b++)
+                meta->BoneIndices[b] = LiveBridgeSchema.BoneIndices35[b];
+
+            var parentArr = animState.m_parentBoneIndices;
+            var heightArr = animState.HeightScales;
+            int boneCount = animState.BoneCount;
+            int entSetupLen = setup.Entities != null ? setup.Entities.Length : 0;
+            int descCount = Math.Min(LiveBridgeSchema.MaxEntities, entSetupLen);
+            meta->EntityDescriptorCount = (uint)descCount;
+
+            Array.Clear(_cachedKind, 0, _cachedKind.Length);
+            Array.Clear(_cachedHumanoid86, 0, _cachedHumanoid86.Length);
+
+            for (int i = 0; i < descCount; i++)
+            {
+                MatchEntitySetup ent = setup.Entities[i];
+                byte kindCode = MapEntityKind(ent.kind);
+                bool humanoid86 = IsHumanoid86Entity(i, kindCode, boneCount, parentArr);
+                _cachedKind[i] = kindCode;
+                _cachedHumanoid86[i] = humanoid86;
+
+                var desc = (EntityDescriptor*)(meta->EntitiesRaw + i * LiveBridgeSchema.EntityDescriptorBytes);
+                desc->EntityIndex = i;
+                desc->UniqueId = ent.uniqueID;
+                desc->TeamIndex = ent.teamIndex;
+                desc->ShirtNumber = ent.shirtNumber;
+                desc->Kind = kindCode;
+
+                byte flags = 0;
+                if (ent.isWearingGoalKeeperKit.value != 0)
+                    flags |= (byte)LiveEntityDescFlags.IsGoalkeeper;
+                if (ent.isMale.value != 0)
+                    flags |= (byte)LiveEntityDescFlags.IsMale;
+                if (humanoid86)
+                    flags |= (byte)LiveEntityDescFlags.IsHumanoid86;
+                desc->Flags = flags;
+
+                desc->HeightMetres = ent.heightMetres;
+                desc->HeightScale = (heightArr.IsCreated && i < heightArr.Length) ? heightArr[i] : 1.0f;
+                desc->WeightKilograms = ent.weightKilograms;
+                WriteBlittableUtf8(ent.shirtName, desc->ShirtNameUtf8, 40);
+            }
         }
-        if (scene?.AwayTeam != null)
+        finally
         {
-            var tk = scene.AwayTeam.m_teamKit;
-            meta->AwayTeamId = unchecked((int)tk.teamID);
-            WriteKitBlock(tk.playerKit, &meta->AwayOutfield);
-            WriteKitBlock(tk.goalKeeperKit, &meta->AwayGoalkeeper);
+            Thread.MemoryBarrier();
+            Volatile.Write(ref meta->MetaSeq, evenMeta);
         }
-
-        for (int b = 0; b < LiveBridgeSchema.BoneCount; b++)
-            meta->BoneIndices[b] = LiveBridgeSchema.BoneIndices35[b];
-
-        var parentArr = animState.m_parentBoneIndices;
-        var heightArr = animState.HeightScales;
-        int boneCount = animState.BoneCount;
-        int entSetupLen = setup.Entities != null ? setup.Entities.Length : 0;
-        int descCount = Math.Min(LiveBridgeSchema.MaxEntities, entSetupLen);
-        meta->EntityDescriptorCount = (uint)descCount;
-
-        Array.Clear(_cachedKind, 0, _cachedKind.Length);
-        Array.Clear(_cachedHumanoid86, 0, _cachedHumanoid86.Length);
-
-        for (int i = 0; i < descCount; i++)
-        {
-            MatchEntitySetup ent = setup.Entities[i];
-            byte kindCode = MapEntityKind(ent.kind);
-            bool humanoid86 = IsHumanoid86Entity(i, kindCode, boneCount, parentArr);
-            _cachedKind[i] = kindCode;
-            _cachedHumanoid86[i] = humanoid86;
-
-            var desc = (EntityDescriptor*)(meta->EntitiesRaw + i * LiveBridgeSchema.EntityDescriptorBytes);
-            desc->EntityIndex = i;
-            desc->UniqueId = ent.uniqueID;
-            desc->TeamIndex = ent.teamIndex;
-            desc->ShirtNumber = ent.shirtNumber;
-            desc->Kind = kindCode;
-
-            byte flags = 0;
-            if (ent.isWearingGoalKeeperKit.value != 0)
-                flags |= (byte)LiveEntityDescFlags.IsGoalkeeper;
-            if (ent.isMale.value != 0)
-                flags |= (byte)LiveEntityDescFlags.IsMale;
-            if (humanoid86)
-                flags |= (byte)LiveEntityDescFlags.IsHumanoid86;
-            desc->Flags = flags;
-
-            desc->HeightMetres = ent.heightMetres;
-            desc->HeightScale = (heightArr.IsCreated && i < heightArr.Length) ? heightArr[i] : 1.0f;
-            desc->WeightKilograms = ent.weightKilograms;
-            WriteBlittableUtf8(ent.shirtName, desc->ShirtNameUtf8, 40);
-        }
-
-        Thread.MemoryBarrier();
-        Volatile.Write(ref meta->MetaSeq, evenMeta);
 
         var hdr = (GlobalHeader*)_basePtr;
         Volatile.Write(ref hdr->MatchGeneration, _matchGeneration);
         uint sFlags = Volatile.Read(ref hdr->StreamFlags) | (uint)LiveStreamFlags.MatchActive;
         Volatile.Write(ref hdr->StreamFlags, sFlags);
         Volatile.Write(ref hdr->LastHeartbeatMs, Environment.TickCount64);
+        LogTrace($"WriteMatchMetadata done gen={_matchGeneration} descCount={meta->EntityDescriptorCount}");
     }
 
     private static bool IsHumanoid86Entity(int entityIdx, byte kindCode, int boneCount, NativeArray<int> parentArr)
@@ -490,7 +524,7 @@ internal static unsafe class LiveBridgeEmitter
                         (controller != null && controller._IsPkmReplay_k__BackingField);
         bool isPaused = (controller != null && controller._IsPausedLocally_k__BackingField) || playbackMode == 5;
         bool isTactics = match != null && match._IsInTacticsMode_k__BackingField;
-        bool isCutscene = controller != null && controller.m_isCutscenePlaying != null && controller.m_isCutscenePlaying.Value;
+        bool isCutscene = false;
 
         slot->TimestampUs = nowUs;
         slot->MatchGeneration = _matchGeneration;
@@ -701,6 +735,9 @@ internal static unsafe class LiveBridgeEmitter
         Volatile.Write(ref hdr->DroppedOrSkippedFrames, _droppedOrSkipped);
         Volatile.Write(ref hdr->LastHeartbeatMs, Environment.TickCount64);
         Volatile.Write(ref hdr->WriteSeq, _frameSeq);
+
+        if (_frameSeq == 1)
+            LogTrace($"First frame published (active={staging->ActiveEntityCount}, camValid={(staging->FrameFlags & (uint)LiveFrameFlags.CameraValid) != 0})");
 
         _hasPendingFrame = false;
     }
