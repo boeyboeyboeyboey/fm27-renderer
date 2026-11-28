@@ -1,69 +1,996 @@
-"""Build UE 5.8 Stage 3B live broadcast arena (/Game/Gate3/Maps/Map_Gate3_Live)."""
+"""Build UE 5.8 Stage 3C broadcast pitch, PBR turf, goals/nets, modular stadium, lighting & live bridge."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
-import sys
 import unreal
 
-GATE2_DIR = Path(r"E:\Projects\fm27-renderer\src\ue5_gate2")
-if str(GATE2_DIR) not in sys.path:
-    sys.path.insert(0, str(GATE2_DIR))
+ROOT = Path(r"E:\Projects\fm27-renderer")
+AMBIENTCG_DIR = ROOT / "assets" / "third_party" / "ambientcg"
+GEN_DIR = ROOT / "assets" / "generated"
 
-from build_gate2_scene import build_pitch_and_lighting  # noqa: E402
-
+MANNY_MESH_PATH = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
+TEX_PKG = "/Game/Gate3/Textures"
+MAT_PKG = "/Game/Gate3/Materials"
 
 
-def load_gate2_materials() -> dict[str, unreal.MaterialInterface]:
-    paths = {
-        "grass": "/Game/Gate2/Materials/M_Gate2_BroadcastGrass",
-        "line": "/Game/Gate2/Materials/MI_Gate2_Line",
-        "ball": "/Game/Gate2/Materials/MI_Gate2_Ball",
-        "solid": "/Game/Gate2/Materials/M_Gate2_Solid",
+def ensure_clean_asset(asset_path: str, asset_class, factory):
+    pkg, name = asset_path.rsplit("/", 1)
+    if unreal.EditorAssetLibrary.does_asset_exist(asset_path):
+        asset = unreal.EditorAssetLibrary.load_asset(asset_path)
+        if asset is not None and isinstance(asset, asset_class):
+            return asset
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    return tools.create_asset(name, pkg, asset_class, factory)
+
+
+def reset_material_graph(mat: unreal.Material) -> None:
+    mel = unreal.MaterialEditingLibrary
+    if hasattr(mel, "delete_all_material_expressions"):
+        mel.delete_all_material_expressions(mat)
+    for prop in (
+        unreal.MaterialProperty.MP_BASE_COLOR,
+        unreal.MaterialProperty.MP_METALLIC,
+        unreal.MaterialProperty.MP_SPECULAR,
+        unreal.MaterialProperty.MP_ROUGHNESS,
+        unreal.MaterialProperty.MP_EMISSIVE_COLOR,
+        unreal.MaterialProperty.MP_OPACITY,
+        unreal.MaterialProperty.MP_OPACITY_MASK,
+        unreal.MaterialProperty.MP_NORMAL,
+        unreal.MaterialProperty.MP_AMBIENT_OCCLUSION,
+        unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET,
+    ):
+        mel.disconnect_material_property(mat, prop)
+
+
+def import_goal_net_mesh() -> unreal.StaticMesh:
+    obj_path = GEN_DIR / "SM_GoalNetPanel.obj"
+    if not obj_path.exists():
+        raise FileNotFoundError(f"Missing {obj_path}; run prepare_stage3c_assets.py first")
+    mesh_pkg = "/Game/Gate3/Meshes"
+    asset_path = f"{mesh_pkg}/SM_GoalNetPanel"
+    task = unreal.AssetImportTask()
+    task.filename = str(obj_path)
+    task.destination_path = mesh_pkg
+    task.destination_name = "SM_GoalNetPanel"
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    mesh = unreal.EditorAssetLibrary.load_asset(asset_path)
+    if mesh is None:
+        raise RuntimeError(f"Failed importing {asset_path} from {obj_path}")
+    bounds = mesh.get_bounds()
+    ext = bounds.box_extent
+    unreal.log(f"SM_GoalNetPanel bounds extent = ({ext.x:.2f}, {ext.y:.2f}, {ext.z:.2f})")
+    if float(ext.x) < 40.0 or float(ext.y) < 40.0 or float(ext.z) > 5.0:
+        raise RuntimeError(f"SM_GoalNetPanel orientation mismatch: extent=({ext.x:.2f}, {ext.y:.2f}, {ext.z:.2f})")
+    unreal.EditorAssetLibrary.save_asset(asset_path)
+    return mesh
+
+
+def find_ambientcg_file(asset_id: str, suffix: str) -> Path:
+    folder = AMBIENTCG_DIR / asset_id
+    matches = sorted(folder.glob(f"*{suffix}.png"))
+    if not matches:
+        raise FileNotFoundError(f"Missing AmbientCG file *{suffix}.png in {folder}")
+    return matches[0]
+
+
+def import_texture(src_path: Path, ue_name: str, kind: str = "color") -> unreal.Texture2D:
+    if not src_path.exists():
+        raise FileNotFoundError(f"Missing source texture: {src_path}")
+    asset_path = f"{TEX_PKG}/{ue_name}"
+    task = unreal.AssetImportTask()
+    task.filename = str(src_path)
+    task.destination_path = TEX_PKG
+    task.destination_name = ue_name
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    tex = unreal.EditorAssetLibrary.load_asset(asset_path)
+    if tex is None:
+        raise RuntimeError(f"Failed importing texture {asset_path} from {src_path}")
+
+    if kind == "normal":
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+    elif kind == "linear":
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+    elif kind == "clamp_linear":
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+        tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    elif kind == "clamp_color":
+        tex.set_editor_property("srgb", True)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+        tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    else:
+        tex.set_editor_property("srgb", True)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+
+    tex.set_editor_property("never_stream", True)
+    unreal.EditorAssetLibrary.save_asset(asset_path)
+    return tex
+
+
+def import_all_textures() -> dict[str, unreal.Texture2D]:
+    soil_id = "Ground037" if (AMBIENTCG_DIR / "Ground037").exists() else "Ground054"
+    return {
+        "g1_col": import_texture(find_ambientcg_file("Grass001", "_Color"), "T_Grass001_Color", "color"),
+        "g1_nrm": import_texture(find_ambientcg_file("Grass001", "_NormalDX"), "T_Grass001_Normal", "normal"),
+        "g1_rgh": import_texture(find_ambientcg_file("Grass001", "_Roughness"), "T_Grass001_Roughness", "linear"),
+        "g1_ao": import_texture(find_ambientcg_file("Grass001", "_AmbientOcclusion"), "T_Grass001_AO", "linear"),
+        "g4_col": import_texture(find_ambientcg_file("Grass004", "_Color"), "T_Grass004_Color", "color"),
+        "g4_nrm": import_texture(find_ambientcg_file("Grass004", "_NormalDX"), "T_Grass004_Normal", "normal"),
+        "g4_rgh": import_texture(find_ambientcg_file("Grass004", "_Roughness"), "T_Grass004_Roughness", "linear"),
+        "soil_col": import_texture(find_ambientcg_file(soil_id, "_Color"), "T_Soil_Color", "color"),
+        "soil_nrm": import_texture(find_ambientcg_file(soil_id, "_NormalDX"), "T_Soil_Normal", "normal"),
+        "soil_rgh": import_texture(find_ambientcg_file(soil_id, "_Roughness"), "T_Soil_Roughness", "linear"),
+        "lines_mask": import_texture(GEN_DIR / "T_Pitch_LinesMask.png", "T_Pitch_LinesMask", "clamp_linear"),
+        "wear_mask": import_texture(GEN_DIR / "T_Pitch_WearMask.png", "T_Pitch_WearMask", "clamp_linear"),
+        "ball_col": import_texture(GEN_DIR / "T_MatchBall_Albedo.png", "T_MatchBall_Albedo", "color"),
+        "ball_nrm": import_texture(GEN_DIR / "T_MatchBall_Normal.png", "T_MatchBall_Normal", "normal"),
+        "num_atlas": import_texture(GEN_DIR / "T_ShirtNumbers_Atlas.png", "T_ShirtNumbers_Atlas", "clamp_color"),
+        "kit_nrm": import_texture(GEN_DIR / "T_KitFabric_Normal.png", "T_KitFabric_Normal", "normal"),
+        "crowd_col": import_texture(GEN_DIR / "T_StadiumCrowd_Albedo.png", "T_StadiumCrowd_Albedo", "color"),
+        "crowd_rgh": import_texture(GEN_DIR / "T_StadiumCrowd_Roughness.png", "T_StadiumCrowd_Roughness", "linear"),
+        "adboard_col": import_texture(GEN_DIR / "T_Adboard_Banner.png", "T_Adboard_Banner", "color"),
     }
-    mats: dict[str, unreal.MaterialInterface] = {}
-    for key, asset_path in paths.items():
-        mat = unreal.EditorAssetLibrary.load_asset(asset_path)
-        if mat is None:
-            raise RuntimeError(f"Missing Gate 2 material asset: {asset_path}")
-        if key in ("grass", "solid"):
-            unreal.MaterialEditingLibrary.recompile_material(mat)
-            unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
-        mats[key] = mat
+
+
+def make_tex_sample(mat, tex: unreal.Texture2D, x: int, y: int, sampler_type, uv_expr=None):
+    mel = unreal.MaterialEditingLibrary
+    node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, x, y)
+    node.set_editor_property("texture", tex)
+    node.set_editor_property("sampler_type", sampler_type)
+    if uv_expr is not None:
+        mel.connect_material_expressions(uv_expr, "", node, "UVs")
+    return node
+
+
+def make_custom_node(
+    mat,
+    x: int,
+    y: int,
+    output_type,
+    input_names: list[str],
+    code: str,
+    desc: str = "CustomHLSL",
+):
+    mel = unreal.MaterialEditingLibrary
+    node = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, x, y)
+    node.set_editor_property("output_type", output_type)
+    node.set_editor_property("description", desc)
+    inputs = []
+    for name in input_names:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        inputs.append(ci)
+    node.set_editor_property("inputs", inputs)
+    node.set_editor_property("code", code)
+    return node
+
+
+def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_BroadcastTurf"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+
+    wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1400, -100)
+    mask_xy = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -1200, -100)
+    mask_xy.set_editor_property("r", True)
+    mask_xy.set_editor_property("g", True)
+    mask_xy.set_editor_property("b", False)
+    mask_xy.set_editor_property("a", False)
+    mel.connect_material_expressions(wp, "", mask_xy, "")
+
+    uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -1000, -320)
+    uv_micro.set_editor_property("const_b", 240.0)
+    mel.connect_material_expressions(mask_xy, "", uv_micro, "A")
+
+    uv_macro = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -1000, -140)
+    uv_macro.set_editor_property("const_b", 1350.0)
+    mel.connect_material_expressions(mask_xy, "", uv_macro, "A")
+
+    uv_soil = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -1000, 40)
+    uv_soil.set_editor_property("const_b", 260.0)
+    mel.connect_material_expressions(mask_xy, "", uv_soil, "A")
+
+    uv_pitch = make_custom_node(
+        mat,
+        -1000,
+        220,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["WorldXY"],
+        "return clamp((WorldXY + float2(5300.0, 3950.0)) / float2(10600.0, 7900.0), 0.0005, 0.9995);",
+        "PitchNormalizedUV",
+    )
+    mel.connect_material_expressions(mask_xy, "", uv_pitch, "WorldXY")
+
+    st_col = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
+    st_nrm = unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL
+    st_lin = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
+
+    s_g1_col = make_tex_sample(mat, tex["g1_col"], -720, -480, st_col, uv_micro)
+    s_g1_nrm = make_tex_sample(mat, tex["g1_nrm"], -720, -300, st_nrm, uv_micro)
+    s_g1_rgh = make_tex_sample(mat, tex["g1_rgh"], -720, -120, st_lin, uv_micro)
+    s_g1_ao = make_tex_sample(mat, tex["g1_ao"], -720, 60, st_lin, uv_micro)
+
+    s_g4_col = make_tex_sample(mat, tex["g4_col"], -720, 240, st_col, uv_macro)
+    s_g4_nrm = make_tex_sample(mat, tex["g4_nrm"], -720, 420, st_nrm, uv_macro)
+    s_g4_rgh = make_tex_sample(mat, tex["g4_rgh"], -720, 600, st_lin, uv_macro)
+
+    s_soil_col = make_tex_sample(mat, tex["soil_col"], -440, -420, st_col, uv_soil)
+    s_soil_nrm = make_tex_sample(mat, tex["soil_nrm"], -440, -240, st_nrm, uv_soil)
+    s_soil_rgh = make_tex_sample(mat, tex["soil_rgh"], -440, -60, st_lin, uv_soil)
+
+    s_wear = make_tex_sample(mat, tex["wear_mask"], -440, 140, st_lin, uv_pitch)
+
+    p_wet = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -440, 520)
+    p_wet.set_editor_property("parameter_name", "WetnessStrength")
+    p_wet.set_editor_property("default_value", 0.0)
+
+    p_pat = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -440, 620)
+    p_pat.set_editor_property("parameter_name", "PitchPattern")
+    p_pat.set_editor_property("default_value", 0.0)
+
+    hlsl_inputs = [
+        "WorldXY",
+        "G1Col",
+        "G1Nrm",
+        "G1Rgh",
+        "G1AO",
+        "G4Col",
+        "G4Nrm",
+        "G4Rgh",
+        "SoilCol",
+        "SoilNrm",
+        "SoilRgh",
+        "WearRGB",
+        "Wetness",
+        "Pattern",
+    ]
+
+    turf_col = make_custom_node(
+        mat,
+        80,
+        -220,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        hlsl_inputs,
+        """
+        float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
+        float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
+        float macroMix = lerp(0.48, 0.80, WearRGB.g);
+        float3 baseGrass = lerp(G1Col.rgb, G4Col.rgb, macroMix);
+        float lum = max(dot(baseGrass, float3(0.299, 0.587, 0.114)), 0.08);
+        float lumGain = clamp(lum / 0.14, 0.70, 1.30);
+        float3 hueTint = clamp(baseGrass / lum, 0.78, 1.24);
+        baseGrass = float3(0.042, 0.112, 0.022) * lerp(1.0, lumGain, 0.65) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.40);
+        baseGrass *= lerp(0.92, 1.06, WearRGB.g);
+
+        // Mowing stripes (5.5m bands along X; crisp broadcast contrast)
+        float sx = abs(fmod(floor(WorldXY.x / 550.0), 2.0));
+        float sy = abs(fmod(floor(WorldXY.y / 550.0), 2.0));
+        float checker = lerp(sx, abs(sx - sy), 0.35);
+        float stripe = lerp(sx, checker, step(0.5, Pattern));
+        float stripeGain = lerp(0.89, 1.11, stripe);
+        baseGrass *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.40);
+
+        // Subtle goalmouth & penalty spot wear
+        float wearAmt = saturate(WearRGB.r * inside * 0.45);
+        float3 soilTinted = SoilCol.rgb * float3(0.30, 0.32, 0.22);
+        float3 turf = lerp(baseGrass, soilTinted, wearAmt);
+
+        // Rain darkening
+        turf *= (1.0 - 0.16 * saturate(Wetness));
+
+        // Crisp analytic SDF FIFA pitch chalk lines (12 cm width, anti-aliased)
+        float2 p = WorldXY;
+        float2 ap = abs(p);
+        float aa = max(1.5, length(fwidth(p)) * 0.75);
+        float hw = 6.5;
+        float d = 1e6;
+        // Touchlines & goal lines
+        float dOuter = max(abs(max(ap.x - 5250.0, ap.y - 3400.0)), 0.0);
+        if (ap.x <= 5257.0 && ap.y <= 3407.0) {
+            d = min(d, min(abs(ap.x - 5250.0), abs(ap.y - 3400.0)));
+        }
+        // Halfway line
+        if (ap.y <= 3406.0) d = min(d, abs(p.x));
+        // Center circle & spot
+        d = min(d, abs(length(p) - 915.0));
+        d = min(d, max(length(p) - 18.0, 0.0));
+        // Penalty boxes (1650 x 4032) & 6-yard boxes (550 x 1832) & spots
+        float2 q = float2(5250.0 - ap.x, ap.y);
+        if (q.x >= -6.0 && q.x <= 1656.0 && q.y <= 2022.0) {
+            d = min(d, min(abs(q.x - 1650.0), abs(q.y - 2016.0)));
+        }
+        if (q.x >= -6.0 && q.x <= 556.0 && q.y <= 922.0) {
+            d = min(d, min(abs(q.x - 550.0), abs(q.y - 916.0)));
+        }
+        d = min(d, max(length(q - float2(1100.0, 0.0)) - 14.0, 0.0));
+        // Penalty arc outside 16.5m box
+        if (q.x > 1650.0) {
+            d = min(d, abs(length(q - float2(1100.0, 0.0)) - 915.0));
+        }
+        // Corner arcs (R=100)
+        float2 cCorner = float2(5250.0, 3400.0) - ap;
+        if (cCorner.x >= 0.0 && cCorner.y >= 0.0) {
+            d = min(d, abs(length(cCorner) - 100.0));
+        }
+        float chalkMask = 1.0 - smoothstep(hw - aa, hw + aa, d);
+        float3 chalkCol = float3(0.84, 0.85, 0.82);
+        return lerp(turf, chalkCol, chalkMask);
+        """,
+        "BroadcastTurfBaseColor",
+    )
+
+    turf_rgh = make_custom_node(
+        mat,
+        80,
+        40,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        hlsl_inputs,
+        """
+        float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
+        float macroMix = lerp(0.48, 0.80, WearRGB.g);
+        float rgh = lerp(G1Rgh.r, G4Rgh.r, macroMix);
+        rgh = lerp(0.68, 0.90, rgh);
+
+        float sx = abs(fmod(floor(WorldXY.x / 550.0), 2.0));
+        float sy = abs(fmod(floor(WorldXY.y / 550.0), 2.0));
+        float stripe = lerp(sx, lerp(sx, abs(sx - sy), 0.35), step(0.5, Pattern));
+        rgh = clamp(rgh + lerp(0.10, -0.10, stripe), 0.52, 0.94);
+
+        float wearAmt = saturate(WearRGB.r * inside * 0.45);
+        rgh = lerp(rgh, lerp(0.78, 0.95, SoilRgh.r), wearAmt);
+
+        float wetMask = saturate(Wetness) * (0.45 + 0.55 * WearRGB.b);
+        return lerp(rgh, 0.34, wetMask * 0.65);
+        """,
+        "BroadcastTurfRoughness",
+    )
+
+    turf_nrm = make_custom_node(
+        mat,
+        80,
+        280,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        hlsl_inputs,
+        """
+        float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
+        float3 gNrm = normalize(lerp(G1Nrm.xyz, G4Nrm.xyz, 0.35));
+        float wearAmt = saturate(WearRGB.r * inside * 0.45);
+        return normalize(lerp(gNrm, SoilNrm.xyz, wearAmt));
+        """,
+        "BroadcastTurfNormal",
+    )
+
+    def wire_all(target_node) -> None:
+        mel.connect_material_expressions(mask_xy, "", target_node, "WorldXY")
+        mel.connect_material_expressions(s_g1_col, "RGB", target_node, "G1Col")
+        mel.connect_material_expressions(s_g1_nrm, "RGB", target_node, "G1Nrm")
+        mel.connect_material_expressions(s_g1_rgh, "R", target_node, "G1Rgh")
+        mel.connect_material_expressions(s_g1_ao, "R", target_node, "G1AO")
+        mel.connect_material_expressions(s_g4_col, "RGB", target_node, "G4Col")
+        mel.connect_material_expressions(s_g4_nrm, "RGB", target_node, "G4Nrm")
+        mel.connect_material_expressions(s_g4_rgh, "R", target_node, "G4Rgh")
+        mel.connect_material_expressions(s_soil_col, "RGB", target_node, "SoilCol")
+        mel.connect_material_expressions(s_soil_nrm, "RGB", target_node, "SoilNrm")
+        mel.connect_material_expressions(s_soil_rgh, "R", target_node, "SoilRgh")
+        mel.connect_material_expressions(s_wear, "RGB", target_node, "WearRGB")
+        mel.connect_material_expressions(p_wet, "", target_node, "Wetness")
+        mel.connect_material_expressions(p_pat, "", target_node, "Pattern")
+
+    wire_all(turf_col)
+    wire_all(turf_rgh)
+    wire_all(turf_nrm)
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 80, 460)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 80, 540)
+    c_spec.set_editor_property("r", 0.16)
+
+    mel.connect_material_property(turf_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(turf_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(turf_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(s_g1_ao, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_kit_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_Kit"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+
+    v_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -320, -140)
+    v_col.set_editor_property("parameter_name", "BaseColor")
+    v_col.set_editor_property("default_value", unreal.LinearColor(0.2, 0.3, 0.7, 1.0))
+
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -320, 20)
+    s_rgh.set_editor_property("parameter_name", "Roughness")
+    s_rgh.set_editor_property("default_value", 0.74)
+
+    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -640, 180)
+    tc.set_editor_property("u_tiling", 14.0)
+    tc.set_editor_property("v_tiling", 14.0)
+    s_nrm = make_tex_sample(mat, tex["kit_nrm"], -360, 180, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, tc)
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 340)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 420)
+    c_spec.set_editor_property("r", 0.28)
+
+    mel.connect_material_property(v_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(s_nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_ShirtNumber"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("opacity_mask_clip_value", 0.42)
+    mat.set_editor_property("two_sided", True)
+
+    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -760, -80)
+    p_tens = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -760, 40)
+    p_tens.set_editor_property("parameter_name", "TensDigit")
+    p_tens.set_editor_property("default_value", 1.0)
+    p_ones = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -760, 140)
+    p_ones.set_editor_property("parameter_name", "OnesDigit")
+    p_ones.set_editor_property("default_value", 0.0)
+    p_two = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -760, 240)
+    p_two.set_editor_property("parameter_name", "IsTwoDigit")
+    p_two.set_editor_property("default_value", 1.0)
+    p_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -420, -240)
+    p_col.set_editor_property("parameter_name", "NumberColor")
+    p_col.set_editor_property("default_value", unreal.LinearColor(0.95, 0.95, 0.95, 1.0))
+
+    uv_node = make_custom_node(
+        mat,
+        -480,
+        40,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["UV", "Tens", "Ones", "TwoDigit"],
+        """
+        float u = UV.x;
+        float v = UV.y;
+        float mask = 0.0;
+        float atlasU = 0.05;
+        if (TwoDigit < 0.5) {
+            if (u >= 0.24 && u <= 0.76) {
+                float lu = (u - 0.24) / 0.52;
+                float d = clamp(floor(Ones + 0.5), 0.0, 9.0);
+                atlasU = (d + clamp(lu, 0.02, 0.98)) * 0.1;
+                mask = 1.0;
+            }
+        } else {
+            if (u >= 0.12 && u < 0.50) {
+                float lu = (u - 0.12) / 0.38;
+                float d = clamp(floor(Tens + 0.5), 0.0, 9.0);
+                atlasU = (d + clamp(lu, 0.02, 0.98)) * 0.1;
+                mask = 1.0;
+            } else if (u >= 0.50 && u <= 0.88) {
+                float lu = (u - 0.50) / 0.38;
+                float d = clamp(floor(Ones + 0.5), 0.0, 9.0);
+                atlasU = (d + clamp(lu, 0.02, 0.98)) * 0.1;
+                mask = 1.0;
+            }
+        }
+        return float3(atlasU, clamp(v, 0.01, 0.99), mask);
+        """,
+        "ShirtNumberUV",
+    )
+    mel.connect_material_expressions(tc, "", uv_node, "UV")
+    mel.connect_material_expressions(p_tens, "", uv_node, "Tens")
+    mel.connect_material_expressions(p_ones, "", uv_node, "Ones")
+    mel.connect_material_expressions(p_two, "", uv_node, "TwoDigit")
+
+    mask_uv = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -260, -20)
+    mask_uv.set_editor_property("r", True)
+    mask_uv.set_editor_property("g", True)
+    mask_uv.set_editor_property("b", False)
+    mask_uv.set_editor_property("a", False)
+    mel.connect_material_expressions(uv_node, "", mask_uv, "")
+
+    mask_bound = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -260, 120)
+    mask_bound.set_editor_property("r", False)
+    mask_bound.set_editor_property("g", False)
+    mask_bound.set_editor_property("b", True)
+    mask_bound.set_editor_property("a", False)
+    mel.connect_material_expressions(uv_node, "", mask_bound, "")
+
+    s_atlas = make_tex_sample(mat, tex["num_atlas"], -60, -40, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, mask_uv)
+    mul_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 160, 80)
+    mel.connect_material_expressions(s_atlas, "A", mul_alpha, "A")
+    mel.connect_material_expressions(mask_bound, "", mul_alpha, "B")
+
+    c_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 160, 200)
+    c_rgh.set_editor_property("r", 0.78)
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 160, 280)
+    c_met.set_editor_property("r", 0.0)
+
+    mel.connect_material_property(p_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(mul_alpha, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal.Material]:
+    mel = unreal.MaterialEditingLibrary
+    mats: dict[str, unreal.Material] = {}
+
+    def make_solid(name: str, color: tuple[float, float, float], rough: float, metal: float = 0.0, emissive: float = 0.0) -> unreal.Material:
+        path = f"{MAT_PKG}/{name}"
+        m = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+        reset_material_graph(m)
+        c_col = mel.create_material_expression(m, unreal.MaterialExpressionConstant3Vector, -240, -100)
+        c_col.set_editor_property("constant", unreal.LinearColor(color[0], color[1], color[2], 1.0))
+        c_rgh = mel.create_material_expression(m, unreal.MaterialExpressionConstant, -240, 60)
+        c_rgh.set_editor_property("r", rough)
+        c_met = mel.create_material_expression(m, unreal.MaterialExpressionConstant, -240, 140)
+        c_met.set_editor_property("r", metal)
+        mel.connect_material_property(c_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+        mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+        if emissive > 0.0:
+            c_em = mel.create_material_expression(m, unreal.MaterialExpressionConstant3Vector, -240, 240)
+            c_em.set_editor_property("constant", unreal.LinearColor(color[0] * emissive, color[1] * emissive, color[2] * emissive, 1.0))
+            mel.connect_material_property(c_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        m.set_editor_property("used_with_static_lighting", True)
+        mel.recompile_material(m)
+        unreal.EditorAssetLibrary.save_asset(path)
+        return m
+
+    mats["goal_post"] = make_solid("M_Gate3_GoalPost", (0.86, 0.87, 0.86), 0.28, 0.15)
+    mats["flag_red"] = make_solid("M_Gate3_CornerFlag", (0.72, 0.06, 0.06), 0.72, 0.0)
+    mats["concrete"] = make_solid("M_Gate3_StadiumConcrete", (0.09, 0.10, 0.11), 0.88, 0.0)
+    mats["steel"] = make_solid("M_Gate3_StadiumRoof", (0.035, 0.040, 0.048), 0.45, 0.65)
+    mats["track"] = make_solid("M_Gate3_SurroundTrack", (0.045, 0.052, 0.058), 0.82, 0.0)
+    mats["fascia"] = make_solid("M_Gate3_StadiumFascia", (0.04, 0.10, 0.22), 0.50, 0.1, emissive=0.45)
+    mats["flood_emissive"] = make_solid("M_Gate3_FloodlightEmissive", (1.0, 0.98, 0.94), 0.20, 0.0, emissive=14.0)
+
+    # Match Ball
+    ball_path = f"{MAT_PKG}/M_Gate3_MatchBall"
+    m_ball = ensure_clean_asset(ball_path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(m_ball)
+    sb_col = make_tex_sample(m_ball, tex["ball_col"], -280, -100, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    sb_nrm = make_tex_sample(m_ball, tex["ball_nrm"], -280, 100, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    cb_rgh = mel.create_material_expression(m_ball, unreal.MaterialExpressionConstant, -280, 260)
+    cb_rgh.set_editor_property("r", 0.30)
+    mel.connect_material_property(sb_col, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(sb_nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(cb_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(m_ball)
+    unreal.EditorAssetLibrary.save_asset(ball_path)
+    mats["ball"] = m_ball
+
+    # Goal Nets (Masked, TwoSided, subdivided SM_GoalNetPanel with per-panel UV tiling and impact WPO ripple)
+    def make_goal_net_mat(name: str, u_tile: float, v_tile: float) -> unreal.Material:
+        net_path = f"{MAT_PKG}/{name}"
+        m_net = ensure_clean_asset(net_path, unreal.Material, unreal.MaterialFactoryNew())
+        reset_material_graph(m_net)
+        m_net.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        m_net.set_editor_property("opacity_mask_clip_value", 0.45)
+        m_net.set_editor_property("two_sided", True)
+        tc_net = mel.create_material_expression(m_net, unreal.MaterialExpressionTextureCoordinate, -520, 0)
+        tc_net.set_editor_property("u_tiling", u_tile)
+        tc_net.set_editor_property("v_tiling", v_tile)
+        net_grid = make_custom_node(
+            m_net,
+            -280,
+            0,
+            unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+            ["UV"],
+            """
+            float2 p = float2(UV.x + UV.y, UV.x - UV.y) * 0.70710678;
+            float2 fw = max(fwidth(p), float2(1e-4, 1e-4));
+            float2 cell = abs(frac(p) - 0.5);
+            float2 halfW = clamp(fw * 0.45, float2(0.065, 0.065), float2(0.20, 0.20));
+            float2 dist = cell - halfW;
+            float2 aa = max(fw * 0.65, float2(0.015, 0.015));
+            float s0 = 1.0 - smoothstep(-aa.x, aa.x, dist.x);
+            float s1 = 1.0 - smoothstep(-aa.y, aa.y, dist.y);
+            return saturate(max(s0, s1));
+            """,
+            "GoalNetGrid",
+        )
+        mel.connect_material_expressions(tc_net, "", net_grid, "UV")
+        net_col = mel.create_material_expression(m_net, unreal.MaterialExpressionConstant3Vector, -280, -120)
+        net_col.set_editor_property("constant", unreal.LinearColor(0.90, 0.91, 0.92, 1.0))
+        cn_rgh = mel.create_material_expression(m_net, unreal.MaterialExpressionConstant, -280, 180)
+        cn_rgh.set_editor_property("r", 0.78)
+        mel.connect_material_property(net_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        mel.connect_material_property(net_grid, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+        mel.connect_material_property(cn_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+        wp_net = mel.create_material_expression(m_net, unreal.MaterialExpressionWorldPosition, -520, 320)
+        p_imp_pos = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -520, 440)
+        p_imp_pos.set_editor_property("parameter_name", "NetImpactPos")
+        p_imp_pos.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
+        p_imp_dir = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -520, 620)
+        p_imp_dir.set_editor_property("parameter_name", "NetImpactDir")
+        p_imp_dir.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
+        p_imp_str = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -520, 800)
+        p_imp_str.set_editor_property("parameter_name", "NetImpactStrength")
+        p_imp_str.set_editor_property("default_value", 0.0)
+        p_imp_phase = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -520, 920)
+        p_imp_phase.set_editor_property("parameter_name", "NetImpactPhase")
+        p_imp_phase.set_editor_property("default_value", 0.0)
+
+        wpo_node = make_custom_node(
+            m_net,
+            -180,
+            460,
+            unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+            ["WorldPos", "ImpactPos", "ImpactDir", "Strength", "Phase"],
+            """
+            float edgePin = saturate((abs(WorldPos.x) - 5255.0) / 35.0) * saturate(WorldPos.z / 20.0);
+            float dist = length(WorldPos - ImpactPos.xyz);
+            float falloff = exp(-(dist * dist) / (95.0 * 95.0));
+            float wave = 0.70 + 0.30 * cos(dist * 0.08 - Phase);
+            return ImpactDir.xyz * (Strength * edgePin * falloff * wave);
+            """,
+            "GoalNetImpactWPO",
+        )
+        mel.connect_material_expressions(wp_net, "", wpo_node, "WorldPos")
+        mel.connect_material_expressions(p_imp_pos, "", wpo_node, "ImpactPos")
+        mel.connect_material_expressions(p_imp_dir, "", wpo_node, "ImpactDir")
+        mel.connect_material_expressions(p_imp_str, "", wpo_node, "Strength")
+        mel.connect_material_expressions(p_imp_phase, "", wpo_node, "Phase")
+        mel.connect_material_property(wpo_node, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+
+        mel.recompile_material(m_net)
+        unreal.EditorAssetLibrary.save_asset(net_path)
+        return m_net
+
+    mats["net_top"] = make_goal_net_mat("M_Gate3_GoalNet_Top", 10.0, 36.0)
+    mats["net_back"] = make_goal_net_mat("M_Gate3_GoalNet_Back", 12.0, 36.0)
+    mats["net_side"] = make_goal_net_mat("M_Gate3_GoalNet_Side", 10.0, 12.0)
+
+    # Stadium Crowd (with subtle stadium-bowl ambient fill so roofed tiers stay legible without Lumen)
+    crowd_path = f"{MAT_PKG}/M_Gate3_StadiumCrowd"
+    m_crowd = ensure_clean_asset(crowd_path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(m_crowd)
+    tc_cr = mel.create_material_expression(m_crowd, unreal.MaterialExpressionTextureCoordinate, -540, 0)
+    tc_cr.set_editor_property("u_tiling", 5.0)
+    tc_cr.set_editor_property("v_tiling", 2.0)
+    sc_col = make_tex_sample(m_crowd, tex["crowd_col"], -280, -80, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, tc_cr)
+    sc_rgh = make_tex_sample(m_crowd, tex["crowd_rgh"], -280, 120, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, tc_cr)
+    mul_cr_em = mel.create_material_expression(m_crowd, unreal.MaterialExpressionMultiply, -60, 20)
+    mul_cr_em.set_editor_property("const_b", 0.14)
+    mel.connect_material_expressions(sc_col, "RGB", mul_cr_em, "A")
+    mel.connect_material_property(sc_col, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(sc_rgh, "R", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(mul_cr_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    m_crowd.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(m_crowd)
+    unreal.EditorAssetLibrary.save_asset(crowd_path)
+    mats["crowd"] = m_crowd
+
+    # LED Adboard
+    ad_path = f"{MAT_PKG}/M_Gate3_Adboard"
+    m_ad = ensure_clean_asset(ad_path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(m_ad)
+    sa_col = make_tex_sample(m_ad, tex["adboard_col"], -320, -60, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    mul_em = mel.create_material_expression(m_ad, unreal.MaterialExpressionMultiply, -80, 80)
+    mul_em.set_editor_property("const_b", 0.55)
+    mel.connect_material_expressions(sa_col, "RGB", mul_em, "A")
+    ca_rgh = mel.create_material_expression(m_ad, unreal.MaterialExpressionConstant, -80, 200)
+    ca_rgh.set_editor_property("r", 0.42)
+    mel.connect_material_property(sa_col, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(mul_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(ca_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(m_ad)
+    unreal.EditorAssetLibrary.save_asset(ad_path)
+    mats["adboard"] = m_ad
+
     return mats
 
 
+def spawn_mesh_actor(
+    actor_sub: unreal.EditorActorSubsystem,
+    mesh: unreal.StaticMesh,
+    mat: unreal.MaterialInterface,
+    label: str,
+    loc: tuple[float, float, float],
+    rot: tuple[float, float, float],
+    scale_cm: tuple[float, float, float],
+    parent: unreal.Actor | None = None,
+    cast_shadow: bool = True,
+    base_unit_cm: float = 100.0,
+) -> unreal.StaticMeshActor:
+    act = actor_sub.spawn_actor_from_class(
+        unreal.StaticMeshActor,
+        unreal.Vector(loc[0], loc[1], loc[2]),
+        unreal.Rotator(rot[0], rot[1], rot[2]),
+    )
+    act.set_actor_label(label)
+    smc = act.static_mesh_component
+    smc.set_static_mesh(mesh)
+    smc.set_material(0, mat)
+    smc.set_cast_shadow(cast_shadow)
+    smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    act.set_actor_scale3d(unreal.Vector(scale_cm[0] / base_unit_cm, scale_cm[1] / base_unit_cm, scale_cm[2] / base_unit_cm))
+    if parent is not None:
+        act.attach_to_actor(parent, unreal.Name(), unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD, False)
+    return act
+
+
+def build_goals_and_flags(actor_sub: unreal.EditorActorSubsystem, mats: dict) -> unreal.Actor:
+    cyl_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cylinder")
+    net_mesh = import_goal_net_mesh()
+    cube_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube")
+
+    goals_root = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    goals_root.set_actor_label("GoalsRoot")
+    goals_root.static_mesh_component.set_cast_shadow(False)
+    goals_root.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+
+    half_x, half_y = 5250.0, 3400.0
+    post_dia = 12.0
+    depth = 190.0
+
+    for sign, tag in ((-1.0, "W"), (1.0, "E")):
+        gx = sign * half_x
+        bx = gx + sign * depth
+        # Upright goalposts (cylinder height = 100 cm at scale 1)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_PostN_{tag}", (gx, 366.0, 122.0), (0, 0, 0), (post_dia, post_dia, 244.0), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_PostS_{tag}", (gx, -366.0, 122.0), (0, 0, 0), (post_dia, post_dia, 244.0), goals_root, True)
+        # Crossbar (rotated 90 deg Roll so Z-cylinder lies along Y)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_Crossbar_{tag}", (gx, 0.0, 244.0), (90.0, 0.0, 0.0), (post_dia, post_dia, 744.0), goals_root, True)
+
+        # Rear support stanchions & ground frame (level 244 cm European box-frame goal for flush net seams)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackN_{tag}", (bx, 366.0, 122.0), (0, 0, 0), (8.0, 8.0, 244.0), goals_root, False)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackS_{tag}", (bx, -366.0, 122.0), (0, 0, 0), (8.0, 8.0, 244.0), goals_root, False)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackTop_{tag}", (bx, 0.0, 244.0), (90.0, 0.0, 0.0), (8.0, 8.0, 738.0), goals_root, False)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackGround_{tag}", (bx, 0.0, 4.0), (90.0, 0.0, 0.0), (8.0, 8.0, 738.0), goals_root, False)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideTopN_{tag}", ((gx + bx) * 0.5, 366.0, 244.0), (0.0, 90.0, 0.0), (8.0, 8.0, depth), goals_root, False)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideTopS_{tag}", ((gx + bx) * 0.5, -366.0, 244.0), (0.0, 90.0, 0.0), (8.0, 8.0, depth), goals_root, False)
+
+        # Diamond-mesh net panels (subdivided SM_GoalNetPanel 100x100 XY, normal +Z)
+        # Top net
+        spawn_mesh_actor(actor_sub, net_mesh, mats["net_top"], f"Goal_NetTop_{tag}", ((gx + bx) * 0.5, 0.0, 244.0), (0.0, 0.0, 0.0), (depth, 732.0, 100.0), goals_root, False)
+        # Back net (vertical plane at X=bx facing X)
+        spawn_mesh_actor(actor_sub, net_mesh, mats["net_back"], f"Goal_NetBack_{tag}", (bx, 0.0, 122.0), (0.0, 90.0, 0.0), (244.0, 732.0, 100.0), goals_root, False)
+        # Left & Right side nets (vertical planes at Y=+/-366 facing Y)
+        spawn_mesh_actor(actor_sub, net_mesh, mats["net_side"], f"Goal_NetSideN_{tag}", ((gx + bx) * 0.5, 366.0, 122.0), (90.0, 0.0, 0.0), (depth, 244.0, 100.0), goals_root, False)
+        spawn_mesh_actor(actor_sub, net_mesh, mats["net_side"], f"Goal_NetSideS_{tag}", ((gx + bx) * 0.5, -366.0, 122.0), (90.0, 0.0, 0.0), (depth, 244.0, 100.0), goals_root, False)
+
+    # 4 corner flags
+    for sx, sy, tag in ((-1, -1, "SW"), (-1, 1, "NW"), (1, -1, "SE"), (1, 1, "NE")):
+        fx, fy = sx * half_x, sy * half_y
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"CornerFlag_Pole_{tag}", (fx, fy, 78.0), (0, 0, 0), (4.5, 4.5, 156.0), goals_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["flag_red"], f"CornerFlag_Cloth_{tag}", (fx + sx * 18.0, fy, 142.0), (0, 0, 0), (36.0, 2.5, 24.0), goals_root, False)
+
+    return goals_root
+
+
+def build_default_stadium(actor_sub: unreal.EditorActorSubsystem, mats: dict) -> unreal.Actor:
+    cube_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Cube")
+    plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
+
+    stadium_root = actor_sub.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    stadium_root.set_actor_label("DefaultStadiumRoot")
+    stadium_root.static_mesh_component.set_cast_shadow(False)
+    stadium_root.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+
+    # Dark surround apron outside grass plane (150m x 106m grass sits at Z=0; track base at Z=-2)
+    spawn_mesh_actor(actor_sub, plane_mesh, mats["track"], "Stadium_SurroundApron", (0, 0, -2.5), (0, 0, 0), (19000.0, 15000.0, 100.0), stadium_root, False)
+
+    # Perimeter LED adboards (100 cm tall, 12m chunks so banner UV reads crisply)
+    for xi in range(-4, 5):
+        cx = xi * 1200.0
+        # North adboard (break gap around center tunnel/dugouts? Keep continuous clean line)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["adboard"], f"Adboard_N_{xi+4}", (cx, 3760.0, 50.0), (0, 0, 0), (1180.0, 16.0, 100.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["adboard"], f"Adboard_S_{xi+4}", (cx, -3760.0, 50.0), (0, 0, 180.0), (1180.0, 16.0, 100.0), stadium_root, True)
+    for yi in range(-3, 4):
+        cy = yi * 1050.0
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["adboard"], f"Adboard_W_{yi+3}", (-5620.0, cy, 50.0), (0, 0, 90.0), (1030.0, 16.0, 100.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["adboard"], f"Adboard_E_{yi+3}", (5620.0, cy, 50.0), (0, 0, -90.0), (1030.0, 16.0, 100.0), stadium_root, True)
+
+    # Two team dugouts on far touchline
+    for sign, tag in ((-1.0, "Home"), (1.0, "Away")):
+        dx = sign * 980.0
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["steel"], f"Dugout_Back_{tag}", (dx, 3980.0, 105.0), (0, 0, 0), (640.0, 14.0, 210.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["steel"], f"Dugout_Roof_{tag}", (dx, 3915.0, 212.0), (0, 0, 0), (640.0, 145.0, 12.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["concrete"], f"Dugout_Bench_{tag}", (dx, 3930.0, 45.0), (0, 0, 0), (600.0, 55.0, 45.0), stadium_root, True)
+
+    # North Stand (main camera-facing background stand: raked lower crowd, LED ribbon, upper crowd, steel canopy)
+    spawn_mesh_actor(actor_sub, cube_mesh, mats["concrete"], "StandN_Wall", (0, 4120.0, 75.0), (0, 0, 0), (12400.0, 80.0, 150.0), stadium_root, True)
+    spawn_mesh_actor(actor_sub, cube_mesh, mats["crowd"], "StandN_LowerTier", (0, 4880.0, 430.0), (-21.0, 0, 0), (12400.0, 1650.0, 60.0), stadium_root, True)
+    spawn_mesh_actor(actor_sub, cube_mesh, mats["fascia"], "StandN_Fascia", (0, 5620.0, 830.0), (0, 0, 0), (12400.0, 90.0, 140.0), stadium_root, True)
+    spawn_mesh_actor(actor_sub, cube_mesh, mats["crowd"], "StandN_UpperTier", (0, 6460.0, 1340.0), (-28.0, 0, 0), (12400.0, 1950.0, 60.0), stadium_root, True)
+    spawn_mesh_actor(actor_sub, cube_mesh, mats["concrete"], "StandN_BackWall", (0, 7380.0, 1250.0), (0, 0, 0), (12600.0, 140.0, 2500.0), stadium_root, True)
+    spawn_mesh_actor(actor_sub, cube_mesh, mats["steel"], "StandN_Roof", (0, 5950.0, 2360.0), (6.0, 0, 0), (12600.0, 3100.0, 80.0), stadium_root, True)
+
+    # East & West Goal-End Stands
+    for sign, tag in ((-1.0, "W"), (1.0, "E")):
+        yaw = 90.0 if sign < 0 else -90.0
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["concrete"], f"Stand{tag}_Wall", (sign * 5900.0, 0, 75.0), (0, 0, yaw), (8600.0, 80.0, 150.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["crowd"], f"Stand{tag}_LowerTier", (sign * 6650.0, 0, 430.0), (0, sign * 21.0, 0), (1650.0, 8600.0, 60.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["fascia"], f"Stand{tag}_Fascia", (sign * 7400.0, 0, 830.0), (0, 0, yaw), (8600.0, 90.0, 140.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["crowd"], f"Stand{tag}_UpperTier", (sign * 8220.0, 0, 1340.0), (0, sign * 28.0, 0), (1950.0, 8600.0, 60.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["concrete"], f"Stand{tag}_BackWall", (sign * 9120.0, 0, 1250.0), (0, 0, yaw), (8800.0, 140.0, 2500.0), stadium_root, True)
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["steel"], f"Stand{tag}_Roof", (sign * 7750.0, 0, 2360.0), (0, sign * -6.0, 0), (3100.0, 8800.0, 80.0), stadium_root, True)
+
+    # Corner blocks connecting stands cleanly (South stand intentionally omitted so FM27 South-side live cameras stay unobstructed)
+    for sx, sy, tag in ((-1, 1, "NW"), (1, 1, "NE"), (-1, -1, "SW"), (1, -1, "SE")):
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["concrete"], f"CornerTower_{tag}", (sx * 7600.0, sy * 5700.0, 1100.0), (0, 0, 0), (3200.0, 3200.0, 2200.0), stadium_root, True)
+
+    # 4 Corner Floodlight Towers
+    for idx, (sx, sy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
+        tx, ty = sx * 7200.0, sy * 5200.0
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["steel"], f"FloodTower_Pylon_{idx}", (tx, ty, 1950.0), (0, 0, 0), (160.0, 160.0, 3900.0), stadium_root, True)
+        yaw = math.degrees(math.atan2(-ty, -tx))
+        spawn_mesh_actor(actor_sub, cube_mesh, mats["flood_emissive"], f"FloodTower_Bank_{idx}", (tx * 0.96, ty * 0.96, 3780.0), (0.0, -28.0, yaw), (45.0, 460.0, 220.0), stadium_root, False)
+
+    return stadium_root
+
+
+def build_lighting_and_postprocess(actor_sub: unreal.EditorActorSubsystem) -> None:
+    sun = actor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 3500), unreal.Rotator(0, -66, 22))
+    sun.set_actor_label("Light_StadiumKey")
+    sc = sun.light_component
+    sc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    sc.set_editor_property("atmosphere_sun_light", True)
+    sc.set_editor_property("atmosphere_sun_light_index", 0)
+    sc.set_editor_property("intensity", 9.0)
+    sc.set_editor_property("use_temperature", True)
+    sc.set_editor_property("temperature", 5700.0)
+    sc.set_editor_property("cast_shadows", True)
+    sc.set_editor_property("dynamic_shadow_distance_movable_light", 16000.0)
+    sc.set_editor_property("dynamic_shadow_cascades", 4)
+    sc.set_editor_property("cascade_distribution_exponent", 2.2)
+    sc.set_editor_property("shadow_bias", 0.45)
+    sc.set_editor_property("shadow_slope_bias", 0.45)
+    sc.set_editor_property("contact_shadow_length", 0.0)
+
+    sky = actor_sub.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 2500), unreal.Rotator(0, 0, 0))
+    sky.set_actor_label("Light_StadiumSkyFill")
+    slc = sky.light_component
+    slc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    slc.set_editor_property("cast_shadows", False)
+    slc.set_editor_property("lower_hemisphere_is_black", False)
+    slc.set_editor_property("real_time_capture", False)
+    slc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
+    sky_cube = unreal.EditorAssetLibrary.load_asset("/Engine/MapTemplates/Sky/DaylightAmbientCubemap")
+    if sky_cube is not None:
+        slc.set_editor_property("cubemap", sky_cube)
+    slc.set_editor_property("intensity", 1.6)
+    slc.set_editor_property("light_color", unreal.Color(214, 230, 255, 255))
+
+    atmo = actor_sub.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    atmo.set_actor_label("Env_SkyAtmosphere")
+
+    fog = actor_sub.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    fog.set_actor_label("Env_HeightFog")
+    fog.component.set_editor_property("fog_density", 0.000015)
+    fog.component.set_editor_property("start_distance", 8000.0)
+
+    for idx, (fx, fy) in enumerate(((-6400, -4500), (6400, -4500), (-6400, 4500), (6400, 4500))):
+        fl = actor_sub.spawn_actor_from_class(unreal.PointLight, unreal.Vector(fx, fy, 3550), unreal.Rotator(0, 0, 0))
+        fl.set_actor_label(f"Light_FloodTower_{idx}")
+        flc = fl.light_component
+        flc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+        flc.set_editor_property("specular_scale", 0.12)
+        flc.set_editor_property("use_inverse_squared_falloff", False)
+        flc.set_editor_property("light_falloff_exponent", 1.6)
+        flc.set_editor_property("intensity", 0.0)
+        flc.set_editor_property("attenuation_radius", 18000.0)
+        flc.set_editor_property("cast_shadows", False)
+        flc.set_editor_property("light_color", unreal.Color(246, 249, 255, 255))
+
+    ppv = actor_sub.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 500), unreal.Rotator(0, 0, 0))
+    ppv.set_actor_label("PostProcess_BroadcastTV")
+    ppv.set_editor_property("unbound", True)
+    s = ppv.get_editor_property("settings")
+    s.set_editor_property("override_auto_exposure_method", True)
+    s.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM)
+    s.set_editor_property("override_auto_exposure_min_brightness", True)
+    s.set_editor_property("auto_exposure_min_brightness", 1.0)
+    s.set_editor_property("override_auto_exposure_max_brightness", True)
+    s.set_editor_property("auto_exposure_max_brightness", 1.0)
+    s.set_editor_property("override_auto_exposure_bias", True)
+    s.set_editor_property("auto_exposure_bias", 0.18)
+    s.set_editor_property("override_film_slope", True)
+    s.set_editor_property("film_slope", 0.88)
+    s.set_editor_property("override_film_toe", True)
+    s.set_editor_property("film_toe", 0.52)
+    s.set_editor_property("override_color_saturation", True)
+    s.set_editor_property("color_saturation", unreal.Vector4(0.96, 0.96, 0.96, 1.0))
+    s.set_editor_property("override_color_contrast", True)
+    s.set_editor_property("color_contrast", unreal.Vector4(1.05, 1.05, 1.05, 1.0))
+    s.set_editor_property("override_bloom_intensity", True)
+    s.set_editor_property("bloom_intensity", 0.06)
+    s.set_editor_property("override_vignette_intensity", True)
+    s.set_editor_property("vignette_intensity", 0.08)
+    s.set_editor_property("override_ambient_occlusion_intensity", True)
+    s.set_editor_property("ambient_occlusion_intensity", 0.45)
+    s.set_editor_property("override_ambient_occlusion_radius", True)
+    s.set_editor_property("ambient_occlusion_radius", 45.0)
+    ppv.set_editor_property("settings", s)
+
+    # SkyLight uses a specified engine cubemap (real_time_capture=False), so no manual recapture is needed
+
+
 def main() -> None:
-    mats = load_gate2_materials()
-    mesh = unreal.EditorAssetLibrary.load_asset("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple")
+    tex = import_all_textures()
+    m_turf = build_broadcast_turf_material(tex)
+    m_kit = build_kit_material(tex)
+    m_num = build_shirt_number_material(tex)
+    mats = build_simple_materials(tex)
+
+    manny_mesh = unreal.EditorAssetLibrary.load_asset(MANNY_MESH_PATH)
     sphere_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Sphere")
-    if mesh is None or sphere_mesh is None:
-        raise RuntimeError("Missing SKM_Manny_Simple or /Engine/BasicShapes/Sphere")
+    plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
+    if manny_mesh is None or sphere_mesh is None or plane_mesh is None:
+        raise RuntimeError("Missing SKM_Manny_Simple or Engine BasicShapes")
 
     level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH):
         if not level_sub.load_level(MAP_PATH):
-            raise RuntimeError(f"Failed to load existing level {MAP_PATH}")
-        clear_classes = (
-            unreal.StaticMeshActor,
-            unreal.CineCameraActor,
-            unreal.DirectionalLight,
-            unreal.SkyLight,
-            unreal.SkyAtmosphere,
-            unreal.ExponentialHeightFog,
-            unreal.FM27LiveBridgeActor,
-        )
+            raise RuntimeError(f"Failed loading existing level {MAP_PATH}")
         for existing in list(actor_sub.get_all_level_actors()):
-            if isinstance(existing, clear_classes):
+            if not isinstance(existing, (unreal.WorldSettings, unreal.Brush, unreal.Info)):
                 actor_sub.destroy_actor(existing)
     else:
         if not level_sub.new_level(MAP_PATH):
-            raise RuntimeError(f"Failed to create level {MAP_PATH}")
+            raise RuntimeError(f"Failed creating clean level {MAP_PATH}")
 
-    build_pitch_and_lighting(actor_sub, mats)
+    # 1. Pitch plane (150m x 106m, Z=0, shader-painted markings)
+    pitch = spawn_mesh_actor(
+        actor_sub, plane_mesh, m_turf, "Pitch_Surface", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (15000.0, 10600.0, 100.0), None, False
+    )
 
+    # 2. Goals, nets, corner flags
+    goals_root = build_goals_and_flags(actor_sub, mats)
+
+    # 3. Default modular stadium bowl
+    stadium_root = build_default_stadium(actor_sub, mats)
+
+    if len(goals_root.get_attached_actors()) < 15:
+        raise RuntimeError(f"GoalsRoot attachment count too low: {len(goals_root.get_attached_actors())}")
+    if len(stadium_root.get_attached_actors()) < 40:
+        raise RuntimeError(f"DefaultStadiumRoot attachment count too low: {len(stadium_root.get_attached_actors())}")
+
+    # 4. Broadcast lighting + SkyLight recapture + PostProcess
+    build_lighting_and_postprocess(actor_sub)
+
+    # 5. Ball, Camera & LiveBridgeActor
     ball_actor = actor_sub.spawn_actor_from_class(
         unreal.StaticMeshActor, unreal.Vector(0.0, 0.0, 11.0), unreal.Rotator(0.0, 0.0, 0.0)
     )
@@ -71,10 +998,11 @@ def main() -> None:
     ball_actor.static_mesh_component.set_static_mesh(sphere_mesh)
     ball_actor.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
     ball_actor.static_mesh_component.set_material(0, mats["ball"])
+    ball_actor.static_mesh_component.set_cast_shadow(True)
     ball_actor.set_actor_scale3d(unreal.Vector(0.22, 0.22, 0.22))
 
     cam_actor = actor_sub.spawn_actor_from_class(
-        unreal.CineCameraActor, unreal.Vector(0.0, -4700.0, 2150.0), unreal.Rotator(0.0, -23.0, 90.0)
+        unreal.CineCameraActor, unreal.Vector(0.0, -5400.0, 2450.0), unreal.Rotator(0.0, -24.0, 90.0)
     )
     cam_actor.set_actor_label("BroadcastCamera")
     cam_comp = cam_actor.get_cine_camera_component()
@@ -82,26 +1010,34 @@ def main() -> None:
     fb.set_editor_property("sensor_width", 36.0)
     fb.set_editor_property("sensor_height", 20.25)
     cam_comp.set_editor_property("filmback", fb)
-    cam_comp.set_editor_property("current_focal_length", 48.0)
+    cam_comp.set_editor_property("constrain_aspect_ratio", False)
+    cam_comp.set_editor_property("current_focal_length", 35.0)
 
     bridge = actor_sub.spawn_actor_from_class(
         unreal.FM27LiveBridgeActor, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0)
     )
     if bridge is None:
-        raise RuntimeError("Failed to spawn FM27LiveBridgeActor (is FM27LiveBridge plugin loaded?)")
+        raise RuntimeError("Failed spawning FM27LiveBridgeActor")
     bridge.set_actor_label("FM27LiveBridge")
-    bridge.set_editor_property("player_mesh_asset", mesh)
-    bridge.set_editor_property("kit_base_material", mats["solid"])
+    bridge.set_editor_property("player_mesh_asset", manny_mesh)
+    bridge.set_editor_property("kit_base_material", m_kit)
+    bridge.set_editor_property("shirt_number_base_material", m_num)
     bridge.set_editor_property("ball_actor", ball_actor)
     bridge.set_editor_property("broadcast_camera", cam_actor)
+    bridge.set_editor_property("default_stadium_root", stadium_root)
+    bridge.set_editor_property("goals_root", goals_root)
+    bridge.set_editor_property("pitch_surface_actor", pitch)
+    bridge.set_editor_property("ball_z_offset_cm", 0.0)
+    bridge.set_editor_property("stadiums_directory", str(ROOT / "stadiums"))
 
     world = level_sub.get_current_level().get_world()
     ws = world.get_world_settings()
     ws.set_editor_property("default_game_mode", unreal.FM27LiveGameMode.static_class())
+    ws.set_editor_property("force_no_precomputed_lighting", True)
 
     level_sub.save_current_level()
     unreal.EditorAssetLibrary.save_directory("/Game/Gate3")
-    unreal.log("Stage 3B Map_Gate3_Live build COMPLETE!")
+    unreal.log("Stage 3C Map_Gate3_Live build COMPLETE!")
 
 
 if __name__ == "__main__":

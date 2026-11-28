@@ -70,6 +70,9 @@ bool FFM27SharedMemoryReader::TryConnect(const TCHAR* MapName)
 	bHasSessionId = true;
 	CurrentSessionId = Header.SessionId;
 	LastHeartbeatMs = Header.LastHeartbeatMs;
+	LastHeartbeatChangeSec = FPlatformTime::Seconds();
+	bWriterHeartbeatTimedOut = false;
+	LastStreamFlags = Header.StreamFlags;
 	HzWindowStartSec = FPlatformTime::Seconds();
 	HzWindowFrames = 0;
 	MeasuredHz = 0.0;
@@ -91,7 +94,6 @@ void FFM27SharedMemoryReader::Disconnect()
 	ResetSessionState(false);
 	bHasSessionId = false;
 	CurrentSessionId = 0;
-	MeasuredHz = 0.0;
 }
 
 void FFM27SharedMemoryReader::ResetSessionState(bool bCountRestart)
@@ -104,6 +106,17 @@ void FFM27SharedMemoryReader::ResetSessionState(bool bCountRestart)
 	CurrentMatchGeneration = 0;
 	LastMetaSeq = 0;
 	LastFrameSeq = 0;
+	FramesReceived = 0;
+	SkippedFrames = 0;
+	SeqlockRetries = 0;
+	TearFailures = 0;
+	LastHeartbeatMs = 0;
+	LastHeartbeatChangeSec = FPlatformTime::Seconds();
+	bWriterHeartbeatTimedOut = false;
+	LastStreamFlags = 0;
+	HzWindowStartSec = FPlatformTime::Seconds();
+	HzWindowFrames = 0;
+	MeasuredHz = 0.0;
 	FMemory::Memzero(&CachedMeta, sizeof(CachedMeta));
 }
 
@@ -115,6 +128,19 @@ bool FFM27SharedMemoryReader::ReadHeaderSnapshot(FFM27GlobalHeader& OutHeader) c
 	}
 	FPlatformMisc::MemoryBarrier();
 	FMemory::Memcpy(&OutHeader, ViewPtr, sizeof(FFM27GlobalHeader));
+	FPlatformMisc::MemoryBarrier();
+	return true;
+}
+
+bool FFM27SharedMemoryReader::ReadMetaSeqSnapshot(uint64& OutMetaSeq) const
+{
+	if (ViewPtr == nullptr)
+	{
+		return false;
+	}
+	const volatile uint64* SeqPtr = reinterpret_cast<const volatile uint64*>(ViewPtr + FM27_META_OFFSET);
+	FPlatformMisc::MemoryBarrier();
+	OutMetaSeq = *SeqPtr;
 	FPlatformMisc::MemoryBarrier();
 	return true;
 }
@@ -305,13 +331,28 @@ bool FFM27SharedMemoryReader::PollLatest(
 		return false;
 	}
 
-	LastHeartbeatMs = OutHeader.LastHeartbeatMs;
+	const double NowSec = FPlatformTime::Seconds();
+	const bool bMatchActive = (OutHeader.StreamFlags & static_cast<uint32>(EFM27StreamFlags::MatchActive)) != 0u;
+	if (OutHeader.LastHeartbeatMs != LastHeartbeatMs || !bMatchActive)
+	{
+		LastHeartbeatMs = OutHeader.LastHeartbeatMs;
+		LastHeartbeatChangeSec = NowSec;
+		bWriterHeartbeatTimedOut = false;
+	}
+	else if ((FramesReceived > 0ULL || bHasMeta) && (NowSec - LastHeartbeatChangeSec) > 3.5)
+	{
+		bWriterHeartbeatTimedOut = true;
+	}
+	LastStreamFlags = OutHeader.StreamFlags;
 
 	if (bHasSessionId && OutHeader.SessionId != CurrentSessionId)
 	{
 		bOutSessionRestarted = true;
 		ResetSessionState(true);
 		CurrentSessionId = OutHeader.SessionId;
+		LastHeartbeatMs = OutHeader.LastHeartbeatMs;
+		LastHeartbeatChangeSec = NowSec;
+		LastStreamFlags = OutHeader.StreamFlags;
 	}
 	else if (!bHasSessionId)
 	{
@@ -319,7 +360,11 @@ bool FFM27SharedMemoryReader::PollLatest(
 		CurrentSessionId = OutHeader.SessionId;
 	}
 
-	if (OutHeader.MatchGeneration > 0 && (!bHasMeta || OutHeader.MatchGeneration != CurrentMatchGeneration))
+	uint64 LiveMetaSeq = 0;
+	const bool bHaveMetaSeq = ReadMetaSeqSnapshot(LiveMetaSeq);
+	const bool bMetaSeqChanged = bHaveMetaSeq && bHasMeta && (LiveMetaSeq != LastMetaSeq) && ((LiveMetaSeq & 1ULL) == 0ULL) && LiveMetaSeq > 0ULL;
+
+	if (OutHeader.MatchGeneration > 0 && (!bHasMeta || OutHeader.MatchGeneration != CurrentMatchGeneration || bMetaSeqChanged))
 	{
 		FFM27MatchMetaBlock NewMeta{};
 		uint64 Retries = 0;
@@ -353,7 +398,7 @@ bool FFM27SharedMemoryReader::PollLatest(
 	}
 	SeqlockRetries += SlotRetries;
 
-	if (OutSlot.FrameSeq == 0ULL || OutSlot.FrameSeq <= LastFrameSeq)
+	if (OutSlot.MatchGeneration != CurrentMatchGeneration || OutSlot.FrameSeq == 0ULL || OutSlot.FrameSeq <= LastFrameSeq)
 	{
 		return true;
 	}

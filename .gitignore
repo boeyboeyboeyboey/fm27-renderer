@@ -34,6 +34,15 @@ desktop.ini
 # Generated/copied UE5 Content binaries (reproducible via build_gate2_scene.py + UE 5.8 Template Mannequins)
 ue5/FM27Gate2/Content/
 
+# Downloaded third-party / generated Stage 3C assets and local drop-in stadium/face packs
+assets/third_party/
+!assets/third_party/LICENSES.md
+assets/generated/
+downloads/
+faces/
+stadiums/bundles/
+ue5/FM27Gate2/Plugins/glTFRuntime/
+
 # Python bytecode caches
 __pycache__/
 *.pyc

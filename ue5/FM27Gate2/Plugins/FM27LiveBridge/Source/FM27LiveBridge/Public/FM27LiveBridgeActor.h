@@ -7,10 +7,18 @@
 #include "FM27LiveBridgeActor.generated.h"
 
 class ACineCameraActor;
+class ADirectionalLight;
+class AExponentialHeightFog;
+class APointLight;
+class APostProcessVolume;
+class ASkyLight;
+class AStaticMeshActor;
+class UFM27PoseableMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USkeletalMesh;
-class UFM27PoseableMeshComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
 
 UCLASS(Blueprintable)
 class FM27LIVEBRIDGE_API AFM27LiveBridgeActor : public AActor
@@ -27,10 +35,22 @@ public:
 	TObjectPtr<UMaterialInterface> KitBaseMaterial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<UMaterialInterface> ShirtNumberBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<AActor> BallActor;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<ACineCameraActor> BroadcastCamera;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<AActor> DefaultStadiumRoot;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<AActor> GoalsRoot;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<AStaticMeshActor> PitchSurfaceActor;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bUseFM27LiveCamera = false;
@@ -40,6 +60,17 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bShowHud = true;
+
+	/** Additional vertical ball offset in cm (0.0 expects FM27 sphere-center Ball.Pos). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	float BallZOffsetCm = 0.0f;
+
+	/** 0=Auto (FM27 TimeOfDay), 1=Daylight, 2=Golden Hour, 3=Night Floodlights. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	int32 LightingPreset = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	FString StadiumsDirectory;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	FString SharedMemoryMapName = TEXT("Local\\FM27_LiveBridge_v1");
@@ -53,11 +84,44 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27")
 	void ToggleCameraMode();
 
+	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
+	void AdjustBroadcastCamera(float DeltaFocalMm, float DeltaHeightCm, float DeltaDistCm);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
+	void ResetBroadcastCamera();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
+	void ApplyFreeCameraInput(float ForwardAxis, float RightAxis, float UpAxis, float YawDeltaDeg, float PitchDeltaDeg, float ZoomDeltaMm, bool bFastBoost, float DeltaTime);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Camera")
+	int32 GetCameraMode() const { return CameraMode; }
+
 	UFUNCTION(BlueprintCallable, Category = "FM27")
 	void ToggleOfficials();
 
 	UFUNCTION(BlueprintCallable, Category = "FM27")
 	void ToggleHud();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void CycleLightingPreset();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetLightingPreset(int32 PresetIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void TriggerGoalNetImpactForTest(const FVector& WorldPosCm, const FVector& PushDir);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	bool TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	bool ReloadDropInStadium();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	bool LoadCustomStadiumForTest(const FString& ConfigOrGlbDir);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	void RestoreDefaultStadium();
 
 	UFUNCTION(BlueprintPure, Category = "FM27")
 	bool IsBridgeConnected() const { return Reader.IsConnected(); }
@@ -89,6 +153,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FM27")
 	FVector GetLatestBallLocationCm() const { return LatestBallPosCm; }
 
+	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
+	FString GetActiveStadiumLabel() const { return ActiveStadiumLabel; }
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Visuals")
+	int32 GetEffectiveLightingMode() const { return EffectiveLightingMode; }
+
 	/** Read-only access for HUD rendering. */
 	bool ShouldDrawHud() const { return bShowHud; }
 
@@ -102,11 +172,26 @@ public:
 private:
 	void EnsureSceneActorsBound();
 	void DestroySpawnedPlayers();
+	void DestroyCustomStadium();
 	void ApplyKitMetadata(const FFM27MatchMetaBlock& Meta);
 	void ApplyFrame(const FFM27FrameSlot& Slot, const FFM27MatchMetaBlock& Meta, float DeltaTime);
 	void UpdateBroadcastCamera(const FFM27FrameSlot& Slot, const FVector& BallPosCm, float DeltaTime);
 	void HideAllEntities();
 	void RefreshHudStatusString(const FFM27FrameSlot* LatestSlot);
+	void ApplyLightingAndWeather(float TimeOfDay, float WetnessStrength, int32 PitchPattern);
+	void UpdateGoalNetImpactMaterial(const FVector& PosCm, const FVector& DirCm, float PhaseRad, float StrengthCm);
+	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId);
+	bool LoadGlbStadiumFromSpec(
+		const FString& GlbPath,
+		const FVector& OffsetCm,
+		const FRotator& RotationDeg,
+		float Scale,
+		bool bHideDefaultStadium,
+		bool bHideDefaultPitch,
+		bool bHideDefaultGoals,
+		const FString& Label);
+	void SetActorTreeHidden(AActor* RootActor, bool bHide) const;
+	FString ResolveEffectiveStadiumsDir() const;
 
 	FFM27SharedMemoryReader Reader;
 	FFM27Retargeter         Retargeter;
@@ -118,29 +203,84 @@ private:
 	TArray<TObjectPtr<UFM27PoseableMeshComponent>> EntityPoseComps;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EntityNumberComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityNumberMats;
+
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitShortsMats; // 0=HomeOut, 1=HomeGK, 2=AwayOut, 3=AwayGK, 4=Official
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitShirtMats;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PitchSurfaceMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> CustomStadiumActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> TestGltfPreviewActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ADirectionalLight> KeyLightActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ASkyLight> SkyLightActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AExponentialHeightFog> HeightFogActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<APostProcessVolume> PostProcessActor;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<APointLight>> FloodLightActors;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> GoalNetMids;
+
 	TArray<FFM27EntityPoseState> EntityPoseStates;
 	int32                EntityLastUniqueIds[FM27_MAX_ENTITIES]{};
 	int32                EntityLastKitPair[FM27_MAX_ENTITIES]{};
+	FLinearColor         TeamNumberColors[4]{};
+	FLinearColor         TeamShirtColors[4]{};
 
 	bool    bRigInitialized = false;
 	double  LastConnectAttemptSec = -10.0;
-	double  LastMetaHeartbeatCheckSec = 0.0;
 
 	bool    bHasSmoothTarget = false;
 	FVector SmoothTargetCm = FVector::ZeroVector;
 	FVector LatestBallPosCm = FVector(0.0, 0.0, 11.0);
+	bool    bHasPrevBallPos = false;
+	FVector PrevBallPosCm = FVector(0.0, 0.0, 11.0);
+	double  NetImpactTimeSec = -10.0;
+	FVector NetImpactPosCm = FVector::ZeroVector;
+	FVector NetImpactDirCm = FVector(-1.0, 0.0, 0.0);
+	float   NetImpactPower = 0.0f;
 
 	bool    bHasLastSlot = false;
 	TUniquePtr<FFM27FrameSlot> ScratchSlot;
 	TUniquePtr<FFM27FrameSlot> LastAppliedSlot;
 	uint32  LastStreamFlags = 0;
 
+	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night
+	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly
+	float   BroadcastFocalMm = 35.0f;
+	float   BroadcastHeightOffsetCm = 0.0f;
+	float   BroadcastDistOffsetCm = 0.0f;
+	FVector  FreeCamLoc = FVector(0.0, -5400.0, 2450.0);
+	FRotator FreeCamRot = FRotator(-24.0, 90.0, 0.0);
+	float    FreeCamFocalMm = 35.0f;
+	float   CachedTimeOfDay = 15.0f;
+	float   CachedWetness = 0.0f;
+	int32   CachedPitchPattern = 0;
+	int32   LastLoadedHomeTeamId = MIN_int32;
+
 	int32   VisibleEntityCount = 0;
 	float   LastTickComputeMs = 0.0f;
+	FString ActiveStadiumLabel = TEXT("Default");
+	FString HudOverrideState;
 	FString CachedHudStatusLine = TEXT("WAITING | Local\\FM27_LiveBridge_v1");
 };

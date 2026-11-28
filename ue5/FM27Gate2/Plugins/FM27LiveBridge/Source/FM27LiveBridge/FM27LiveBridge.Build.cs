@@ -20,6 +20,9 @@ public class FM27LiveBridge : ModuleRules
 			"RenderCore",
 			"Slate",
 			"SlateCore",
+			"Json",
+			"JsonUtilities",
+			"glTFRuntime",
 		});
 	}
 }

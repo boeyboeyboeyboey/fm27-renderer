@@ -1,0 +1,17 @@
+{
+  "file": "stadium.glb",
+  "offset_cm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "rotation_deg": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "scale": 1.0,
+  "hide_default_stadium": true,
+  "hide_default_pitch": false,
+  "hide_default_goals": false
+}

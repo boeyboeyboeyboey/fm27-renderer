@@ -4,15 +4,40 @@
 
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PointLight.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/Material.h"
+#include "Engine/TextureCube.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ReferenceSkeleton.h"
 #include "RenderingThread.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+#include "glTFRuntimeAsset.h"
+#include "glTFRuntimeFunctionLibrary.h"
+
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
 #include "ShaderCompiler.h"
@@ -28,6 +53,154 @@ namespace
 			return FMath::Pow(Clamped, 2.2f);
 		};
 		return FLinearColor(ToLin(Rgba[0]), ToLin(Rgba[1]), ToLin(Rgba[2]), 1.0f);
+	}
+
+	double LinearLuminance(const FLinearColor& C)
+	{
+		return 0.2126 * C.R + 0.7152 * C.G + 0.0722 * C.B;
+	}
+
+	FLinearColor PickContrastingNumberColor(const float NumRgba[4], const FLinearColor& ShirtBg)
+	{
+		const FLinearColor Raw = SrgbFloatsToLinearColor(NumRgba);
+		const double NumLum = LinearLuminance(Raw);
+		const double BgLum = LinearLuminance(ShirtBg);
+		// If streamed number color has zero/missing alpha or poor contrast against shirt, choose crisp off-white or charcoal.
+		if (NumRgba[3] < 0.05f || FMath::Abs(NumLum - BgLum) < 0.14)
+		{
+			return (BgLum > 0.35) ? FLinearColor(0.03f, 0.03f, 0.04f, 1.0f) : FLinearColor(0.92f, 0.93f, 0.94f, 1.0f);
+		}
+		return Raw;
+	}
+
+	const TCHAR* LightingModeLabel(int32 EffectiveMode)
+	{
+		if (EffectiveMode == 2)
+		{
+			return TEXT("Golden");
+		}
+		if (EffectiveMode == 3)
+		{
+			return TEXT("Night");
+		}
+		return TEXT("Day");
+	}
+
+	FTransform ComputeSpine03BackNumberTransform(USkeletalMesh* MannyMesh)
+	{
+		if (!MannyMesh)
+		{
+			return FTransform::Identity;
+		}
+		const FReferenceSkeleton& RefSkel = MannyMesh->GetRefSkeleton();
+		const int32 NumBones = RefSkel.GetNum();
+		const int32 SpineIdx = RefSkel.FindBoneIndex(TEXT("spine_03"));
+		if (SpineIdx == INDEX_NONE)
+		{
+			return FTransform::Identity;
+		}
+
+		const TArray<FTransform>& RefPose = RefSkel.GetRefBonePose();
+		TArray<FVector> CsPos;
+		TArray<FQuat> CsRot;
+		CsPos.SetNum(NumBones);
+		CsRot.SetNum(NumBones);
+		for (int32 i = 0; i < NumBones; ++i)
+		{
+			const int32 P = RefSkel.GetParentIndex(i);
+			const FVector LP = RefPose[i].GetLocation();
+			const FQuat LR = RefPose[i].GetRotation().GetNormalized();
+			if (P < 0)
+			{
+				CsPos[i] = LP;
+				CsRot[i] = LR;
+			}
+			else
+			{
+				CsRot[i] = (CsRot[P] * LR).GetNormalized();
+				CsPos[i] = CsPos[P] + CsRot[P].RotateVector(LP);
+			}
+		}
+
+		const FQuat QSpineCs = CsRot[SpineIdx];
+		// Manny mesh space: +Y is front/chest, -Y is back, +Z is up, +X is mesh-left.
+		// /Engine/BasicShapes/Plane: XY quad with +Z normal. Use right-handed (det=+1) basis:
+		// Plane +X -> -X_mesh, Plane +Y -> -Z_mesh (V=0 at top of back), Plane +Z -> -Y_mesh (outward normal).
+		const FMatrix PlaneBasis(
+			FVector(-1.0, 0.0, 0.0),  // Plane +X -> -X_mesh (right-handed det=+1)
+			FVector(0.0, 0.0, -1.0),  // Plane +Y -> -Z_mesh (V=0 at top of back, V=1 at bottom)
+			FVector(0.0, -1.0, 0.0),  // Plane +Z -> -Y_mesh (outward normal behind back)
+			FVector::ZeroVector);
+		const FQuat QPlaneMesh = PlaneBasis.ToQuat().GetNormalized();
+
+		const FVector RelLoc = QSpineCs.UnrotateVector(FVector(0.0, -16.8, 5.5));
+		const FQuat RelRot = (QSpineCs.Inverse() * QPlaneMesh).GetNormalized();
+		return FTransform(RelRot, RelLoc, FVector(0.24, 0.24, 0.24));
+	}
+
+	void SpawnGltfNodesRecursive(
+		AActor* OwnerActor,
+		USceneComponent* ParentComp,
+		UglTFRuntimeAsset* Asset,
+		int32 NodeIndex,
+		const FglTFRuntimeStaticMeshConfig& MeshConfig,
+		TSet<int32>& Visited,
+		int32& OutLoadedMeshCount)
+	{
+		if (!OwnerActor || !ParentComp || !Asset || Visited.Contains(NodeIndex))
+		{
+			return;
+		}
+		Visited.Add(NodeIndex);
+
+		FglTFRuntimeNode Node;
+		if (!Asset->GetNode(NodeIndex, Node))
+		{
+			return;
+		}
+
+		USceneComponent* NodeComp = nullptr;
+		if (Node.MeshIndex >= 0)
+		{
+			UStaticMeshComponent* Smc = NewObject<UStaticMeshComponent>(OwnerActor);
+			Smc->SetupAttachment(ParentComp);
+			Smc->SetRelativeTransform(Node.Transform);
+			Smc->SetCastShadow(true);
+			Smc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+			FglTFRuntimeStaticMeshConfig LocalCfg = MeshConfig;
+			LocalCfg.Outer = Smc;
+			if (UStaticMesh* Mesh = Asset->LoadStaticMesh(Node.MeshIndex, LocalCfg))
+			{
+				Smc->SetStaticMesh(Mesh);
+				++OutLoadedMeshCount;
+#if WITH_EDITOR
+				for (int32 MatIdx = 0; MatIdx < Smc->GetNumMaterials(); ++MatIdx)
+				{
+					if (UMaterialInterface* Mat = Smc->GetMaterial(MatIdx))
+					{
+						Mat->CacheShaders(EMaterialShaderPrecompileMode::Default);
+						Mat->EnsureIsComplete();
+					}
+				}
+#endif
+			}
+			Smc->RegisterComponent();
+			NodeComp = Smc;
+		}
+		else
+		{
+			USceneComponent* SceneComp = NewObject<USceneComponent>(OwnerActor);
+			SceneComp->SetupAttachment(ParentComp);
+			SceneComp->SetRelativeTransform(Node.Transform);
+			SceneComp->RegisterComponent();
+			NodeComp = SceneComp;
+		}
+
+		for (int32 ChildIdx : Node.ChildrenIndices)
+		{
+			SpawnGltfNodesRecursive(OwnerActor, NodeComp, Asset, ChildIdx, MeshConfig, Visited, OutLoadedMeshCount);
+		}
 	}
 }
 
@@ -47,6 +220,11 @@ AFM27LiveBridgeActor::AFM27LiveBridgeActor()
 	{
 		EntityLastUniqueIds[i] = -1;
 		EntityLastKitPair[i] = -1;
+	}
+	for (int32 k = 0; k < 4; ++k)
+	{
+		TeamNumberColors[k] = FLinearColor(0.92f, 0.93f, 0.94f, 1.0f);
+		TeamShirtColors[k] = FLinearColor(0.15f, 0.25f, 0.55f, 1.0f);
 	}
 }
 
@@ -70,6 +248,12 @@ void AFM27LiveBridgeActor::BeginPlay()
 void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Reader.Disconnect();
+	if (IsValid(TestGltfPreviewActor))
+	{
+		TestGltfPreviewActor->Destroy();
+		TestGltfPreviewActor = nullptr;
+	}
+	DestroyCustomStadium();
 	DestroySpawnedPlayers();
 	Super::EndPlay(EndPlayReason);
 }
@@ -85,7 +269,53 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	}
 	EntityActors.Empty();
 	EntityPoseComps.Empty();
+	EntityNumberComps.Empty();
+	EntityNumberMats.Empty();
 	bRigInitialized = false;
+}
+
+void AFM27LiveBridgeActor::DestroyCustomStadium()
+{
+	if (IsValid(CustomStadiumActor))
+	{
+		CustomStadiumActor->Destroy();
+	}
+	CustomStadiumActor = nullptr;
+}
+
+void AFM27LiveBridgeActor::SetActorTreeHidden(AActor* RootActor, bool bHide) const
+{
+	if (!IsValid(RootActor))
+	{
+		return;
+	}
+	RootActor->SetActorHiddenInGame(bHide);
+	if (USceneComponent* RootComp = RootActor->GetRootComponent())
+	{
+		RootComp->SetVisibility(!bHide, true);
+	}
+	TArray<AActor*> Attached;
+	RootActor->GetAttachedActors(Attached, true, true);
+	for (AActor* Child : Attached)
+	{
+		if (IsValid(Child))
+		{
+			Child->SetActorHiddenInGame(bHide);
+			if (USceneComponent* ChildComp = Child->GetRootComponent())
+			{
+				ChildComp->SetVisibility(!bHide, true);
+			}
+		}
+	}
+}
+
+FString AFM27LiveBridgeActor::ResolveEffectiveStadiumsDir() const
+{
+	if (!StadiumsDirectory.IsEmpty())
+	{
+		return FPaths::ConvertRelativePathToFull(StadiumsDirectory);
+	}
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../../stadiums")));
 }
 
 void AFM27LiveBridgeActor::EnsureSceneActorsBound()
@@ -96,17 +326,81 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		return;
 	}
 
-	if (!BallActor)
+	FloodLightActors.Empty();
+	GoalNetMids.Empty();
+	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		for (TActorIterator<AActor> It(World); It; ++It)
+		AActor* Act = *It;
+		if (!IsValid(Act))
 		{
-			if (It->GetActorLabel() == TEXT("MatchBall") || It->GetName().StartsWith(TEXT("MatchBall")))
+			continue;
+		}
+		const FString Label = Act->GetActorLabel();
+		const FString Name = Act->GetName();
+
+		if (!BallActor && (Label == TEXT("MatchBall") || Name.StartsWith(TEXT("MatchBall"))))
+		{
+			BallActor = Act;
+		}
+		else if (!BroadcastCamera && (Label == TEXT("BroadcastCamera") || Name.StartsWith(TEXT("BroadcastCamera"))))
+		{
+			BroadcastCamera = Cast<ACineCameraActor>(Act);
+		}
+		else if (!DefaultStadiumRoot && (Label == TEXT("DefaultStadiumRoot") || Name.StartsWith(TEXT("DefaultStadiumRoot"))))
+		{
+			DefaultStadiumRoot = Act;
+		}
+		else if (!GoalsRoot && (Label == TEXT("GoalsRoot") || Name.StartsWith(TEXT("GoalsRoot"))))
+		{
+			GoalsRoot = Act;
+		}
+		else if (!PitchSurfaceActor && (Label == TEXT("Pitch_Surface") || Name.StartsWith(TEXT("Pitch_Surface"))))
+		{
+			PitchSurfaceActor = Cast<AStaticMeshActor>(Act);
+		}
+		else if (!KeyLightActor && (Label == TEXT("Light_StadiumKey") || Act->IsA<ADirectionalLight>()))
+		{
+			KeyLightActor = Cast<ADirectionalLight>(Act);
+		}
+		else if (!SkyLightActor && (Label == TEXT("Light_StadiumSkyFill") || Act->IsA<ASkyLight>()))
+		{
+			SkyLightActor = Cast<ASkyLight>(Act);
+		}
+		else if (!HeightFogActor && (Label == TEXT("Env_HeightFog") || Act->IsA<AExponentialHeightFog>()))
+		{
+			HeightFogActor = Cast<AExponentialHeightFog>(Act);
+		}
+		else if (!PostProcessActor && (Label == TEXT("PostProcess_BroadcastTV") || Act->IsA<APostProcessVolume>()))
+		{
+			PostProcessActor = Cast<APostProcessVolume>(Act);
+		}
+		else if (Label.StartsWith(TEXT("Light_FloodTower_")))
+		{
+			if (APointLight* PL = Cast<APointLight>(Act))
 			{
-				BallActor = *It;
-				break;
+				FloodLightActors.Add(PL);
+			}
+		}
+		else if (Label.StartsWith(TEXT("Goal_Net")))
+		{
+			if (AStaticMeshActor* NetAct = Cast<AStaticMeshActor>(Act))
+			{
+				if (UStaticMeshComponent* NetSmc = NetAct->GetStaticMeshComponent())
+				{
+					if (UMaterialInterface* BaseNetMat = NetSmc->GetMaterial(0))
+					{
+						UMaterialInstanceDynamic* NetMid = UMaterialInstanceDynamic::Create(BaseNetMat, this);
+						if (NetMid)
+						{
+							NetSmc->SetMaterial(0, NetMid);
+							GoalNetMids.Add(NetMid);
+						}
+					}
+				}
 			}
 		}
 	}
+
 	if (BallActor && BallActor->GetRootComponent())
 	{
 		BallActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
@@ -116,19 +410,8 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	{
 		for (TActorIterator<ACineCameraActor> It(World); It; ++It)
 		{
-			if (It->GetActorLabel() == TEXT("BroadcastCamera") || It->GetName().StartsWith(TEXT("BroadcastCamera")))
-			{
-				BroadcastCamera = *It;
-				break;
-			}
-		}
-		if (!BroadcastCamera)
-		{
-			for (TActorIterator<ACineCameraActor> It(World); It; ++It)
-			{
-				BroadcastCamera = *It;
-				break;
-			}
+			BroadcastCamera = *It;
+			break;
 		}
 	}
 
@@ -140,7 +423,23 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			Filmback.SensorWidth = 36.0f;
 			Filmback.SensorHeight = 20.25f;
 			CamComp->SetFilmback(Filmback);
-			CamComp->SetCurrentFocalLength(48.0f);
+			CamComp->bConstrainAspectRatio = false;
+			CamComp->SetCurrentFocalLength(BroadcastFocalMm);
+		}
+	}
+
+	if (PitchSurfaceActor && !PitchSurfaceMid)
+	{
+		if (UStaticMeshComponent* Smc = PitchSurfaceActor->GetStaticMeshComponent())
+		{
+			if (UMaterialInterface* BasePitchMat = Smc->GetMaterial(0))
+			{
+				PitchSurfaceMid = UMaterialInstanceDynamic::Create(BasePitchMat, this);
+				if (PitchSurfaceMid)
+				{
+					Smc->SetMaterial(0, PitchSurfaceMid);
+				}
+			}
 		}
 	}
 }
@@ -159,21 +458,42 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	}
 	if (!KitBaseMaterial)
 	{
-		KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate2/Materials/M_Gate2_Solid.M_Gate2_Solid"));
-	}
-	if (UMaterial* BaseMat = KitBaseMaterial ? KitBaseMaterial->GetMaterial() : nullptr)
-	{
-		BaseMat->CheckMaterialUsage(MATUSAGE_SkeletalMesh);
-#if WITH_EDITOR
-		BaseMat->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Default);
-		FAssetCompilingManager::Get().FinishAllCompilation();
-		if (GShaderCompilingManager)
+		KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Kit.M_Gate3_Kit"));
+		if (!KitBaseMaterial)
 		{
-			GShaderCompilingManager->FinishAllCompilation();
+			KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate2/Materials/M_Gate2_Solid.M_Gate2_Solid"));
 		}
-		FlushRenderingCommands();
-#endif
 	}
+	if (!ShirtNumberBaseMaterial)
+	{
+		ShirtNumberBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_ShirtNumber.M_Gate3_ShirtNumber"));
+	}
+
+	auto PrepareBaseMaterial = [](UMaterialInterface* MatIface, bool bSkeletal)
+	{
+		if (UMaterial* BaseMat = MatIface ? MatIface->GetMaterial() : nullptr)
+		{
+			if (bSkeletal)
+			{
+				BaseMat->CheckMaterialUsage(MATUSAGE_SkeletalMesh);
+			}
+#if WITH_EDITOR
+			BaseMat->ForceRecompileForRendering(EMaterialShaderPrecompileMode::Default);
+#endif
+		}
+	};
+	PrepareBaseMaterial(KitBaseMaterial, true);
+	PrepareBaseMaterial(ShirtNumberBaseMaterial, false);
+
+#if WITH_EDITOR
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	FlushRenderingCommands();
+#endif
+
 	if (!PlayerMeshAsset)
 	{
 		UE_LOG(LogFM27LiveBridge, Error, TEXT("Failed to load SKM_Manny_Simple"));
@@ -206,21 +526,26 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			if (KitShortsMats[k])
 			{
 				KitShortsMats[k]->SetVectorParameterValue(TEXT("BaseColor"), Defaults[k][0]);
-				KitShortsMats[k]->SetScalarParameterValue(TEXT("Roughness"), 0.68f);
+				KitShortsMats[k]->SetScalarParameterValue(TEXT("Roughness"), 0.74f);
 			}
 			if (KitShirtMats[k])
 			{
 				KitShirtMats[k]->SetVectorParameterValue(TEXT("BaseColor"), Defaults[k][1]);
-				KitShirtMats[k]->SetScalarParameterValue(TEXT("Roughness"), 0.62f);
+				KitShirtMats[k]->SetScalarParameterValue(TEXT("Roughness"), 0.72f);
 			}
 		}
 	}
+
+	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+	const FTransform BackNumTransform = ComputeSpine03BackNumberTransform(PlayerMeshAsset);
 
 	if (EntityActors.Num() != static_cast<int32>(FM27_MAX_ENTITIES))
 	{
 		DestroySpawnedPlayers();
 		EntityActors.Reserve(FM27_MAX_ENTITIES);
 		EntityPoseComps.Reserve(FM27_MAX_ENTITIES);
+		EntityNumberComps.Reserve(FM27_MAX_ENTITIES);
+		EntityNumberMats.Reserve(FM27_MAX_ENTITIES);
 
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.ObjectFlags |= RF_Transient;
@@ -229,6 +554,9 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		for (uint32 i = 0; i < FM27_MAX_ENTITIES; ++i)
 		{
 			AActor* Act = World->SpawnActor<AActor>(AActor::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+#if WITH_EDITOR
+			Act->SetActorLabel(FString::Printf(TEXT("FM27_Entity_%02u"), i));
+#endif
 			USceneComponent* RootComp = NewObject<USceneComponent>(Act, TEXT("RootScene"));
 			Act->SetRootComponent(RootComp);
 			RootComp->RegisterComponent();
@@ -247,14 +575,39 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			}
 			PoseComp->RegisterComponent();
 
+			UStaticMeshComponent* NumComp = NewObject<UStaticMeshComponent>(Act, TEXT("BackShirtNumber"));
+			UMaterialInstanceDynamic* NumMid = nullptr;
+			NumComp->SetupAttachment(PoseComp, TEXT("spine_03"));
+			if (PlaneMesh)
+			{
+				NumComp->SetStaticMesh(PlaneMesh);
+			}
+			NumComp->SetRelativeTransform(BackNumTransform);
+			NumComp->SetCastShadow(false);
+			NumComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			NumComp->SetVisibility(false, false);
+			if (ShirtNumberBaseMaterial)
+			{
+				NumMid = UMaterialInstanceDynamic::Create(ShirtNumberBaseMaterial, Act);
+				if (NumMid)
+				{
+					NumComp->SetMaterial(0, NumMid);
+				}
+			}
+			NumComp->RegisterComponent();
+
 			Act->SetActorHiddenInGame(true);
 			EntityActors.Add(Act);
 			EntityPoseComps.Add(PoseComp);
+			EntityNumberComps.Add(NumComp);
+			EntityNumberMats.Add(NumMid);
 			EntityPoseStates[i].Reset();
 			EntityLastUniqueIds[i] = -1;
 			EntityLastKitPair[i] = -1;
 		}
 	}
+
+	ApplyLightingAndWeather(CachedTimeOfDay, CachedWetness, CachedPitchPattern);
 
 #if WITH_EDITOR
 	if (!World->IsGameWorld())
@@ -282,22 +635,447 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		{
 			EntityActors[i]->SetActorHiddenInGame(true);
 		}
-		EntityPoseStates[i].Reset();
+		if (EntityPoseStates.IsValidIndex(i))
+		{
+			EntityPoseStates[i].Reset();
+		}
+		EntityLastUniqueIds[i] = -1;
+		EntityLastKitPair[i] = -1;
+	}
+	if (BallActor)
+	{
+		BallActor->SetActorHiddenInGame(true);
 	}
 	VisibleEntityCount = 0;
+}
+
+void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float WetnessStrength, int32 PitchPattern)
+{
+	CachedTimeOfDay = TimeOfDay;
+	CachedWetness = FMath::Clamp(WetnessStrength, 0.0f, 1.0f);
+	CachedPitchPattern = PitchPattern;
+
+	int32 Mode = LightingPreset;
+	if (Mode <= 0 || Mode > 3)
+	{
+		const float Hour = (TimeOfDay >= 0.0f && TimeOfDay <= 1.5f) ? (TimeOfDay * 24.0f) : TimeOfDay;
+		if (Hour >= 16.5f && Hour < 18.75f)
+		{
+			Mode = 2; // Golden Hour
+		}
+		else if (Hour >= 18.75f || Hour < 6.0f)
+		{
+			Mode = 3; // Night Floodlights
+		}
+		else
+		{
+			Mode = 1; // Daylight
+		}
+	}
+	EffectiveLightingMode = Mode;
+
+	// C++ FRotator is (Pitch, Yaw, Roll). Negative Pitch aims sunlight downward onto the pitch.
+	// Clear weather is locked first while dynamic weather handling (rain/wetness/fog/snow) is queued.
+	FRotator KeyRot(-66.0, 22.0, 0.0);
+	float KeyIntensity = 9.0f;
+	float KeyTemp = 5700.0f;
+	bool bUseSunAtmosphere = true;
+	bool bKeyCastShadows = true;
+	float SkyIntensity = 1.6f;
+	FLinearColor SkyTint(0.84f, 0.90f, 1.0f, 1.0f);
+	FLinearColor LowerHemiColor(0.18f, 0.22f, 0.18f, 1.0f);
+	float FogDensity = 0.000015f;
+	float AutoExposureBias = 0.18f;
+	float FloodIntensity = 0.42f;
+	FLinearColor FloodColor(0.76f, 0.86f, 1.0f, 1.0f);
+	float FloodSpecScale = 0.05f;
+
+	if (Mode == 2) // Golden Hour
+	{
+		KeyRot = FRotator(-34.0, 48.0, 0.0);
+		KeyIntensity = 8.2f;
+		KeyTemp = 4300.0f;
+		SkyIntensity = 1.35f;
+		SkyTint = FLinearColor(0.96f, 0.82f, 0.72f, 1.0f);
+		LowerHemiColor = FLinearColor(0.20f, 0.16f, 0.12f, 1.0f);
+		FogDensity = 0.000025f;
+		AutoExposureBias = 0.16f;
+		FloodIntensity = 0.45f;
+		FloodColor = FLinearColor(1.0f, 0.86f, 0.72f, 1.0f);
+		FloodSpecScale = 0.05f;
+	}
+	else if (Mode == 3) // Night Floodlights (clear night sky, crisp shadows, dark stands, zero lens smudge)
+	{
+		KeyRot = FRotator(-76.0, 25.0, 0.0);
+		KeyIntensity = 1.65f;
+		KeyTemp = 6200.0f;
+		bUseSunAtmosphere = false;
+		bKeyCastShadows = true;
+		SkyIntensity = 0.35f;
+		SkyTint = FLinearColor(0.08f, 0.12f, 0.24f, 1.0f);
+		LowerHemiColor = FLinearColor(0.03f, 0.04f, 0.06f, 1.0f);
+		FogDensity = 0.000015f;
+		AutoExposureBias = -0.30f;
+		FloodIntensity = 0.85f;
+		FloodColor = FLinearColor(0.95f, 0.97f, 1.0f, 1.0f);
+		FloodSpecScale = 0.08f;
+	}
+
+	if (KeyLightActor)
+	{
+		KeyLightActor->SetActorRotation(KeyRot);
+		if (UDirectionalLightComponent* DLC = Cast<UDirectionalLightComponent>(KeyLightActor->GetLightComponent()))
+		{
+			DLC->SetAtmosphereSunLight(bUseSunAtmosphere);
+			DLC->SetAtmosphereSunLightIndex(0);
+			DLC->SetCastShadows(bKeyCastShadows);
+			DLC->SetIntensity(KeyIntensity);
+			DLC->bUseTemperature = true;
+			DLC->SetTemperature(KeyTemp);
+			DLC->MarkRenderStateDirty();
+		}
+	}
+	if (SkyLightActor)
+	{
+		if (USkyLightComponent* SLC = SkyLightActor->GetLightComponent())
+		{
+			SLC->SetCastShadows(false);
+			SLC->bLowerHemisphereIsBlack = false;
+			SLC->SetLowerHemisphereColor(LowerHemiColor);
+			if (UTextureCube* SkyCube = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/MapTemplates/Sky/DaylightAmbientCubemap.DaylightAmbientCubemap")))
+			{
+				SLC->SourceType = SLS_SpecifiedCubemap;
+				SLC->SetRealTimeCapture(false);
+				SLC->SetCubemap(SkyCube);
+			}
+			else
+			{
+				UE_LOG(LogFM27LiveBridge, Warning, TEXT("DaylightAmbientCubemap not found; falling back to captured-scene sky"));
+				SLC->SourceType = SLS_CapturedScene;
+				SLC->SetRealTimeCapture(true);
+				SLC->MarkRenderStateDirty();
+			}
+			SLC->SetIntensity(SkyIntensity);
+			SLC->SetLightColor(SkyTint);
+			SLC->RecaptureSky();
+		}
+	}
+	if (HeightFogActor)
+	{
+		if (UExponentialHeightFogComponent* HFC = HeightFogActor->GetComponent())
+		{
+			HFC->SetFogDensity(FogDensity);
+			HFC->SetStartDistance(8000.0f);
+		}
+	}
+	if (PostProcessActor)
+	{
+		PostProcessActor->Settings.bOverride_AutoExposureBias = true;
+		PostProcessActor->Settings.AutoExposureBias = AutoExposureBias;
+	}
+	for (APointLight* PL : FloodLightActors)
+	{
+		if (IsValid(PL) && PL->PointLightComponent)
+		{
+			PL->PointLightComponent->SetUseInverseSquaredFalloff(false);
+			PL->PointLightComponent->SetLightFalloffExponent(1.6f);
+			PL->PointLightComponent->SetAttenuationRadius(18000.0f);
+			PL->PointLightComponent->SetLightColor(FloodColor);
+			PL->PointLightComponent->SetSpecularScale(FloodSpecScale);
+			PL->PointLightComponent->SetIntensity(FloodIntensity);
+		}
+	}
+	if (PitchSurfaceMid)
+	{
+		PitchSurfaceMid->SetScalarParameterValue(TEXT("WetnessStrength"), 0.0f);
+		PitchSurfaceMid->SetScalarParameterValue(TEXT("PitchPattern"), static_cast<float>(CachedPitchPattern));
+	}
+}
+
+void AFM27LiveBridgeActor::CycleLightingPreset()
+{
+	SetLightingPreset((LightingPreset + 1) % 4);
+}
+
+void AFM27LiveBridgeActor::SetLightingPreset(int32 PresetIndex)
+{
+	LightingPreset = FMath::Clamp(PresetIndex, 0, 3);
+	ApplyLightingAndWeather(CachedTimeOfDay, CachedWetness, CachedPitchPattern);
+	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
+}
+
+void AFM27LiveBridgeActor::UpdateGoalNetImpactMaterial(
+	const FVector& PosCm,
+	const FVector& DirCm,
+	float PhaseRad,
+	float StrengthCm)
+{
+	const FLinearColor PosCol(
+		static_cast<float>(PosCm.X),
+		static_cast<float>(PosCm.Y),
+		static_cast<float>(PosCm.Z),
+		0.0f);
+	const FLinearColor DirCol(
+		static_cast<float>(DirCm.X),
+		static_cast<float>(DirCm.Y),
+		static_cast<float>(DirCm.Z),
+		PhaseRad);
+	for (UMaterialInstanceDynamic* Mid : GoalNetMids)
+	{
+		if (IsValid(Mid))
+		{
+			Mid->SetVectorParameterValue(TEXT("NetImpactPos"), PosCol);
+			Mid->SetVectorParameterValue(TEXT("NetImpactDir"), DirCol);
+			Mid->SetScalarParameterValue(TEXT("NetImpactStrength"), StrengthCm);
+			Mid->SetScalarParameterValue(TEXT("NetImpactPhase"), PhaseRad);
+		}
+	}
+}
+
+void AFM27LiveBridgeActor::TriggerGoalNetImpactForTest(const FVector& WorldPosCm, const FVector& PushDir)
+{
+	NetImpactPosCm = WorldPosCm;
+	NetImpactDirCm = PushDir.GetSafeNormal();
+	if (NetImpactDirCm.IsNearlyZero())
+	{
+		NetImpactDirCm = FVector((WorldPosCm.X < 0.0) ? -1.0 : 1.0, 0.0, 0.0);
+	}
+	NetImpactPower = 34.0f;
+	NetImpactTimeSec = FPlatformTime::Seconds();
+	UpdateGoalNetImpactMaterial(NetImpactPosCm, NetImpactDirCm, 0.0f, NetImpactPower);
+}
+
+bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
+	const FString& GlbPath,
+	const FVector& OffsetCm,
+	const FRotator& RotationDeg,
+	float Scale,
+	bool bHideDefaultStadium,
+	bool bHideDefaultPitch,
+	bool bHideDefaultGoals,
+	const FString& Label)
+{
+	UWorld* World = GetWorld();
+	if (!World || !FPaths::FileExists(GlbPath))
+	{
+		return false;
+	}
+
+	FglTFRuntimeConfig LoaderConfig;
+	LoaderConfig.TransformBaseType = EglTFRuntimeTransformBaseType::Default;
+	LoaderConfig.SceneScale = 100.0f * FMath::Max(0.01f, Scale);
+	LoaderConfig.bAllowExternalFiles = true;
+
+	UglTFRuntimeAsset* Asset = UglTFRuntimeFunctionLibrary::glTFLoadAssetFromFilename(GlbPath, false, LoaderConfig);
+	if (!Asset)
+	{
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("glTFRuntime failed loading stadium GLB: %s"), *GlbPath);
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags |= RF_Transient;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Host = World->SpawnActor<AActor>(AActor::StaticClass(), OffsetCm, RotationDeg, SpawnParams);
+	if (!Host)
+	{
+		return false;
+	}
+#if WITH_EDITOR
+	Host->SetActorLabel(FString::Printf(TEXT("CustomStadium_%s"), *Label));
+#endif
+	USceneComponent* RootComp = NewObject<USceneComponent>(Host, TEXT("CustomStadiumRoot"));
+	Host->SetRootComponent(RootComp);
+	RootComp->SetWorldLocationAndRotation(OffsetCm, RotationDeg);
+	RootComp->RegisterComponent();
+
+	FglTFRuntimeStaticMeshConfig MeshConfig;
+	MeshConfig.bBuildSimpleCollision = false;
+	MeshConfig.bBuildComplexCollision = false;
+	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
+
+	FglTFRuntimeScene DefaultScene;
+	TArray<FglTFRuntimeScene> Scenes;
+	if (Asset->GetDefaultScene(DefaultScene))
+	{
+		Scenes.Add(DefaultScene);
+	}
+	else
+	{
+		Scenes = Asset->GetScenes();
+	}
+
+	TSet<int32> Visited;
+	int32 LoadedMeshes = 0;
+	for (const FglTFRuntimeScene& Sc : Scenes)
+	{
+		for (int32 RootIdx : Sc.RootNodesIndices)
+		{
+			SpawnGltfNodesRecursive(Host, RootComp, Asset, RootIdx, MeshConfig, Visited, LoadedMeshes);
+		}
+	}
+	if (LoadedMeshes == 0)
+	{
+		Host->Destroy();
+		return false;
+	}
+#if WITH_EDITOR
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+#endif
+
+	DestroyCustomStadium();
+	CustomStadiumActor = Host;
+	SetActorTreeHidden(DefaultStadiumRoot, bHideDefaultStadium);
+	SetActorTreeHidden(PitchSurfaceActor, bHideDefaultPitch);
+	SetActorTreeHidden(GoalsRoot, bHideDefaultGoals);
+	ActiveStadiumLabel = Label;
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s)"), *Label, *GlbPath);
+	return true;
+}
+
+void AFM27LiveBridgeActor::RestoreDefaultStadium()
+{
+	DestroyCustomStadium();
+	SetActorTreeHidden(DefaultStadiumRoot, false);
+	SetActorTreeHidden(PitchSurfaceActor, false);
+	SetActorTreeHidden(GoalsRoot, false);
+	ActiveStadiumLabel = TEXT("Default");
+	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
+}
+
+bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDir)
+{
+	const FString Dir = FPaths::ConvertRelativePathToFull(ConfigOrGlbDir);
+	const FString SpecJsonPath = FPaths::Combine(Dir, TEXT("stadium.json"));
+	FString GlbFile = TEXT("stadium.glb");
+	FVector OffsetCm = FVector::ZeroVector;
+	FRotator RotDeg = FRotator::ZeroRotator;
+	float Scale = 1.0f;
+	bool bHideDefaultStadium = true;
+	bool bHideDefaultPitch = false;
+	bool bHideDefaultGoals = false;
+
+	FString JsonStr;
+	if (FPaths::FileExists(SpecJsonPath) && FFileHelper::LoadFileToString(JsonStr, *SpecJsonPath))
+	{
+		TSharedPtr<FJsonObject> Obj;
+		const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonStr);
+		if (FJsonSerializer::Deserialize(JsonReader, Obj) && Obj.IsValid())
+		{
+			Obj->TryGetStringField(TEXT("file"), GlbFile);
+			const TArray<TSharedPtr<FJsonValue>>* OffArr = nullptr;
+			if (Obj->TryGetArrayField(TEXT("offset_cm"), OffArr) && OffArr && OffArr->Num() >= 3)
+			{
+				OffsetCm = FVector((*OffArr)[0]->AsNumber(), (*OffArr)[1]->AsNumber(), (*OffArr)[2]->AsNumber());
+			}
+			const TArray<TSharedPtr<FJsonValue>>* RotArr = nullptr;
+			if (Obj->TryGetArrayField(TEXT("rotation_deg"), RotArr) && RotArr && RotArr->Num() >= 3)
+			{
+				RotDeg = FRotator((*RotArr)[1]->AsNumber(), (*RotArr)[2]->AsNumber(), (*RotArr)[0]->AsNumber());
+			}
+			double ScaleVal = 1.0;
+			if (Obj->TryGetNumberField(TEXT("scale"), ScaleVal))
+			{
+				Scale = static_cast<float>(ScaleVal);
+			}
+			Obj->TryGetBoolField(TEXT("hide_default_stadium"), bHideDefaultStadium);
+			Obj->TryGetBoolField(TEXT("hide_default_pitch"), bHideDefaultPitch);
+			Obj->TryGetBoolField(TEXT("hide_default_goals"), bHideDefaultGoals);
+		}
+	}
+
+	const FString GlbPath = FPaths::IsRelative(GlbFile) ? FPaths::Combine(Dir, GlbFile) : GlbFile;
+	const FString Label = FPaths::GetCleanFilename(Dir);
+	const bool bLoaded = LoadGlbStadiumFromSpec(
+		GlbPath, OffsetCm, RotDeg, Scale, bHideDefaultStadium, bHideDefaultPitch, bHideDefaultGoals, Label);
+	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
+	return bLoaded;
+}
+
+void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
+{
+	const FString BaseDir = ResolveEffectiveStadiumsDir();
+	if (!FPaths::DirectoryExists(BaseDir))
+	{
+		RestoreDefaultStadium();
+		return;
+	}
+
+	// 1. Optional stadiums/config.json keyed by HomeTeamId or "default".
+	const FString ConfigPath = FPaths::Combine(BaseDir, TEXT("config.json"));
+	FString ConfigStr;
+	if (FPaths::FileExists(ConfigPath) && FFileHelper::LoadFileToString(ConfigStr, *ConfigPath))
+	{
+		TSharedPtr<FJsonObject> CfgObj;
+		const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(ConfigStr);
+		if (FJsonSerializer::Deserialize(JsonReader, CfgObj) && CfgObj.IsValid())
+		{
+			FString Entry;
+			const FString TeamKey = FString::FromInt(HomeTeamId);
+			if ((HomeTeamId > 0 && CfgObj->TryGetStringField(TeamKey, Entry)) || CfgObj->TryGetStringField(TEXT("default"), Entry))
+			{
+				const FString TargetPath = FPaths::IsRelative(Entry) ? FPaths::Combine(BaseDir, Entry) : Entry;
+				if (FPaths::DirectoryExists(TargetPath) && LoadCustomStadiumForTest(TargetPath))
+				{
+					return;
+				}
+				if (FPaths::FileExists(TargetPath) && LoadGlbStadiumFromSpec(
+					TargetPath, FVector::ZeroVector, FRotator::ZeroRotator, 1.0f, true, false, false, FPaths::GetBaseFilename(TargetPath)))
+				{
+					return;
+				}
+			}
+		}
+	}
+
+	// 2. stadiums/<HomeTeamId>/stadium.glb
+	if (HomeTeamId > 0)
+	{
+		const FString TeamDir = FPaths::Combine(BaseDir, FString::FromInt(HomeTeamId));
+		if (FPaths::FileExists(FPaths::Combine(TeamDir, TEXT("stadium.glb"))) && LoadCustomStadiumForTest(TeamDir))
+		{
+			return;
+		}
+	}
+
+	// 3. stadiums/default/stadium.glb
+	const FString DefaultDir = FPaths::Combine(BaseDir, TEXT("default"));
+	if (FPaths::FileExists(FPaths::Combine(DefaultDir, TEXT("stadium.glb"))) && LoadCustomStadiumForTest(DefaultDir))
+	{
+		return;
+	}
+
+	RestoreDefaultStadium();
+}
+
+bool AFM27LiveBridgeActor::ReloadDropInStadium()
+{
+	const int32 TeamId = Reader.HasValidMeta() ? Reader.GetCachedMeta().HomeTeamId : 0;
+	LastLoadedHomeTeamId = MIN_int32;
+	ResolveAndLoadStadiumForTeam(TeamId);
+	LastLoadedHomeTeamId = TeamId;
+	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
+	return CustomStadiumActor != nullptr;
 }
 
 void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 {
 	auto ApplyBlock = [this](int32 PairIdx, const FFM27KitColorsBlock& Kit)
 	{
+		const FLinearColor ShortsCol = SrgbFloatsToLinearColor(Kit.ShortsBg);
+		const FLinearColor ShirtCol = SrgbFloatsToLinearColor(Kit.ShirtBg);
+		TeamShirtColors[PairIdx] = ShirtCol;
+		TeamNumberColors[PairIdx] = PickContrastingNumberColor(Kit.ShirtNumber, ShirtCol);
 		if (KitShortsMats.IsValidIndex(PairIdx) && KitShortsMats[PairIdx])
 		{
-			KitShortsMats[PairIdx]->SetVectorParameterValue(TEXT("BaseColor"), SrgbFloatsToLinearColor(Kit.ShortsBg));
+			KitShortsMats[PairIdx]->SetVectorParameterValue(TEXT("BaseColor"), ShortsCol);
 		}
 		if (KitShirtMats.IsValidIndex(PairIdx) && KitShirtMats[PairIdx])
 		{
-			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("BaseColor"), SrgbFloatsToLinearColor(Kit.ShirtBg));
+			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("BaseColor"), ShirtCol);
 		}
 	};
 
@@ -338,7 +1116,7 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		{
 			if (UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[i])
 			{
-				if (KitShortsMats.IsValidIndex(KitIdx) && KitShortsMats[KitIdx] && KitShirtMats[KitIdx])
+				if (KitShortsMats.IsValidIndex(KitIdx) && KitShortsMats[KitIdx] && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
 				{
 					PoseComp->SetMaterial(0, KitShortsMats[KitIdx]);
 					PoseComp->SetMaterial(1, KitShirtMats[KitIdx]);
@@ -347,6 +1125,28 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 			}
 			EntityLastKitPair[i] = KitIdx;
 		}
+
+		if (EntityNumberComps.IsValidIndex(i) && EntityNumberComps[i])
+		{
+			const bool bShowNum = (Desc.Kind == EFM27EntityKindCode::Player) && (Desc.ShirtNumber > 0) && (Desc.ShirtNumber < 100) && (KitIdx < 4);
+			EntityNumberComps[i]->SetVisibility(bShowNum, false);
+			if (bShowNum && EntityNumberMats.IsValidIndex(i) && EntityNumberMats[i])
+			{
+				const int32 Tens = Desc.ShirtNumber / 10;
+				const int32 Ones = Desc.ShirtNumber % 10;
+				EntityNumberMats[i]->SetScalarParameterValue(TEXT("TensDigit"), static_cast<float>(Tens));
+				EntityNumberMats[i]->SetScalarParameterValue(TEXT("OnesDigit"), static_cast<float>(Ones));
+				EntityNumberMats[i]->SetScalarParameterValue(TEXT("IsTwoDigit"), (Desc.ShirtNumber >= 10) ? 1.0f : 0.0f);
+				EntityNumberMats[i]->SetVectorParameterValue(TEXT("NumberColor"), TeamNumberColors[KitIdx]);
+			}
+		}
+	}
+
+	ApplyLightingAndWeather(Meta.TimeOfDay, Meta.WetnessStrength, Meta.PitchPattern);
+	if (Meta.HomeTeamId != LastLoadedHomeTeamId)
+	{
+		LastLoadedHomeTeamId = Meta.HomeTeamId;
+		ResolveAndLoadStadiumForTeam(Meta.HomeTeamId);
 	}
 
 #if WITH_EDITOR
@@ -362,6 +1162,91 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 #endif
 }
 
+bool AFM27LiveBridgeActor::TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg)
+{
+	if (IsValid(TestGltfPreviewActor))
+	{
+		TestGltfPreviewActor->Destroy();
+		TestGltfPreviewActor = nullptr;
+	}
+	if (GlbPath.IsEmpty())
+	{
+		return true;
+	}
+	UWorld* World = GetWorld();
+	if (!World || !FPaths::FileExists(GlbPath))
+	{
+		return false;
+	}
+
+	FglTFRuntimeConfig LoaderConfig;
+	LoaderConfig.TransformBaseType = EglTFRuntimeTransformBaseType::Default;
+	LoaderConfig.SceneScale = 100.0f;
+	LoaderConfig.bAllowExternalFiles = true;
+
+	UglTFRuntimeAsset* Asset = UglTFRuntimeFunctionLibrary::glTFLoadAssetFromFilename(GlbPath, false, LoaderConfig);
+	if (!Asset)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags |= RF_Transient;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Host = World->SpawnActor<AActor>(AActor::StaticClass(), SpawnLocCm, SpawnRotDeg, SpawnParams);
+	if (!Host)
+	{
+		return false;
+	}
+#if WITH_EDITOR
+	Host->SetActorLabel(TEXT("TestGltfPreviewHead"));
+#endif
+	USceneComponent* RootComp = NewObject<USceneComponent>(Host, TEXT("TestGltfRoot"));
+	Host->SetRootComponent(RootComp);
+	RootComp->SetWorldLocationAndRotation(SpawnLocCm, SpawnRotDeg);
+	RootComp->RegisterComponent();
+
+	FglTFRuntimeStaticMeshConfig MeshConfig;
+	MeshConfig.bBuildSimpleCollision = false;
+	MeshConfig.bBuildComplexCollision = false;
+	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
+
+	FglTFRuntimeScene DefaultScene;
+	TArray<FglTFRuntimeScene> Scenes;
+	if (Asset->GetDefaultScene(DefaultScene))
+	{
+		Scenes.Add(DefaultScene);
+	}
+	else
+	{
+		Scenes = Asset->GetScenes();
+	}
+
+	TSet<int32> Visited;
+	int32 LoadedMeshes = 0;
+	for (const FglTFRuntimeScene& Sc : Scenes)
+	{
+		for (int32 RootIdx : Sc.RootNodesIndices)
+		{
+			SpawnGltfNodesRecursive(Host, RootComp, Asset, RootIdx, MeshConfig, Visited, LoadedMeshes);
+		}
+	}
+	if (LoadedMeshes == 0)
+	{
+		Host->Destroy();
+		return false;
+	}
+#if WITH_EDITOR
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+#endif
+
+	TestGltfPreviewActor = Host;
+	return true;
+}
+
 void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, const FVector& BallPosCm, float DeltaTime)
 {
 	if (!BroadcastCamera)
@@ -370,8 +1255,22 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	}
 
 	UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent();
+	if (CamComp)
+	{
+		CamComp->bConstrainAspectRatio = false;
+	}
 
-	if (bUseFM27LiveCamera && (Slot.FrameFlags & EFM27FrameFlags::CameraValid) != 0u)
+	if (CameraMode == 2)
+	{
+		BroadcastCamera->SetActorLocationAndRotation(FreeCamLoc, FreeCamRot, false);
+		if (CamComp)
+		{
+			CamComp->SetCurrentFocalLength(FMath::Clamp(FreeCamFocalMm, 12.0f, 150.0f));
+		}
+		return;
+	}
+
+	if (CameraMode == 1 && (Slot.FrameFlags & EFM27FrameFlags::CameraValid) != 0u)
 	{
 		const FVector CamLoc = FFM27Retargeter::UnityPosToUE5Cm(Slot.Camera.Pos);
 		const FQuat CamQuat = FFM27Retargeter::UnityQuatToUE5(Slot.Camera.Rot);
@@ -387,7 +1286,7 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		return;
 	}
 
-	// Mode 0: Smooth Broadcast TV Camera matching prepare_ue5_bake.py
+	// Mode 0: Wide Broadcast TV Camera with user zoom/height/distance offsets
 	const FVector TargetGoal(BallPosCm.X, BallPosCm.Y, 100.0);
 	if (!bHasSmoothTarget || FVector::Dist(TargetGoal, SmoothTargetCm) > 800.0)
 	{
@@ -402,19 +1301,89 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	}
 
 	const FVector CamPos(
-		FMath::Clamp(SmoothTargetCm.X * 0.72, -2900.0, 2900.0),
-		-4700.0 + FMath::Clamp(SmoothTargetCm.Y * 0.18, -500.0, 500.0),
-		2150.0);
+		FMath::Clamp(SmoothTargetCm.X * 0.78, -3600.0, 3600.0),
+		-5400.0 + FMath::Clamp(SmoothTargetCm.Y * 0.25, -700.0, 700.0) - static_cast<double>(BroadcastDistOffsetCm),
+		FMath::Clamp(2450.0 + static_cast<double>(BroadcastHeightOffsetCm), 600.0, 5200.0));
 	const FVector LookPt(
-		FMath::Clamp(SmoothTargetCm.X * 0.85, -3600.0, 3600.0),
-		FMath::Clamp(SmoothTargetCm.Y * 0.45, -1600.0, 1600.0),
-		110.0);
+		FMath::Clamp(SmoothTargetCm.X * 0.92, -4600.0, 4600.0),
+		FMath::Clamp(SmoothTargetCm.Y * 0.75, -2600.0, 2600.0),
+		100.0);
 
 	const FRotator CamRot = (LookPt - CamPos).Rotation();
 	BroadcastCamera->SetActorLocationAndRotation(CamPos, CamRot, false);
-	if (CamComp && FMath::Abs(CamComp->CurrentFocalLength - 48.0f) > 0.05f)
+	if (CamComp && FMath::Abs(CamComp->CurrentFocalLength - BroadcastFocalMm) > 0.05f)
 	{
-		CamComp->SetCurrentFocalLength(48.0f);
+		CamComp->SetCurrentFocalLength(BroadcastFocalMm);
+	}
+}
+
+void AFM27LiveBridgeActor::AdjustBroadcastCamera(float DeltaFocalMm, float DeltaHeightCm, float DeltaDistCm)
+{
+	BroadcastFocalMm = FMath::Clamp(BroadcastFocalMm + DeltaFocalMm, 16.0f, 110.0f);
+	BroadcastHeightOffsetCm = FMath::Clamp(BroadcastHeightOffsetCm + DeltaHeightCm, -1850.0f, 2750.0f);
+	BroadcastDistOffsetCm = FMath::Clamp(BroadcastDistOffsetCm + DeltaDistCm, -2200.0f, 3500.0f);
+	if (bHasLastSlot && LastAppliedSlot.IsValid())
+	{
+		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, 0.016667f);
+	}
+	else if (BroadcastCamera)
+	{
+		FFM27FrameSlot Dummy{};
+		UpdateBroadcastCamera(Dummy, LatestBallPosCm, 0.016667f);
+	}
+}
+
+void AFM27LiveBridgeActor::ResetBroadcastCamera()
+{
+	BroadcastFocalMm = 35.0f;
+	BroadcastHeightOffsetCm = 0.0f;
+	BroadcastDistOffsetCm = 0.0f;
+	if (bHasLastSlot && LastAppliedSlot.IsValid())
+	{
+		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, 0.016667f);
+	}
+	else if (BroadcastCamera)
+	{
+		FFM27FrameSlot Dummy{};
+		UpdateBroadcastCamera(Dummy, LatestBallPosCm, 0.016667f);
+	}
+}
+
+void AFM27LiveBridgeActor::ApplyFreeCameraInput(
+	float ForwardAxis,
+	float RightAxis,
+	float UpAxis,
+	float YawDeltaDeg,
+	float PitchDeltaDeg,
+	float ZoomDeltaMm,
+	bool bFastBoost,
+	float DeltaTime)
+{
+	if (CameraMode != 2)
+	{
+		return;
+	}
+	FreeCamRot.Yaw = FRotator::NormalizeAxis(FreeCamRot.Yaw + YawDeltaDeg);
+	FreeCamRot.Pitch = FMath::Clamp(FreeCamRot.Pitch + PitchDeltaDeg, -85.0, 85.0);
+	FreeCamRot.Roll = 0.0;
+	FreeCamFocalMm = FMath::Clamp(FreeCamFocalMm + ZoomDeltaMm, 12.0f, 150.0f);
+
+	const float SpeedCmPerSec = bFastBoost ? 3800.0f : 1600.0f;
+	const FRotationMatrix RotMat(FreeCamRot);
+	const FVector FwdDir = RotMat.GetScaledAxis(EAxis::X);
+	const FVector RightDir = RotMat.GetScaledAxis(EAxis::Y);
+	const FVector MoveDelta = (FwdDir * ForwardAxis + RightDir * RightAxis + FVector::UpVector * UpAxis) * (SpeedCmPerSec * FMath::Clamp(DeltaTime, 0.001f, 0.1f));
+	FreeCamLoc += MoveDelta;
+	FreeCamLoc.Z = FMath::Clamp(FreeCamLoc.Z, 40.0, 12000.0);
+
+	if (BroadcastCamera)
+	{
+		BroadcastCamera->SetActorLocationAndRotation(FreeCamLoc, FreeCamRot, false);
+		if (UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent())
+		{
+			CamComp->bConstrainAspectRatio = false;
+			CamComp->SetCurrentFocalLength(FreeCamFocalMm);
+		}
 	}
 }
 
@@ -422,9 +1391,34 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 {
 	if ((Slot.FrameFlags & EFM27FrameFlags::BallValid) != 0u)
 	{
-		LatestBallPosCm = FFM27Retargeter::UnityPosToUE5Cm(Slot.Ball.Pos) + FVector(0.0, 0.0, 11.0);
+		LatestBallPosCm = FFM27Retargeter::UnityPosToUE5Cm(Slot.Ball.Pos);
+		LatestBallPosCm.Z = FMath::Max(11.0, LatestBallPosCm.Z + static_cast<double>(BallZOffsetCm));
+		if (bHasPrevBallPos)
+		{
+			const bool bInsideGoalFrame = FMath::Abs(LatestBallPosCm.X) >= 5235.0
+				&& FMath::Abs(LatestBallPosCm.X) <= 5490.0
+				&& FMath::Abs(LatestBallPosCm.Y) <= 385.0
+				&& LatestBallPosCm.Z <= 255.0;
+			const FVector DeltaBall = LatestBallPosCm - PrevBallPosCm;
+			if (bInsideGoalFrame && (DeltaBall.SizeSquared() > 25.0 && (FPlatformTime::Seconds() - NetImpactTimeSec) > 0.25))
+			{
+				FVector PushDir = DeltaBall.GetSafeNormal();
+				if (PushDir.IsNearlyZero())
+				{
+					PushDir = FVector((LatestBallPosCm.X < 0.0) ? -1.0 : 1.0, 0.0, 0.0);
+				}
+				TriggerGoalNetImpactForTest(LatestBallPosCm, PushDir);
+			}
+		}
+		PrevBallPosCm = LatestBallPosCm;
+		bHasPrevBallPos = true;
+
 		if (BallActor)
 		{
+			if (BallActor->IsHidden())
+			{
+				BallActor->SetActorHiddenInGame(false);
+			}
 			const FQuat BallQuat = FFM27Retargeter::UnityQuatToUE5(Slot.Ball.Rot);
 			BallActor->SetActorLocationAndRotation(LatestBallPosCm, BallQuat, false);
 			BallActor->SetActorScale3D(FVector(0.22, 0.22, 0.22));
@@ -499,19 +1493,33 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 
 void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSlot)
 {
+	if (!HudOverrideState.IsEmpty())
+	{
+		CachedHudStatusLine = HudOverrideState;
+		return;
+	}
 	if (!Reader.IsConnected())
 	{
 		CachedHudStatusLine = FString::Printf(TEXT("WAITING | %s"), *SharedMemoryMapName);
 		return;
 	}
 
-	const TCHAR* CamLabel = bUseFM27LiveCamera ? TEXT("FM27 Live [C]") : TEXT("Broadcast TV [C]");
+	const TCHAR* CamLabel = TEXT("Broadcast TV [C]");
+	if (CameraMode == 1)
+	{
+		CamLabel = TEXT("FM27 Live [C]");
+	}
+	else if (CameraMode == 2)
+	{
+		CamLabel = TEXT("Free-Fly [C]");
+	}
+	const TCHAR* LightLabel = LightingModeLabel(EffectiveLightingMode);
 	if (LatestSlot != nullptr)
 	{
 		const bool bPaused = (LatestSlot->FrameFlags & EFM27FrameFlags::IsPaused) != 0u;
 		const TCHAR* StateTag = bPaused ? TEXT("PAUSED") : TEXT("LIVE");
 		CachedHudStatusLine = FString::Printf(
-			TEXT("%s | %02d:%02d | %d - %d | %.1f Hz | %d on pitch | %.2f ms | Cam: %s | Officials[O]:%s"),
+			TEXT("%s | %02d:%02d | %d - %d | %.1f Hz | %d on pitch | %.2f ms | Cam: %s | Light[L]:%s | Stadium[R]:%s | Off[O]:%s"),
 			StateTag,
 			LatestSlot->ClockMinutes,
 			LatestSlot->ClockSeconds,
@@ -521,11 +1529,17 @@ void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSl
 			VisibleEntityCount,
 			LastTickComputeMs,
 			CamLabel,
+			LightLabel,
+			*ActiveStadiumLabel,
 			bShowOfficials ? TEXT("ON") : TEXT("OFF"));
 	}
 	else
 	{
-		CachedHudStatusLine = FString::Printf(TEXT("CONNECTED | Awaiting frame | Cam: %s"), CamLabel);
+		CachedHudStatusLine = FString::Printf(
+			TEXT("CONNECTED | Awaiting frame | Cam: %s | Light[L]:%s | Stadium[R]:%s"),
+			CamLabel,
+			LightLabel,
+			*ActiveStadiumLabel);
 	}
 }
 
@@ -542,6 +1556,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	{
 		if (!Reader.TryConnect(*SharedMemoryMapName))
 		{
+			HudOverrideState = FString::Printf(TEXT("WAITING | %s"), *SharedMemoryMapName);
 			RefreshHudStatusString(nullptr);
 			return false;
 		}
@@ -561,11 +1576,35 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	{
 		HideAllEntities();
 		bHasLastSlot = false;
+		bHasSmoothTarget = false;
+		HudOverrideState = FString::Printf(TEXT("WAITING | %s"), *SharedMemoryMapName);
 		RefreshHudStatusString(nullptr);
 		return false;
 	}
 
 	LastStreamFlags = Header.StreamFlags;
+	if (Header.StreamFlags == 0u || Reader.IsWriterHeartbeatTimedOut())
+	{
+		Reader.Disconnect();
+		HideAllEntities();
+		bHasLastSlot = false;
+		bHasSmoothTarget = false;
+		HudOverrideState = TEXT("WAITING | FM27 closed");
+		RefreshHudStatusString(nullptr);
+		return false;
+	}
+
+	if ((Header.StreamFlags & EFM27StreamFlags::MatchActive) == 0u)
+	{
+		HideAllEntities();
+		bHasLastSlot = false;
+		HudOverrideState = TEXT("MATCH ENDED | Waiting for next match");
+		RefreshHudStatusString(nullptr);
+		return false;
+	}
+
+	HudOverrideState.Empty();
+
 	if (bSessionRestarted)
 	{
 		HideAllEntities();
@@ -586,10 +1625,27 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 			World->SendAllEndOfFrameUpdates();
 		}
 	}
-	else if (bHasLastSlot && LastAppliedSlot.IsValid() && BroadcastCamera && !bUseFM27LiveCamera)
+	else if (bHasLastSlot && LastAppliedSlot.IsValid() && BroadcastCamera && CameraMode != 1)
 	{
-		// Keep camera smoothing continuous during FM27 UI pauses or sub-60Hz periods.
+		// Keep Broadcast TV smoothing or Free-Fly active during FM27 UI pauses or sub-60Hz periods.
 		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, DeltaTime);
+	}
+
+	if (NetImpactPower > 0.0f)
+	{
+		const double Elapsed = FPlatformTime::Seconds() - NetImpactTimeSec;
+		if (Elapsed > 1.8)
+		{
+			NetImpactPower = 0.0f;
+			UpdateGoalNetImpactMaterial(NetImpactPosCm, NetImpactDirCm, 0.0f, 0.0f);
+		}
+		else if (Elapsed >= 0.0)
+		{
+			const float Decay = static_cast<float>(FMath::Exp(-3.5 * Elapsed));
+			const float Phase = static_cast<float>(18.0 * Elapsed);
+			const float Strength = NetImpactPower * Decay * (0.65f + 0.35f * FMath::Cos(Phase));
+			UpdateGoalNetImpactMaterial(NetImpactPosCm, NetImpactDirCm, Phase, Strength);
+		}
 	}
 
 	LastTickComputeMs = static_cast<float>((FPlatformTime::Seconds() - StartSec) * 1000.0);
@@ -608,6 +1664,22 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	const double NowSec = FPlatformTime::Seconds();
 	if (!Reader.IsConnected())
 	{
+		if (NetImpactPower > 0.0f)
+		{
+			const double Elapsed = NowSec - NetImpactTimeSec;
+			if (Elapsed > 1.8)
+			{
+				NetImpactPower = 0.0f;
+				UpdateGoalNetImpactMaterial(NetImpactPosCm, NetImpactDirCm, 0.0f, 0.0f);
+			}
+			else if (Elapsed >= 0.0)
+			{
+				const float Decay = static_cast<float>(FMath::Exp(-3.5 * Elapsed));
+				const float Phase = static_cast<float>(18.0 * Elapsed);
+				const float Strength = NetImpactPower * Decay * (0.65f + 0.35f * FMath::Cos(Phase));
+				UpdateGoalNetImpactMaterial(NetImpactPosCm, NetImpactDirCm, Phase, Strength);
+			}
+		}
 		if ((NowSec - LastConnectAttemptSec) < 0.5)
 		{
 			return;
@@ -620,13 +1692,33 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 
 void AFM27LiveBridgeActor::ToggleCameraMode()
 {
-	bUseFM27LiveCamera = !bUseFM27LiveCamera;
-	if (!bUseFM27LiveCamera && BroadcastCamera)
+	CameraMode = (CameraMode + 1) % 3;
+	bUseFM27LiveCamera = (CameraMode == 1);
+	if (CameraMode == 2 && BroadcastCamera)
+	{
+		FreeCamLoc = BroadcastCamera->GetActorLocation();
+		FreeCamRot = BroadcastCamera->GetActorRotation();
+		FreeCamRot.Roll = 0.0;
+		if (UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent())
+		{
+			FreeCamFocalMm = FMath::Clamp(CamComp->CurrentFocalLength, 12.0f, 150.0f);
+		}
+	}
+	else if (CameraMode == 0 && BroadcastCamera)
 	{
 		if (UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent())
 		{
-			CamComp->SetCurrentFocalLength(48.0f);
+			CamComp->SetCurrentFocalLength(BroadcastFocalMm);
 		}
+	}
+	if (bHasLastSlot && LastAppliedSlot.IsValid())
+	{
+		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, 0.016667f);
+	}
+	else if (BroadcastCamera)
+	{
+		FFM27FrameSlot Dummy{};
+		UpdateBroadcastCamera(Dummy, LatestBallPosCm, 0.016667f);
 	}
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }

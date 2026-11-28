@@ -181,8 +181,10 @@ def build_frame_slot(clip, frame_idx: int, frame_seq: int, match_generation: int
 
     bpos = clip.ball_pos[frame_idx]
     brot = clip.ball_rot[frame_idx]
-    for i in range(3):
-        slot.ball.pos[i] = float(bpos[i])
+    # Gate 1 GetBallWorldTransform(1.0f) records bottom-of-ball (grass=0); live FM27 Ball.transform is sphere center (+0.11m).
+    slot.ball.pos[0] = float(bpos[0])
+    slot.ball.pos[1] = float(bpos[1]) + 0.11
+    slot.ball.pos[2] = float(bpos[2])
     for i in range(4):
         slot.ball.rot[i] = float(brot[i])
 
@@ -351,6 +353,11 @@ def stream_clip(
                 time.sleep(sleep_for)
         return seq
     finally:
+        try:
+            sf_off = GlobalHeader.stream_flags.offset
+            mm[sf_off : sf_off + 4] = (0).to_bytes(4, "little")
+        except Exception:
+            pass
         mm.close()
 
 

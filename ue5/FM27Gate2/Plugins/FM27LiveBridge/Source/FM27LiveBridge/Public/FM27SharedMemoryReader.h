@@ -42,9 +42,12 @@ public:
 	double GetMeasuredHz() const { return MeasuredHz; }
 	int64  GetLastHeartbeatMs() const { return LastHeartbeatMs; }
 	uint64 GetLastFrameSeq() const { return LastFrameSeq; }
+	uint32 GetLastStreamFlags() const { return LastStreamFlags; }
+	bool   IsWriterHeartbeatTimedOut() const { return bWriterHeartbeatTimedOut; }
 
 private:
 	bool ReadHeaderSnapshot(FFM27GlobalHeader& OutHeader) const;
+	bool ReadMetaSeqSnapshot(uint64& OutMetaSeq) const;
 	bool ReadMetaWithSeqlock(FFM27MatchMetaBlock& OutMeta, uint64& OutRetries);
 	bool ReadSlotWithSeqlock(uint32 SlotIdx, FFM27FrameSlot& OutSlot, uint64& OutRetries);
 
@@ -71,6 +74,9 @@ private:
 	uint64 TearFailures = 0;
 	uint64 SessionRestarts = 0;
 	int64  LastHeartbeatMs = 0;
+	double LastHeartbeatChangeSec = 0.0;
+	bool   bWriterHeartbeatTimedOut = false;
+	uint32 LastStreamFlags = 0;
 
 	double HzWindowStartSec = 0.0;
 	uint64 HzWindowFrames = 0;

@@ -35,8 +35,14 @@ void AFM27LiveHUD::DrawHUD()
 	}
 
 	const FString StatusText = Bridge->GetHudStatusLine();
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.72f), 16.0f, 16.0f, 780.0f, 28.0f);
-	DrawText(StatusText, FLinearColor(0.95f, 0.97f, 1.0f, 1.0f), 24.0f, 21.0f, GEngine ? GEngine->GetSmallFont() : nullptr, 1.1f);
+	UFont* HudFont = GEngine ? GEngine->GetSmallFont() : nullptr;
+	float TextW = 0.0f;
+	float TextH = 0.0f;
+	GetTextSize(StatusText, TextW, TextH, HudFont, 1.1f);
+	const float BoxW = FMath::Max(240.0f, TextW + 20.0f);
+	const float BoxH = FMath::Max(28.0f, TextH + 10.0f);
+	DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.74f), 16.0f, 16.0f, BoxW, BoxH);
+	DrawText(StatusText, FLinearColor(0.95f, 0.97f, 1.0f, 1.0f), 26.0f, 21.0f, HudFont, 1.1f);
 }
 
 void AFM27LivePlayerController::PlayerTick(float DeltaTime)
@@ -46,7 +52,36 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 	const bool bToggleCam = WasInputKeyJustPressed(EKeys::C);
 	const bool bToggleOfficials = WasInputKeyJustPressed(EKeys::O);
 	const bool bToggleHud = WasInputKeyJustPressed(EKeys::H);
-	if (!bToggleCam && !bToggleOfficials && !bToggleHud)
+	const bool bCycleLighting = WasInputKeyJustPressed(EKeys::L);
+	const bool bReloadStadium = WasInputKeyJustPressed(EKeys::R);
+	const bool bResetCam = WasInputKeyJustPressed(EKeys::BackSpace);
+
+	float ScrollDelta = 0.0f;
+	if (WasInputKeyJustPressed(EKeys::MouseScrollUp) || WasInputKeyJustPressed(EKeys::Equals))
+	{
+		ScrollDelta += 2.5f;
+	}
+	if (WasInputKeyJustPressed(EKeys::MouseScrollDown) || WasInputKeyJustPressed(EKeys::Hyphen))
+	{
+		ScrollDelta -= 2.5f;
+	}
+
+	const float FwdAxis = (IsInputKeyDown(EKeys::W) ? 1.0f : 0.0f) - (IsInputKeyDown(EKeys::S) ? 1.0f : 0.0f);
+	const float RightAxis = (IsInputKeyDown(EKeys::D) ? 1.0f : 0.0f) - (IsInputKeyDown(EKeys::A) ? 1.0f : 0.0f);
+	const float UpAxis = ((IsInputKeyDown(EKeys::E) || IsInputKeyDown(EKeys::PageUp)) ? 1.0f : 0.0f)
+		- ((IsInputKeyDown(EKeys::Q) || IsInputKeyDown(EKeys::PageDown)) ? 1.0f : 0.0f);
+	const bool bFastBoost = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+
+	float MouseDx = 0.0f;
+	float MouseDy = 0.0f;
+	if (IsInputKeyDown(EKeys::RightMouseButton))
+	{
+		GetInputMouseDelta(MouseDx, MouseDy);
+	}
+
+	const bool bHasCamAction = bResetCam || (ScrollDelta != 0.0f) || (FwdAxis != 0.0f) || (RightAxis != 0.0f)
+		|| (UpAxis != 0.0f) || (MouseDx != 0.0f) || (MouseDy != 0.0f);
+	if (!bToggleCam && !bToggleOfficials && !bToggleHud && !bCycleLighting && !bReloadStadium && !bHasCamAction)
 	{
 		return;
 	}
@@ -66,6 +101,40 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 			if (bToggleHud)
 			{
 				It->ToggleHud();
+			}
+			if (bCycleLighting)
+			{
+				It->CycleLightingPreset();
+			}
+			if (bReloadStadium)
+			{
+				It->ReloadDropInStadium();
+			}
+
+			const int32 CamMode = It->GetCameraMode();
+			const float ClampedDt = FMath::Clamp(DeltaTime, 0.001f, 0.1f);
+			if (bResetCam && CamMode == 0)
+			{
+				It->ResetBroadcastCamera();
+			}
+			else if (CamMode == 0 && ((ScrollDelta != 0.0f) || (UpAxis != 0.0f) || (FwdAxis != 0.0f)))
+			{
+				It->AdjustBroadcastCamera(
+					ScrollDelta,
+					UpAxis * 1200.0f * ClampedDt,
+					-FwdAxis * 1400.0f * ClampedDt);
+			}
+			else if (CamMode == 2 && bHasCamAction)
+			{
+				It->ApplyFreeCameraInput(
+					FwdAxis,
+					RightAxis,
+					UpAxis,
+					MouseDx * 2.2f,
+					MouseDy * 2.2f,
+					ScrollDelta,
+					bFastBoost,
+					DeltaTime);
 			}
 			break;
 		}
