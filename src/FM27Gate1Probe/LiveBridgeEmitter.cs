@@ -41,10 +41,12 @@ internal static unsafe class LiveBridgeEmitter
 
     private static IntPtr _currentSetupPtr;
     private static Camera _cachedMainCamera;
+    private static Ball _cachedBall;
     private static int _cameraFindCooldown;
 
     private static bool _hasPendingFrame;
     private static bool _hasPrevBall;
+    private static bool _loggedBallDiag;
     private static float _prevBallMatchTime;
     private static Vector3 _prevBallPos;
 
@@ -85,8 +87,10 @@ internal static unsafe class LiveBridgeEmitter
         _droppedOrSkipped = 0;
         _hasPendingFrame = false;
         _hasPrevBall = false;
+        _loggedBallDiag = false;
         _currentSetupPtr = IntPtr.Zero;
         _cachedMainCamera = null;
+        _cachedBall = null;
         _streamingEnabled = true;
 
         var hdr = (GlobalHeader*)_basePtr;
@@ -214,8 +218,10 @@ internal static unsafe class LiveBridgeEmitter
 
         _hasPendingFrame = false;
         _hasPrevBall = false;
+        _loggedBallDiag = false;
         _currentSetupPtr = IntPtr.Zero;
         _cachedMainCamera = null;
+        _cachedBall = null;
         _cameraFindCooldown = 0;
         Array.Clear(_cachedKind, 0, _cachedKind.Length);
         Array.Clear(_cachedHumanoid86, 0, _cachedHumanoid86.Length);
@@ -284,6 +290,23 @@ internal static unsafe class LiveBridgeEmitter
                 slot->FrameFlags |= (uint)LiveFrameFlags.CameraFromCinemachine;
         }
 
+        if (_cachedBall != null && _cachedBall.transform != null)
+        {
+            Vector3 bPos = _cachedBall.transform.position;
+            Quaternion bRot = _cachedBall.transform.rotation;
+            if (IsFinite3(bPos.x, bPos.y, bPos.z) && IsFinite4(bRot.x, bRot.y, bRot.z, bRot.w))
+            {
+                slot->Ball.Pos[0] = bPos.x;
+                slot->Ball.Pos[1] = bPos.y;
+                slot->Ball.Pos[2] = bPos.z;
+                slot->Ball.Rot[0] = bRot.x;
+                slot->Ball.Rot[1] = bRot.y;
+                slot->Ball.Rot[2] = bRot.z;
+                slot->Ball.Rot[3] = bRot.w;
+                slot->FrameFlags |= (uint)LiveFrameFlags.BallValid;
+            }
+        }
+
         PublishStagedSlot();
     }
 
@@ -322,8 +345,10 @@ internal static unsafe class LiveBridgeEmitter
     {
         _currentSetupPtr = setup.Pointer;
         _cachedMainCamera = null;
+        _cachedBall = anim.m_scene != null ? anim.m_scene.Ball : null;
         _cameraFindCooldown = 0;
         _hasPrevBall = false;
+        _loggedBallDiag = false;
         _matchGeneration++;
 
         var camDir = UnityEngine.Object.FindObjectOfType<CameraDirectorComponent>();
@@ -557,32 +582,6 @@ internal static unsafe class LiveBridgeEmitter
             slot->Ball.Rot[1] = ballRot.y;
             slot->Ball.Rot[2] = ballRot.z;
             slot->Ball.Rot[3] = ballRot.w;
-
-            if (_hasPrevBall)
-            {
-                float dt = matchTime - _prevBallMatchTime;
-                if (dt > 1e-4f && dt < 0.25f)
-                {
-                    float invDt = 1.0f / dt;
-                    float vx = (ballPos.x - _prevBallPos.x) * invDt;
-                    float vy = (ballPos.y - _prevBallPos.y) * invDt;
-                    float vz = (ballPos.z - _prevBallPos.z) * invDt;
-                    if (IsFinite3(vx, vy, vz))
-                    {
-                        slot->Ball.Vel[0] = vx;
-                        slot->Ball.Vel[1] = vy;
-                        slot->Ball.Vel[2] = vz;
-                        frameFlags |= (uint)LiveFrameFlags.BallVelValid;
-                    }
-                }
-            }
-            _prevBallPos = ballPos;
-            _prevBallMatchTime = matchTime;
-            _hasPrevBall = true;
-        }
-        else
-        {
-            _hasPrevBall = false;
         }
 
         var worldArr = animState.WorldTransforms;
@@ -705,12 +704,43 @@ internal static unsafe class LiveBridgeEmitter
 
     private static void PublishStagedSlot()
     {
+        var staging = (FrameSlot*)_stagingSlot;
+        if ((staging->FrameFlags & (uint)LiveFrameFlags.BallValid) != 0u)
+        {
+            Vector3 ballPos = new Vector3(staging->Ball.Pos[0], staging->Ball.Pos[1], staging->Ball.Pos[2]);
+            float matchTime = staging->MatchTime;
+            if (_hasPrevBall)
+            {
+                float dt = matchTime - _prevBallMatchTime;
+                if (dt > 1e-4f && dt < 0.25f)
+                {
+                    float invDt = 1.0f / dt;
+                    float vx = (ballPos.x - _prevBallPos.x) * invDt;
+                    float vy = (ballPos.y - _prevBallPos.y) * invDt;
+                    float vz = (ballPos.z - _prevBallPos.z) * invDt;
+                    if (IsFinite3(vx, vy, vz))
+                    {
+                        staging->Ball.Vel[0] = vx;
+                        staging->Ball.Vel[1] = vy;
+                        staging->Ball.Vel[2] = vz;
+                        staging->FrameFlags |= (uint)LiveFrameFlags.BallVelValid;
+                    }
+                }
+            }
+            _prevBallPos = ballPos;
+            _prevBallMatchTime = matchTime;
+            _hasPrevBall = true;
+        }
+        else
+        {
+            _hasPrevBall = false;
+        }
+
         _frameSeq++;
         uint slotIdx = (uint)((_frameSeq - 1UL) % LiveBridgeSchema.RingSlotCount);
         ulong oddSeq = 2UL * _frameSeq - 1UL;
         ulong evenSeq = 2UL * _frameSeq;
 
-        var staging = (FrameSlot*)_stagingSlot;
         staging->SlotSeq = evenSeq;
         staging->FrameSeq = _frameSeq;
 
@@ -746,22 +776,43 @@ internal static unsafe class LiveBridgeEmitter
         Match3DAnimation anim,
         MatchPlaybackController controller)
     {
+        var ball = (anim.m_scene != null && anim.m_scene.Ball != null) ? anim.m_scene.Ball : _cachedBall;
+        if (ball != null)
+            _cachedBall = ball;
+
+        if (!_loggedBallDiag && ball != null)
+        {
+            _loggedBallDiag = true;
+            Vector3 trPos = ball.transform != null ? ball.transform.position : Vector3.zero;
+            Vector3 propPos = ball.Position;
+            Vector3 ctrlPos = Vector3.zero;
+            if (controller != null)
+            {
+                RigidTransform ctrlRt = controller.GetBallWorldTransform(1.0f);
+                ctrlPos = new Vector3(ctrlRt.pos.x, ctrlRt.pos.y, ctrlRt.pos.z);
+            }
+            LogTrace($"BallDiag transform=({trPos.x:F3},{trPos.y:F3},{trPos.z:F3}) ball.Position=({propPos.x:F3},{propPos.y:F3},{propPos.z:F3}) ctrl(1.0f)=({ctrlPos.x:F3},{ctrlPos.y:F3},{ctrlPos.z:F3})");
+        }
+
+        if (ball != null && ball.transform != null)
+        {
+            return (true, ball.transform.position, ball.transform.rotation);
+        }
+
+        if (ball != null)
+        {
+            return (true, ball.Position, Quaternion.identity);
+        }
+
         if (controller != null)
         {
             RigidTransform rt = controller.GetBallWorldTransform(1.0f);
             return (
                 true,
                 new Vector3(rt.pos.x, rt.pos.y, rt.pos.z),
-                new Quaternion(rt.rot.value.x, rt.rot.value.y, rt.rot.value.z, rt.rot.value.w));
-        }
-
-        var ball = anim.m_scene != null ? anim.m_scene.Ball : null;
-        if (ball != null)
-        {
-            return (
-                true,
-                ball.Position,
-                ball.transform != null ? ball.transform.rotation : Quaternion.identity);
+                new Vector3(rt.rot.value.x, rt.rot.value.y, rt.rot.value.z).sqrMagnitude >= 0f
+                    ? new Quaternion(rt.rot.value.x, rt.rot.value.y, rt.rot.value.z, rt.rot.value.w)
+                    : Quaternion.identity);
         }
 
         return (false, Vector3.zero, Quaternion.identity);

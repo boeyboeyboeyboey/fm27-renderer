@@ -69,6 +69,7 @@ def main() -> None:
     )
     ball_actor.set_actor_label("MatchBall")
     ball_actor.static_mesh_component.set_static_mesh(sphere_mesh)
+    ball_actor.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
     ball_actor.static_mesh_component.set_material(0, mats["ball"])
     ball_actor.set_actor_scale3d(unreal.Vector(0.22, 0.22, 0.22))
 

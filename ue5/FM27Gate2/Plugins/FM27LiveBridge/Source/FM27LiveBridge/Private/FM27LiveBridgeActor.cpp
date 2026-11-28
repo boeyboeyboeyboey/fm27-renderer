@@ -107,6 +107,10 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			}
 		}
 	}
+	if (BallActor && BallActor->GetRootComponent())
+	{
+		BallActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+	}
 
 	if (!BroadcastCamera)
 	{
