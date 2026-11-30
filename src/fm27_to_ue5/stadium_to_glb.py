@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from fractions import Fraction
+from hashlib import sha256
 from io import BytesIO
 import json
 import math
@@ -24,10 +25,18 @@ ONE = (1.0, 1.0, 1.0)
 TANGENT_EPSILON = 1e-12
 FLOAT_POSITION = struct.Struct("<3f")
 FLOAT_UV = struct.Struct("<2f")
-KNOWN_TEXTURES = {
-    "baseColorTexture", "metallicRoughnessTexture", "normalTexture",
-    "occlusionTexture", "emissiveTexture", "specularTexture", "_Base_Texture",
+BASE_SLOTS = ("baseColorTexture", "_Base_Texture", "_BaseMap", "_MainTex")
+NORMAL_SLOTS = ("normalTexture", "_BumpMap", "_NormalMap", "_NRM_Green")
+CHANNEL_SPLIT = "Stadium/PBR_ChannelSplit"
+CHANNEL_SPLIT_SRM = ("_SRM_Red", "_SRM_Green", "_SRM_Blue")
+CHANNEL_SPLIT_SHADERS = {
+    "134552f531da0f5de7a7324f12f39d5a388ea80bf817dbec9cebe1bb058340ab",
+    "bd7b7a3b5e4f4bcf349b58d24d26c039922043cc4aa0feffc83d26ed88c23fef",
 }
+
+
+class UnresolvedUVTangent(ValueError):
+    pass
 
 
 def components(game_object):
@@ -87,7 +96,7 @@ def uv_directions(uvs, ab, ac):
     uc, vc = uc - ua, vc - va
     determinant = ub * vc - uc * vb
     if abs(determinant) <= TANGENT_EPSILON * (abs(ub * vc) + abs(uc * vb)):
-        raise ValueError("degenerate UV0 gradient")
+        raise UnresolvedUVTangent("degenerate UV0 gradient")
     return (
         unit(tuple((x * vc - y * vb) / determinant for x, y in zip(ab, ac))),
         unit(tuple((y * ub - x * uc) / determinant for x, y in zip(ab, ac))),
@@ -140,6 +149,22 @@ class CornerFrame(NamedTuple):
     chart: tuple | None
 
 
+def perpendicular_tangent(normal):
+    least_aligned_axis = min(range(3), key=lambda axis: abs(normal[axis]))
+    basis = tuple(float(axis == least_aligned_axis) for axis in range(3))
+    return (*unit(cross(normal, basis)), 1.0)
+
+
+def normal_slot(textures):
+    primary = next((name for name in NORMAL_SLOTS if name in textures), None)
+    return primary or min((name for name in textures if name.startswith("_NRM_")), default=None)
+
+
+def material_has_normal(pointer):
+    return bool(pointer) and normal_slot({name for name, binding in pointer.read().m_SavedProperties.m_TexEnvs
+                                         if binding.m_Texture}) is not None
+
+
 def shared_chart_tangent(normal, charts):
     directions, v_directions, signs = zip(*charts)
     if len(set(signs)) != 1 or any(dot(a, b) <= 0.0 for i, a in enumerate(directions) for b in directions[i + 1:]):
@@ -159,7 +184,7 @@ def shared_chart_tangent(normal, charts):
     return None
 
 
-def recover_zero_tangents(positions, normals, uvs, authored, tangents, triangles, normal_mapped, missing):
+def recover_zero_tangents(positions, normals, uvs, authored, tangents, triangles, normal_mapped, missing, fallback):
     faces_by_vertex = {index: [] for index in missing}
     repaired_faces = set()
     vertex_references_with_area = set()
@@ -183,80 +208,93 @@ def recover_zero_tangents(positions, normals, uvs, authored, tangents, triangles
             if not has_normal_map:
                 continue
             location = (group_index, triangle_index)
-            repaired_faces.add(location)
-            face_uvs = [uvs[index] for index in triangle]
-            _, _, source_sign = uv_directions(face_uvs, ab, ac)
             packed_corners = [FLOAT_POSITION.unpack(FLOAT_POSITION.pack(*point)) for point in corners]
             packed_ab, packed_ac = triangle_edges(packed_corners)
             packed_area = cross(packed_ab, packed_ac)
             if (math.hypot(*packed_area) <= TANGENT_EPSILON * math.hypot(*packed_ab) * math.hypot(*packed_ac)
                     or dot(source_area, packed_area) <= 0):
                 raise ValueError("incident triangle loses spatial area or winding after FLOAT serialization")
-            packed_uvs = [FLOAT_UV.unpack(FLOAT_UV.pack(*uv)) for uv in face_uvs]
+            frames = {}
             try:
-                u_direction, v_direction, uv_sign = uv_directions(packed_uvs, packed_ab, packed_ac)
-            except ValueError as exc:
-                raise ValueError(f"FLOAT serialization: {exc}") from exc
-            if uv_sign != source_sign:
-                raise ValueError("incident triangle changes UV0 winding after FLOAT serialization")
-            chart = has_authored_chart(normals, authored, tangents, triangle, affected, u_direction, uv_sign)
-            uv_normal = cross(u_direction, v_direction)
-            corner_signs = {i: tangent_sign(dot(normals[i], uv_normal)) for i in triangle}
-            supporting_signs = set()
-            conflicting_neighbor = None
-            for index in triangle:
-                if index in affected:
-                    continue
-                tangent = tangents[index]
-                sign = tangent_sign(dot(cross(normals[index], tangent[:3]), v_direction))
-                if sign and sign != tangent[3]:
-                    conflicting_neighbor = index
-                if sign and sign == corner_signs[index] and authored[index][3] in (-1.0, 1.0):
-                    supporting_signs.add(sign)
-            if conflicting_neighbor is not None and not chart:
-                raise ValueError(f"authored neighbor {conflicting_neighbor} disagrees with UV0 handedness")
-            for index in affected:
-                normal = normals[index]
-                tangent = tangent_projection(u_direction, normal)
-                if tangent is None:
-                    raise ValueError(f"vertex {index} has no projected UV0 tangent")
-                sign = tangent_sign(dot(cross(normal, tangent), v_direction))
-                rank_one = sign == 0.0
-                if rank_one:
-                    if conflicting_neighbor is not None:
-                        raise ValueError(f"authored neighbor {conflicting_neighbor} disagrees with UV0 handedness")
-                    # Normal interpolation toward a compatible corner gives the
-                    # chart's sign where projected derivatives are collinear.
-                    adjacent_signs = {corner_signs[i] for i in triangle if i != index and corner_signs[i]}
-                    if math.hypot(*cross(normal, v_direction)) <= TANGENT_EPSILON:
-                        raise ValueError(f"vertex {index} has ambiguous UV0 handedness")
-                    if len(adjacent_signs) == 1 and supporting_signs == adjacent_signs:
-                        sign = next(iter(adjacent_signs))
-                    elif not adjacent_signs and chart and has_rank_one_chart_witness(
-                        normals, tangents, triangle, affected, normal, tangent
-                    ):
-                        # A same-normal authored corner fixes the chart's orientation
-                        # even when every projected +V direction is collinear.
-                        sign = uv_sign
-                    else:
-                        raise ValueError(f"vertex {index} has ambiguous UV0 handedness")
-                chart_frame = (tangent, v_direction, uv_sign) if chart and not rank_one else None
-                faces_by_vertex[index].append(CornerFrame(
-                    location, tangent, v_direction, sign, rank_one, chart_frame
-                ))
+                face_uvs = [uvs[index] for index in triangle]
+                _, _, source_sign = uv_directions(face_uvs, ab, ac)
+                packed_uvs = [FLOAT_UV.unpack(FLOAT_UV.pack(*uv)) for uv in face_uvs]
+                try:
+                    u_direction, v_direction, uv_sign = uv_directions(packed_uvs, packed_ab, packed_ac)
+                except UnresolvedUVTangent as exc:
+                    raise UnresolvedUVTangent(f"FLOAT serialization: {exc}") from exc
+                if uv_sign != source_sign:
+                    raise ValueError("incident triangle changes UV0 winding after FLOAT serialization")
+                chart = has_authored_chart(normals, authored, tangents, triangle, affected, u_direction, uv_sign)
+                uv_normal = cross(u_direction, v_direction)
+                corner_signs = {i: tangent_sign(dot(normals[i], uv_normal)) for i in triangle}
+                supporting_signs = set()
+                conflicting_neighbor = None
+                for index in triangle:
+                    if index in affected:
+                        continue
+                    tangent = tangents[index]
+                    sign = tangent_sign(dot(cross(normals[index], tangent[:3]), v_direction))
+                    if sign and sign != tangent[3]:
+                        conflicting_neighbor = index
+                    if sign and sign == corner_signs[index] and authored[index][3] in (-1.0, 1.0):
+                        supporting_signs.add(sign)
+                if conflicting_neighbor is not None and not chart:
+                    raise UnresolvedUVTangent(f"authored neighbor {conflicting_neighbor} disagrees with UV0 handedness")
+                for index in affected:
+                    normal = normals[index]
+                    tangent = tangent_projection(u_direction, normal)
+                    if tangent is None:
+                        raise UnresolvedUVTangent(f"vertex {index} has no projected UV0 tangent")
+                    sign = tangent_sign(dot(cross(normal, tangent), v_direction))
+                    rank_one = sign == 0.0
+                    if rank_one:
+                        if conflicting_neighbor is not None:
+                            raise UnresolvedUVTangent(f"authored neighbor {conflicting_neighbor} disagrees with UV0 handedness")
+                        # Normal interpolation toward a compatible corner gives the
+                        # chart's sign where projected derivatives are collinear.
+                        adjacent_signs = {corner_signs[i] for i in triangle if i != index and corner_signs[i]}
+                        if math.hypot(*cross(normal, v_direction)) <= TANGENT_EPSILON:
+                            raise UnresolvedUVTangent(f"vertex {index} has ambiguous UV0 handedness")
+                        if len(adjacent_signs) == 1 and supporting_signs == adjacent_signs:
+                            sign = next(iter(adjacent_signs))
+                        elif not adjacent_signs and chart and has_rank_one_chart_witness(
+                            normals, tangents, triangle, affected, normal, tangent
+                        ):
+                            # A same-normal authored corner fixes the chart's orientation
+                            # even when every projected +V direction is collinear.
+                            sign = uv_sign
+                        else:
+                            raise UnresolvedUVTangent(f"vertex {index} has ambiguous UV0 handedness")
+                    chart_frame = (tangent, v_direction, uv_sign) if chart and not rank_one else None
+                    frames[index] = CornerFrame(
+                        location, tangent, v_direction, sign, rank_one, chart_frame
+                    )
+            except UnresolvedUVTangent:
+                if fallback is None:
+                    raise
+                continue
+            repaired_faces.add(location)
+            for index, frame in frames.items():
+                faces_by_vertex[index].append(frame)
 
     unused = 0
     copies = []
+
+    def use_fallback(index):
+        fallback.add(index)
+        tangents[index] = perpendicular_tangent(normals[index])
+
     for index, faces in sorted(faces_by_vertex.items()):
         if not faces:
             if index in vertex_references_with_area:
-                raise ValueError(f"vertex {index} has no referenced normal-mapped UV0 gradient")
+                if fallback is None:
+                    raise ValueError(f"vertex {index} has no referenced normal-mapped UV0 gradient")
+                use_fallback(index)
+                continue
             # No positive-area triangle can use this orientation. Still encode
             # a unit tangent perpendicular to the original vertex normal.
-            normal = normals[index]
-            least_aligned_axis = min(range(3), key=lambda axis: abs(normal[axis]))
-            basis = tuple(float(axis == least_aligned_axis) for axis in range(3))
-            tangents[index] = (*unit(cross(normal, basis)), 1.0)
+            tangents[index] = perpendicular_tangent(normals[index])
             unused += 1
             continue
         normal = normals[index]
@@ -280,6 +318,9 @@ def recover_zero_tangents(positions, normals, uvs, authored, tangents, triangles
             continue
         charts = [face.chart for face in faces]
         if any(chart is None for chart in charts):
+            if fallback is not None:
+                use_fallback(index)
+                continue
             if conflicts:
                 raise ValueError(f"vertex {index} has conflicting incident UV0 frames")
             raise ValueError(f"vertex {index} has conflicting UV0 handedness after tangent averaging")
@@ -298,33 +339,58 @@ def recover_zero_tangents(positions, normals, uvs, authored, tangents, triangles
             triangles[group_index][triangle_index] = tuple(new_index if i == index else i for i in triangle)
             tangents.append((*face.chart[0], face.chart[2]))
             copies.append(index)
-    for group_index, triangle_index in repaired_faces:
+    for group_index, triangle_index in sorted(repaired_faces):
         triangle = triangles[group_index][triangle_index]
         if len({tangents[i][3] for i in triangle}) != 1:
-            raise ValueError(f"triangle {triangle} has conflicting tangent handedness")
+            if fallback is None:
+                raise ValueError(f"triangle {triangle} has conflicting tangent handedness")
+            for index in missing.intersection(triangle):
+                use_fallback(index)
+    if fallback:
+        # A normal-mapped face must have uniform W. Isolate its other corners
+        # only where a fallback would otherwise produce an undefined basis.
+        for group, mapped in zip(triangles, normal_mapped):
+            if not mapped:
+                continue
+            for triangle_index, triangle in enumerate(group):
+                if fallback.isdisjoint(triangle) or all(tangents[i][3] == 1.0 for i in triangle):
+                    continue
+                replacement = []
+                for index in triangle:
+                    if tangents[index][3] == 1.0:
+                        replacement.append(index)
+                    else:
+                        replacement.append(len(tangents))
+                        original = copies[index - len(positions)] if index >= len(positions) else index
+                        projected = tangent_projection(tangents[index][:3], normals[original])
+                        tangents.append((*projected, 1.0) if projected is not None else perpendicular_tangent(normals[original]))
+                        copies.append(original)
+                group[triangle_index] = tuple(replacement)
     return unused, copies
 
 
-def exported_tangents(positions, normals, uvs, authored, triangles, materials, mesh_name):
+def exported_tangents(positions, normals, uvs, authored, triangles, materials, mesh_name, *, fallback=None):
     # The position reflection and the V flip cancel each other in authored W.
-    tangents = [
-        None if tuple(t[:3]) == ZERO else (*unit(unity_to_gltf(t[:3])), -1.0 if t[3] < 0 else 1.0)
-        for t in authored
-    ]
+    tangents = []
+    for index, tangent in enumerate(authored):
+        if not all(map(math.isfinite, tangent)):
+            raise ValueError(f"{mesh_name}: non-finite authored tangent at vertex {index}")
+        direction = unity_to_gltf(tangent[:3])
+        if direction == ZERO or (fallback is not None and tangent_projection(direction, normals[index]) is None):
+            tangents.append(None)
+        else:
+            tangents.append((*unit(direction), -1.0 if tangent[3] < 0 else 1.0))
     missing = {index for index, tangent in enumerate(tangents) if tangent is None}
     copies = []
     if missing:
-        normal_mapped = [
-            bool(pointer) and any(name == "normalTexture" and binding.m_Texture
-                                  for name, binding in pointer.read().m_SavedProperties.m_TexEnvs)
-            for pointer in materials
-        ]
+        normal_mapped = [material_has_normal(pointer) for pointer in materials]
         try:
-            unused, copies = recover_zero_tangents(positions, normals, uvs, authored, tangents, triangles, normal_mapped, missing)
+            unused, copies = recover_zero_tangents(positions, normals, uvs, authored, tangents, triangles, normal_mapped, missing, fallback)
         except ValueError as exc:
             raise ValueError(f"{mesh_name}: zero-tangent recovery failed: {exc}") from exc
-        if len(missing) > unused:
-            print(f"{mesh_name}: recovered {len(missing) - unused} zero authored tangent directions from UV0", flush=True)
+        recovered = len(missing) - unused - len(fallback or ())
+        if recovered:
+            print(f"{mesh_name}: recovered {recovered} zero authored tangent directions from UV0", flush=True)
         if unused:
             print(f"{mesh_name}: supplied perpendicular tangents at {unused} vertices with no positive-area reference", flush=True)
         if copies:
@@ -367,6 +433,66 @@ def normal_image(image):
     return Image.frombytes("RGB", image.size, bytes(output))
 
 
+def srgb_to_linear(value):
+    return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+
+def linear_channel(image, channel, texture):
+    data = image.getchannel(channel)
+    if channel != "A" and getattr(texture, "m_ColorSpace", 0) == 1:
+        data = data.point([round(255 * srgb_to_linear(value / 255)) for value in range(256)])
+    return data
+
+
+def packed_normal_image(texture, image):
+    red = linear_channel(image, "R", texture)
+    green = linear_channel(image, "G", texture)
+    alpha = image.getchannel("A")
+    output = bytearray()
+    for r, g, a in zip(red.tobytes(), green.tobytes(), alpha.tobytes()):
+        x, y = 2 * r * a / 65025 - 1, 1 - 2 * g / 255
+        length = max(1.0, math.hypot(x, y))
+        x, y = x / length, y / length
+        z = math.sqrt(max(0.0, 1 - x * x - y * y))
+        output.extend(round(127.5 * (axis + 1)) for axis in (x, y, z))
+    return Image.frombytes("RGB", image.size, bytes(output))
+
+
+def read_texture(reader):
+    texture = reader.read()
+    image = texture.image
+    if image is None or min(image.size) <= 0:
+        raise ValueError(f"{texture.m_Name}: unreadable texture data")
+    return texture, image.convert("RGBA")
+
+
+def material_mode(material, floats, shader):
+    surface = floats.get("_Surface", floats.get("_BUILTIN_Surface", 0.0))
+    clip = floats.get("_AlphaClip", floats.get("_BUILTIN_AlphaClip", 0.0))
+    if shader == "Universal Render Pipeline/Lit":
+        state = {"_SrcBlend": (1, 5) if surface == 1 else (1,),
+                 "_DstBlend": (10,) if surface == 1 else (0,),
+                 "_SrcBlendAlpha": (0, 1, 5) if surface == 1 else (1,),
+                 "_DstBlendAlpha": (0, 10) if surface == 1 else (0,),
+                 "_ZWrite": (0, 1) if surface == 1 else (1,),
+                 "_AlphaToMask": (0, 1) if clip else (0,)}
+        if surface not in (0, 1) or clip not in (0, 1) or any(
+                name in floats and floats[name] not in values for name, values in state.items()):
+            raise ValueError(f"{material.m_Name}: unsupported URP Lit surface settings")
+    if shader == CHANNEL_SPLIT:
+        if surface not in (0, 1, 2, 3):
+            raise ValueError(f"{material.m_Name}: unsupported ChannelSplit surface settings")
+        return {0: "OPAQUE", 1: "MASK", 2: "BLEND", 3: "BLEND"}[surface], surface
+    if shader == "Standard" or shader.startswith("Standard ("):
+        mode = floats.get("_Mode", 0)
+        if mode not in (0, 1, 2, 3):
+            raise ValueError(f"{material.m_Name}: unsupported Standard surface settings")
+        return ("OPAQUE", "MASK", "BLEND", "BLEND")[int(mode)], mode
+    if not math.isfinite(surface) or not math.isfinite(clip):
+        raise ValueError(f"{material.m_Name}: non-finite surface settings")
+    return "MASK" if clip else "BLEND" if surface else "OPAQUE", surface
+
+
 def texture_binding_key(binding):
     reader = binding.m_Texture.deref()
     return (
@@ -384,6 +510,7 @@ class StadiumGLB:
         self.materials = {}
         self.sampler_indices = {}
         self.material_report = []
+        self.channel_split_shaders = {}
 
     def append(self, key, value):
         values = self.gltf.setdefault(key, [])
@@ -400,6 +527,8 @@ class StadiumGLB:
 
     def accessor(self, values, components, *, indices=False, position=False):
         code, component_type, target = ("I", 5125, 34963) if indices else ("f", 5126, 34962)
+        if not indices and any(not all(map(math.isfinite, value)) for value in values):
+            raise ValueError("Non-finite vertex attribute")
         pack = struct.Struct(f"<{components}{code}").pack
         view = self.buffer_view(b"".join(pack(*value) for value in values), target)
         accessor = {"bufferView": view, "componentType": component_type, "count": len(values)}
@@ -418,34 +547,80 @@ class StadiumGLB:
             self.sampler_indices[key] = self.append("samplers", sampler)
         return self.sampler_indices[key]
 
-    def texture(self, binding, role):
-        reader = binding.m_Texture.deref()
-        cache_key = (id(reader.assets_file), reader.path_id, role == "normalTexture")
-        if cache_key not in self.images:
-            texture = reader.read()
-            image = texture.image.convert("RGBA")
-            alpha = image.getchannel("A").getextrema()
-            if role == "normalTexture":
-                image = normal_image(image)
-            elif alpha == (255, 255):
-                image = image.convert("RGB")
-            png = BytesIO()
-            image.save(png, format="PNG")
-            source = self.append("images", {
-                "name": f"{texture.m_Name}_{reader.path_id}",
-                "bufferView": self.buffer_view(png.getvalue()),
-                "mimeType": "image/png",
-            })
-            index = self.append("textures", {"sampler": self.sampler(texture.m_TextureSettings), "source": source})
-            self.images[cache_key] = index, alpha
-        index, alpha = self.images[cache_key]
-        info = {"index": index}
+    def embed_texture(self, image, settings, name):
+        png = BytesIO()
+        image.save(png, format="PNG")
+        source = self.append("images", {
+            "name": name, "bufferView": self.buffer_view(png.getvalue()), "mimeType": "image/png",
+        })
+        return self.append("textures", {"sampler": self.sampler(settings), "source": source})
+
+    def texture_info(self, index, binding):
         scale = (binding.m_Scale.x, binding.m_Scale.y)
         offset = (binding.m_Offset.x, binding.m_Offset.y)
+        if not all(map(math.isfinite, (*scale, *offset))):
+            raise ValueError("non-finite texture coordinates")
+        info = {"index": index}
         if scale != (1.0, 1.0) or offset != (0.0, 0.0):
             self.extensions.add("KHR_texture_transform")
             info["extensions"] = {"KHR_texture_transform": {"scale": scale, "offset": (offset[0], 1 - scale[1] - offset[1])}}
-        return info, alpha
+        return info
+
+    def texture(self, binding, role, *, uv=None, strength=1.0):
+        reader = binding.m_Texture.deref()
+        cache_key = (id(reader.assets_file), reader.path_id, role, strength)
+        if cache_key not in self.images:
+            texture, image = read_texture(reader)
+            alpha = image.getchannel("A").getextrema()
+            if role == "normalTexture":
+                image = normal_image(image)
+            elif role == "packed_normal":
+                if getattr(texture, "m_TextureFormat", None) == 12:
+                    image = packed_normal_image(texture, image)
+                else:
+                    image = normal_image(image)
+            elif role == "ao_green":
+                channel = linear_channel(image, "G", texture)
+                ao = channel.point([round(255 + (value - 255) * strength) for value in range(256)])
+                white = Image.new("L", ao.size, 255)
+                image = Image.merge("RGB", (ao, white, white))
+            elif role == "metal_gloss":
+                metal = linear_channel(image, "R", texture)
+                rough = image.getchannel("A").point([round(255 - value * strength) for value in range(256)])
+                image = Image.merge("RGB", (Image.new("L", image.size, 255), rough, metal))
+            elif alpha == (255, 255):
+                image = image.convert("RGB")
+            index = self.embed_texture(image, texture.m_TextureSettings, f"{texture.m_Name}_{reader.path_id}")
+            self.images[cache_key] = index, alpha
+        index, alpha = self.images[cache_key]
+        return self.texture_info(index, uv if uv is not None else binding), alpha
+
+    def channel_split_srm(self, textures, base, ao, gloss, metal):
+        readers = tuple(textures[name].m_Texture.deref() if name in textures else None for name in CHANNEL_SPLIT_SRM)
+        if not any(readers):
+            return None
+        key = ("channel_split_srm", tuple((id(r.assets_file), r.path_id) if r else None for r in readers), ao, gloss, metal)
+        if key not in self.images:
+            maps = [read_texture(reader) if reader else None for reader in readers]
+            present = [item for item in maps if item is not None]
+            first, first_image = present[0]
+
+            def signature(texture, image):
+                settings = texture.m_TextureSettings
+                return (image.size, getattr(texture, "m_MipCount", 1), settings.m_FilterMode,
+                        settings.m_WrapU, settings.m_WrapV, getattr(settings, "m_Aniso", 1),
+                        getattr(settings, "m_MipBias", 0))
+
+            if any(signature(*item) != signature(first, first_image) for item in present[1:]):
+                return None
+            red, green, blue = [linear_channel(item[1], "R", item[0]) if item else Image.new("L", first_image.size, default)
+                                for item, default in zip(maps, (255, 255, 0))]
+            red = red.point([round(255 + (value - 255) * ao) for value in range(256)])
+            green = green.point([round(255 + (value - 255) * gloss) for value in range(256)])
+            blue = blue.point([round(value * metal) for value in range(256)])
+            image = Image.merge("RGB", (red, green, blue))
+            self.images[key] = self.embed_texture(image, first.m_TextureSettings, f"{first.m_Name}_SRM")
+        return self.texture_info(self.images[key], base)
 
     def material(self, pointer):
         reader = pointer.deref()
@@ -453,103 +628,158 @@ class StadiumGLB:
         if key in self.materials:
             return self.materials[key]
         material = reader.read()
-        shader = material.m_Shader.read().m_ParsedForm.m_Name
+        shader_reader = material.m_Shader.deref()
+        shader_object = shader_reader.read()
+        shader = shader_object.m_ParsedForm.m_Name
         saved = material.m_SavedProperties
         floats = dict(saved.m_Floats)
         colors = dict(saved.m_Colors)
         textures = {name: binding for name, binding in saved.m_TexEnvs if binding.m_Texture}
-        urp_lit_albedo = (
-            shader == "Universal Render Pipeline/Lit" and "_BaseMap" in textures
-            and textures.keys() <= {"_BaseMap", "_MainTex"}
-        )
-        base = colors.get("baseColorFactor")
-        if urp_lit_albedo:
-            # URP Lit samples _BaseMap. A legacy alias must match that binding.
-            if "_MainTex" in textures and texture_binding_key(textures["_MainTex"]) != texture_binding_key(textures["_BaseMap"]):
-                raise ValueError(f"{material.m_Name}: _BaseMap and _MainTex bindings differ")
-            opaque_render_state = {
-                "_SrcBlend": 1.0, "_DstBlend": 0.0, "_SrcBlendAlpha": 1.0, "_DstBlendAlpha": 0.0,
-                "_ZWrite": 1.0,
-            }
-            clip = floats.get("_AlphaClip", 0.0)
-            cutout = clip == 1.0
-            keywords = material.m_ValidKeywords or material.m_ShaderKeywords or ()
-            if isinstance(keywords, str):
-                keywords = keywords.split()
-            expected_keywords = {"_ALPHATEST_ON"} if cutout else set()
-            if (set(keywords) != expected_keywords or clip not in (0.0, 1.0)
-                    or floats.get("_WorkflowMode", 1.0) != 1.0
-                    or floats.get("_SmoothnessTextureChannel", 0.0) != 0.0
-                    or floats.get("_Surface", 0.0) != 0.0
-                    or floats.get("_AlphaToMask", 0.0) != float(cutout)
-                    or floats.get("_Cull", 2.0) not in (0.0, 2.0)
-                    or floats.get("_SpecularHighlights", 1.0) != 1.0
-                    or floats.get("_EnvironmentReflections", 1.0) != 1.0
-                    or floats.get("_ClearCoatMask", 0.0) != 0.0
-                    or (cutout and (not 0.0 <= floats.get("_Cutoff", 0.5) <= 1.0
-                                    or floats.get("_QueueOffset", 0.0) != 0.0
-                                    or getattr(material, "m_CustomRenderQueue", None) not in (None, -1, 2450)))
-                    or any(floats.get(name, value) != value for name, value in opaque_render_state.items())):
-                raise ValueError(f"{material.m_Name}: unsupported URP Lit surface settings")
-            base = colors.get("_BaseColor")
-        factor = (base.r, base.g, base.b, base.a) if base is not None else (1.0, 1.0, 1.0, 1.0)
+        keywords = material.m_ValidKeywords or material.m_ShaderKeywords or ()
+        keywords = set(keywords.split() if isinstance(keywords, str) else keywords)
+        urp = shader == "Universal Render Pipeline/Lit"
+        standard = shader == "Standard" or shader.startswith("Standard (")
+        split = shader == CHANNEL_SPLIT
+        unity_pbr = urp or standard or split
+        preferred = ("_BaseMap", "_MainTex", *BASE_SLOTS) if urp or split else ("_MainTex", *BASE_SLOTS) if standard else BASE_SLOTS
+        base_name = next((name for name in preferred if name in textures), None)
+        base = textures.get(base_name)
+        color_slots = ("_Color", "_BaseColor", "baseColorFactor") if standard else (
+            ("_BaseColor", "_Color", "baseColorFactor") if unity_pbr else ("baseColorFactor", "_BaseColor", "_Color"))
+        color_name = next((name for name in color_slots if name in colors), None)
+        tint = colors.get(color_name)
+        if base is None and tint is None and not unity_pbr:
+            raise ValueError(f"{material.m_Name}: no usable surface definition")
+        factor = (tint.r, tint.g, tint.b, tint.a) if tint is not None else (1.0, 1.0, 1.0, 1.0)
+        if split:
+            factor = (*map(srgb_to_linear, factor[:3]), factor[3])
+        mode, surface = material_mode(material, floats, shader)
+        cull = floats.get("_Cull", floats.get("_BUILTIN_CullMode", 2.0))
+        if not math.isfinite(cull):
+            raise ValueError(f"{material.m_Name}: non-finite culling mode")
         pbr = {
             "baseColorFactor": factor,
-            "metallicFactor": floats.get("metallicFactor", 1.0) if "metallicRoughnessTexture" in textures else floats.get("metallicFactor", 0.0),
+            "metallicFactor": floats.get("metallicFactor", float("metallicRoughnessTexture" in textures)),
             "roughnessFactor": floats.get("roughnessFactor", 1.0),
         }
         result = {"name": material.m_Name, "pbrMetallicRoughness": pbr}
-        base_name = "baseColorTexture" if "baseColorTexture" in textures else "_Base_Texture"
-        if urp_lit_albedo:
-            base_name = "_BaseMap"
-            pbr["metallicFactor"] = floats.get("_Metallic", 0.0)
-            pbr["roughnessFactor"] = 1.0 - floats.get("_Smoothness", 0.5)
-            if not all(0.0 <= value <= 1.0 for value in (*factor, pbr["metallicFactor"], pbr["roughnessFactor"])):
-                raise ValueError(f"{material.m_Name}: invalid URP Lit material factors")
+        warnings = []
+        consumed = {base_name}
+        if split:
+            pbr.update(metallicFactor=0.0, roughnessFactor=1.0)
+        elif urp or standard:
+            pbr.update(metallicFactor=floats.get("_Metallic", 0.0),
+                       roughnessFactor=1.0 - floats.get("_Smoothness", floats.get("_Glossiness", 0.5)))
         alpha = (255, 255)
-        if base_name in textures:
-            pbr["baseColorTexture"], alpha = self.texture(textures[base_name], base_name)
+        if base is not None:
+            pbr["baseColorTexture"], alpha = self.texture(base, "color")
+            for name in set(BASE_SLOTS) & textures.keys():
+                if texture_binding_key(textures[name]) == texture_binding_key(base):
+                    consumed.add(name)
         if "metallicRoughnessTexture" in textures:
-            pbr["metallicRoughnessTexture"], _ = self.texture(textures["metallicRoughnessTexture"], "metallicRoughnessTexture")
-        for slot, parameter, default in (("normalTexture", "scale", 1.0), ("occlusionTexture", "strength", 1.0), ("emissiveTexture", None, None)):
-            if slot in textures:
-                result[slot], _ = self.texture(textures[slot], slot)
-                if parameter is not None:
-                    factor_name = {"scale": "normalScale", "strength": "occlusionStrength"}[parameter]
-                    result[slot][parameter] = floats.get(factor_name, default)
-        emissive = colors.get("emissiveFactor")
+            pbr["metallicRoughnessTexture"], _ = self.texture(textures["metallicRoughnessTexture"], "color")
+            consumed.add("metallicRoughnessTexture")
+        elif (urp or standard) and "_MetallicGlossMap" in textures and floats.get("_WorkflowMode", 1.0) == 1.0 and not floats.get("_SmoothnessTextureChannel", 0.0):
+            gloss = floats.get("_Smoothness", floats.get("_GlossMapScale", 1.0))
+            if not 0.0 <= gloss <= 1.0:
+                raise ValueError(f"{material.m_Name}: invalid metallic gloss strength")
+            pbr["metallicRoughnessTexture"], _ = self.texture(textures["_MetallicGlossMap"], "metal_gloss", uv=base, strength=gloss)
+            pbr.update(metallicFactor=1.0, roughnessFactor=1.0)
+            consumed.add("_MetallicGlossMap")
+        normal = normal_slot(textures)
+        if normal:
+            packed = normal == "_BumpMap" or split and normal == "_NRM_Green"
+            role = "packed_normal" if packed else "normalTexture"
+            result["normalTexture"], _ = self.texture(textures[normal], role, uv=base if urp or split else None)
+            result["normalTexture"]["scale"] = floats.get("normalScale", floats.get("_BumpScale", floats.get("_NormalScale", 1.0)))
+            if not math.isfinite(result["normalTexture"]["scale"]):
+                raise ValueError(f"{material.m_Name}: non-finite normal strength")
+            consumed.add(normal)
+        if split:
+            shader_key = (id(shader_reader.assets_file), shader_reader.path_id)
+            if shader_key not in self.channel_split_shaders:
+                self.channel_split_shaders[shader_key] = (getattr(shader_object, "platforms", None) == [4]
+                    and sha256(bytes(getattr(shader_object, "compressedBlob", ()) or ())).hexdigest() in CHANNEL_SPLIT_SHADERS)
+            if self.channel_split_shaders[shader_key] and "_USE_MTL" not in keywords and base is not None:
+                scales = (floats.get("_SRM_RedScale", 1.0) * floats.get("_OcclusionStrength", 1.0),
+                          floats.get("_SRM_GreenScale", 1.0) * floats.get("_Smoothness", 0.5),
+                          floats.get("_SRM_BlueScale", 1.0) * floats.get("_Metallic", 1.0))
+                if all(0.0 <= scale <= 1.0 for scale in scales) and (srm := self.channel_split_srm(textures, base, *scales)):
+                    pbr["metallicRoughnessTexture"] = srm
+                    pbr["metallicFactor"] = 1.0
+                    if "_SRM_Red" in textures:
+                        result["occlusionTexture"] = srm
+                    consumed.update(CHANNEL_SPLIT_SRM)
+            if (textures.keys() & set(CHANNEL_SPLIT_SRM)) - consumed:
+                warnings.append({"kind": "channel_split_safe_factors", "reason": "unverified channel layout, scale or sampler"})
+        ao = next((name for name in ("occlusionTexture", "_OcclusionMap") if name in textures), None)
+        if ao and "occlusionTexture" not in result:
+            strength = floats.get("occlusionStrength", floats.get("_OcclusionStrength", 1.0))
+            if not 0.0 <= strength <= 1.0:
+                raise ValueError(f"{material.m_Name}: invalid occlusion strength")
+            if ao == "occlusionTexture":
+                result[ao], _ = self.texture(textures[ao], "color")
+                result[ao]["strength"] = strength
+            else:
+                result["occlusionTexture"], _ = self.texture(textures[ao], "ao_green", uv=base if unity_pbr else None,
+                                                              strength=strength)
+            consumed.add(ao)
+        for slot in ("emissiveTexture", "specularTexture"):
+            if slot not in textures:
+                continue
+            info, _ = self.texture(textures[slot], "color")
+            if slot == "emissiveTexture":
+                result[slot] = info
+            else:
+                self.extensions.add("KHR_materials_specular")
+                result["extensions"] = {"KHR_materials_specular": {slot: info, "specularFactor": floats.get("specularFactor", 1.0)}}
+            consumed.add(slot)
+        emissive = colors.get("emissiveFactor") or colors.get("_EmissionColor")
         if emissive is not None and any((emissive.r, emissive.g, emissive.b)):
-            result["emissiveFactor"] = emissive.r, emissive.g, emissive.b
-        if "specularTexture" in textures:
-            specular, _ = self.texture(textures["specularTexture"], "specularTexture")
-            self.extensions.add("KHR_materials_specular")
-            result["extensions"] = {"KHR_materials_specular": {
-                "specularTexture": specular, "specularFactor": floats.get("specularFactor", 1.0),
-            }}
-        if not urp_lit_albedo and not textures.keys() <= KNOWN_TEXTURES:
-            raise ValueError(f"Unsupported textures in {material.m_Name}: {sorted(textures.keys() - KNOWN_TEXTURES)}")
-
-        if urp_lit_albedo:
-            surface = 0.0
-            alpha_clip = cutout
-            cull = floats.get("_Cull", 2.0)
-        else:
-            surface = floats.get("_Surface", floats.get("_BUILTIN_Surface", 0.0))
-            alpha_clip = bool(floats.get("_AlphaClip", floats.get("_BUILTIN_AlphaClip", 0.0)))
-            cull = floats.get("_Cull", floats.get("_BUILTIN_CullMode"))
-        alpha_mode = "OPAQUE"
-        if alpha_clip:
-            alpha_mode = "MASK"
-            cutoff = floats.get("_Cutoff", 0.5)
-            result["alphaCutoff"] = cutoff if urp_lit_albedo else floats.get("alphaCutoff", cutoff)
-        elif surface and (alpha[0] < 255 or factor[3] < 1):
-            alpha_mode = "BLEND"
-        result["alphaMode"] = alpha_mode
+            rgb = (emissive.r, emissive.g, emissive.b)
+            if not all(math.isfinite(channel) and channel >= 0 for channel in rgb):
+                raise ValueError(f"{material.m_Name}: invalid emissive factor")
+            strength = max(1.0, *rgb)
+            result["emissiveFactor"] = tuple(channel / strength for channel in rgb) if strength > 1.0 else rgb
+            if strength > 1.0:
+                self.extensions.add("KHR_materials_emissive_strength")
+                result.setdefault("extensions", {})["KHR_materials_emissive_strength"] = {"emissiveStrength": strength}
+        if split and surface == 3:
+            glass = colors.get("_GlassTint")
+            glass_rgb = (glass.r, glass.g, glass.b) if glass is not None else (0.9, 0.95, 1.0)
+            factor = (*(channel * srgb_to_linear(tint) for channel, tint in zip(factor, glass_rgb)),
+                      factor[3] * floats.get("_GlassAlpha", 0.3))
+            pbr.update(baseColorFactor=factor, roughnessFactor=1.0 - floats.get("_GlassSmoothness", 0.95))
+        if not all(0.0 <= value <= 1.0 for value in (*factor, pbr["metallicFactor"], pbr["roughnessFactor"])):
+            raise ValueError(f"{material.m_Name}: invalid material factors")
+        if mode == "MASK":
+            cutoff = floats.get("_Cutoff", 0.5) if unity_pbr else floats.get("alphaCutoff", floats.get("_Cutoff", 0.5))
+            if not 0.0 <= cutoff <= 1.0:
+                raise ValueError(f"{material.m_Name}: invalid alpha cutoff")
+            result["alphaCutoff"] = cutoff
+        elif mode == "BLEND" and not unity_pbr and alpha == (255, 255) and factor[3] == 1.0:
+            mode = "OPAQUE"
+        if mode == "BLEND" and ("_ALPHAPREMULTIPLY_ON" in keywords or split and surface == 3):
+            warnings.append({"kind": "transparent_blend_approximation", "reason": "glTF BLEND uses straight alpha"})
+        result["alphaMode"] = mode
         result["doubleSided"] = cull == 0.0
+        extra_slots = sorted(textures.keys() - consumed)
+        known_properties = {
+            "_Surface", "_BUILTIN_Surface", "_Mode", "_AlphaClip", "_BUILTIN_AlphaClip", "_Cull", "_BUILTIN_CullMode",
+            "_Cutoff", "alphaCutoff", "_SrcBlend", "_DstBlend", "_SrcBlendAlpha", "_DstBlendAlpha", "_ZWrite", "_AlphaToMask",
+            "_Metallic", "_Smoothness", "_Glossiness", "_GlossMapScale", "metallicFactor", "roughnessFactor", "_BumpScale",
+            "_NormalScale", "normalScale", "_OcclusionStrength", "occlusionStrength", "_WorkflowMode", "_SmoothnessTextureChannel",
+            "_SRM_RedScale", "_SRM_GreenScale", "_SRM_BlueScale", "specularFactor", "emissiveFactor", "_EmissionColor",
+            "_GlassTint", "_GlassAlpha", "_GlassSmoothness", color_name,
+        }
+        extra_properties = sorted((floats.keys() | colors.keys() | dict(getattr(saved, "m_Ints", ()) or ()).keys()) - known_properties)
+        if extra_slots or extra_properties:
+            warnings.append({"kind": "ignored_material_inputs", "texture_slots": extra_slots, "shader_properties": extra_properties})
         self.material_report.append({
             "name": material.m_Name, "path_id": reader.path_id, "shader": shader,
-            "surface": surface, "alpha_clip": alpha_clip, "cull": cull,
-            "base_color_alpha_range": alpha, "base_color_alpha_factor": factor[3], "gltf_alpha_mode": alpha_mode,
+            "surface": surface, "alpha_clip": mode == "MASK", "cull": cull,
+            "base_color_alpha_range": alpha, "base_color_alpha_factor": factor[3], "gltf_alpha_mode": mode,
+            "warnings": warnings,
         })
         self.materials[key] = self.append("materials", result)
         return self.materials[key]
@@ -562,8 +792,15 @@ class StadiumGLB:
         uvs1 = [(u, 1 - v) for u, v in handler.m_UV1] if handler.m_UV1 else []
         colors = handler.m_Colors
         tangents, copies = [], []
-        if handler.m_Tangents:
-            tangents, copies = exported_tangents(positions, normals, uvs, handler.m_Tangents, triangles, materials, mesh.m_Name)
+        fallback = set()
+        authored = handler.m_Tangents
+        if not authored and any(material_has_normal(pointer) for pointer in materials):
+            authored = [(*ZERO, 1.0)] * len(positions)
+        if authored:
+            if len(authored) != len(positions):
+                raise ValueError(f"{mesh.m_Name}: tangent count differs from vertex count")
+            tangents, copies = exported_tangents(positions, normals, uvs, authored, triangles, materials, mesh.m_Name,
+                                                  fallback=fallback)
         if copies:
             positions = positions + [positions[i] for i in copies]
             normals.extend(normals[i] for i in copies)
@@ -589,7 +826,7 @@ class StadiumGLB:
             "indices": self.accessor([(index,) for tri in group for index in tri], 1, indices=True),
             "material": self.material(material),
         } for group, material in zip(triangles, materials)]
-        return self.append("meshes", {"name": mesh.m_Name, "primitives": primitives}), len(copies)
+        return self.append("meshes", {"name": mesh.m_Name, "primitives": primitives}), len(copies), len(fallback)
 
     def to_bytes(self, roots):
         self.data.extend(b"\0" * (-len(self.data) % 4))
@@ -634,6 +871,8 @@ def convert(raw, excluded, anchor):
         q = transform.m_LocalRotation
         rotation = unit((q.x, q.y, q.z, q.w))
         scale = xyz(transform.m_LocalScale)
+        if not all(map(math.isfinite, (*position, *scale))):
+            raise ValueError(f"{game_object.m_Name}: non-finite transform")
         chain = parents + [(position, rotation, scale)]
         component = components(game_object)
         children = [index for child in transform.m_Children if (index := visit(child.read(), chain)) is not None]
@@ -657,6 +896,9 @@ def convert(raw, excluded, anchor):
                 handler.process()
                 if not handler.m_Vertices or not handler.m_Normals or not handler.m_UV0:
                     raise ValueError(f"{mesh.m_Name}: missing positions, normals or UV0")
+                if any(not all(map(math.isfinite, attribute)) for values in (handler.m_Vertices, handler.m_Normals, handler.m_UV0)
+                       for attribute in values):
+                    raise ValueError(f"{mesh.m_Name}: non-finite positions, normals or UV0")
                 positions = [unity_to_gltf(p) for p in handler.m_Vertices]
                 triangles = []
                 for group, submesh in zip(handler.get_triangles(), mesh.m_SubMeshes):
@@ -674,8 +916,10 @@ def convert(raw, excluded, anchor):
                 }
                 mesh_report.append(entry)
                 if not omit:
-                    node["mesh"], split_vertices = glb.mesh(mesh, renderer.m_Materials, positions, handler, triangles)
+                    node["mesh"], split_vertices, fallback_vertices = glb.mesh(mesh, renderer.m_Materials, positions, handler, triangles)
                     entry["gltf_mesh_index"] = node["mesh"]
+                    if fallback_vertices:
+                        entry["tangent_fallback_vertices"] = fallback_vertices
                     if split_vertices:
                         entry["gltf_vertices"] = len(positions) + split_vertices
                         entry["tangent_split_vertices"] = split_vertices
@@ -759,6 +1003,8 @@ def main():
         "source": args.source.name, "member": args.member, "center_on": args.center_on, "spec": spec,
         "renderers": meshes, "materials": glb.material_report, "embedded_textures": len(glb.gltf.get("images", ())),
         "glb_bytes": len(output),
+        "tangent_fallback_vertices": sum(mesh.get("tangent_fallback_vertices", 0) for mesh in meshes),
+        "material_warning_count": sum(len(material["warnings"]) for material in glb.material_report),
     }
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

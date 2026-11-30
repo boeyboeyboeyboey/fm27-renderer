@@ -1,6 +1,8 @@
 """Tests for stadium tangent reconstruction and verified URP Lit albedo bindings."""
 
 import math
+from hashlib import sha256
+from io import BytesIO
 import struct
 from types import SimpleNamespace
 import unittest
@@ -8,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from stadium_to_glb import StadiumGLB, convert, exported_tangents
+from stadium_to_glb import CHANNEL_SPLIT, StadiumGLB, convert, exported_tangents
 
 
 class Pointer:
@@ -52,6 +54,28 @@ class ZeroTangentTests(unittest.TestCase):
         tangent = (0.0, 0.0, 2.0, 1.0)
         self.assertEqual(self.export([], [], [], [tangent]), [(0.0, 0.0, -1.0, 1.0)])
 
+    def test_unrecoverable_uv_uses_counted_perpendicular_unit_tangent(self):
+        material = material_pointer([("_BumpMap", binding(object()))])
+        positions = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        normals = [(0, 0, 1)] * 3
+        fallback = set()
+        triangles = [[(0, 1, 2)]]
+        tangents, copies = exported_tangents(positions, normals, [(0, 0)] * 3,
+            [(0, 0, 0, 1), (1, 0, 0, -1), (1, 0, 0, 1)], triangles, [material], "fixture", fallback=fallback)
+        self.assertEqual(fallback, {0})
+        self.assertEqual(copies, [1])
+        self.assertEqual(triangles, [[(0, 3, 2)]])
+        for index in (0, 3):
+            self.assertEqual(tangents[index][3], 1.0)
+            self.assertAlmostEqual(math.hypot(*tangents[index][:3]), 1.0)
+            self.assertEqual(tangents[index][2], 0.0)
+        self.assertEqual(tangents[1], (1.0, 0.0, 0.0, -1.0))
+
+    def test_invalid_float_cannot_be_replaced_with_fallback(self):
+        with self.assertRaisesRegex(ValueError, "non-finite authored tangent"):
+            exported_tangents([(0, 0, 0)], [(0, 0, 1)], [(0, 0)], [(0, 0, 0, math.nan)],
+                              [], [], "fixture", fallback=set())
+
     def test_mirrored_uv_supplies_the_missing_sign(self):
         positions = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
         normals = [(0, 0, 1)] * 3
@@ -79,7 +103,7 @@ class ZeroTangentTests(unittest.TestCase):
         normals = [(0, 1, 0), (-1, 0, 0), (-1, 0, 0)]
         uvs = [(0, 0), (1, 0), (0, 1)]
         authored = [(0, 0, 0, 1)] + [(0, -1, 1, float("-inf"))] * 2
-        with self.assertRaisesRegex(ValueError, "ambiguous UV0 handedness"):
+        with self.assertRaisesRegex(ValueError, "non-finite authored tangent"):
             self.export(positions, normals, uvs, authored)
 
     def test_rank_one_uses_same_normal_authored_chart_when_all_projected_sides_vanish(self):
@@ -191,10 +215,11 @@ class ZeroTangentTests(unittest.TestCase):
             m_TextureSettings=SimpleNamespace(m_FilterMode=1, m_WrapU=0, m_WrapV=1),
         ), 3)
         glb = StadiumGLB()
-        index, copies = glb.mesh(SimpleNamespace(m_Name="fixture"),
-                                [material_pointer([("normalTexture", binding(texture))])],
-                                positions, handler, [[(0, 1, 2), (0, 3, 4)]])
+        index, copies, fallback = glb.mesh(SimpleNamespace(m_Name="fixture"),
+                                          [material_pointer([("normalTexture", binding(texture))])],
+                                          positions, handler, [[(0, 1, 2), (0, 3, 4)]])
         self.assertEqual(copies, 1)
+        self.assertEqual(fallback, 0)
         primitive = glb.gltf["meshes"][index]["primitives"][0]
 
         def values(accessor_index):
@@ -237,18 +262,94 @@ class URPLitMaterialTests(unittest.TestCase):
         transform = material["baseColorTexture"]["extensions"]["KHR_texture_transform"]
         self.assertEqual(transform, {"scale": (2.0, 3.0), "offset": (0.25, -2.5)})
 
-    def test_conflicting_legacy_alias_is_rejected(self):
+    def test_conflicting_legacy_alias_warns_and_keeps_base_map(self):
         pointer = material_pointer([("_BaseMap", self.albedo), ("_MainTex", binding(self.texture))])
-        with self.assertRaisesRegex(ValueError, "bindings differ"):
-            StadiumGLB().material(pointer)
+        glb = StadiumGLB()
+        index = glb.material(pointer)
+        result = glb.gltf["materials"][index]
+        self.assertEqual(result["pbrMetallicRoughness"]["baseColorTexture"]["extensions"]["KHR_texture_transform"]["scale"], (2.0, 3.0))
+        self.assertEqual(glb.material_report[0]["warnings"][0]["texture_slots"], ["_MainTex"])
 
-    def test_unknown_shader_texture_or_surface_is_not_silently_dropped(self):
-        with self.assertRaisesRegex(ValueError, "Unsupported textures"):
-            StadiumGLB().material(material_pointer([("_BaseMap", self.albedo)], shader="Custom/Pitch"))
-        with self.assertRaisesRegex(ValueError, "Unsupported textures"):
-            StadiumGLB().material(material_pointer([("_BaseMap", self.albedo), ("_BumpMap", self.albedo)]))
-        with self.assertRaisesRegex(ValueError, "unsupported URP Lit surface"):
-            StadiumGLB().material(material_pointer([("_BaseMap", self.albedo)], keywords=["_EMISSION"]))
+    def test_extra_slot_and_property_warn_without_dropping_albedo(self):
+        pointer = material_pointer([("_BaseMap", self.albedo), ("_GrainMap", binding(object()))],
+                                   shader="Custom/Pitch", floats=[("_GrainStrength", 0.25)])
+        glb = StadiumGLB()
+        index = glb.material(pointer)
+        result = glb.gltf["materials"][index]
+        self.assertIn("baseColorTexture", result["pbrMetallicRoughness"])
+        self.assertEqual(glb.material_report[0]["warnings"], [{
+            "kind": "ignored_material_inputs", "texture_slots": ["_GrainMap"], "shader_properties": ["_GrainStrength"],
+        }])
+
+    def test_unusable_surface_and_unreadable_albedo_still_fail(self):
+        with self.assertRaisesRegex(ValueError, "no usable surface definition"):
+            StadiumGLB().material(material_pointer([("_GrainMap", self.albedo)], shader="Custom/Pitch"))
+        self.texture.read().image = None
+        with self.assertRaisesRegex(ValueError, "unreadable texture data"):
+            StadiumGLB().material(material_pointer([("_BaseMap", self.albedo)]))
+
+    def test_urp_glass_keeps_alpha_and_warns_on_premultiplied_transfer(self):
+        self.texture.read().image.putpixel((0, 0), (32, 64, 128, 96))
+        tint = SimpleNamespace(r=0.8, g=0.9, b=1.0, a=0.37)
+        glb = StadiumGLB()
+        pointer = material_pointer([("_MainTex", self.albedo)],
+            floats=[("_Surface", 1), ("_SrcBlend", 1), ("_DstBlend", 10), ("_ZWrite", 0)],
+            colors=[("_BaseColor", tint)], keywords=["_SURFACE_TYPE_TRANSPARENT", "_ALPHAPREMULTIPLY_ON"], queue=3000)
+        index = glb.material(pointer)
+        result = glb.gltf["materials"][index]
+        self.assertEqual(result["alphaMode"], "BLEND")
+        self.assertEqual(result["pbrMetallicRoughness"]["baseColorFactor"], (0.8, 0.9, 1.0, 0.37))
+        self.assertEqual(glb.material_report[0]["base_color_alpha_range"], (96, 96))
+        self.assertEqual(glb.material_report[0]["warnings"][0]["kind"], "transparent_blend_approximation")
+
+    def texture_pixel(self, glb, info):
+        texture = glb.gltf["textures"][info["index"]]
+        image = glb.gltf["images"][texture["source"]]
+        view = glb.gltf["bufferViews"][image["bufferView"]]
+        start = view["byteOffset"]
+        return Image.open(BytesIO(glb.data[start:start + view["byteLength"]])).getpixel((0, 0))
+
+    def texture_binding(self, pixel, path_id, color_space=0):
+        return binding(Pointer(SimpleNamespace(
+            m_Name=f"texture-{path_id}", image=Image.new("RGBA", (1, 1), pixel),
+            m_TextureFormat=12, m_ColorSpace=color_space,
+            m_TextureSettings=SimpleNamespace(m_FilterMode=1, m_WrapU=0, m_WrapV=1),
+        ), path_id))
+
+    def test_urp_maps_dxt5nm_and_bakes_green_occlusion_strength(self):
+        normal = self.texture_binding((255, 128, 0, 128), 4)
+        ao = self.texture_binding((7, 64, 1, 255), 5)
+        glb = StadiumGLB()
+        source = material_pointer([("_BaseMap", self.albedo), ("_BumpMap", normal), ("_OcclusionMap", ao)],
+                                  floats=[("_BumpScale", 0.5), ("_OcclusionStrength", 0.5)])
+        index = glb.material(source)
+        result = glb.gltf["materials"][index]
+        self.assertEqual(self.texture_pixel(glb, result["normalTexture"]), (128, 127, 255))
+        self.assertEqual(result["normalTexture"]["scale"], 0.5)
+        self.assertEqual(self.texture_pixel(glb, result["occlusionTexture"]), (160, 255, 255))
+        self.assertEqual(result["normalTexture"]["extensions"], result["occlusionTexture"]["extensions"])
+
+    def test_channel_split_packs_verified_channels_and_ignores_mtl(self):
+        shader_bytes = b"compiled direct3d shader fixture"
+        source = material_pointer([
+            ("_BaseMap", self.albedo), ("_NRM_Green", self.texture_binding((255, 128, 1, 128), 4)),
+            ("_SRM_Red", self.texture_binding((64, 19, 21, 255), 5)),
+            ("_SRM_Green", self.texture_binding((32, 19, 21, 255), 6)),
+            ("_SRM_Blue", self.texture_binding((128, 19, 21, 255), 7)), ("_MTL_Red", binding(object())),
+        ], shader=CHANNEL_SPLIT, floats=[("_Surface", 1), ("_OcclusionStrength", 0.5), ("_Smoothness", 0.5),
+                                        ("_Metallic", 0.5), ("_Cutoff", 0.65)])
+        shader = source.read().m_Shader.read()
+        shader.platforms, shader.compressedBlob = [4], shader_bytes
+        glb = StadiumGLB()
+        with patch("stadium_to_glb.CHANNEL_SPLIT_SHADERS", {sha256(shader_bytes).hexdigest()}):
+            index = glb.material(source)
+        result = glb.gltf["materials"][index]
+        pbr = result["pbrMetallicRoughness"]
+        self.assertEqual(self.texture_pixel(glb, pbr["metallicRoughnessTexture"]), (160, 144, 64))
+        self.assertEqual(pbr["metallicRoughnessTexture"], result["occlusionTexture"])
+        self.assertEqual(self.texture_pixel(glb, result["normalTexture"]), (128, 127, 255))
+        self.assertEqual((result["alphaMode"], result["alphaCutoff"]), ("MASK", 0.65))
+        self.assertEqual(glb.material_report[0]["warnings"][0]["texture_slots"], ["_MTL_Red"])
 
     def test_differing_urp_render_state_is_rejected(self):
         for field, value in (
@@ -280,21 +381,15 @@ class URPLitMaterialTests(unittest.TestCase):
                 self.assertEqual(result["pbrMetallicRoughness"]["baseColorFactor"], (0.25, 0.5, 0.75, 0.8))
                 self.assertEqual(glb.material_report[0]["base_color_alpha_range"], (64, 64))
 
-    def test_cutout_rejects_mismatched_keywords_and_nonstandard_render_state(self):
+    def test_cutout_rejects_invalid_cutoff_and_incompatible_blend_state(self):
         slots = [("_BaseMap", self.albedo)]
         cutout = {"_AlphaClip": 1, "_AlphaToMask": 1}
-        for field, value in (("_SrcBlend", 5), ("_ZWrite", 0), ("_AlphaToMask", 0),
-                             ("_Surface", 1), ("_QueueOffset", 1), ("_Cutoff", -0.5)):
+        for field, value in (("_SrcBlend", 5), ("_ZWrite", 0), ("_Surface", 9), ("_Cutoff", -0.5)):
             with self.subTest(field=field):
                 pointer = material_pointer(
                     slots, floats=(cutout | {field: value}).items(), keywords=["_ALPHATEST_ON"], queue=2450,
                 )
-                with self.assertRaisesRegex(ValueError, "unsupported URP Lit surface"):
-                    StadiumGLB().material(pointer)
-        for keywords, queue in (([], 2450), (["_ALPHATEST_ON", "_EMISSION"], 2450), (["_ALPHATEST_ON"], 3000)):
-            with self.subTest(keywords=keywords, queue=queue):
-                pointer = material_pointer(slots, floats=cutout.items(), keywords=keywords, queue=queue)
-                with self.assertRaisesRegex(ValueError, "unsupported URP Lit surface"):
+                with self.assertRaisesRegex(ValueError, "unsupported URP Lit surface|invalid alpha cutoff"):
                     StadiumGLB().material(pointer)
 
 
