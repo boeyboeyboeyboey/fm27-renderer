@@ -173,9 +173,12 @@ private:
 	void EnsureSceneActorsBound();
 	void DestroySpawnedPlayers();
 	void DestroyCustomStadium();
+	void SetNativePitchDepthBias(bool bEnable, const FVector2D& HalfExtentsCm = FVector2D::ZeroVector);
 	void ApplyKitMetadata(const FFM27MatchMetaBlock& Meta);
 	void ApplyFrame(const FFM27FrameSlot& Slot, const FFM27MatchMetaBlock& Meta, float DeltaTime);
 	void UpdateBroadcastCamera(const FFM27FrameSlot& Slot, const FVector& BallPosCm, float DeltaTime);
+	void RefreshCurrentCamera();
+	void SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm);
 	void HideAllEntities();
 	void RefreshHudStatusString(const FFM27FrameSlot* LatestSlot);
 	void ApplyLightingAndWeather(float TimeOfDay, float WetnessStrength, int32 PitchPattern);
@@ -189,6 +192,9 @@ private:
 		bool bHideDefaultStadium,
 		bool bHideDefaultPitch,
 		bool bHideDefaultGoals,
+		bool bReverseTangents,
+		const FVector2D& BroadcastCameraOffsetCm,
+		const FVector2D& NativePitchHalfExtentsCm,
 		const FString& Label);
 	void SetActorTreeHidden(AActor* RootActor, bool bHide) const;
 	FString ResolveEffectiveStadiumsDir() const;
@@ -216,6 +222,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PitchSurfaceMid;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UStaticMeshComponent> NativePitchVisual;
+
+	TWeakObjectPtr<UStaticMeshComponent> NativePitchVisualSource;
+	bool bNativePitchWasVisible = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> CustomStadiumActor;
@@ -270,6 +282,7 @@ private:
 	float   BroadcastFocalMm = 35.0f;
 	float   BroadcastHeightOffsetCm = 0.0f;
 	float   BroadcastDistOffsetCm = 0.0f;
+	FVector2D StadiumBroadcastCameraOffsetCm = FVector2D::ZeroVector; // distance away from pitch, height
 	FVector  FreeCamLoc = FVector(0.0, -5400.0, 2450.0);
 	FRotator FreeCamRot = FRotator(-24.0, 90.0, 0.0);
 	float    FreeCamFocalMm = 35.0f;

@@ -45,6 +45,55 @@
 
 namespace
 {
+	constexpr float MinBroadcastDistanceOffsetCm = -2200.0f;
+	constexpr float MaxBroadcastDistanceOffsetCm = 3500.0f;
+	constexpr float MinBroadcastHeightOffsetCm = -1850.0f;
+	constexpr float MaxBroadcastHeightOffsetCm = 2750.0f;
+	constexpr double NativePitchDepthBiasCm = 0.10;
+	constexpr double MinNativePitchHalfXcm = 5260.0;
+	constexpr double MinNativePitchHalfYcm = 3410.0;
+
+	FTransform GetNativePitchVisualTransform(const UStaticMeshComponent& Pitch, const FVector2D& HalfExtentsCm)
+	{
+		FTransform Transform = Pitch.GetComponentTransform();
+		Transform.AddToTranslation(FVector(0.0, 0.0, -NativePitchDepthBiasCm));
+		if (HalfExtentsCm == FVector2D::ZeroVector)
+		{
+			return Transform;
+		}
+
+		// The world-XY marking shader expects the native plane centered on midfield.
+		constexpr double CenterToleranceCm = 0.01;
+		const FBoxSphereBounds Bounds = Pitch.GetStaticMesh()->GetBounds();
+		FVector Scale = Transform.GetScale3D();
+		const FVector LocalCenterOffsetCm = Bounds.Origin * Scale;
+		const FVector OriginalHalfExtentsCm = Bounds.BoxExtent * Scale.GetAbs();
+		if (!Transform.GetRotation().Equals(FQuat::Identity, UE_DOUBLE_SMALL_NUMBER)
+			|| !FVector2D(Transform.GetLocation()).IsNearlyZero(CenterToleranceCm)
+			|| !FVector2D(LocalCenterOffsetCm).IsNearlyZero(CenterToleranceCm)
+			|| OriginalHalfExtentsCm.X < MinNativePitchHalfXcm || OriginalHalfExtentsCm.Y < MinNativePitchHalfYcm)
+		{
+			return Transform;
+		}
+
+		Scale.X *= FMath::Min(1.0, HalfExtentsCm.X / OriginalHalfExtentsCm.X);
+		Scale.Y *= FMath::Min(1.0, HalfExtentsCm.Y / OriginalHalfExtentsCm.Y);
+		Transform.SetScale3D(Scale);
+		return Transform;
+	}
+
+	float AdjustBroadcastOffset(float UserOffset, float Delta, double StadiumOffset, float Minimum, float Maximum)
+	{
+		if (Delta == 0.0f)
+		{
+			return UserOffset;
+		}
+		const double Current = FMath::Clamp<double>(StadiumOffset + UserOffset, Minimum, Maximum);
+		const double EffectiveMin = FMath::Max<double>(Minimum, StadiumOffset + Minimum);
+		const double EffectiveMax = FMath::Min<double>(Maximum, StadiumOffset + Maximum);
+		return static_cast<float>(FMath::Clamp(Current + Delta, EffectiveMin, EffectiveMax) - StadiumOffset);
+	}
+
 	FLinearColor SrgbFloatsToLinearColor(const float Rgba[4])
 	{
 		auto ToLin = [](float C) -> float
@@ -254,6 +303,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		TestGltfPreviewActor = nullptr;
 	}
 	DestroyCustomStadium();
+	SetNativePitchDepthBias(false);
 	DestroySpawnedPlayers();
 	Super::EndPlay(EndPlayReason);
 }
@@ -281,6 +331,67 @@ void AFM27LiveBridgeActor::DestroyCustomStadium()
 		CustomStadiumActor->Destroy();
 	}
 	CustomStadiumActor = nullptr;
+}
+
+void AFM27LiveBridgeActor::SetNativePitchDepthBias(bool bEnable, const FVector2D& HalfExtentsCm)
+{
+	UStaticMeshComponent* Pitch = bEnable && IsValid(PitchSurfaceActor)
+		? PitchSurfaceActor->GetStaticMeshComponent() : nullptr;
+	if (!IsValid(Pitch) || Pitch->GetWorld() != GetWorld() || Pitch != PitchSurfaceActor->GetRootComponent()
+		|| !Pitch->GetStaticMesh())
+	{
+		Pitch = nullptr;
+	}
+	const FTransform Transform = Pitch ? GetNativePitchVisualTransform(*Pitch, HalfExtentsCm) : FTransform::Identity;
+
+	if (IsValid(NativePitchVisual))
+	{
+		if (Pitch && NativePitchVisualSource.Get() == Pitch
+			&& NativePitchVisual->GetComponentTransform().Equals(Transform, UE_DOUBLE_SMALL_NUMBER))
+		{
+			Pitch->SetVisibility(false);
+			return;
+		}
+		NativePitchVisual->DestroyComponent();
+	}
+	NativePitchVisual = nullptr;
+	if (UStaticMeshComponent* PreviousPitch = NativePitchVisualSource.Get())
+	{
+		PreviousPitch->SetVisibility(bNativePitchWasVisible);
+	}
+	NativePitchVisualSource.Reset();
+
+	if (!Pitch)
+	{
+		return;
+	}
+
+	// Separate the visible turf from the fixed collider in the saved map.
+	const FName Name = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("NativePitchVisual"));
+	UStaticMeshComponent* Visual = NewObject<UStaticMeshComponent>(this, Name, RF_Transient | RF_DuplicateTransient);
+	Visual->SetMobility(Pitch->GetMobility());
+	Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Visual->SetGenerateOverlapEvents(false);
+	Visual->SetCanEverAffectNavigation(false);
+	Visual->SetStaticMesh(Pitch->GetStaticMesh());
+	Visual->SetCastShadow(Pitch->CastShadow);
+	Visual->SetVisibility(Pitch->IsVisible());
+	for (int32 Slot = 0; Slot < Pitch->GetNumMaterials(); ++Slot)
+	{
+		Visual->SetMaterial(Slot, Pitch->GetMaterial(Slot));
+	}
+	Visual->SetWorldTransform(Transform);
+	Visual->RegisterComponent();
+	if (!Visual->IsRegistered())
+	{
+		Visual->DestroyComponent();
+		return;
+	}
+
+	NativePitchVisual = Visual;
+	NativePitchVisualSource = Pitch;
+	bNativePitchWasVisible = Pitch->GetVisibleFlag();
+	Pitch->SetVisibility(false);
 }
 
 void AFM27LiveBridgeActor::SetActorTreeHidden(AActor* RootActor, bool bHide) const
@@ -438,6 +549,10 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 				if (PitchSurfaceMid)
 				{
 					Smc->SetMaterial(0, PitchSurfaceMid);
+					if (NativePitchVisualSource.Get() == Smc && IsValid(NativePitchVisual))
+					{
+						NativePitchVisual->SetMaterial(0, PitchSurfaceMid);
+					}
 				}
 			}
 		}
@@ -853,6 +968,9 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	bool bHideDefaultStadium,
 	bool bHideDefaultPitch,
 	bool bHideDefaultGoals,
+	bool bReverseTangents,
+	const FVector2D& BroadcastCameraOffsetCm,
+	const FVector2D& NativePitchHalfExtentsCm,
 	const FString& Label)
 {
 	UWorld* World = GetWorld();
@@ -892,6 +1010,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	FglTFRuntimeStaticMeshConfig MeshConfig;
 	MeshConfig.bBuildSimpleCollision = false;
 	MeshConfig.bBuildComplexCollision = false;
+	MeshConfig.bReverseTangents = bReverseTangents;
 	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
 
 	FglTFRuntimeScene DefaultScene;
@@ -929,20 +1048,33 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	DestroyCustomStadium();
 	CustomStadiumActor = Host;
 	SetActorTreeHidden(DefaultStadiumRoot, bHideDefaultStadium);
-	SetActorTreeHidden(PitchSurfaceActor, bHideDefaultPitch);
+	if (bHideDefaultStadium && !bHideDefaultPitch)
+	{
+		SetActorTreeHidden(PitchSurfaceActor, false);
+		SetNativePitchDepthBias(true, NativePitchHalfExtentsCm);
+	}
+	else
+	{
+		SetNativePitchDepthBias(false);
+		SetActorTreeHidden(PitchSurfaceActor, bHideDefaultPitch);
+	}
 	SetActorTreeHidden(GoalsRoot, bHideDefaultGoals);
 	ActiveStadiumLabel = Label;
-	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s)"), *Label, *GlbPath);
+	SetStadiumBroadcastCameraOffset(BroadcastCameraOffsetCm);
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s"),
+		*Label, *GlbPath, bReverseTangents ? TEXT("yes") : TEXT("no"));
 	return true;
 }
 
 void AFM27LiveBridgeActor::RestoreDefaultStadium()
 {
 	DestroyCustomStadium();
+	SetNativePitchDepthBias(false);
 	SetActorTreeHidden(DefaultStadiumRoot, false);
 	SetActorTreeHidden(PitchSurfaceActor, false);
 	SetActorTreeHidden(GoalsRoot, false);
 	ActiveStadiumLabel = TEXT("Default");
+	SetStadiumBroadcastCameraOffset(FVector2D::ZeroVector);
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }
 
@@ -957,6 +1089,9 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 	bool bHideDefaultStadium = true;
 	bool bHideDefaultPitch = false;
 	bool bHideDefaultGoals = false;
+	bool bReverseTangents = false;
+	FVector2D BroadcastCameraOffsetCm = FVector2D::ZeroVector;
+	FVector2D NativePitchHalfExtentsCm = FVector2D::ZeroVector;
 
 	FString JsonStr;
 	if (FPaths::FileExists(SpecJsonPath) && FFileHelper::LoadFileToString(JsonStr, *SpecJsonPath))
@@ -984,13 +1119,36 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 			Obj->TryGetBoolField(TEXT("hide_default_stadium"), bHideDefaultStadium);
 			Obj->TryGetBoolField(TEXT("hide_default_pitch"), bHideDefaultPitch);
 			Obj->TryGetBoolField(TEXT("hide_default_goals"), bHideDefaultGoals);
+			Obj->TryGetBoolField(TEXT("reverse_tangents"), bReverseTangents);
+			double DistanceCm = 0.0;
+			if (Obj->TryGetNumberField(TEXT("broadcast_distance_offset_cm"), DistanceCm) && FMath::IsFinite(DistanceCm))
+			{
+				BroadcastCameraOffsetCm.X = FMath::Clamp<double>(DistanceCm, MinBroadcastDistanceOffsetCm, MaxBroadcastDistanceOffsetCm);
+			}
+			double HeightCm = 0.0;
+			if (Obj->TryGetNumberField(TEXT("broadcast_height_offset_cm"), HeightCm) && FMath::IsFinite(HeightCm))
+			{
+				BroadcastCameraOffsetCm.Y = FMath::Clamp<double>(HeightCm, MinBroadcastHeightOffsetCm, MaxBroadcastHeightOffsetCm);
+			}
+			const TArray<TSharedPtr<FJsonValue>>* HalfExtents = nullptr;
+			if (Obj->TryGetArrayField(TEXT("native_pitch_half_extents_cm"), HalfExtents) && HalfExtents && HalfExtents->Num() == 2
+				&& (*HalfExtents)[0]->Type == EJson::Number && (*HalfExtents)[1]->Type == EJson::Number)
+			{
+				const double X = (*HalfExtents)[0]->AsNumber();
+				const double Y = (*HalfExtents)[1]->AsNumber();
+				if (FMath::IsFinite(X) && FMath::IsFinite(Y) && X >= MinNativePitchHalfXcm && Y >= MinNativePitchHalfYcm)
+				{
+					NativePitchHalfExtentsCm = FVector2D(X, Y);
+				}
+			}
 		}
 	}
 
 	const FString GlbPath = FPaths::IsRelative(GlbFile) ? FPaths::Combine(Dir, GlbFile) : GlbFile;
 	const FString Label = FPaths::GetCleanFilename(Dir);
 	const bool bLoaded = LoadGlbStadiumFromSpec(
-		GlbPath, OffsetCm, RotDeg, Scale, bHideDefaultStadium, bHideDefaultPitch, bHideDefaultGoals, Label);
+		GlbPath, OffsetCm, RotDeg, Scale, bHideDefaultStadium, bHideDefaultPitch, bHideDefaultGoals,
+		bReverseTangents, BroadcastCameraOffsetCm, NativePitchHalfExtentsCm, Label);
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 	return bLoaded;
 }
@@ -1023,7 +1181,8 @@ void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
 					return;
 				}
 				if (FPaths::FileExists(TargetPath) && LoadGlbStadiumFromSpec(
-					TargetPath, FVector::ZeroVector, FRotator::ZeroRotator, 1.0f, true, false, false, FPaths::GetBaseFilename(TargetPath)))
+					TargetPath, FVector::ZeroVector, FRotator::ZeroRotator, 1.0f, true, false, false,
+					false, FVector2D::ZeroVector, FVector2D::ZeroVector, FPaths::GetBaseFilename(TargetPath)))
 				{
 					return;
 				}
@@ -1300,10 +1459,13 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		SmoothTargetCm = SmoothTargetCm + Alpha * (TargetGoal - SmoothTargetCm);
 	}
 
+	const FVector2D StadiumOffset = CameraMode == 0 ? StadiumBroadcastCameraOffsetCm : FVector2D::ZeroVector;
+	const double DistanceOffsetCm = FMath::Clamp<double>(StadiumOffset.X + BroadcastDistOffsetCm,
+		MinBroadcastDistanceOffsetCm, MaxBroadcastDistanceOffsetCm);
 	const FVector CamPos(
 		FMath::Clamp(SmoothTargetCm.X * 0.78, -3600.0, 3600.0),
-		-5400.0 + FMath::Clamp(SmoothTargetCm.Y * 0.25, -700.0, 700.0) - static_cast<double>(BroadcastDistOffsetCm),
-		FMath::Clamp(2450.0 + static_cast<double>(BroadcastHeightOffsetCm), 600.0, 5200.0));
+		-5400.0 + FMath::Clamp(SmoothTargetCm.Y * 0.25, -700.0, 700.0) - DistanceOffsetCm,
+		FMath::Clamp(2450.0 + StadiumOffset.Y + BroadcastHeightOffsetCm, 600.0, 5200.0));
 	const FVector LookPt(
 		FMath::Clamp(SmoothTargetCm.X * 0.92, -4600.0, 4600.0),
 		FMath::Clamp(SmoothTargetCm.Y * 0.75, -2600.0, 2600.0),
@@ -1317,11 +1479,21 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	}
 }
 
-void AFM27LiveBridgeActor::AdjustBroadcastCamera(float DeltaFocalMm, float DeltaHeightCm, float DeltaDistCm)
+void AFM27LiveBridgeActor::SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm)
 {
-	BroadcastFocalMm = FMath::Clamp(BroadcastFocalMm + DeltaFocalMm, 16.0f, 110.0f);
-	BroadcastHeightOffsetCm = FMath::Clamp(BroadcastHeightOffsetCm + DeltaHeightCm, -1850.0f, 2750.0f);
-	BroadcastDistOffsetCm = FMath::Clamp(BroadcastDistOffsetCm + DeltaDistCm, -2200.0f, 3500.0f);
+	if (StadiumBroadcastCameraOffsetCm == OffsetCm)
+	{
+		return;
+	}
+	StadiumBroadcastCameraOffsetCm = OffsetCm;
+	if (CameraMode == 0)
+	{
+		RefreshCurrentCamera();
+	}
+}
+
+void AFM27LiveBridgeActor::RefreshCurrentCamera()
+{
 	if (bHasLastSlot && LastAppliedSlot.IsValid())
 	{
 		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, 0.016667f);
@@ -1333,20 +1505,23 @@ void AFM27LiveBridgeActor::AdjustBroadcastCamera(float DeltaFocalMm, float Delta
 	}
 }
 
+void AFM27LiveBridgeActor::AdjustBroadcastCamera(float DeltaFocalMm, float DeltaHeightCm, float DeltaDistCm)
+{
+	BroadcastFocalMm = FMath::Clamp(BroadcastFocalMm + DeltaFocalMm, 16.0f, 110.0f);
+	const FVector2D StadiumOffset = CameraMode == 0 ? StadiumBroadcastCameraOffsetCm : FVector2D::ZeroVector;
+	BroadcastHeightOffsetCm = AdjustBroadcastOffset(BroadcastHeightOffsetCm, DeltaHeightCm, StadiumOffset.Y,
+		MinBroadcastHeightOffsetCm, MaxBroadcastHeightOffsetCm);
+	BroadcastDistOffsetCm = AdjustBroadcastOffset(BroadcastDistOffsetCm, DeltaDistCm, StadiumOffset.X,
+		MinBroadcastDistanceOffsetCm, MaxBroadcastDistanceOffsetCm);
+	RefreshCurrentCamera();
+}
+
 void AFM27LiveBridgeActor::ResetBroadcastCamera()
 {
 	BroadcastFocalMm = 35.0f;
 	BroadcastHeightOffsetCm = 0.0f;
 	BroadcastDistOffsetCm = 0.0f;
-	if (bHasLastSlot && LastAppliedSlot.IsValid())
-	{
-		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, 0.016667f);
-	}
-	else if (BroadcastCamera)
-	{
-		FFM27FrameSlot Dummy{};
-		UpdateBroadcastCamera(Dummy, LatestBallPosCm, 0.016667f);
-	}
+	RefreshCurrentCamera();
 }
 
 void AFM27LiveBridgeActor::ApplyFreeCameraInput(

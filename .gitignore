@@ -41,6 +41,7 @@ assets/generated/
 downloads/
 faces/
 stadiums/bundles/
+/stadiums/[0-9]*/
 ue5/FM27Gate2/Plugins/glTFRuntime/
 
 # Python bytecode caches
