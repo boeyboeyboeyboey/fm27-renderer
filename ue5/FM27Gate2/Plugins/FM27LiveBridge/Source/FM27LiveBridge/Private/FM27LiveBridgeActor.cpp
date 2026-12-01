@@ -6,6 +6,7 @@
 #include "CineCameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -14,6 +15,7 @@
 #include "Dom/JsonValue.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkyLight.h"
@@ -804,6 +806,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	}
 
 	FloodLightActors.Empty();
+	StandCanopyLightActors.Empty();
 	PitchReflectionCaptureActor = nullptr;
 	GoalNetMids.Empty();
 	for (TActorIterator<AActor> It(World); It; ++It)
@@ -857,6 +860,13 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			if (ASpotLight* SL = Cast<ASpotLight>(Act))
 			{
 				FloodLightActors.Add(SL);
+			}
+		}
+		else if (Label.StartsWith(TEXT("Light_StandCanopy_")))
+		{
+			if (APointLight* PL = Cast<APointLight>(Act))
+			{
+				StandCanopyLightActors.Add(PL);
 			}
 		}
 		else if (!PitchReflectionCaptureActor && (Label == TEXT("Env_PitchReflectionCapture") || Act->IsA<ASphereReflectionCapture>()))
@@ -1289,45 +1299,55 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 	float KeyTemp = 5750.0f;
 	bool bUseSunAtmosphere = true;
 	bool bKeyCastShadows = true;
-	float SkyIntensity = 1.0f;
+	float SkyIntensity = 1.35f;
 	FLinearColor SkyTint(0.91f, 0.94f, 1.0f, 1.0f);
-	FLinearColor LowerHemiColor(0.14f, 0.18f, 0.12f, 1.0f);
-	float FogDensity = 0.000015f;
+	FLinearColor LowerHemiColor(0.16f, 0.20f, 0.14f, 1.0f);
+	float FogDensity = 0.000022f;
+	float FogStartDist = 5500.0f;
 	float AutoExposureBias = -13.6f;
 	float FloodIntensityCd = 0.0f;
 	bool bFloodCastShadows = false;
 	FLinearColor FloodColor(0.96f, 0.98f, 1.0f, 1.0f);
 	float FloodSpecScale = 0.45f;
+	float StandCanopyCd = 0.0f;
+	float TurfDesat = 0.14f;
+	float TurfBright = 1.0f;
 
 	if (Mode == 2) // Golden Hour
 	{
 		KeyRot = FRotator(-44.0, 12.0, 0.0);
 		KeyIntensity = 52000.0f;
 		KeyTemp = 4150.0f;
-		SkyIntensity = 1.25f;
+		SkyIntensity = 1.45f;
 		SkyTint = FLinearColor(1.0f, 0.86f, 0.74f, 1.0f);
-		LowerHemiColor = FLinearColor(0.16f, 0.12f, 0.09f, 1.0f);
-		FogDensity = 0.000025f;
+		LowerHemiColor = FLinearColor(0.18f, 0.14f, 0.10f, 1.0f);
+		FogDensity = 0.000030f;
+		FogStartDist = 5500.0f;
 		AutoExposureBias = -12.8f;
 		FloodIntensityCd = 0.0f;
 		bFloodCastShadows = false;
+		StandCanopyCd = 0.0f;
+		TurfDesat = 0.12f;
 	}
-	else if (Mode == 3) // Night Floodlights (4-corner IES spotlights casting overlapping player shadows)
+	else if (Mode == 3) // Night Floodlights (4-corner IES spotlights + shadowless stand canopy fill)
 	{
 		KeyRot = FRotator(-75.0, 25.0, 0.0);
 		KeyIntensity = 0.0f;
 		KeyTemp = 6200.0f;
 		bUseSunAtmosphere = false;
 		bKeyCastShadows = false;
-		SkyIntensity = 0.25f;
-		SkyTint = FLinearColor(0.08f, 0.12f, 0.24f, 1.0f);
-		LowerHemiColor = FLinearColor(0.02f, 0.03f, 0.05f, 1.0f);
-		FogDensity = 0.000015f;
+		SkyIntensity = 0.55f;
+		SkyTint = FLinearColor(0.18f, 0.24f, 0.36f, 1.0f);
+		LowerHemiColor = FLinearColor(0.06f, 0.08f, 0.11f, 1.0f);
+		FogDensity = 0.000024f;
+		FogStartDist = 5500.0f;
 		AutoExposureBias = -7.8f;
 		FloodIntensityCd = 2200000.0f;
 		bFloodCastShadows = true;
 		FloodColor = FLinearColor(0.96f, 0.98f, 1.0f, 1.0f);
 		FloodSpecScale = 0.45f;
+		StandCanopyCd = 450000.0f;
+		TurfDesat = 0.16f;
 	}
 
 	if (KeyLightActor)
@@ -1341,6 +1361,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 			DLC->SetIntensity(KeyIntensity);
 			DLC->bUseTemperature = true;
 			DLC->SetTemperature(KeyTemp);
+			DLC->LightSourceAngle = 1.8f;
 			DLC->SetDynamicShadowDistanceMovableLight(12000.0f);
 			DLC->SetDynamicShadowCascades(4);
 			DLC->SetCascadeDistributionExponent(2.8f);
@@ -1372,7 +1393,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 		if (UExponentialHeightFogComponent* HFC = HeightFogActor->GetComponent())
 		{
 			HFC->SetFogDensity(FogDensity);
-			HFC->SetStartDistance(8000.0f);
+			HFC->SetStartDistance(FogStartDist);
 		}
 	}
 	if (PostProcessActor)
@@ -1433,10 +1454,29 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 			SLC->MarkRenderStateDirty();
 		}
 	}
+	for (APointLight* PL : StandCanopyLightActors)
+	{
+		if (!IsValid(PL))
+		{
+			continue;
+		}
+		if (UPointLightComponent* PLC = Cast<UPointLightComponent>(PL->GetLightComponent()))
+		{
+			PLC->SetIntensityUnits(ELightUnits::Candelas);
+			PLC->SetAttenuationRadius(8500.0f);
+			PLC->SetCastShadows(false);
+			PLC->SetSpecularScale(0.18f);
+			PLC->SetLightColor(FLinearColor(0.95f, 0.97f, 1.0f, 1.0f));
+			PLC->SetIntensity(StandCanopyCd);
+			PLC->MarkRenderStateDirty();
+		}
+	}
 	if (PitchSurfaceMid)
 	{
 		PitchSurfaceMid->SetScalarParameterValue(TEXT("WetnessStrength"), 0.0f);
 		PitchSurfaceMid->SetScalarParameterValue(TEXT("PitchPattern"), static_cast<float>(CachedPitchPattern));
+		PitchSurfaceMid->SetScalarParameterValue(TEXT("TurfDesaturation"), TurfDesat);
+		PitchSurfaceMid->SetScalarParameterValue(TEXT("TurfBrightness"), TurfBright);
 	}
 	UpdateStadiumLightingCaptures();
 }
@@ -1802,13 +1842,70 @@ bool AFM27LiveBridgeActor::ReloadDropInStadium()
 {
 	const int32 TeamId = Reader.HasValidMeta() ? Reader.GetCachedMeta().HomeTeamId : 0;
 	const int32 StadiumId = Reader.HasValidMeta() ? Reader.GetCachedMeta().StadiumId : 0;
-	LastLoadedHomeTeamId = MIN_int32;
-	LastLoadedStadiumId = MIN_int32;
-	ResolveAndLoadStadiumForTeam(TeamId, StadiumId);
+
+	// First press when nothing custom is loaded tries exact match for the current match/clip.
+	if (CustomStadiumActor == nullptr && ManualStadiumCycleIndex < 0)
+	{
+		LastLoadedHomeTeamId = MIN_int32;
+		LastLoadedStadiumId = MIN_int32;
+		ResolveAndLoadStadiumForTeam(TeamId, StadiumId);
+		LastLoadedHomeTeamId = TeamId;
+		LastLoadedStadiumId = StadiumId;
+		if (CustomStadiumActor != nullptr)
+		{
+			RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
+			return true;
+		}
+	}
+
+	const FString BaseDir = ResolveEffectiveStadiumsDir();
+	TArray<FString> Candidates;
+	if (FPaths::DirectoryExists(BaseDir))
+	{
+		TArray<FString> SubDirs;
+		IFileManager::Get().FindFiles(SubDirs, *FPaths::Combine(BaseDir, TEXT("*")), false, true);
+		SubDirs.Sort();
+		for (const FString& DirName : SubDirs)
+		{
+			if (DirName == TEXT("_test_sample"))
+			{
+				continue;
+			}
+			const FString FullDir = FPaths::Combine(BaseDir, DirName);
+			if (FPaths::FileExists(FPaths::Combine(FullDir, TEXT("stadium.glb"))))
+			{
+				if (DirName == TEXT("5114336"))
+				{
+					Candidates.Insert(FullDir, 0);
+				}
+				else
+				{
+					Candidates.Add(FullDir);
+				}
+			}
+		}
+	}
+
+	if (Candidates.Num() == 0)
+	{
+		RestoreDefaultStadium();
+		ManualStadiumCycleIndex = -1;
+		return false;
+	}
+
+	ManualStadiumCycleIndex = (ManualStadiumCycleIndex + 1) % (Candidates.Num() + 1);
+	if (ManualStadiumCycleIndex == Candidates.Num())
+	{
+		RestoreDefaultStadium();
+		ManualStadiumCycleIndex = -1;
+		return false;
+	}
+
 	LastLoadedHomeTeamId = TeamId;
 	LastLoadedStadiumId = StadiumId;
+	const bool bLoaded = LoadCustomStadiumForTest(Candidates[ManualStadiumCycleIndex]);
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
-	return CustomStadiumActor != nullptr;
+	return bLoaded;
 }
 
 void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)

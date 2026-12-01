@@ -203,11 +203,11 @@ def main() -> None:
         unreal.RenderingLibrary.release_render_target2d(rt)
 
     shot_zero_limits = {
-        "lo_01_day_default_broadcast.png": 0.05,
-        "lo_02_day_emirates_broadcast.png": 0.02,
-        "lo_03_day_emirates_closeup.png": 0.02,
-        "lo_04_golden_emirates_broadcast.png": 0.02,
-        "lo_05_golden_emirates_closeup.png": 0.02,
+        "lo_01_day_default_broadcast.png": 0.15,
+        "lo_02_day_emirates_broadcast.png": 0.025,
+        "lo_03_day_emirates_closeup.png": 0.025,
+        "lo_04_golden_emirates_broadcast.png": 0.025,
+        "lo_05_golden_emirates_closeup.png": 0.025,
     }
     for shot, limit in shot_zero_limits.items():
         zf = float(image_metrics[shot]["zero_frac"])

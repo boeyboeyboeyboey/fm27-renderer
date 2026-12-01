@@ -304,6 +304,14 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     p_pat.set_editor_property("parameter_name", "PitchPattern")
     p_pat.set_editor_property("default_value", 0.0)
 
+    p_desat = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -440, 720)
+    p_desat.set_editor_property("parameter_name", "TurfDesaturation")
+    p_desat.set_editor_property("default_value", 0.14)
+
+    p_bright = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -440, 820)
+    p_bright.set_editor_property("parameter_name", "TurfBrightness")
+    p_bright.set_editor_property("default_value", 1.0)
+
     hlsl_inputs = [
         "WorldXY",
         "CamVecWS",
@@ -322,13 +330,14 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         "Wetness",
         "Pattern",
     ]
+    col_inputs = hlsl_inputs + ["TurfDesat", "TurfBright"]
 
     turf_col = make_custom_node(
         mat,
         80,
         -220,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        hlsl_inputs,
+        col_inputs,
         """
         float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
         float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
@@ -337,7 +346,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float lum = max(dot(baseGrass, float3(0.299, 0.587, 0.114)), 0.08);
         float lumGain = clamp(lum / 0.14, 0.70, 1.30);
         float3 hueTint = clamp(baseGrass / lum, 0.78, 1.24);
-        baseGrass = float3(0.044, 0.118, 0.023) * lerp(1.0, lumGain, 0.65) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.40);
+        baseGrass = float3(0.056, 0.106, 0.031) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
         baseGrass *= lerp(0.92, 1.06, WearRGB.g);
 
         // View-dependent mowing stripes (5.5m bands along X, optional checker via Pattern)
@@ -353,11 +362,11 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float viewDotMow = dot(camXY / camLen, mowDir);
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.5);
 
-        float baseStripeGain = lerp(0.87, 1.13, stripe);
-        float viewStripeMod = 1.0 + 0.06 * viewDotMow * (0.35 + 0.65 * grazing);
+        float baseStripeGain = lerp(0.92, 1.08, stripe);
+        float viewStripeMod = 1.0 + 0.05 * viewDotMow * (0.35 + 0.65 * grazing);
         float stripeGain = baseStripeGain * viewStripeMod;
         baseGrass *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.40);
-        baseGrass += grazing * 0.020 * float3(0.38, 0.58, 0.22) * lerp(0.85, 1.15, stripe);
+        baseGrass += grazing * 0.016 * float3(0.36, 0.52, 0.24) * lerp(0.85, 1.15, stripe);
 
         // Penalty-box, 6-yard-box & touchline wear
         float wearAmt = saturate(WearRGB.r * inside * 0.55);
@@ -366,6 +375,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         // Rain darkening (kept at 0.0 during clear-weather calibration)
         turf *= (1.0 - 0.16 * saturate(Wetness));
+        float turfLum = dot(turf, float3(0.299, 0.587, 0.114));
+        turf = lerp(turf, float3(turfLum, turfLum, turfLum), saturate(TurfDesat)) * TurfBright;
 
         // Crisp analytic SDF FIFA pitch chalk lines (12 cm width, anti-aliased)
         float2 p = WorldXY;
@@ -470,6 +481,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         mel.connect_material_expressions(p_pat, "", target_node, "Pattern")
 
     wire_all(turf_col)
+    mel.connect_material_expressions(p_desat, "", turf_col, "TurfDesat")
+    mel.connect_material_expressions(p_bright, "", turf_col, "TurfBright")
     wire_all(turf_rgh)
     wire_all(turf_nrm)
 
@@ -1200,6 +1213,7 @@ def build_lighting_and_postprocess(actor_sub: unreal.EditorActorSubsystem, ies_p
     sc.set_editor_property("intensity", 90000.0)
     sc.set_editor_property("use_temperature", True)
     sc.set_editor_property("temperature", 5750.0)
+    sc.set_editor_property("light_source_angle", 1.8)
     sc.set_editor_property("cast_shadows", True)
     sc.set_editor_property("dynamic_shadow_distance_movable_light", 12000.0)
     sc.set_editor_property("dynamic_shadow_cascades", 4)
@@ -1224,8 +1238,8 @@ def build_lighting_and_postprocess(actor_sub: unreal.EditorActorSubsystem, ies_p
 
     fog = actor_sub.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
     fog.set_actor_label("Env_HeightFog")
-    fog.component.set_editor_property("fog_density", 0.000015)
-    fog.component.set_editor_property("start_distance", 8000.0)
+    fog.component.set_editor_property("fog_density", 0.000022)
+    fog.component.set_editor_property("start_distance", 5500.0)
 
     target_midfield = unreal.Vector(0.0, 0.0, 0.0)
     for idx, (fx, fy) in enumerate(((-5000.0, -3500.0), (5000.0, -3500.0), (-5000.0, 3500.0), (5000.0, 3500.0))):
@@ -1249,6 +1263,18 @@ def build_lighting_and_postprocess(actor_sub: unreal.EditorActorSubsystem, ies_p
         flc.set_editor_property("shadow_slope_bias", 0.16)
         flc.set_editor_property("contact_shadow_length", 0.03)
         flc.set_editor_property("light_color", unreal.Color(246, 250, 255, 255))
+
+    for idx, (cx, cy) in enumerate(((0.0, -5200.0), (0.0, 5200.0), (-6800.0, 0.0), (6800.0, 0.0))):
+        cl = actor_sub.spawn_actor_from_class(unreal.PointLight, unreal.Vector(cx, cy, 2200.0), unreal.Rotator(0.0, 0.0, 0.0))
+        cl.set_actor_label(f"Light_StandCanopy_{idx}")
+        clc = cl.point_light_component
+        clc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+        clc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
+        clc.set_editor_property("attenuation_radius", 8500.0)
+        clc.set_editor_property("specular_scale", 0.18)
+        clc.set_editor_property("light_color", unreal.Color(244, 248, 255, 255))
+        clc.set_editor_property("intensity", 0.0)
+        clc.set_editor_property("cast_shadows", False)
 
     refl = actor_sub.spawn_actor_from_class(unreal.SphereReflectionCapture, unreal.Vector(0.0, 0.0, 1200.0), unreal.Rotator(0.0, 0.0, 0.0))
     refl.set_actor_label("Env_PitchReflectionCapture")

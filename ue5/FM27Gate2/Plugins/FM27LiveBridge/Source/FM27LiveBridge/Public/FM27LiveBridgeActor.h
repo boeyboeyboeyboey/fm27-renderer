@@ -9,6 +9,7 @@
 class ACineCameraActor;
 class ADirectionalLight;
 class AExponentialHeightFog;
+class APointLight;
 class APostProcessVolume;
 class ASkyLight;
 class ASphereReflectionCapture;
@@ -297,6 +298,9 @@ private:
 	TArray<TObjectPtr<ASpotLight>> FloodLightActors;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<APointLight>> StandCanopyLightActors;
+
+	UPROPERTY(Transient)
 	TObjectPtr<ASphereReflectionCapture> PitchReflectionCaptureActor;
 
 	UPROPERTY(Transient)
@@ -340,6 +344,7 @@ private:
 	int32   CachedPitchPattern = 0;
 	int32   LastLoadedHomeTeamId = MIN_int32;
 	int32   LastLoadedStadiumId = MIN_int32;
+	int32   ManualStadiumCycleIndex = -1;
 
 	int32   VisibleEntityCount = 0;
 	int32   LastCalibratedStadiumMaterialCount = 0;
