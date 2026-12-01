@@ -6,20 +6,23 @@
 #include "CineCameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
-#include "Components/PointLightComponent.h"
+#include "Components/ReflectionCaptureComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
-#include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkyLight.h"
+#include "Engine/SphereReflectionCapture.h"
+#include "Engine/SpotLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -273,6 +276,78 @@ namespace
 		return FLinearColor(0.54f, 0.32f, 0.23f, 1.0f);
 	}
 
+	int32 CalibrateStadiumMeshMaterials(UStaticMeshComponent* Smc, TSet<UMaterialInstanceDynamic*>* OutCalibratedMids = nullptr)
+	{
+		if (!Smc)
+		{
+			return 0;
+		}
+		UStaticMesh* Mesh = Smc->GetStaticMesh();
+		const TArray<FStaticMaterial>* StaticMats = Mesh ? &Mesh->GetStaticMaterials() : nullptr;
+		int32 CalibratedCount = 0;
+
+		for (int32 MatIdx = 0; MatIdx < Smc->GetNumMaterials(); ++MatIdx)
+		{
+			UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Smc->GetMaterial(MatIdx));
+			if (!Mid || Mid->GetBlendMode() == EBlendMode::BLEND_Translucent)
+			{
+				continue;
+			}
+			if (OutCalibratedMids && OutCalibratedMids->Contains(Mid))
+			{
+				continue;
+			}
+
+			const FString SlotName = (StaticMats && StaticMats->IsValidIndex(MatIdx))
+				? (*StaticMats)[MatIdx].MaterialSlotName.ToString()
+				: Mid->GetName();
+			const FString Lower = SlotName.ToLower();
+
+			if (Lower.Contains(TEXT("glas")) || Lower.Contains(TEXT("wind")) || Lower.Contains(TEXT("water"))
+				|| Lower.Contains(TEXT("adboard")) || Lower.Contains(TEXT("led")) || Lower.Contains(TEXT("emissive"))
+				|| Lower.Contains(TEXT("lght")) || Lower.Contains(TEXT("light")) || Lower.Contains(TEXT("pitch"))
+				|| Lower.Contains(TEXT("grass")) || Lower.Contains(TEXT("turf")) || Lower.Contains(TEXT("metal"))
+				|| Lower.Contains(TEXT("chrome")) || Lower.Contains(TEXT("steel")) || Lower.Contains(TEXT("iron"))
+				|| Lower.Contains(TEXT("hndr")) || Lower.Contains(TEXT("fence")))
+			{
+				continue;
+			}
+
+			FLinearColor EmCol = FLinearColor::Black;
+			if (Mid->GetVectorParameterValue(TEXT("emissiveFactor"), EmCol)
+				&& (EmCol.R > 0.1f || EmCol.G > 0.1f || EmCol.B > 0.1f))
+			{
+				continue;
+			}
+
+			float Rough = 1.0f;
+			Mid->GetScalarParameterValue(TEXT("roughnessFactor"), Rough);
+			UTexture* MrTex = nullptr;
+			Mid->GetTextureParameterValue(TEXT("metallicRoughnessTexture"), MrTex);
+			// Textured glTF materials encode roughness in green channel * roughnessFactor; never lower below 1.0f.
+			const float ClampedRough = (MrTex != nullptr)
+				? FMath::Max(Rough, 1.0f)
+				: FMath::Clamp(Rough, 0.75f, 0.92f);
+			if (!FMath::IsNearlyEqual(ClampedRough, Rough, 1e-4f))
+			{
+				Mid->SetScalarParameterValue(TEXT("roughnessFactor"), ClampedRough);
+			}
+
+			float Met = 0.0f;
+			if (Mid->GetScalarParameterValue(TEXT("metallicFactor"), Met) && Met > 0.12f)
+			{
+				Mid->SetScalarParameterValue(TEXT("metallicFactor"), 0.05f);
+			}
+
+			if (OutCalibratedMids)
+			{
+				OutCalibratedMids->Add(Mid);
+			}
+			++CalibratedCount;
+		}
+		return CalibratedCount;
+	}
+
 	void SpawnGltfNodesRecursive(
 		AActor* OwnerActor,
 		USceneComponent* ParentComp,
@@ -280,7 +355,8 @@ namespace
 		int32 NodeIndex,
 		const FglTFRuntimeStaticMeshConfig& MeshConfig,
 		TSet<int32>& Visited,
-		int32& OutLoadedMeshCount)
+		int32& OutLoadedMeshCount,
+		TSet<UMaterialInstanceDynamic*>* OutCalibratedMids = nullptr)
 	{
 		if (!OwnerActor || !ParentComp || !Asset || Visited.Contains(NodeIndex))
 		{
@@ -309,6 +385,10 @@ namespace
 			{
 				Smc->SetStaticMesh(Mesh);
 				++OutLoadedMeshCount;
+				if (OutCalibratedMids)
+				{
+					CalibrateStadiumMeshMaterials(Smc, OutCalibratedMids);
+				}
 #if WITH_EDITOR
 				for (int32 MatIdx = 0; MatIdx < Smc->GetNumMaterials(); ++MatIdx)
 				{
@@ -334,7 +414,7 @@ namespace
 
 		for (int32 ChildIdx : Node.ChildrenIndices)
 		{
-			SpawnGltfNodesRecursive(OwnerActor, NodeComp, Asset, ChildIdx, MeshConfig, Visited, OutLoadedMeshCount);
+			SpawnGltfNodesRecursive(OwnerActor, NodeComp, Asset, ChildIdx, MeshConfig, Visited, OutLoadedMeshCount, OutCalibratedMids);
 		}
 	}
 }
@@ -724,6 +804,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	}
 
 	FloodLightActors.Empty();
+	PitchReflectionCaptureActor = nullptr;
 	GoalNetMids.Empty();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
@@ -773,10 +854,14 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		}
 		else if (Label.StartsWith(TEXT("Light_FloodTower_")))
 		{
-			if (APointLight* PL = Cast<APointLight>(Act))
+			if (ASpotLight* SL = Cast<ASpotLight>(Act))
 			{
-				FloodLightActors.Add(PL);
+				FloodLightActors.Add(SL);
 			}
+		}
+		else if (!PitchReflectionCaptureActor && (Label == TEXT("Env_PitchReflectionCapture") || Act->IsA<ASphereReflectionCapture>()))
+		{
+			PitchReflectionCaptureActor = Cast<ASphereReflectionCapture>(Act);
 		}
 		else if (Label.StartsWith(TEXT("Goal_Net")))
 		{
@@ -1197,51 +1282,52 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 	}
 	EffectiveLightingMode = Mode;
 
-	// C++ FRotator is (Pitch, Yaw, Roll). Negative Pitch aims sunlight downward onto the pitch.
-	// Clear weather is locked first while dynamic weather handling (rain/wetness/fog/snow) is queued.
-	FRotator KeyRot(-66.0, 22.0, 0.0);
-	float KeyIntensity = 9.0f;
-	float KeyTemp = 5700.0f;
+	// C++ FRotator is (Pitch, Yaw, Roll). Negative Pitch aims downward onto the pitch.
+	// Clear weather is locked first while dynamic weather handling (rain/wetness/fog/snow) is queued for Stage C.
+	FRotator KeyRot(-58.0, 28.0, 0.0);
+	float KeyIntensity = 90000.0f;
+	float KeyTemp = 5750.0f;
 	bool bUseSunAtmosphere = true;
 	bool bKeyCastShadows = true;
-	float SkyIntensity = 1.6f;
-	FLinearColor SkyTint(0.84f, 0.90f, 1.0f, 1.0f);
-	FLinearColor LowerHemiColor(0.18f, 0.22f, 0.18f, 1.0f);
+	float SkyIntensity = 1.0f;
+	FLinearColor SkyTint(0.91f, 0.94f, 1.0f, 1.0f);
+	FLinearColor LowerHemiColor(0.14f, 0.18f, 0.12f, 1.0f);
 	float FogDensity = 0.000015f;
-	float AutoExposureBias = 0.18f;
-	float FloodIntensity = 0.42f;
-	FLinearColor FloodColor(0.76f, 0.86f, 1.0f, 1.0f);
-	float FloodSpecScale = 0.05f;
+	float AutoExposureBias = -13.6f;
+	float FloodIntensityCd = 0.0f;
+	bool bFloodCastShadows = false;
+	FLinearColor FloodColor(0.96f, 0.98f, 1.0f, 1.0f);
+	float FloodSpecScale = 0.45f;
 
 	if (Mode == 2) // Golden Hour
 	{
-		KeyRot = FRotator(-34.0, 48.0, 0.0);
-		KeyIntensity = 8.2f;
-		KeyTemp = 4300.0f;
-		SkyIntensity = 1.35f;
-		SkyTint = FLinearColor(0.96f, 0.82f, 0.72f, 1.0f);
-		LowerHemiColor = FLinearColor(0.20f, 0.16f, 0.12f, 1.0f);
+		KeyRot = FRotator(-44.0, 12.0, 0.0);
+		KeyIntensity = 52000.0f;
+		KeyTemp = 4150.0f;
+		SkyIntensity = 1.25f;
+		SkyTint = FLinearColor(1.0f, 0.86f, 0.74f, 1.0f);
+		LowerHemiColor = FLinearColor(0.16f, 0.12f, 0.09f, 1.0f);
 		FogDensity = 0.000025f;
-		AutoExposureBias = 0.16f;
-		FloodIntensity = 0.45f;
-		FloodColor = FLinearColor(1.0f, 0.86f, 0.72f, 1.0f);
-		FloodSpecScale = 0.05f;
+		AutoExposureBias = -12.8f;
+		FloodIntensityCd = 0.0f;
+		bFloodCastShadows = false;
 	}
-	else if (Mode == 3) // Night Floodlights (clear night sky, crisp shadows, dark stands, zero lens smudge)
+	else if (Mode == 3) // Night Floodlights (4-corner IES spotlights casting overlapping player shadows)
 	{
-		KeyRot = FRotator(-76.0, 25.0, 0.0);
-		KeyIntensity = 1.65f;
+		KeyRot = FRotator(-75.0, 25.0, 0.0);
+		KeyIntensity = 0.0f;
 		KeyTemp = 6200.0f;
 		bUseSunAtmosphere = false;
-		bKeyCastShadows = true;
-		SkyIntensity = 0.35f;
+		bKeyCastShadows = false;
+		SkyIntensity = 0.25f;
 		SkyTint = FLinearColor(0.08f, 0.12f, 0.24f, 1.0f);
-		LowerHemiColor = FLinearColor(0.03f, 0.04f, 0.06f, 1.0f);
+		LowerHemiColor = FLinearColor(0.02f, 0.03f, 0.05f, 1.0f);
 		FogDensity = 0.000015f;
-		AutoExposureBias = -0.30f;
-		FloodIntensity = 0.85f;
-		FloodColor = FLinearColor(0.95f, 0.97f, 1.0f, 1.0f);
-		FloodSpecScale = 0.08f;
+		AutoExposureBias = -7.8f;
+		FloodIntensityCd = 2200000.0f;
+		bFloodCastShadows = true;
+		FloodColor = FLinearColor(0.96f, 0.98f, 1.0f, 1.0f);
+		FloodSpecScale = 0.45f;
 	}
 
 	if (KeyLightActor)
@@ -1255,6 +1341,12 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 			DLC->SetIntensity(KeyIntensity);
 			DLC->bUseTemperature = true;
 			DLC->SetTemperature(KeyTemp);
+			DLC->SetDynamicShadowDistanceMovableLight(12000.0f);
+			DLC->SetDynamicShadowCascades(4);
+			DLC->SetCascadeDistributionExponent(2.8f);
+			DLC->SetShadowBias(0.22f);
+			DLC->SetShadowSlopeBias(0.32f);
+			DLC->ContactShadowLength = 0.035f;
 			DLC->MarkRenderStateDirty();
 		}
 	}
@@ -1265,22 +1357,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 			SLC->SetCastShadows(false);
 			SLC->bLowerHemisphereIsBlack = false;
 			SLC->SetLowerHemisphereColor(LowerHemiColor);
-			if (UTextureCube* SkyCube = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/MapTemplates/Sky/DaylightAmbientCubemap.DaylightAmbientCubemap")))
+			if (SLC->SourceType != SLS_CapturedScene || SLC->bRealTimeCapture)
 			{
-				SLC->SourceType = SLS_SpecifiedCubemap;
-				SLC->SetRealTimeCapture(false);
-				SLC->SetCubemap(SkyCube);
-			}
-			else
-			{
-				UE_LOG(LogFM27LiveBridge, Warning, TEXT("DaylightAmbientCubemap not found; falling back to captured-scene sky"));
 				SLC->SourceType = SLS_CapturedScene;
-				SLC->SetRealTimeCapture(true);
+				SLC->SetRealTimeCapture(false);
 				SLC->MarkRenderStateDirty();
 			}
 			SLC->SetIntensity(SkyIntensity);
 			SLC->SetLightColor(SkyTint);
-			SLC->RecaptureSky();
 		}
 	}
 	if (HeightFogActor)
@@ -1293,19 +1377,60 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 	}
 	if (PostProcessActor)
 	{
+		PostProcessActor->Settings.bOverride_AutoExposureMethod = true;
+		PostProcessActor->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+		PostProcessActor->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		PostProcessActor->Settings.AutoExposureApplyPhysicalCameraExposure = false;
 		PostProcessActor->Settings.bOverride_AutoExposureBias = true;
 		PostProcessActor->Settings.AutoExposureBias = AutoExposureBias;
 	}
-	for (APointLight* PL : FloodLightActors)
+	UTextureLightProfile* FloodIes = LoadObject<UTextureLightProfile>(nullptr, TEXT("/Game/Gate3/Lighting/IES_StadiumFloodlight.IES_StadiumFloodlight"));
+	const FVector MidfieldTarget(0.0, 0.0, 0.0);
+	static const FVector FloodTowerPositions[4] = {
+		FVector(-5000.0, -3500.0, 2400.0),
+		FVector(5000.0, -3500.0, 2400.0),
+		FVector(-5000.0, 3500.0, 2400.0),
+		FVector(5000.0, 3500.0, 2400.0)
+	};
+	for (ASpotLight* SL : FloodLightActors)
 	{
-		if (IsValid(PL) && PL->PointLightComponent)
+		if (!IsValid(SL))
 		{
-			PL->PointLightComponent->SetUseInverseSquaredFalloff(false);
-			PL->PointLightComponent->SetLightFalloffExponent(1.6f);
-			PL->PointLightComponent->SetAttenuationRadius(18000.0f);
-			PL->PointLightComponent->SetLightColor(FloodColor);
-			PL->PointLightComponent->SetSpecularScale(FloodSpecScale);
-			PL->PointLightComponent->SetIntensity(FloodIntensity);
+			continue;
+		}
+#if WITH_EDITOR
+		const FString Label = SL->GetActorLabel();
+		for (int32 TowerIdx = 0; TowerIdx < 4; ++TowerIdx)
+		{
+			if (Label == FString::Printf(TEXT("Light_FloodTower_%d"), TowerIdx))
+			{
+				SL->SetActorLocation(FloodTowerPositions[TowerIdx]);
+				break;
+			}
+		}
+#endif
+		if (USpotLightComponent* SLC = Cast<USpotLightComponent>(SL->GetLightComponent()))
+		{
+			const FRotator AimRot = (MidfieldTarget - SL->GetActorLocation()).Rotation();
+			SL->SetActorRotation(AimRot);
+			SLC->SetIntensityUnits(ELightUnits::Candelas);
+			SLC->SetInnerConeAngle(24.0f);
+			SLC->SetOuterConeAngle(68.0f);
+			SLC->SetAttenuationRadius(18500.0f);
+			if (FloodIes)
+			{
+				SLC->SetIESTexture(FloodIes);
+				SLC->SetUseIESBrightness(false);
+			}
+			SLC->SetCastShadows(bFloodCastShadows);
+			SLC->ShadowResolutionScale = 1.0f;
+			SLC->SetShadowBias(0.08f);
+			SLC->SetShadowSlopeBias(0.16f);
+			SLC->ContactShadowLength = 0.03f;
+			SLC->SetLightColor(FloodColor);
+			SLC->SetSpecularScale(FloodSpecScale);
+			SLC->SetIntensity(FloodIntensityCd);
+			SLC->MarkRenderStateDirty();
 		}
 	}
 	if (PitchSurfaceMid)
@@ -1313,6 +1438,41 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(float TimeOfDay, float Wetnes
 		PitchSurfaceMid->SetScalarParameterValue(TEXT("WetnessStrength"), 0.0f);
 		PitchSurfaceMid->SetScalarParameterValue(TEXT("PitchPattern"), static_cast<float>(CachedPitchPattern));
 	}
+	UpdateStadiumLightingCaptures();
+}
+
+void AFM27LiveBridgeActor::UpdateStadiumLightingCaptures()
+{
+	UWorld* World = GetWorld();
+	if (!bIsInsideActorTick && World)
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+	if (SkyLightActor)
+	{
+		if (USkyLightComponent* SLC = SkyLightActor->GetLightComponent())
+		{
+			SLC->RecaptureSky();
+		}
+	}
+	if (World)
+	{
+		USkyLightComponent::UpdateSkyCaptureContents(World);
+	}
+	if (PitchReflectionCaptureActor)
+	{
+		if (UReflectionCaptureComponent* CapComp = PitchReflectionCaptureActor->GetCaptureComponent())
+		{
+			CapComp->bRuntimeCapture = true;
+			CapComp->RefreshCapture(true, false);
+		}
+	}
+}
+
+int32 AFM27LiveBridgeActor::CalibrateLoadedStadiumMaterials(UStaticMeshComponent* Smc) const
+{
+	TSet<UMaterialInstanceDynamic*> VisitedMids;
+	return CalibrateStadiumMeshMaterials(Smc, &VisitedMids);
 }
 
 void AFM27LiveBridgeActor::CycleLightingPreset()
@@ -1420,6 +1580,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	MeshConfig.bBuildComplexCollision = false;
 	MeshConfig.bReverseTangents = bReverseTangents;
 	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
+	MeshConfig.MaterialsConfig.SpecularFactor = 0.5f;
 
 	FglTFRuntimeScene DefaultScene;
 	TArray<FglTFRuntimeScene> Scenes;
@@ -1434,11 +1595,12 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 
 	TSet<int32> Visited;
 	int32 LoadedMeshes = 0;
+	TSet<UMaterialInstanceDynamic*> CalibratedMids;
 	for (const FglTFRuntimeScene& Sc : Scenes)
 	{
 		for (int32 RootIdx : Sc.RootNodesIndices)
 		{
-			SpawnGltfNodesRecursive(Host, RootComp, Asset, RootIdx, MeshConfig, Visited, LoadedMeshes);
+			SpawnGltfNodesRecursive(Host, RootComp, Asset, RootIdx, MeshConfig, Visited, LoadedMeshes, &CalibratedMids);
 		}
 	}
 	if (LoadedMeshes == 0)
@@ -1455,6 +1617,8 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 
 	DestroyCustomStadium();
 	CustomStadiumActor = Host;
+	const int32 CalibratedMats = CalibratedMids.Num();
+	LastCalibratedStadiumMaterialCount = CalibratedMats;
 	SetActorTreeHidden(DefaultStadiumRoot, bHideDefaultStadium);
 	if (bHideDefaultStadium && !bHideDefaultPitch)
 	{
@@ -1469,20 +1633,23 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	SetActorTreeHidden(GoalsRoot, bHideDefaultGoals);
 	ActiveStadiumLabel = Label;
 	SetStadiumBroadcastCameraOffset(BroadcastCameraOffsetCm);
-	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s"),
-		*Label, *GlbPath, bReverseTangents ? TEXT("yes") : TEXT("no"));
+	UpdateStadiumLightingCaptures();
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s, calibrated mats: %d"),
+		*Label, *GlbPath, bReverseTangents ? TEXT("yes") : TEXT("no"), CalibratedMats);
 	return true;
 }
 
 void AFM27LiveBridgeActor::RestoreDefaultStadium()
 {
 	DestroyCustomStadium();
+	LastCalibratedStadiumMaterialCount = 0;
 	SetNativePitchDepthBias(false);
 	SetActorTreeHidden(DefaultStadiumRoot, false);
 	SetActorTreeHidden(PitchSurfaceActor, false);
 	SetActorTreeHidden(GoalsRoot, false);
 	ActiveStadiumLabel = TEXT("Default");
 	SetStadiumBroadcastCameraOffset(FVector2D::ZeroVector);
+	UpdateStadiumLightingCaptures();
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }
 
@@ -1819,6 +1986,7 @@ bool AFM27LiveBridgeActor::TestLoadGltfMeshFile(const FString& GlbPath, const FV
 	MeshConfig.bBuildSimpleCollision = false;
 	MeshConfig.bBuildComplexCollision = false;
 	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
+	MeshConfig.MaterialsConfig.SpecularFactor = 0.5f;
 
 	FglTFRuntimeScene DefaultScene;
 	TArray<FglTFRuntimeScene> Scenes;
@@ -2312,7 +2480,9 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 		LastConnectAttemptSec = NowSec;
 	}
 
+	bIsInsideActorTick = true;
 	PollAndApplyNow(DeltaTime);
+	bIsInsideActorTick = false;
 }
 
 void AFM27LiveBridgeActor::ToggleCameraMode()

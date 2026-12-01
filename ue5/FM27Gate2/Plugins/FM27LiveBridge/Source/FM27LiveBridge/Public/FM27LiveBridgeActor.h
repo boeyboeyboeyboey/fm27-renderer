@@ -9,9 +9,10 @@
 class ACineCameraActor;
 class ADirectionalLight;
 class AExponentialHeightFog;
-class APointLight;
 class APostProcessVolume;
 class ASkyLight;
+class ASphereReflectionCapture;
+class ASpotLight;
 class AStaticMeshActor;
 class UFM27PoseableMeshComponent;
 class UMaterialInstanceDynamic;
@@ -173,6 +174,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FM27|Visuals")
 	int32 GetEffectiveLightingMode() const { return EffectiveLightingMode; }
 
+	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
+	int32 GetLastCalibratedStadiumMaterialCount() const { return LastCalibratedStadiumMaterialCount; }
+
 	/** Read-only access for HUD rendering. */
 	bool ShouldDrawHud() const { return bShowHud; }
 
@@ -196,6 +200,8 @@ private:
 	void HideAllEntities();
 	void RefreshHudStatusString(const FFM27FrameSlot* LatestSlot);
 	void ApplyLightingAndWeather(float TimeOfDay, float WetnessStrength, int32 PitchPattern);
+	void UpdateStadiumLightingCaptures();
+	int32 CalibrateLoadedStadiumMaterials(UStaticMeshComponent* Smc) const;
 	void UpdateGoalNetImpactMaterial(const FVector& PosCm, const FVector& DirCm, float PhaseRad, float StrengthCm);
 	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId = 0);
 	bool LoadGlbStadiumFromSpec(
@@ -288,7 +294,10 @@ private:
 	TObjectPtr<APostProcessVolume> PostProcessActor;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<APointLight>> FloodLightActors;
+	TArray<TObjectPtr<ASpotLight>> FloodLightActors;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ASphereReflectionCapture> PitchReflectionCaptureActor;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> GoalNetMids;
@@ -333,6 +342,8 @@ private:
 	int32   LastLoadedStadiumId = MIN_int32;
 
 	int32   VisibleEntityCount = 0;
+	int32   LastCalibratedStadiumMaterialCount = 0;
+	bool    bIsInsideActorTick = false;
 	float   LastTickComputeMs = 0.0f;
 	FString ActiveStadiumLabel = TEXT("Default");
 	FString HudOverrideState;
