@@ -183,7 +183,7 @@ private:
 	void RefreshHudStatusString(const FFM27FrameSlot* LatestSlot);
 	void ApplyLightingAndWeather(float TimeOfDay, float WetnessStrength, int32 PitchPattern);
 	void UpdateGoalNetImpactMaterial(const FVector& PosCm, const FVector& DirCm, float PhaseRad, float StrengthCm);
-	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId);
+	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId = 0);
 	bool LoadGlbStadiumFromSpec(
 		const FString& GlbPath,
 		const FVector& OffsetCm,
@@ -290,6 +290,7 @@ private:
 	float   CachedWetness = 0.0f;
 	int32   CachedPitchPattern = 0;
 	int32   LastLoadedHomeTeamId = MIN_int32;
+	int32   LastLoadedStadiumId = MIN_int32;
 
 	int32   VisibleEntityCount = 0;
 	float   LastTickComputeMs = 0.0f;

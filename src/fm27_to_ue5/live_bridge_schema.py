@@ -163,7 +163,8 @@ class MatchMetaBlock(ctypes.LittleEndianStructure):
         ("bone_indices", ctypes.c_uint16 * BONE_COUNT),
         ("pad0", ctypes.c_uint16),
         ("entities", EntityDescriptor * MAX_ENTITIES),
-        ("reserved", ctypes.c_uint8 * 48),
+        ("stadium_id", ctypes.c_int32),
+        ("reserved", ctypes.c_uint8 * 44),
     ]
 
 

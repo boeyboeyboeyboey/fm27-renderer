@@ -1153,7 +1153,7 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 	return bLoaded;
 }
 
-void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
+void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId)
 {
 	const FString BaseDir = ResolveEffectiveStadiumsDir();
 	if (!FPaths::DirectoryExists(BaseDir))
@@ -1162,7 +1162,7 @@ void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
 		return;
 	}
 
-	// 1. Optional stadiums/config.json keyed by HomeTeamId or "default".
+	// 1. Optional stadiums/config.json keyed by StadiumId, HomeTeamId, or "default".
 	const FString ConfigPath = FPaths::Combine(BaseDir, TEXT("config.json"));
 	FString ConfigStr;
 	if (FPaths::FileExists(ConfigPath) && FFileHelper::LoadFileToString(ConfigStr, *ConfigPath))
@@ -1172,8 +1172,11 @@ void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
 		if (FJsonSerializer::Deserialize(JsonReader, CfgObj) && CfgObj.IsValid())
 		{
 			FString Entry;
+			const FString StadiumKey = FString::FromInt(StadiumId);
 			const FString TeamKey = FString::FromInt(HomeTeamId);
-			if ((HomeTeamId > 0 && CfgObj->TryGetStringField(TeamKey, Entry)) || CfgObj->TryGetStringField(TEXT("default"), Entry))
+			if ((StadiumId > 0 && CfgObj->TryGetStringField(StadiumKey, Entry)) ||
+				(HomeTeamId > 0 && CfgObj->TryGetStringField(TeamKey, Entry)) ||
+				CfgObj->TryGetStringField(TEXT("default"), Entry))
 			{
 				const FString TargetPath = FPaths::IsRelative(Entry) ? FPaths::Combine(BaseDir, Entry) : Entry;
 				if (FPaths::DirectoryExists(TargetPath) && LoadCustomStadiumForTest(TargetPath))
@@ -1190,8 +1193,18 @@ void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
 		}
 	}
 
-	// 2. stadiums/<HomeTeamId>/stadium.glb
-	if (HomeTeamId > 0)
+	// 2. stadiums/<StadiumId>/stadium.glb (preferred; matches FM Stadium UniqueId)
+	if (StadiumId > 0)
+	{
+		const FString StadiumDir = FPaths::Combine(BaseDir, FString::FromInt(StadiumId));
+		if (FPaths::FileExists(FPaths::Combine(StadiumDir, TEXT("stadium.glb"))) && LoadCustomStadiumForTest(StadiumDir))
+		{
+			return;
+		}
+	}
+
+	// 3. stadiums/<HomeTeamId>/stadium.glb (fallback when StadiumId == 0 or matches Club ID)
+	if (HomeTeamId > 0 && HomeTeamId != StadiumId)
 	{
 		const FString TeamDir = FPaths::Combine(BaseDir, FString::FromInt(HomeTeamId));
 		if (FPaths::FileExists(FPaths::Combine(TeamDir, TEXT("stadium.glb"))) && LoadCustomStadiumForTest(TeamDir))
@@ -1200,7 +1213,7 @@ void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
 		}
 	}
 
-	// 3. stadiums/default/stadium.glb
+	// 4. stadiums/default/stadium.glb
 	const FString DefaultDir = FPaths::Combine(BaseDir, TEXT("default"));
 	if (FPaths::FileExists(FPaths::Combine(DefaultDir, TEXT("stadium.glb"))) && LoadCustomStadiumForTest(DefaultDir))
 	{
@@ -1213,9 +1226,12 @@ void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId)
 bool AFM27LiveBridgeActor::ReloadDropInStadium()
 {
 	const int32 TeamId = Reader.HasValidMeta() ? Reader.GetCachedMeta().HomeTeamId : 0;
+	const int32 StadiumId = Reader.HasValidMeta() ? Reader.GetCachedMeta().StadiumId : 0;
 	LastLoadedHomeTeamId = MIN_int32;
-	ResolveAndLoadStadiumForTeam(TeamId);
+	LastLoadedStadiumId = MIN_int32;
+	ResolveAndLoadStadiumForTeam(TeamId, StadiumId);
 	LastLoadedHomeTeamId = TeamId;
+	LastLoadedStadiumId = StadiumId;
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 	return CustomStadiumActor != nullptr;
 }
@@ -1302,10 +1318,11 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 	}
 
 	ApplyLightingAndWeather(Meta.TimeOfDay, Meta.WetnessStrength, Meta.PitchPattern);
-	if (Meta.HomeTeamId != LastLoadedHomeTeamId)
+	if (Meta.HomeTeamId != LastLoadedHomeTeamId || Meta.StadiumId != LastLoadedStadiumId)
 	{
 		LastLoadedHomeTeamId = Meta.HomeTeamId;
-		ResolveAndLoadStadiumForTeam(Meta.HomeTeamId);
+		LastLoadedStadiumId = Meta.StadiumId;
+		ResolveAndLoadStadiumForTeam(Meta.HomeTeamId, Meta.StadiumId);
 	}
 
 #if WITH_EDITOR

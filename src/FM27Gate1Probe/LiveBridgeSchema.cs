@@ -192,7 +192,8 @@ internal unsafe struct MatchMetaBlock
     [FieldOffset(376)] public fixed ushort BoneIndices[35];
     [FieldOffset(446)] public ushort Pad0;
     [FieldOffset(448)] public fixed byte EntitiesRaw[50 * 72];
-    [FieldOffset(4048)] public fixed byte Reserved[48];
+    [FieldOffset(4048)] public int StadiumId;
+    [FieldOffset(4052)] public fixed byte Reserved[44];
 }
 
 [StructLayout(LayoutKind.Explicit, Size = 48)]

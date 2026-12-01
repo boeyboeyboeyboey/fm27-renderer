@@ -150,7 +150,8 @@ struct FFM27MatchMetaBlock
 	uint16               BoneIndices[35];
 	uint16               Pad0;
 	FFM27EntityDescriptor Entities[50];
-	uint8                Reserved[48];
+	int32                StadiumId;
+	uint8                Reserved[44];
 };
 
 struct FFM27BallState

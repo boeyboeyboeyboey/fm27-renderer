@@ -383,6 +383,7 @@ internal static unsafe class LiveBridgeEmitter
             meta->TimeOfDay = weather.time;
             meta->WeatherDay = weather.day;
             meta->PitchPattern = pitch.pitchPattern;
+            meta->StadiumId = unchecked((int)setup.Stadium.stadiumSetupInfo.stadiumID);
 
             if (scene?.HomeTeam != null)
             {
