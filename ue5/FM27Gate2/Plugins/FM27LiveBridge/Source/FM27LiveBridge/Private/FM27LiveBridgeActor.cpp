@@ -19,21 +19,27 @@
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
 #include "Materials/Material.h"
 #include "Engine/TextureCube.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "ReferenceSkeleton.h"
 #include "RenderingThread.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "TextureResource.h"
+#include "XmlFile.h"
 
 #include "glTFRuntimeAsset.h"
 #include "glTFRuntimeFunctionLibrary.h"
@@ -182,9 +188,12 @@ namespace
 			FVector::ZeroVector);
 		const FQuat QPlaneMesh = PlaneBasis.ToQuat().GetNormalized();
 
-		const FVector RelLoc = QSpineCs.UnrotateVector(FVector(0.0, -16.8, 5.5));
+		const bool bHumanThreeSlot = MannyMesh->GetMaterials().Num() >= 3;
+		const FVector BackOffsetCm = bHumanThreeSlot ? FVector(0.0, -13.8, 5.5) : FVector(0.0, -16.8, 5.5);
+		const FVector NumScale = bHumanThreeSlot ? FVector(0.34, 0.31, 0.31) : FVector(0.24, 0.24, 0.24);
+		const FVector RelLoc = QSpineCs.UnrotateVector(BackOffsetCm);
 		const FQuat RelRot = (QSpineCs.Inverse() * QPlaneMesh).GetNormalized();
-		return FTransform(RelRot, RelLoc, FVector(0.24, 0.24, 0.24));
+		return FTransform(RelRot, RelLoc, NumScale);
 	}
 
 	void SpawnGltfNodesRecursive(
@@ -429,6 +438,203 @@ FString AFM27LiveBridgeActor::ResolveEffectiveStadiumsDir() const
 	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../../stadiums")));
 }
 
+FString AFM27LiveBridgeActor::ResolveEffectiveKitsDir() const
+{
+	if (!KitsDirectory.IsEmpty())
+	{
+		return FPaths::ConvertRelativePathToFull(KitsDirectory);
+	}
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../../kits")));
+}
+
+void AFM27LiveBridgeActor::LoadKitsConfig()
+{
+	KitConfigToRelativePath.Empty();
+	const FString KitsDir = ResolveEffectiveKitsDir();
+	const FString ConfigPath = FPaths::Combine(KitsDir, TEXT("config.xml"));
+	if (!FPaths::FileExists(ConfigPath))
+	{
+		return;
+	}
+
+	FXmlFile Xml(ConfigPath);
+	if (!Xml.IsValid())
+	{
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("Failed parsing kits/config.xml: %s"), *ConfigPath);
+		return;
+	}
+
+	auto VisitNode = [this](auto& Self, const FXmlNode* Node) -> void
+	{
+		if (!Node)
+		{
+			return;
+		}
+		if (Node->GetTag().Equals(TEXT("record"), ESearchCase::IgnoreCase))
+		{
+			const FString FromAttr = Node->GetAttribute(TEXT("from"));
+			const FString ToAttr = Node->GetAttribute(TEXT("to"));
+			if (!FromAttr.IsEmpty() && !ToAttr.IsEmpty())
+			{
+				const FString RelPng = FromAttr.EndsWith(TEXT(".png"), ESearchCase::IgnoreCase)
+					? FromAttr
+					: (FromAttr + TEXT(".png"));
+				KitConfigToRelativePath.Add(ToAttr.ToLower(), RelPng);
+			}
+		}
+		for (const FXmlNode* Child : Node->GetChildrenNodes())
+		{
+			Self(Self, Child);
+		}
+	};
+	VisitNode(VisitNode, Xml.GetRootNode());
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded %d kit mappings from %s"), KitConfigToRelativePath.Num(), *ConfigPath);
+}
+
+UTexture2D* AFM27LiveBridgeActor::LoadKitPngTexture(const FString& PngPath)
+{
+	if (TObjectPtr<UTexture2D>* Existing = LoadedKitTextureCache.Find(PngPath))
+	{
+		return Existing->Get();
+	}
+	if (!FPaths::FileExists(PngPath))
+	{
+		return nullptr;
+	}
+
+	TArray<uint8> FileBytes;
+	if (!FFileHelper::LoadFileToArray(FileBytes, *PngPath) || FileBytes.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	IImageWrapperModule& ImgMod = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TSharedPtr<IImageWrapper> Wrapper = ImgMod.CreateImageWrapper(EImageFormat::PNG);
+	if (!Wrapper.IsValid() || !Wrapper->SetCompressed(FileBytes.GetData(), FileBytes.Num()))
+	{
+		return nullptr;
+	}
+
+	TArray<uint8> RawBGRA;
+	if (!Wrapper->GetRaw(ERGBFormat::BGRA, 8, RawBGRA))
+	{
+		return nullptr;
+	}
+
+	const int32 Width = Wrapper->GetWidth();
+	const int32 Height = Wrapper->GetHeight();
+	if (Width <= 0 || Height <= 0 || RawBGRA.Num() != Width * Height * 4)
+	{
+		return nullptr;
+	}
+
+	UTexture2D* Tex = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
+	if (!Tex)
+	{
+		return nullptr;
+	}
+	Tex->SRGB = true;
+	Tex->AddressX = TA_Clamp;
+	Tex->AddressY = TA_Clamp;
+	Tex->Filter = TF_Trilinear;
+	if (FTexturePlatformData* PlatformData = Tex->GetPlatformData(); PlatformData && PlatformData->Mips.Num() > 0)
+	{
+		void* MipData = PlatformData->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(MipData, RawBGRA.GetData(), RawBGRA.Num());
+		PlatformData->Mips[0].BulkData.Unlock();
+	}
+	Tex->UpdateResource();
+
+	LoadedKitTextureCache.Add(PngPath, Tex);
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded Sortitoutsi kit PNG %s (%dx%d)"), *PngPath, Width, Height);
+	return Tex;
+}
+
+UTexture2D* AFM27LiveBridgeActor::ResolveKitTextureForTeam(int32 TeamId, int8 KitType, bool bGoalkeeper)
+{
+	if (TeamId <= 0)
+	{
+		return nullptr;
+	}
+	const FString KitsDir = ResolveEffectiveKitsDir();
+	if (!FPaths::DirectoryExists(KitsDir))
+	{
+		return nullptr;
+	}
+
+	auto VariantName = [bGoalkeeper](int8 Kt) -> FString
+	{
+		const FString Prefix = bGoalkeeper ? TEXT("gk_") : TEXT("");
+		if (Kt == 1)
+		{
+			return Prefix + TEXT("away");
+		}
+		if (Kt == 2)
+		{
+			return Prefix + TEXT("third");
+		}
+		return Prefix + TEXT("home");
+	};
+
+	TArray<FString> Candidates;
+	Candidates.Add(VariantName(KitType));
+	if (KitType != 0)
+	{
+		Candidates.Add(VariantName(0));
+	}
+	if (KitType != 1)
+	{
+		Candidates.Add(VariantName(1));
+	}
+
+	for (const FString& Var : Candidates)
+	{
+		const FString ConfigKey = FString::Printf(TEXT("graphics/pictures/team/%d/kit_textures/%s"), TeamId, *Var).ToLower();
+		if (const FString* RelFile = KitConfigToRelativePath.Find(ConfigKey))
+		{
+			const FString CandidatePath = FPaths::Combine(KitsDir, *RelFile);
+			if (UTexture2D* Loaded = LoadKitPngTexture(CandidatePath))
+			{
+				return Loaded;
+			}
+		}
+		const FString DirectPath = FPaths::Combine(KitsDir, FString::Printf(TEXT("%d_%s_3d.png"), TeamId, *Var));
+		if (UTexture2D* Loaded = LoadKitPngTexture(DirectPath))
+		{
+			return Loaded;
+		}
+	}
+	return nullptr;
+}
+
+void AFM27LiveBridgeActor::ApplyPlayerMaterials(UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const
+{
+	if (!PoseComp)
+	{
+		return;
+	}
+	if (bUsingThreeSlotHumanMesh)
+	{
+		if (PlayerSkinSlotIdx >= 0 && PlayerSkinMid)
+		{
+			PoseComp->SetMaterial(PlayerSkinSlotIdx, PlayerSkinMid);
+		}
+		if (PlayerKitSlotIdx >= 0 && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
+		{
+			PoseComp->SetMaterial(PlayerKitSlotIdx, KitShirtMats[KitIdx]);
+		}
+		if (PlayerBootsSlotIdx >= 0 && PlayerBootsMid)
+		{
+			PoseComp->SetMaterial(PlayerBootsSlotIdx, PlayerBootsMid);
+		}
+	}
+	else if (KitShortsMats.IsValidIndex(KitIdx) && KitShortsMats[KitIdx] && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
+	{
+		PoseComp->SetMaterial(0, KitShortsMats[KitIdx]);
+		PoseComp->SetMaterial(1, KitShirtMats[KitIdx]);
+	}
+}
+
 void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 {
 	UWorld* World = GetWorld();
@@ -569,15 +775,31 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 	if (!PlayerMeshAsset)
 	{
-		PlayerMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		PlayerMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Gate3/Characters/SKM_FM27_Player_Headless.SKM_FM27_Player_Headless"));
+		if (!PlayerMeshAsset)
+		{
+			PlayerMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		}
 	}
 	if (!KitBaseMaterial)
 	{
-		KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Kit.M_Gate3_Kit"));
+		KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_KitCloth.M_Gate3_KitCloth"));
+		if (!KitBaseMaterial)
+		{
+			KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Kit.M_Gate3_Kit"));
+		}
 		if (!KitBaseMaterial)
 		{
 			KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate2/Materials/M_Gate2_Solid.M_Gate2_Solid"));
 		}
+	}
+	if (!SkinBaseMaterial)
+	{
+		SkinBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Skin.M_Gate3_Skin"));
+	}
+	if (!BootsBaseMaterial)
+	{
+		BootsBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Boots.M_Gate3_Boots"));
 	}
 	if (!ShirtNumberBaseMaterial)
 	{
@@ -598,6 +820,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		}
 	};
 	PrepareBaseMaterial(KitBaseMaterial, true);
+	PrepareBaseMaterial(SkinBaseMaterial, true);
+	PrepareBaseMaterial(BootsBaseMaterial, true);
 	PrepareBaseMaterial(ShirtNumberBaseMaterial, false);
 
 #if WITH_EDITOR
@@ -621,6 +845,48 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	}
 
 	EnsureSceneActorsBound();
+	LoadKitsConfig();
+
+	// Detect 3-slot human mesh ("Skin", "KitCloth", "Boots") vs 2-slot Manny fallback.
+	PlayerSkinSlotIdx = -1;
+	PlayerKitSlotIdx = 1;
+	PlayerBootsSlotIdx = -1;
+	const TArray<FSkeletalMaterial>& MeshMats = PlayerMeshAsset->GetMaterials();
+	bUsingThreeSlotHumanMesh = (MeshMats.Num() >= 3);
+	if (bUsingThreeSlotHumanMesh)
+	{
+		for (int32 SlotIdx = 0; SlotIdx < MeshMats.Num(); ++SlotIdx)
+		{
+			const FString SlotStr = MeshMats[SlotIdx].MaterialSlotName.ToString();
+			if (SlotStr.Contains(TEXT("Skin"), ESearchCase::IgnoreCase))
+			{
+				PlayerSkinSlotIdx = SlotIdx;
+			}
+			else if (SlotStr.Contains(TEXT("Kit"), ESearchCase::IgnoreCase))
+			{
+				PlayerKitSlotIdx = SlotIdx;
+			}
+			else if (SlotStr.Contains(TEXT("Boot"), ESearchCase::IgnoreCase))
+			{
+				PlayerBootsSlotIdx = SlotIdx;
+			}
+		}
+		if (PlayerSkinSlotIdx < 0) { PlayerSkinSlotIdx = 0; }
+		if (PlayerBootsSlotIdx < 0) { PlayerBootsSlotIdx = 2; }
+	}
+
+	PlayerSkinMid = SkinBaseMaterial ? UMaterialInstanceDynamic::Create(SkinBaseMaterial, this) : nullptr;
+	if (PlayerSkinMid)
+	{
+		PlayerSkinMid->SetVectorParameterValue(TEXT("SkinColor"), FLinearColor(0.54f, 0.32f, 0.23f, 1.0f));
+		PlayerSkinMid->SetScalarParameterValue(TEXT("Roughness"), 0.56f);
+	}
+	PlayerBootsMid = BootsBaseMaterial ? UMaterialInstanceDynamic::Create(BootsBaseMaterial, this) : nullptr;
+	if (PlayerBootsMid)
+	{
+		PlayerBootsMid->SetVectorParameterValue(TEXT("BootColor"), FLinearColor(0.035f, 0.035f, 0.045f, 1.0f));
+		PlayerBootsMid->SetScalarParameterValue(TEXT("Roughness"), 0.36f);
+	}
 
 	// Create 5 dynamic material pairs (HomeOut, HomeGK, AwayOut, AwayGK, Official).
 	KitShortsMats.SetNum(5);
@@ -642,11 +908,13 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			{
 				KitShortsMats[k]->SetVectorParameterValue(TEXT("BaseColor"), Defaults[k][0]);
 				KitShortsMats[k]->SetScalarParameterValue(TEXT("Roughness"), 0.74f);
+				KitShortsMats[k]->SetScalarParameterValue(TEXT("UseKitTexture"), 0.0f);
 			}
 			if (KitShirtMats[k])
 			{
 				KitShirtMats[k]->SetVectorParameterValue(TEXT("BaseColor"), Defaults[k][1]);
 				KitShirtMats[k]->SetScalarParameterValue(TEXT("Roughness"), 0.72f);
+				KitShirtMats[k]->SetScalarParameterValue(TEXT("UseKitTexture"), 0.0f);
 			}
 		}
 	}
@@ -683,11 +951,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			PoseComp->SetCastShadow(true);
 			PoseComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			PoseComp->PrimaryComponentTick.bCanEverTick = false;
-			if (KitShortsMats.Num() > 0 && KitShortsMats[0] && KitShirtMats[0])
-			{
-				PoseComp->SetMaterial(0, KitShortsMats[0]);
-				PoseComp->SetMaterial(1, KitShirtMats[0]);
-			}
+			ApplyPlayerMaterials(PoseComp, 0);
 			PoseComp->RegisterComponent();
 
 			UStaticMeshComponent* NumComp = NewObject<UStaticMeshComponent>(Act, TEXT("BackShirtNumber"));
@@ -1238,26 +1502,40 @@ bool AFM27LiveBridgeActor::ReloadDropInStadium()
 
 void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 {
-	auto ApplyBlock = [this](int32 PairIdx, const FFM27KitColorsBlock& Kit)
+	auto ApplyBlock = [this](int32 PairIdx, const FFM27KitColorsBlock& Kit, int32 TeamId, int8 KitType, bool bGK)
 	{
 		const FLinearColor ShortsCol = SrgbFloatsToLinearColor(Kit.ShortsBg);
 		const FLinearColor ShirtCol = SrgbFloatsToLinearColor(Kit.ShirtBg);
 		TeamShirtColors[PairIdx] = ShirtCol;
 		TeamNumberColors[PairIdx] = PickContrastingNumberColor(Kit.ShirtNumber, ShirtCol);
+
+		UTexture2D* KitTex = ResolveKitTextureForTeam(TeamId, KitType, bGK);
+		const float UseTex = (KitTex != nullptr) ? 1.0f : 0.0f;
+
 		if (KitShortsMats.IsValidIndex(PairIdx) && KitShortsMats[PairIdx])
 		{
 			KitShortsMats[PairIdx]->SetVectorParameterValue(TEXT("BaseColor"), ShortsCol);
+			if (KitTex)
+			{
+				KitShortsMats[PairIdx]->SetTextureParameterValue(TEXT("KitTexture"), KitTex);
+			}
+			KitShortsMats[PairIdx]->SetScalarParameterValue(TEXT("UseKitTexture"), UseTex);
 		}
 		if (KitShirtMats.IsValidIndex(PairIdx) && KitShirtMats[PairIdx])
 		{
 			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("BaseColor"), ShirtCol);
+			if (KitTex)
+			{
+				KitShirtMats[PairIdx]->SetTextureParameterValue(TEXT("KitTexture"), KitTex);
+			}
+			KitShirtMats[PairIdx]->SetScalarParameterValue(TEXT("UseKitTexture"), UseTex);
 		}
 	};
 
-	ApplyBlock(0, Meta.HomeOutfield);
-	ApplyBlock(1, Meta.HomeGoalkeeper);
-	ApplyBlock(2, Meta.AwayOutfield);
-	ApplyBlock(3, Meta.AwayGoalkeeper);
+	ApplyBlock(0, Meta.HomeOutfield, Meta.HomeTeamId, Meta.HomeOutfieldKitType, false);
+	ApplyBlock(1, Meta.HomeGoalkeeper, Meta.HomeTeamId, Meta.HomeGoalkeeperKitType, true);
+	ApplyBlock(2, Meta.AwayOutfield, Meta.AwayTeamId, Meta.AwayOutfieldKitType, false);
+	ApplyBlock(3, Meta.AwayGoalkeeper, Meta.AwayTeamId, Meta.AwayGoalkeeperKitType, true);
 
 	for (uint32 i = 0; i < FM27_MAX_ENTITIES; ++i)
 	{
@@ -1291,12 +1569,8 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		{
 			if (UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[i])
 			{
-				if (KitShortsMats.IsValidIndex(KitIdx) && KitShortsMats[KitIdx] && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
-				{
-					PoseComp->SetMaterial(0, KitShortsMats[KitIdx]);
-					PoseComp->SetMaterial(1, KitShirtMats[KitIdx]);
-					PoseComp->MarkRenderStateDirty();
-				}
+				ApplyPlayerMaterials(PoseComp, KitIdx);
+				PoseComp->MarkRenderStateDirty();
 			}
 			EntityLastKitPair[i] = KitIdx;
 		}

@@ -11,6 +11,9 @@ AMBIENTCG_DIR = ROOT / "assets" / "third_party" / "ambientcg"
 GEN_DIR = ROOT / "assets" / "generated"
 
 MANNY_MESH_PATH = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
+PLAYER_MESH_PATH = "/Game/Gate3/Characters/SKM_FM27_Player_Headless"
+PLAYER_FBX_PATH = ROOT / "downloads" / "stage_b_assets" / "SKM_FM27_Player_Headless.fbx"
+MANNY_SKEL_PATH = "/Game/Characters/Mannequins/Meshes/SK_Mannequin.SK_Mannequin"
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
 TEX_PKG = "/Game/Gate3/Textures"
 MAT_PKG = "/Game/Gate3/Materials"
@@ -41,8 +44,13 @@ def reset_material_graph(mat: unreal.Material) -> None:
         unreal.MaterialProperty.MP_NORMAL,
         unreal.MaterialProperty.MP_AMBIENT_OCCLUSION,
         unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET,
+        unreal.MaterialProperty.MP_SUBSURFACE_COLOR,
     ):
         mel.disconnect_material_property(mat, prop)
+    for opt_name in ("MP_CUSTOM_DATA0", "MP_CLOTH"):
+        opt_prop = getattr(unreal.MaterialProperty, opt_name, None)
+        if opt_prop is not None:
+            mel.disconnect_material_property(mat, opt_prop)
 
 
 def import_goal_net_mesh() -> unreal.StaticMesh:
@@ -141,6 +149,11 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "ball_nrm": import_texture(GEN_DIR / "T_MatchBall_Normal.png", "T_MatchBall_Normal", "normal"),
         "num_atlas": import_texture(GEN_DIR / "T_ShirtNumbers_Atlas.png", "T_ShirtNumbers_Atlas", "clamp_color"),
         "kit_nrm": import_texture(GEN_DIR / "T_KitFabric_Normal.png", "T_KitFabric_Normal", "normal"),
+        "fab48_col": import_texture(find_ambientcg_file("Fabric048", "_Color"), "T_Fabric048_Color", "color"),
+        "fab48_nrm": import_texture(find_ambientcg_file("Fabric048", "_NormalDX"), "T_Fabric048_Normal", "normal"),
+        "fab48_rgh": import_texture(find_ambientcg_file("Fabric048", "_Roughness"), "T_Fabric048_Roughness", "linear"),
+        "fab36_nrm": import_texture(find_ambientcg_file("Fabric036", "_NormalDX"), "T_Fabric036_Normal", "normal"),
+        "fab36_rgh": import_texture(find_ambientcg_file("Fabric036", "_Roughness"), "T_Fabric036_Roughness", "linear"),
         "crowd_col": import_texture(GEN_DIR / "T_StadiumCrowd_Albedo.png", "T_StadiumCrowd_Albedo", "color"),
         "crowd_rgh": import_texture(GEN_DIR / "T_StadiumCrowd_Roughness.png", "T_StadiumCrowd_Roughness", "linear"),
         "adboard_col": import_texture(GEN_DIR / "T_Adboard_Banner.png", "T_Adboard_Banner", "color"),
@@ -451,6 +464,215 @@ def build_kit_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     return mat
 
 
+def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    """Master kit material: Sortitoutsi kit PNG (or BaseColor fallback) + CC0 AmbientCG fabric weave + MSM_Cloth."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_KitCloth"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLOTH)
+
+    v_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -640, -240)
+    v_col.set_editor_property("parameter_name", "BaseColor")
+    v_col.set_editor_property("default_value", unreal.LinearColor(0.2, 0.3, 0.7, 1.0))
+
+    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -640, -60)
+    p_tex.set_editor_property("parameter_name", "KitTexture")
+    p_tex.set_editor_property("texture", tex["fab48_col"])
+    p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+
+    s_use = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 120)
+    s_use.set_editor_property("parameter_name", "UseKitTexture")
+    s_use.set_editor_property("default_value", 0.0)
+
+    clamp_use = mel.create_material_expression(mat, unreal.MaterialExpressionClamp, -430, 120)
+    mel.connect_material_expressions(s_use, "", clamp_use, "")
+
+    lerp_col = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -240, -140)
+    mel.connect_material_expressions(v_col, "", lerp_col, "A")
+    mel.connect_material_expressions(p_tex, "RGB", lerp_col, "B")
+    mel.connect_material_expressions(clamp_use, "", lerp_col, "Alpha")
+
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 260)
+    s_rgh.set_editor_property("parameter_name", "Roughness")
+    s_rgh.set_editor_property("default_value", 0.78)
+
+    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -920, 420)
+    tc.set_editor_property("u_tiling", 96.0)
+    tc.set_editor_property("v_tiling", 96.0)
+    s_nrm = make_tex_sample(mat, tex["fab48_nrm"], -680, 380, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, tc)
+    s_fab_rgh = make_tex_sample(mat, tex["fab48_rgh"], -680, 560, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, tc)
+
+    # Blend fabric normal 82% toward flat (0,0,1) so jersey looks like breathable micro-knit, not padded quilting
+    c_flat_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -680, 200)
+    c_flat_nrm.set_editor_property("constant", unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
+    c_nrm_blend = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -680, 310)
+    c_nrm_blend.set_editor_property("r", 0.82)
+    lerp_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -420, 340)
+    mel.connect_material_expressions(s_nrm, "RGB", lerp_nrm, "A")
+    mel.connect_material_expressions(c_flat_nrm, "", lerp_nrm, "B")
+    mel.connect_material_expressions(c_nrm_blend, "", lerp_nrm, "Alpha")
+
+    lerp_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -380, 480)
+    c_rlo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -540, 680)
+    c_rlo.set_editor_property("r", 0.90)
+    c_rhi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -540, 750)
+    c_rhi.set_editor_property("r", 1.08)
+    mel.connect_material_expressions(c_rlo, "", lerp_rgh, "A")
+    mel.connect_material_expressions(c_rhi, "", lerp_rgh, "B")
+    mel.connect_material_expressions(s_fab_rgh, "R", lerp_rgh, "Alpha")
+
+    mul_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, 320)
+    mel.connect_material_expressions(s_rgh, "", mul_rgh, "A")
+    mel.connect_material_expressions(lerp_rgh, "", mul_rgh, "B")
+
+    # Subtle cloth sheen/fuzz tinted by jersey color
+    mul_fuzz = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, 40)
+    c_fuzz_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -240, 80)
+    c_fuzz_scale.set_editor_property("r", 0.65)
+    mel.connect_material_expressions(lerp_col, "", mul_fuzz, "A")
+    mel.connect_material_expressions(c_fuzz_scale, "", mul_fuzz, "B")
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -200, 520)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -200, 600)
+    c_spec.set_editor_property("r", 0.24)
+
+    mel.connect_material_property(lerp_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(mul_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(lerp_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(mul_fuzz, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+
+    cloth_prop = getattr(unreal.MaterialProperty, "MP_CLOTH", None) or getattr(unreal.MaterialProperty, "MP_CUSTOM_DATA0", None)
+    if cloth_prop is not None:
+        s_cloth = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -200, 180)
+        s_cloth.set_editor_property("parameter_name", "ClothFuzz")
+        s_cloth.set_editor_property("default_value", 0.28)
+        mel.connect_material_property(s_cloth, "", cloth_prop)
+
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_skin_material() -> unreal.Material:
+    """Subsurface human skin material for exposed arms, legs, and neck."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_Skin"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+
+    v_skin = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -360, -140)
+    v_skin.set_editor_property("parameter_name", "SkinColor")
+    v_skin.set_editor_property("default_value", unreal.LinearColor(0.46, 0.28, 0.20, 1.0))
+
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -360, 20)
+    s_rgh.set_editor_property("parameter_name", "Roughness")
+    s_rgh.set_editor_property("default_value", 0.62)
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 140)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 220)
+    c_spec.set_editor_property("r", 0.36)
+
+    mul_sss = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, 300)
+    c_sss = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
+    c_sss.set_editor_property("r", 0.32)
+    mel.connect_material_expressions(v_skin, "", mul_sss, "A")
+    mel.connect_material_expressions(c_sss, "", mul_sss, "B")
+
+    mel.connect_material_property(v_skin, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_boots_material() -> unreal.Material:
+    """Synthetic leather/knit athletic boot material."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_Boots"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+
+    v_boot = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -320, -100)
+    v_boot.set_editor_property("parameter_name", "BootColor")
+    v_boot.set_editor_property("default_value", unreal.LinearColor(0.035, 0.035, 0.045, 1.0))
+
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -320, 60)
+    s_rgh.set_editor_property("parameter_name", "Roughness")
+    s_rgh.set_editor_property("default_value", 0.36)
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 180)
+    c_met.set_editor_property("r", 0.08)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 260)
+    c_spec.set_editor_property("r", 0.55)
+
+    mel.connect_material_property(v_boot, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def ensure_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material):
+    """Import or load Stage B1 headless footballer mesh bound to SK_Mannequin."""
+    if PLAYER_FBX_PATH.exists():
+        skel = unreal.EditorAssetLibrary.load_asset(MANNY_SKEL_PATH)
+        if skel is not None:
+            dest_pkg, asset_name = PLAYER_MESH_PATH.rsplit("/", 1)
+            task = unreal.AssetImportTask()
+            task.filename = str(PLAYER_FBX_PATH)
+            task.destination_path = dest_pkg
+            task.destination_name = asset_name
+            task.replace_existing = True
+            task.automated = True
+            task.save = True
+            opts = unreal.FbxImportUI()
+            opts.import_mesh = True
+            opts.import_as_skeletal = True
+            opts.import_animations = False
+            opts.import_materials = False
+            opts.import_textures = False
+            opts.skeleton = skel
+            task.options = opts
+            unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+            for asset_path in unreal.EditorAssetLibrary.list_assets(dest_pkg, recursive=False):
+                obj = unreal.EditorAssetLibrary.load_asset(asset_path)
+                if isinstance(obj, unreal.Skeleton) and obj.get_path_name() != MANNY_SKEL_PATH:
+                    unreal.EditorAssetLibrary.delete_asset(asset_path)
+
+    player_mesh = unreal.EditorAssetLibrary.load_asset(PLAYER_MESH_PATH)
+    if player_mesh is not None:
+        mats = list(player_mesh.materials)
+        slot_map = {"skin": m_skin, "kitcloth": m_kit, "boots": m_boots}
+        for sm in mats:
+            key = str(sm.material_slot_name).strip().lower()
+            if key in slot_map:
+                sm.material_interface = slot_map[key]
+        player_mesh.materials = mats
+        unreal.EditorAssetLibrary.save_asset(PLAYER_MESH_PATH)
+        return player_mesh
+    return unreal.EditorAssetLibrary.load_asset(MANNY_MESH_PATH)
+
+
 def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_ShirtNumber"
@@ -486,22 +708,22 @@ def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mate
         float mask = 0.0;
         float atlasU = 0.05;
         if (TwoDigit < 0.5) {
-            if (u >= 0.24 && u <= 0.76) {
-                float lu = (u - 0.24) / 0.52;
+            if (u >= 0.22 && u <= 0.78) {
+                float lu = (u - 0.22) / 0.56;
                 float d = clamp(floor(Ones + 0.5), 0.0, 9.0);
-                atlasU = (d + clamp(lu, 0.02, 0.98)) * 0.1;
+                atlasU = (d + (0.12 + lu * 0.76)) * 0.1;
                 mask = 1.0;
             }
         } else {
-            if (u >= 0.12 && u < 0.50) {
-                float lu = (u - 0.12) / 0.38;
+            if (u >= 0.08 && u < 0.50) {
+                float lu = (u - 0.08) / 0.42;
                 float d = clamp(floor(Tens + 0.5), 0.0, 9.0);
-                atlasU = (d + clamp(lu, 0.02, 0.98)) * 0.1;
+                atlasU = (d + (0.12 + lu * 0.76)) * 0.1;
                 mask = 1.0;
-            } else if (u >= 0.50 && u <= 0.88) {
-                float lu = (u - 0.50) / 0.38;
+            } else if (u >= 0.50 && u <= 0.92) {
+                float lu = (u - 0.50) / 0.42;
                 float d = clamp(floor(Ones + 0.5), 0.0, 9.0);
-                atlasU = (d + clamp(lu, 0.02, 0.98)) * 0.1;
+                atlasU = (d + (0.12 + lu * 0.76)) * 0.1;
                 mask = 1.0;
             }
         }
@@ -529,6 +751,10 @@ def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mate
     mel.connect_material_expressions(uv_node, "", mask_bound, "")
 
     s_atlas = make_tex_sample(mat, tex["num_atlas"], -60, -40, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, mask_uv)
+    mul_col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 160, -80)
+    mel.connect_material_expressions(p_col, "", mul_col, "A")
+    mel.connect_material_expressions(s_atlas, "RGB", mul_col, "B")
+
     mul_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 160, 80)
     mel.connect_material_expressions(s_atlas, "A", mul_alpha, "A")
     mel.connect_material_expressions(mask_bound, "", mul_alpha, "B")
@@ -538,7 +764,7 @@ def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mate
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 160, 280)
     c_met.set_editor_property("r", 0.0)
 
-    mel.connect_material_property(p_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(mul_alpha, "", unreal.MaterialProperty.MP_OPACITY_MASK)
     mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
@@ -950,14 +1176,17 @@ def main() -> None:
     tex = import_all_textures()
     m_turf = build_broadcast_turf_material(tex)
     m_kit = build_kit_material(tex)
+    m_kit_cloth = build_kit_cloth_material(tex)
+    m_skin = build_skin_material()
+    m_boots = build_boots_material()
     m_num = build_shirt_number_material(tex)
     mats = build_simple_materials(tex)
 
-    manny_mesh = unreal.EditorAssetLibrary.load_asset(MANNY_MESH_PATH)
+    player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots)
     sphere_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Sphere")
     plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
-    if manny_mesh is None or sphere_mesh is None or plane_mesh is None:
-        raise RuntimeError("Missing SKM_Manny_Simple or Engine BasicShapes")
+    if player_mesh is None or sphere_mesh is None or plane_mesh is None:
+        raise RuntimeError("Missing player skeletal mesh or Engine BasicShapes")
 
     level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -1019,8 +1248,10 @@ def main() -> None:
     if bridge is None:
         raise RuntimeError("Failed spawning FM27LiveBridgeActor")
     bridge.set_actor_label("FM27LiveBridge")
-    bridge.set_editor_property("player_mesh_asset", manny_mesh)
-    bridge.set_editor_property("kit_base_material", m_kit)
+    bridge.set_editor_property("player_mesh_asset", player_mesh)
+    bridge.set_editor_property("kit_base_material", m_kit_cloth)
+    bridge.set_editor_property("skin_base_material", m_skin)
+    bridge.set_editor_property("boots_base_material", m_boots)
     bridge.set_editor_property("shirt_number_base_material", m_num)
     bridge.set_editor_property("ball_actor", ball_actor)
     bridge.set_editor_property("broadcast_camera", cam_actor)
@@ -1029,6 +1260,7 @@ def main() -> None:
     bridge.set_editor_property("pitch_surface_actor", pitch)
     bridge.set_editor_property("ball_z_offset_cm", 0.0)
     bridge.set_editor_property("stadiums_directory", str(ROOT / "stadiums"))
+    bridge.set_editor_property("kits_directory", str(ROOT / "kits"))
 
     world = level_sub.get_current_level().get_world()
     ws = world.get_world_settings()

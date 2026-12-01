@@ -151,7 +151,11 @@ struct FFM27MatchMetaBlock
 	uint16               Pad0;
 	FFM27EntityDescriptor Entities[50];
 	int32                StadiumId;
-	uint8                Reserved[44];
+	int8                 HomeOutfieldKitType;
+	int8                 HomeGoalkeeperKitType;
+	int8                 AwayOutfieldKitType;
+	int8                 AwayGoalkeeperKitType;
+	uint8                Reserved[40];
 };
 
 struct FFM27BallState

@@ -164,7 +164,11 @@ class MatchMetaBlock(ctypes.LittleEndianStructure):
         ("pad0", ctypes.c_uint16),
         ("entities", EntityDescriptor * MAX_ENTITIES),
         ("stadium_id", ctypes.c_int32),
-        ("reserved", ctypes.c_uint8 * 44),
+        ("home_outfield_kit_type", ctypes.c_int8),
+        ("home_goalkeeper_kit_type", ctypes.c_int8),
+        ("away_outfield_kit_type", ctypes.c_int8),
+        ("away_goalkeeper_kit_type", ctypes.c_int8),
+        ("reserved", ctypes.c_uint8 * 40),
     ]
 
 

@@ -19,6 +19,7 @@ class UMaterialInterface;
 class USkeletalMesh;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 
 UCLASS(Blueprintable)
 class FM27LIVEBRIDGE_API AFM27LiveBridgeActor : public AActor
@@ -33,6 +34,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<UMaterialInterface> KitBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<UMaterialInterface> SkinBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<UMaterialInterface> BootsBaseMaterial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<UMaterialInterface> ShirtNumberBaseMaterial;
@@ -71,6 +78,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
 	FString StadiumsDirectory;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Kits")
+	FString KitsDirectory;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	FString SharedMemoryMapName = TEXT("Local\\FM27_LiveBridge_v1");
@@ -198,6 +208,11 @@ private:
 		const FString& Label);
 	void SetActorTreeHidden(AActor* RootActor, bool bHide) const;
 	FString ResolveEffectiveStadiumsDir() const;
+	FString ResolveEffectiveKitsDir() const;
+	void LoadKitsConfig();
+	UTexture2D* LoadKitPngTexture(const FString& PngPath);
+	UTexture2D* ResolveKitTextureForTeam(int32 TeamId, int8 KitType, bool bGoalkeeper);
+	void ApplyPlayerMaterials(UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
 
 	FFM27SharedMemoryReader Reader;
 	FFM27Retargeter         Retargeter;
@@ -219,6 +234,21 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitShirtMats;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PlayerSkinMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PlayerBootsMid;
+
+	UPROPERTY(Transient)
+	TMap<FString, TObjectPtr<UTexture2D>> LoadedKitTextureCache;
+
+	TMap<FString, FString> KitConfigToRelativePath;
+	int32 PlayerSkinSlotIdx = -1;
+	int32 PlayerKitSlotIdx = 1;
+	int32 PlayerBootsSlotIdx = -1;
+	bool bUsingThreeSlotHumanMesh = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PitchSurfaceMid;

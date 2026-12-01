@@ -20,6 +20,8 @@ public class FM27LiveBridge : ModuleRules
 			"RenderCore",
 			"Slate",
 			"SlateCore",
+			"ImageWrapper",
+			"XmlParser",
 			"Json",
 			"JsonUtilities",
 			"glTFRuntime",

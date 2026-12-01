@@ -127,6 +127,10 @@ def build_meta_block(clip, match_generation: int = 1, meta_seq: int = 2) -> Matc
     away_kit = meta_dict.get("AwayKit") or {}
     mb.home_team_id = int(home_kit.get("TeamId", 0))
     mb.away_team_id = int(away_kit.get("TeamId", 0))
+    mb.home_outfield_kit_type = int(home_kit.get("KitType", 0))
+    mb.home_goalkeeper_kit_type = int(home_kit.get("KitType", 0))
+    mb.away_outfield_kit_type = int(away_kit.get("KitType", 0))
+    mb.away_goalkeeper_kit_type = int(away_kit.get("KitType", 0))
     _write_kit(mb.home_outfield, home_kit.get("Outfield"))
     _write_kit(mb.home_goalkeeper, home_kit.get("Goalkeeper"))
     _write_kit(mb.away_outfield, away_kit.get("Outfield"))

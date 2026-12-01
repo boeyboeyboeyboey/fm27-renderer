@@ -193,7 +193,11 @@ internal unsafe struct MatchMetaBlock
     [FieldOffset(446)] public ushort Pad0;
     [FieldOffset(448)] public fixed byte EntitiesRaw[50 * 72];
     [FieldOffset(4048)] public int StadiumId;
-    [FieldOffset(4052)] public fixed byte Reserved[44];
+    [FieldOffset(4052)] public sbyte HomeOutfieldKitType;
+    [FieldOffset(4053)] public sbyte HomeGoalkeeperKitType;
+    [FieldOffset(4054)] public sbyte AwayOutfieldKitType;
+    [FieldOffset(4055)] public sbyte AwayGoalkeeperKitType;
+    [FieldOffset(4056)] public fixed byte Reserved[40];
 }
 
 [StructLayout(LayoutKind.Explicit, Size = 48)]

@@ -40,6 +40,7 @@ assets/third_party/
 assets/generated/
 downloads/
 faces/
+kits/
 stadiums/bundles/
 /stadiums/[0-9]*/
 ue5/FM27Gate2/Plugins/glTFRuntime/

@@ -301,34 +301,47 @@ def generate_goal_net_alpha(out_path: Path) -> None:
 
 
 def generate_shirt_numbers_atlas(out_path: Path) -> None:
-    # 1280 x 128 RGBA: 10 exact 128x128 cells for '0'..'9'
-    cell = 128
+    # 2560 x 256 RGBA: 10 crisp 256x256 athletic cells for '0'..'9'
+    cell = 256
     w, h = cell * 10, cell
     img = Image.new("RGBA", (w, h), (255, 255, 255, 0))
     draw = ImageDraw.Draw(img)
 
     font = None
     for candidate in (
-        r"C:\Windows\Fonts\impact.ttf",
+        r"C:\Windows\Fonts\bahnschrift.ttf",
+        r"C:\Windows\Fonts\ariblk.ttf",
         r"C:\Windows\Fonts\arialbd.ttf",
-        r"C:\Windows\Fonts\calibrib.ttf",
         r"C:\Windows\Fonts\segoeuib.ttf",
     ):
         if Path(candidate).exists():
-            font = ImageFont.truetype(candidate, 102)
+            font = ImageFont.truetype(candidate, 204)
+            if candidate.lower().endswith("bahnschrift.ttf"):
+                try:
+                    font.set_variation_by_axes([700, 110])
+                except Exception:
+                    pass
             break
     if font is None:
         font = ImageFont.load_default()
 
+    stroke_w = 3
     for digit in range(10):
         ch = str(digit)
-        bbox = draw.textbbox((0, 0), ch, font=font)
+        bbox = draw.textbbox((0, 0), ch, font=font, stroke_width=stroke_w)
         tw = bbox[2] - bbox[0]
         th = bbox[3] - bbox[1]
         cx = digit * cell + (cell - tw) * 0.5 - bbox[0]
         cy = (cell - th) * 0.5 - bbox[1]
-        # Draw crisp white digit in RGB with clean alpha (material tints by NumberColor)
-        draw.text((cx, cy), ch, font=font, fill=(255, 255, 255, 255))
+        # Crisp white jersey fill with thin dark border (material multiplies RGB by NumberColor)
+        draw.text(
+            (cx, cy),
+            ch,
+            font=font,
+            fill=(255, 255, 255, 255),
+            stroke_width=stroke_w,
+            stroke_fill=(20, 20, 26, 255),
+        )
 
     img.save(out_path)
 

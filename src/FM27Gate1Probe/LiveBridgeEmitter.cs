@@ -389,6 +389,8 @@ internal static unsafe class LiveBridgeEmitter
             {
                 var tk = scene.HomeTeam.m_teamKit;
                 meta->HomeTeamId = unchecked((int)tk.teamID);
+                meta->HomeOutfieldKitType = (sbyte)tk.kitType;
+                meta->HomeGoalkeeperKitType = (sbyte)tk.kitType;
                 WriteKitBlock(tk.playerKit, &meta->HomeOutfield);
                 WriteKitBlock(tk.goalKeeperKit, &meta->HomeGoalkeeper);
             }
@@ -396,6 +398,8 @@ internal static unsafe class LiveBridgeEmitter
             {
                 var tk = scene.AwayTeam.m_teamKit;
                 meta->AwayTeamId = unchecked((int)tk.teamID);
+                meta->AwayOutfieldKitType = (sbyte)tk.kitType;
+                meta->AwayGoalkeeperKitType = (sbyte)tk.kitType;
                 WriteKitBlock(tk.playerKit, &meta->AwayOutfield);
                 WriteKitBlock(tk.goalKeeperKit, &meta->AwayGoalkeeper);
             }
