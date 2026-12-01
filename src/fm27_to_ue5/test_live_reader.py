@@ -18,6 +18,7 @@ from fm27_to_ue5.converter import read_fm27_clip  # noqa: E402
 from fm27_to_ue5.live_bridge_schema import (  # noqa: E402
     BONE_COUNT,
     BONE_INDICES_35,
+    ENTITY_APPEARANCE_BYTES,
     HEADER_BYTES,
     MAGIC_U64,
     MAX_ENTITIES,
@@ -28,11 +29,13 @@ from fm27_to_ue5.live_bridge_schema import (  # noqa: E402
     SCHEMA_VERSION,
     SLOT_BYTES,
     TOTAL_BYTES,
+    EntityAppearance,
     EntityDescriptor,
     EntityFrame,
     FrameSlot,
     GlobalHeader,
     KitColorsBlock,
+    LiveEntityAppearanceFlags,
     LiveEntityFrameFlags,
     LiveEntityKindCode,
     LiveFrameFlags,
@@ -57,16 +60,37 @@ class LiveBridgeTests(unittest.TestCase):
         self.assertEqual(ctypes.sizeof(GlobalHeader), 256)
         self.assertEqual(ctypes.sizeof(KitColorsBlock), 80)
         self.assertEqual(ctypes.sizeof(EntityDescriptor), 72)
-        self.assertEqual(ctypes.sizeof(MatchMetaBlock), 4096)
+        self.assertEqual(ctypes.sizeof(EntityAppearance), 64)
+        self.assertEqual(ENTITY_APPEARANCE_BYTES, 64)
+        self.assertEqual(ctypes.sizeof(MatchMetaBlock), 8192)
         self.assertEqual(MatchMetaBlock.stadium_id.offset, 4048)
         self.assertEqual(MatchMetaBlock.home_outfield_kit_type.offset, 4052)
         self.assertEqual(MatchMetaBlock.away_goalkeeper_kit_type.offset, 4055)
+        self.assertEqual(MatchMetaBlock.entity_appearances.offset, 4096)
         self.assertEqual(ctypes.sizeof(EntityFrame), 1024)
         self.assertEqual(ctypes.sizeof(FrameSlot), 51456)
-        self.assertEqual(TOTAL_BYTES, 416000)
+        self.assertEqual(TOTAL_BYTES, 420096)
+        self.assertEqual(SCHEMA_VERSION, 2)
         self.assertEqual(len(BONE_INDICES_35), 35)
 
         cs_text = CS_SCHEMA_PATH.read_text(encoding="utf-8")
+        self.assertIn("TotalBytes = HeaderBytes + MetaBytes + (RingSlotCount * SlotBytes); // 420096", cs_text)
+        self.assertIn("SchemaVersion = 2;", cs_text)
+        self.assertIn("EntityAppearanceBytes = 64;", cs_text)
+        cpp_text = (
+            REPO_ROOT
+            / "ue5"
+            / "FM27Gate2"
+            / "Plugins"
+            / "FM27LiveBridge"
+            / "Source"
+            / "FM27LiveBridge"
+            / "Public"
+            / "FM27LiveBridgeSchema.h"
+        ).read_text(encoding="utf-8")
+        self.assertIn("FM27_SCHEMA_VERSION = 2u;", cpp_text)
+        self.assertIn("FM27_TOTAL_BYTES = 420096LL;", cpp_text)
+        self.assertIn("FM27_ENTITY_APPEARANCE_BYTES = 64u;", cpp_text)
         m = re.search(r"BoneIndices35\s*=\s*\{([^}]+)\}", cs_text, re.DOTALL)
         self.assertIsNotNone(m)
         cs_bones = tuple(int(tok) for tok in re.findall(r"\d+", m.group(1)))
@@ -139,6 +163,14 @@ class LiveBridgeTests(unittest.TestCase):
                             if reloaded_meta.entities[i].kind == LiveEntityKindCode.PLAYER
                         ]
                         self.assertGreaterEqual(len(players), 22)
+                        player_skins = {
+                            int(reloaded_meta.entity_appearances[i].skin_tone)
+                            for i in range(reloaded_meta.entity_descriptor_count)
+                            if reloaded_meta.entities[i].kind == LiveEntityKindCode.PLAYER
+                            and (reloaded_meta.entity_appearances[i].appearance_flags & LiveEntityAppearanceFlags.HAS_APPEARANCE_DATA)
+                        }
+                        self.assertGreater(len(player_skins), 1)
+                        self.assertTrue(all(0 <= s < 20 for s in player_skins))
                     else:
                         self.assertIsNone(reloaded_meta)
 

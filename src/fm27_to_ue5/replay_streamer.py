@@ -20,8 +20,10 @@ from fm27_to_ue5.live_bridge_schema import (  # noqa: E402
     BONE_COUNT,
     BONE_INDICES_35,
     DEFAULT_MAP_NAME,
+    HEADER_BYTES,
     MAGIC_U64,
     MAX_ENTITIES,
+    META_BYTES,
     META_OFFSET,
     RING_OFFSET,
     RING_SLOT_COUNT,
@@ -30,6 +32,7 @@ from fm27_to_ue5.live_bridge_schema import (  # noqa: E402
     TOTAL_BYTES,
     FrameSlot,
     GlobalHeader,
+    LiveEntityAppearanceFlags,
     LiveEntityDescFlags,
     LiveEntityFrameFlags,
     LiveEntityKindCode,
@@ -162,6 +165,38 @@ def build_meta_block(clip, match_generation: int = 1, meta_seq: int = 2) -> Matc
         name_bytes = str(ent.get("ShirtName", "")).encode("utf-8")[:39]
         for j, bval in enumerate(name_bytes):
             desc.shirt_name_utf8[j] = bval
+
+        app = mb.entity_appearances[i]
+        is_male = bool(ent.get("IsMale", True))
+        app.skin_tone = 255
+        app.skin_tone_index = -1
+        app.ethnicity = 255
+        app.body_type = 0
+        app.gender_index = 0 if is_male else 1
+        app.age = -1
+        app.hair_length = 255
+        app.hair_index = -1
+        app.facial_hair_length = 255
+        app.facial_hair_index = -1
+        app.face_detail_index = -1
+        if kind_code in (
+            LiveEntityKindCode.PLAYER,
+            LiveEntityKindCode.REFEREE,
+            LiveEntityKindCode.ASSISTANT_REFEREE,
+        ):
+            explicit_skin = ent.get("SkinTone")
+            skin_tone = int(explicit_skin) if explicit_skin is not None else ((abs(desc.unique_id) + i * 3) % 20)
+            skin_tone = max(0, min(19, skin_tone))
+            app.appearance_flags = int(LiveEntityAppearanceFlags.HAS_APPEARANCE_DATA)
+            app.skin_tone = skin_tone
+            app.skin_tone_index = skin_tone
+            app.ethnicity = int(ent.get("Ethnicity", skin_tone % 11))
+            app.body_type = int(ent.get("BodyType", 3))
+            app.age = int(ent.get("Age", 24))
+            app.hair_length = int(ent.get("HairLength", i % 4))
+            app.hair_index = int(ent.get("HairIndex", i % 12))
+            app.facial_hair_length = int(ent.get("FacialHairLength", i % 3))
+            app.facial_hair_index = int(ent.get("FacialHairIndex", 0))
     return mb
 
 
@@ -297,9 +332,9 @@ def stream_clip(
         hdr = GlobalHeader()
         hdr.magic = MAGIC_U64
         hdr.version = SCHEMA_VERSION
-        hdr.header_bytes = 256
+        hdr.header_bytes = HEADER_BYTES
         hdr.meta_offset = META_OFFSET
-        hdr.meta_bytes = 4096
+        hdr.meta_bytes = META_BYTES
         hdr.ring_offset = RING_OFFSET
         hdr.slot_bytes = SLOT_BYTES
         hdr.ring_slot_count = RING_SLOT_COUNT

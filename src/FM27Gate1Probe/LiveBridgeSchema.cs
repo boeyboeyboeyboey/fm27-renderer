@@ -51,6 +51,17 @@ internal enum LiveEntityFrameFlags : uint
     IsOfficial = 1u << 3,
 }
 
+[Flags]
+internal enum LiveEntityAppearanceFlags : byte
+{
+    None = 0,
+    HasAppearanceData = 1 << 0,
+    IsRegenerated = 1 << 1,
+    IsWearingHeadBandage = 1 << 2,
+    IsWearingFaceMask = 1 << 3,
+    IsWearingHijab = 1 << 4,
+}
+
 internal enum LiveEntityKindCode : byte
 {
     Unknown = 0,
@@ -63,21 +74,22 @@ internal enum LiveEntityKindCode : byte
 
 internal static unsafe class LiveBridgeSchema
 {
-    internal const string MapName = @"Local\FM27_LiveBridge_v1";
+    internal const string MapName = @"Local\FM27_LiveBridge_v2";
     internal const ulong MagicValue = 0x4556494C37324D46UL; // "FM27LIVE" little-endian
-    internal const uint SchemaVersion = 1;
+    internal const uint SchemaVersion = 2;
     internal const int HeaderBytes = 256;
     internal const int MetaOffset = 256;
-    internal const int MetaBytes = 4096;
-    internal const int RingOffset = 4352;
+    internal const int MetaBytes = 8192;
+    internal const int RingOffset = 8448;
     internal const int SlotBytes = 51456;
     internal const int RingSlotCount = 8;
     internal const int MaxEntities = 50;
     internal const int BoneCount = 35;
     internal const int KitBytes = 80;
     internal const int EntityDescriptorBytes = 72;
+    internal const int EntityAppearanceBytes = 64;
     internal const int EntityFrameBytes = 1024;
-    internal const int TotalBytes = HeaderBytes + MetaBytes + (RingSlotCount * SlotBytes); // 416000
+    internal const int TotalBytes = HeaderBytes + MetaBytes + (RingSlotCount * SlotBytes); // 420096
 
     // Exact 35 FM27 humanoid bones matching the 36-bone Manny body profile in src/fm27_to_ue5/bone_map.py
     // (the 36th Manny bone, spine_04, is synthesized in the receiver from Spine2 [4] and Spine3 [5]).
@@ -103,6 +115,8 @@ internal static unsafe class LiveBridgeSchema
             throw new InvalidOperationException($"KitColorsBlock size {sizeof(KitColorsBlock)} != {KitBytes}");
         if (sizeof(EntityDescriptor) != EntityDescriptorBytes)
             throw new InvalidOperationException($"EntityDescriptor size {sizeof(EntityDescriptor)} != {EntityDescriptorBytes}");
+        if (sizeof(EntityAppearance) != EntityAppearanceBytes)
+            throw new InvalidOperationException($"EntityAppearance size {sizeof(EntityAppearance)} != {EntityAppearanceBytes}");
         if (sizeof(MatchMetaBlock) != MetaBytes)
             throw new InvalidOperationException($"MatchMetaBlock size {sizeof(MatchMetaBlock)} != {MetaBytes}");
         if (sizeof(BallState) != 48)
@@ -113,8 +127,8 @@ internal static unsafe class LiveBridgeSchema
             throw new InvalidOperationException($"EntityFrame size {sizeof(EntityFrame)} != {EntityFrameBytes}");
         if (sizeof(FrameSlot) != SlotBytes)
             throw new InvalidOperationException($"FrameSlot size {sizeof(FrameSlot)} != {SlotBytes}");
-        if (TotalBytes != 416000)
-            throw new InvalidOperationException($"TotalBytes {TotalBytes} != 416000");
+        if (TotalBytes != 420096)
+            throw new InvalidOperationException($"TotalBytes {TotalBytes} != 420096");
     }
 }
 
@@ -169,7 +183,31 @@ internal unsafe struct EntityDescriptor
     [FieldOffset(32)] public fixed byte ShirtNameUtf8[40];
 }
 
-[StructLayout(LayoutKind.Explicit, Size = 4096)]
+[StructLayout(LayoutKind.Explicit, Size = 64)]
+internal unsafe struct EntityAppearance
+{
+    [FieldOffset(0)] public byte AppearanceFlags;
+    [FieldOffset(1)] public byte SkinTone;
+    [FieldOffset(2)] public sbyte SkinToneIndex;
+    [FieldOffset(3)] public byte Ethnicity;
+    [FieldOffset(4)] public byte BodyType;
+    [FieldOffset(5)] public sbyte GenderIndex;
+    [FieldOffset(6)] public sbyte Age;
+    [FieldOffset(7)] public byte HairLength;
+    [FieldOffset(8)] public sbyte HairIndex;
+    [FieldOffset(9)] public fixed byte HairColorRgb[3];
+    [FieldOffset(12)] public fixed byte HairColorHsb[3];
+    [FieldOffset(15)] public byte FacialHairLength;
+    [FieldOffset(16)] public sbyte FacialHairIndex;
+    [FieldOffset(17)] public fixed byte FacialHairColorHsb[3];
+    [FieldOffset(20)] public fixed byte EyeColorHsb[3];
+    [FieldOffset(23)] public sbyte FaceDetailIndex;
+    [FieldOffset(24)] public float WeightMorph;
+    [FieldOffset(28)] public float AgeMorph;
+    [FieldOffset(32)] public fixed byte Reserved[32];
+}
+
+[StructLayout(LayoutKind.Explicit, Size = 8192)]
 internal unsafe struct MatchMetaBlock
 {
     [FieldOffset(0)] public ulong MetaSeq;
@@ -198,6 +236,8 @@ internal unsafe struct MatchMetaBlock
     [FieldOffset(4054)] public sbyte AwayOutfieldKitType;
     [FieldOffset(4055)] public sbyte AwayGoalkeeperKitType;
     [FieldOffset(4056)] public fixed byte Reserved[40];
+    [FieldOffset(4096)] public fixed byte EntityAppearancesRaw[50 * 64];
+    [FieldOffset(7296)] public fixed byte MetaReserved2[896];
 }
 
 [StructLayout(LayoutKind.Explicit, Size = 48)]

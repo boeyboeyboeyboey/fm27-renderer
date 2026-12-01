@@ -4,21 +4,22 @@
 #include <cstddef>
 #include <cstdint>
 
-inline constexpr const TCHAR* FM27_LIVE_MAP_NAME = TEXT("Local\\FM27_LiveBridge_v1");
+inline constexpr const TCHAR* FM27_LIVE_MAP_NAME = TEXT("Local\\FM27_LiveBridge_v2");
 inline constexpr uint64 FM27_MAGIC_U64 = 0x4556494C37324D46ULL; // "FM27LIVE" little-endian
-inline constexpr uint32 FM27_SCHEMA_VERSION = 1u;
+inline constexpr uint32 FM27_SCHEMA_VERSION = 2u;
 inline constexpr uint32 FM27_HEADER_BYTES = 256u;
 inline constexpr uint32 FM27_META_OFFSET = 256u;
-inline constexpr uint32 FM27_META_BYTES = 4096u;
-inline constexpr uint32 FM27_RING_OFFSET = 4352u;
+inline constexpr uint32 FM27_META_BYTES = 8192u;
+inline constexpr uint32 FM27_RING_OFFSET = 8448u;
 inline constexpr uint32 FM27_SLOT_BYTES = 51456u;
 inline constexpr uint32 FM27_RING_SLOT_COUNT = 8u;
 inline constexpr uint32 FM27_MAX_ENTITIES = 50u;
 inline constexpr uint32 FM27_BONE_COUNT = 35u;
 inline constexpr uint32 FM27_KIT_BYTES = 80u;
 inline constexpr uint32 FM27_ENTITY_DESC_BYTES = 72u;
+inline constexpr uint32 FM27_ENTITY_APPEARANCE_BYTES = 64u;
 inline constexpr uint32 FM27_ENTITY_FRAME_BYTES = 1024u;
-inline constexpr int64 FM27_TOTAL_BYTES = 416000LL;
+inline constexpr int64 FM27_TOTAL_BYTES = 420096LL;
 
 inline constexpr uint16 FM27_EXPECTED_BONE_INDICES_35[FM27_BONE_COUNT] = {
 	0, 1, 2, 3, 4, 5, 6, 7, 8,
@@ -66,6 +67,15 @@ namespace EFM27EntityFrameFlags
 	inline constexpr uint32 OnPitch    = 1u << 1;
 	inline constexpr uint32 IsPlayer   = 1u << 2;
 	inline constexpr uint32 IsOfficial = 1u << 3;
+}
+
+namespace EFM27EntityAppearanceFlags
+{
+	inline constexpr uint8 HasAppearanceData    = 1u << 0;
+	inline constexpr uint8 IsRegenerated        = 1u << 1;
+	inline constexpr uint8 IsWearingHeadBandage = 1u << 2;
+	inline constexpr uint8 IsWearingFaceMask    = 1u << 3;
+	inline constexpr uint8 IsWearingHijab       = 1u << 4;
 }
 
 namespace EFM27EntityKindCode
@@ -128,34 +138,59 @@ struct FFM27EntityDescriptor
 	uint8  ShirtNameUtf8[40];
 };
 
+struct FFM27EntityAppearance
+{
+	uint8 AppearanceFlags;
+	uint8 SkinTone;
+	int8  SkinToneIndex;
+	uint8 Ethnicity;
+	uint8 BodyType;
+	int8  GenderIndex;
+	int8  Age;
+	uint8 HairLength;
+	int8  HairIndex;
+	uint8 HairColorRgb[3];
+	uint8 HairColorHsb[3];
+	uint8 FacialHairLength;
+	int8  FacialHairIndex;
+	uint8 FacialHairColorHsb[3];
+	uint8 EyeColorHsb[3];
+	int8  FaceDetailIndex;
+	float WeightMorph;
+	float AgeMorph;
+	uint8 Reserved[32];
+};
+
 struct FFM27MatchMetaBlock
 {
-	uint64               MetaSeq;
-	uint32               MatchGeneration;
-	uint32               EntityDescriptorCount;
-	float                PitchLength;
-	float                PitchWidth;
-	float                WetnessStrength;
-	float                FogDensity;
-	float                WindStrength;
-	float                TimeOfDay;
-	int32                WeatherDay;
-	int32                PitchPattern;
-	FFM27KitColorsBlock  HomeOutfield;
-	FFM27KitColorsBlock  HomeGoalkeeper;
-	FFM27KitColorsBlock  AwayOutfield;
-	FFM27KitColorsBlock  AwayGoalkeeper;
-	int32                HomeTeamId;
-	int32                AwayTeamId;
-	uint16               BoneIndices[35];
-	uint16               Pad0;
+	uint64                MetaSeq;
+	uint32                MatchGeneration;
+	uint32                EntityDescriptorCount;
+	float                 PitchLength;
+	float                 PitchWidth;
+	float                 WetnessStrength;
+	float                 FogDensity;
+	float                 WindStrength;
+	float                 TimeOfDay;
+	int32                 WeatherDay;
+	int32                 PitchPattern;
+	FFM27KitColorsBlock   HomeOutfield;
+	FFM27KitColorsBlock   HomeGoalkeeper;
+	FFM27KitColorsBlock   AwayOutfield;
+	FFM27KitColorsBlock   AwayGoalkeeper;
+	int32                 HomeTeamId;
+	int32                 AwayTeamId;
+	uint16                BoneIndices[35];
+	uint16                Pad0;
 	FFM27EntityDescriptor Entities[50];
-	int32                StadiumId;
-	int8                 HomeOutfieldKitType;
-	int8                 HomeGoalkeeperKitType;
-	int8                 AwayOutfieldKitType;
-	int8                 AwayGoalkeeperKitType;
-	uint8                Reserved[40];
+	int32                 StadiumId;
+	int8                  HomeOutfieldKitType;
+	int8                  HomeGoalkeeperKitType;
+	int8                  AwayOutfieldKitType;
+	int8                  AwayGoalkeeperKitType;
+	uint8                 Reserved[40];
+	FFM27EntityAppearance EntityAppearances[50];
+	uint8                 MetaReserved2[896];
 };
 
 struct FFM27BallState
@@ -221,12 +256,13 @@ struct FFM27FrameSlot
 static_assert(sizeof(FFM27GlobalHeader) == FM27_HEADER_BYTES, "FFM27GlobalHeader must be 256 bytes");
 static_assert(sizeof(FFM27KitColorsBlock) == FM27_KIT_BYTES, "FFM27KitColorsBlock must be 80 bytes");
 static_assert(sizeof(FFM27EntityDescriptor) == FM27_ENTITY_DESC_BYTES, "FFM27EntityDescriptor must be 72 bytes");
-static_assert(sizeof(FFM27MatchMetaBlock) == FM27_META_BYTES, "FFM27MatchMetaBlock must be 4096 bytes");
+static_assert(sizeof(FFM27EntityAppearance) == FM27_ENTITY_APPEARANCE_BYTES, "FFM27EntityAppearance must be 64 bytes");
+static_assert(sizeof(FFM27MatchMetaBlock) == FM27_META_BYTES, "FFM27MatchMetaBlock must be 8192 bytes");
 static_assert(sizeof(FFM27BallState) == 48, "FFM27BallState must be 48 bytes");
 static_assert(sizeof(FFM27CameraState) == 48, "FFM27CameraState must be 48 bytes");
 static_assert(sizeof(FFM27EntityFrame) == FM27_ENTITY_FRAME_BYTES, "FFM27EntityFrame must be 1024 bytes");
 static_assert(sizeof(FFM27FrameSlot) == FM27_SLOT_BYTES, "FFM27FrameSlot must be 51456 bytes");
-static_assert(FM27_HEADER_BYTES + FM27_META_BYTES + (FM27_RING_SLOT_COUNT * FM27_SLOT_BYTES) == FM27_TOTAL_BYTES, "Total map bytes must be 416000");
+static_assert(FM27_HEADER_BYTES + FM27_META_BYTES + (FM27_RING_SLOT_COUNT * FM27_SLOT_BYTES) == FM27_TOTAL_BYTES, "Total map bytes must be 420096");
 
 static_assert(offsetof(FFM27GlobalHeader, SessionId) == 48, "GlobalHeader::SessionId offset mismatch");
 static_assert(offsetof(FFM27GlobalHeader, MatchGeneration) == 56, "GlobalHeader::MatchGeneration offset mismatch");
@@ -238,6 +274,7 @@ static_assert(offsetof(FFM27MatchMetaBlock, HomeOutfield) == 48, "MatchMetaBlock
 static_assert(offsetof(FFM27MatchMetaBlock, HomeTeamId) == 368, "MatchMetaBlock::HomeTeamId offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, BoneIndices) == 376, "MatchMetaBlock::BoneIndices offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, Entities) == 448, "MatchMetaBlock::Entities offset mismatch");
+static_assert(offsetof(FFM27MatchMetaBlock, EntityAppearances) == 4096, "MatchMetaBlock::EntityAppearances offset mismatch");
 
 static_assert(offsetof(FFM27EntityFrame, RootPos) == 4, "EntityFrame::RootPos offset mismatch");
 static_assert(offsetof(FFM27EntityFrame, RootRot) == 16, "EntityFrame::RootRot offset mismatch");

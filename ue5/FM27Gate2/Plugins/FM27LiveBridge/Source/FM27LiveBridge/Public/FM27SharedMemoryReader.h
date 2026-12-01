@@ -5,7 +5,7 @@
 
 /**
  * Lock-free Win32 read-only reader for the FM27 Stage 3A shared-memory ring buffer
- * (Local\FM27_LiveBridge_v1). Never creates a zombie file mapping when FM27 is closed.
+ * (Local\FM27_LiveBridge_v2). Never creates a zombie file mapping when FM27 is closed.
  */
 class FM27LIVEBRIDGE_API FFM27SharedMemoryReader
 {

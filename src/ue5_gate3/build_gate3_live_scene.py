@@ -13,6 +13,8 @@ GEN_DIR = ROOT / "assets" / "generated"
 MANNY_MESH_PATH = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
 PLAYER_MESH_PATH = "/Game/Gate3/Characters/SKM_FM27_Player_Headless"
 PLAYER_FBX_PATH = ROOT / "downloads" / "stage_b_assets" / "SKM_FM27_Player_Headless.fbx"
+FALLBACK_HEAD_PATH = "/Game/Gate3/Characters/SM_FM27_FallbackHead"
+FALLBACK_HEAD_FBX_PATH = ROOT / "downloads" / "stage_b_assets" / "SM_FM27_FallbackHead.fbx"
 MANNY_SKEL_PATH = "/Game/Characters/Mannequins/Meshes/SK_Mannequin.SK_Mannequin"
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
 TEX_PKG = "/Game/Gate3/Textures"
@@ -673,6 +675,42 @@ def ensure_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots:
     return unreal.EditorAssetLibrary.load_asset(MANNY_MESH_PATH)
 
 
+def ensure_fallback_head_mesh(m_skin: unreal.Material):
+    """Import or load Stage B2 fallback head StaticMesh (origin at neck base z=0)."""
+    if FALLBACK_HEAD_FBX_PATH.exists():
+        dest_pkg, asset_name = FALLBACK_HEAD_PATH.rsplit("/", 1)
+        task = unreal.AssetImportTask()
+        task.filename = str(FALLBACK_HEAD_FBX_PATH)
+        task.destination_path = dest_pkg
+        task.destination_name = asset_name
+        task.replace_existing = True
+        task.automated = True
+        task.save = True
+        opts = unreal.FbxImportUI()
+        opts.import_mesh = True
+        opts.import_as_skeletal = False
+        opts.import_animations = False
+        opts.import_materials = False
+        opts.import_textures = False
+        task.options = opts
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    head_mesh = unreal.EditorAssetLibrary.load_asset(FALLBACK_HEAD_PATH)
+    if head_mesh is None:
+        raise RuntimeError(f"Failed importing fallback head at {FALLBACK_HEAD_PATH}")
+    sm_mats = list(head_mesh.static_materials)
+    for sm in sm_mats:
+        sm.material_interface = m_skin
+    head_mesh.static_materials = sm_mats
+    b = head_mesh.get_bounds()
+    unreal.log(
+        f"SM_FM27_FallbackHead bounds origin=({b.origin.x:.2f}, {b.origin.y:.2f}, {b.origin.z:.2f}) "
+        f"extent=({b.box_extent.x:.2f}, {b.box_extent.y:.2f}, {b.box_extent.z:.2f})"
+    )
+    unreal.EditorAssetLibrary.save_asset(FALLBACK_HEAD_PATH)
+    return head_mesh
+
+
 def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_ShirtNumber"
@@ -1183,6 +1221,7 @@ def main() -> None:
     mats = build_simple_materials(tex)
 
     player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots)
+    fallback_head = ensure_fallback_head_mesh(m_skin)
     sphere_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Sphere")
     plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
     if player_mesh is None or sphere_mesh is None or plane_mesh is None:
@@ -1249,6 +1288,7 @@ def main() -> None:
         raise RuntimeError("Failed spawning FM27LiveBridgeActor")
     bridge.set_actor_label("FM27LiveBridge")
     bridge.set_editor_property("player_mesh_asset", player_mesh)
+    bridge.set_editor_property("fallback_head_mesh_asset", fallback_head)
     bridge.set_editor_property("kit_base_material", m_kit_cloth)
     bridge.set_editor_property("skin_base_material", m_skin)
     bridge.set_editor_property("boots_base_material", m_boots)

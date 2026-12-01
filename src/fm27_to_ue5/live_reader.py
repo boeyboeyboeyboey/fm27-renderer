@@ -235,7 +235,7 @@ def validate_frame_slot(
 
 
 class LiveBridgeReader:
-    """Lock-free seqlock reader for Local\\FM27_LiveBridge_v1."""
+    """Lock-free seqlock reader for Local\\FM27_LiveBridge_v2."""
 
     def __init__(self, map_name: str = DEFAULT_MAP_NAME, max_retries: int = 3) -> None:
         self.map_name = map_name

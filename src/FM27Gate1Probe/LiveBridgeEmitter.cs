@@ -445,6 +445,9 @@ internal static unsafe class LiveBridgeEmitter
                 desc->HeightScale = (heightArr.IsCreated && i < heightArr.Length) ? heightArr[i] : 1.0f;
                 desc->WeightKilograms = ent.weightKilograms;
                 WriteBlittableUtf8(ent.shirtName, desc->ShirtNameUtf8, 40);
+
+                var app = (EntityAppearance*)(meta->EntityAppearancesRaw + i * LiveBridgeSchema.EntityAppearanceBytes);
+                WriteEntityAppearance(ent, app);
             }
         }
         finally
@@ -492,6 +495,77 @@ internal static unsafe class LiveBridgeEmitter
             EntityKind.Unused => (byte)LiveEntityKindCode.Unknown,
             _ => (byte)LiveEntityKindCode.Other,
         };
+    }
+
+    private static void WriteEntityAppearance(MatchEntitySetup ent, EntityAppearance* app)
+    {
+        app->SkinTone = 255;
+        app->SkinToneIndex = -1;
+        app->Ethnicity = 255;
+        app->BodyType = 0;
+        app->GenderIndex = -1;
+        app->Age = -1;
+        app->HairLength = 255;
+        app->HairIndex = -1;
+        app->FacialHairLength = 255;
+        app->FacialHairIndex = -1;
+        app->FaceDetailIndex = -1;
+
+        try
+        {
+            byte flags = (byte)LiveEntityAppearanceFlags.HasAppearanceData;
+            if (ent.isRegenerated.value != 0)
+                flags |= (byte)LiveEntityAppearanceFlags.IsRegenerated;
+            if (ent.isWearingHeadBandage.value != 0)
+                flags |= (byte)LiveEntityAppearanceFlags.IsWearingHeadBandage;
+            if (ent.isWearingFaceMask.value != 0)
+                flags |= (byte)LiveEntityAppearanceFlags.IsWearingFaceMask;
+            if (ent.isWearingHijab.value != 0)
+                flags |= (byte)LiveEntityAppearanceFlags.IsWearingHijab;
+            app->AppearanceFlags = flags;
+
+            int skinRaw = (int)ent.skinTone;
+            app->SkinTone = (skinRaw >= 0 && skinRaw < 20) ? (byte)skinRaw : (byte)255;
+
+            Color hc = ent.hairColour;
+            app->HairColorRgb[0] = (byte)Math.Clamp((int)MathF.Round(hc.r * 255f), 0, 255);
+            app->HairColorRgb[1] = (byte)Math.Clamp((int)MathF.Round(hc.g * 255f), 0, 255);
+            app->HairColorRgb[2] = (byte)Math.Clamp((int)MathF.Round(hc.b * 255f), 0, 255);
+
+            AppearanceData ad = ent.appearanceData;
+            app->SkinToneIndex = ad.SkinToneIndex;
+            int ethRaw = (int)ad.Ethnicity;
+            app->Ethnicity = (ethRaw >= 0 && ethRaw < 11) ? (byte)ethRaw : (byte)255;
+            int bodyRaw = (int)ad.BodyType;
+            app->BodyType = (bodyRaw >= 0 && bodyRaw <= 5) ? (byte)bodyRaw : (byte)0;
+            app->GenderIndex = ad.GenderIndex;
+            app->Age = ad.Age;
+
+            int hairLenRaw = (int)ad.HairLength;
+            app->HairLength = (hairLenRaw >= 0 && hairLenRaw < 4) ? (byte)hairLenRaw : (byte)255;
+            app->HairIndex = ad.HairIndex;
+            app->HairColorHsb[0] = ad.HairColourH;
+            app->HairColorHsb[1] = ad.HairColourS;
+            app->HairColorHsb[2] = ad.HairColourB;
+
+            int facialLenRaw = (int)ad.FacialHairLength;
+            app->FacialHairLength = (facialLenRaw >= 0 && facialLenRaw < 4) ? (byte)facialLenRaw : (byte)255;
+            app->FacialHairIndex = ad.FacialHairIndex;
+            app->FacialHairColorHsb[0] = ad.FacialHairColourH;
+            app->FacialHairColorHsb[1] = ad.FacialHairColourS;
+            app->FacialHairColorHsb[2] = ad.FacialHairColourB;
+
+            app->EyeColorHsb[0] = ad.EyeColourH;
+            app->EyeColorHsb[1] = ad.EyeColourS;
+            app->EyeColorHsb[2] = ad.EyeColourB;
+            app->FaceDetailIndex = ad.FaceDetailIndex;
+            app->WeightMorph = float.IsFinite(ad.WeightMorph) ? ad.WeightMorph : 0f;
+            app->AgeMorph = float.IsFinite(ad.AgeMorph) ? ad.AgeMorph : 0f;
+        }
+        catch (Exception ex)
+        {
+            LogTrace($"WriteEntityAppearance fallback for uid={ent.uniqueID}: {ex.Message}");
+        }
     }
 
     private static void WriteKitBlock(PlayerKitSetup pk, KitColorsBlock* dst)

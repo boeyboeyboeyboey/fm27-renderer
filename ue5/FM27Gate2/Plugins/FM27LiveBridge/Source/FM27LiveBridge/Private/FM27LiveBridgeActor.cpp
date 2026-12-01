@@ -196,6 +196,83 @@ namespace
 		return FTransform(RelRot, RelLoc, NumScale);
 	}
 
+	FTransform ComputeHeadAnchorTransform(USkeletalMesh* Mesh, FName AttachBoneName)
+	{
+		if (!Mesh)
+		{
+			return FTransform::Identity;
+		}
+		const FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
+		const int32 NumBones = RefSkel.GetNum();
+		const int32 BoneIdx = RefSkel.FindBoneIndex(AttachBoneName);
+		if (BoneIdx == INDEX_NONE)
+		{
+			return FTransform::Identity;
+		}
+
+		const TArray<FTransform>& RefPose = RefSkel.GetRefBonePose();
+		TArray<FVector> CsPos;
+		TArray<FQuat> CsRot;
+		CsPos.SetNum(NumBones);
+		CsRot.SetNum(NumBones);
+		for (int32 i = 0; i < NumBones; ++i)
+		{
+			const int32 P = RefSkel.GetParentIndex(i);
+			const FVector LP = RefPose[i].GetLocation();
+			const FQuat LR = RefPose[i].GetRotation().GetNormalized();
+			if (P < 0)
+			{
+				CsPos[i] = LP;
+				CsRot[i] = LR;
+			}
+			else
+			{
+				CsRot[i] = (CsRot[P] * LR).GetNormalized();
+				CsPos[i] = CsPos[P] + CsRot[P].RotateVector(LP);
+			}
+		}
+
+		// SM_FM27_FallbackHead origin sits at neck base (Z=141.4 cm in SKM_FM27_Player_Headless);
+		// seat at Z=139.2 cm on neck_02 so its lower rim tucks cleanly inside the 141.6 cm neck cap.
+		const FVector DesiredCsPos(0.0, 0.0, 139.2);
+		const FQuat BoneRot = CsRot[BoneIdx];
+		const FVector RelLoc = BoneRot.UnrotateVector(DesiredCsPos - CsPos[BoneIdx]);
+		const FQuat RelRot = BoneRot.Inverse().GetNormalized();
+		return FTransform(RelRot, RelLoc, FVector::OneVector);
+	}
+
+	FLinearColor ResolveSkinToneLinearColor(const FFM27EntityAppearance& App)
+	{
+		// 20-entry linear-RGB LUT matching SI.Match.SkinTone (White1..5, Latin1..7, African1..8).
+		static constexpr FLinearColor kSkinToneLut[20] = {
+			FLinearColor(0.832f, 0.579f, 0.456f, 1.0f), // 0: White1
+			FLinearColor(0.755f, 0.500f, 0.362f, 1.0f), // 1: White2
+			FLinearColor(0.681f, 0.415f, 0.290f, 1.0f), // 2: White3
+			FLinearColor(0.612f, 0.350f, 0.227f, 1.0f), // 3: White4
+			FLinearColor(0.531f, 0.290f, 0.181f, 1.0f), // 4: White5
+			FLinearColor(0.563f, 0.337f, 0.199f, 1.0f), // 5: Latin1
+			FLinearColor(0.500f, 0.279f, 0.156f, 1.0f), // 6: Latin2
+			FLinearColor(0.442f, 0.227f, 0.119f, 1.0f), // 7: Latin3
+			FLinearColor(0.388f, 0.190f, 0.093f, 1.0f), // 8: Latin4
+			FLinearColor(0.325f, 0.148f, 0.071f, 1.0f), // 9: Latin5
+			FLinearColor(0.268f, 0.119f, 0.056f, 1.0f), // 10: Latin6
+			FLinearColor(0.218f, 0.093f, 0.043f, 1.0f), // 11: Latin7
+			FLinearColor(0.190f, 0.078f, 0.038f, 1.0f), // 12: African1
+			FLinearColor(0.158f, 0.064f, 0.031f, 1.0f), // 13: African2
+			FLinearColor(0.130f, 0.052f, 0.025f, 1.0f), // 14: African3
+			FLinearColor(0.106f, 0.042f, 0.021f, 1.0f), // 15: African4
+			FLinearColor(0.088f, 0.035f, 0.018f, 1.0f), // 16: African5
+			FLinearColor(0.072f, 0.030f, 0.016f, 1.0f), // 17: African6
+			FLinearColor(0.058f, 0.024f, 0.013f, 1.0f), // 18: African7
+			FLinearColor(0.048f, 0.020f, 0.011f, 1.0f), // 19: African8
+		};
+		if ((App.AppearanceFlags & EFM27EntityAppearanceFlags::HasAppearanceData) != 0u && App.SkinTone < 20u)
+		{
+			return kSkinToneLut[App.SkinTone];
+		}
+		return FLinearColor(0.54f, 0.32f, 0.23f, 1.0f);
+	}
+
 	void SpawnGltfNodesRecursive(
 		AActor* OwnerActor,
 		USceneComponent* ParentComp,
@@ -330,6 +407,9 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	EntityPoseComps.Empty();
 	EntityNumberComps.Empty();
 	EntityNumberMats.Empty();
+	EntityHeadAnchors.Empty();
+	EntityFallbackHeadComps.Empty();
+	EntitySkinMats.Empty();
 	bRigInitialized = false;
 }
 
@@ -607,7 +687,7 @@ UTexture2D* AFM27LiveBridgeActor::ResolveKitTextureForTeam(int32 TeamId, int8 Ki
 	return nullptr;
 }
 
-void AFM27LiveBridgeActor::ApplyPlayerMaterials(UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const
+void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const
 {
 	if (!PoseComp)
 	{
@@ -615,9 +695,9 @@ void AFM27LiveBridgeActor::ApplyPlayerMaterials(UFM27PoseableMeshComponent* Pose
 	}
 	if (bUsingThreeSlotHumanMesh)
 	{
-		if (PlayerSkinSlotIdx >= 0 && PlayerSkinMid)
+		if (PlayerSkinSlotIdx >= 0 && EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
 		{
-			PoseComp->SetMaterial(PlayerSkinSlotIdx, PlayerSkinMid);
+			PoseComp->SetMaterial(PlayerSkinSlotIdx, EntitySkinMats[EntityIdx]);
 		}
 		if (PlayerKitSlotIdx >= 0 && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
 		{
@@ -781,6 +861,10 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			PlayerMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
 		}
 	}
+	if (!FallbackHeadMeshAsset)
+	{
+		FallbackHeadMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Characters/SM_FM27_FallbackHead.SM_FM27_FallbackHead"));
+	}
 	if (!KitBaseMaterial)
 	{
 		KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_KitCloth.M_Gate3_KitCloth"));
@@ -875,11 +959,20 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		if (PlayerBootsSlotIdx < 0) { PlayerBootsSlotIdx = 2; }
 	}
 
-	PlayerSkinMid = SkinBaseMaterial ? UMaterialInstanceDynamic::Create(SkinBaseMaterial, this) : nullptr;
-	if (PlayerSkinMid)
+	if (EntityActors.Num() != static_cast<int32>(FM27_MAX_ENTITIES))
 	{
-		PlayerSkinMid->SetVectorParameterValue(TEXT("SkinColor"), FLinearColor(0.54f, 0.32f, 0.23f, 1.0f));
-		PlayerSkinMid->SetScalarParameterValue(TEXT("Roughness"), 0.56f);
+		DestroySpawnedPlayers();
+	}
+
+	EntitySkinMats.SetNum(FM27_MAX_ENTITIES);
+	for (uint32 i = 0; i < FM27_MAX_ENTITIES; ++i)
+	{
+		EntitySkinMats[i] = SkinBaseMaterial ? UMaterialInstanceDynamic::Create(SkinBaseMaterial, this) : nullptr;
+		if (EntitySkinMats[i])
+		{
+			EntitySkinMats[i]->SetVectorParameterValue(TEXT("SkinColor"), FLinearColor(0.54f, 0.32f, 0.23f, 1.0f));
+			EntitySkinMats[i]->SetScalarParameterValue(TEXT("Roughness"), 0.56f);
+		}
 	}
 	PlayerBootsMid = BootsBaseMaterial ? UMaterialInstanceDynamic::Create(BootsBaseMaterial, this) : nullptr;
 	if (PlayerBootsMid)
@@ -921,14 +1014,17 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 	const FTransform BackNumTransform = ComputeSpine03BackNumberTransform(PlayerMeshAsset);
+	const FTransform HeadAnchorTransform = ComputeHeadAnchorTransform(PlayerMeshAsset, TEXT("neck_02"));
+	const bool bShowFallbackHead = bUsingThreeSlotHumanMesh && (FallbackHeadMeshAsset != nullptr);
 
 	if (EntityActors.Num() != static_cast<int32>(FM27_MAX_ENTITIES))
 	{
-		DestroySpawnedPlayers();
 		EntityActors.Reserve(FM27_MAX_ENTITIES);
 		EntityPoseComps.Reserve(FM27_MAX_ENTITIES);
 		EntityNumberComps.Reserve(FM27_MAX_ENTITIES);
 		EntityNumberMats.Reserve(FM27_MAX_ENTITIES);
+		EntityHeadAnchors.Reserve(FM27_MAX_ENTITIES);
+		EntityFallbackHeadComps.Reserve(FM27_MAX_ENTITIES);
 
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.ObjectFlags |= RF_Transient;
@@ -951,7 +1047,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			PoseComp->SetCastShadow(true);
 			PoseComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			PoseComp->PrimaryComponentTick.bCanEverTick = false;
-			ApplyPlayerMaterials(PoseComp, 0);
+			ApplyPlayerMaterials(static_cast<int32>(i), PoseComp, 0);
 			PoseComp->RegisterComponent();
 
 			UStaticMeshComponent* NumComp = NewObject<UStaticMeshComponent>(Act, TEXT("BackShirtNumber"));
@@ -975,14 +1071,62 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			}
 			NumComp->RegisterComponent();
 
+			USceneComponent* HeadAnchor = NewObject<USceneComponent>(Act, TEXT("HeadAnchor"));
+			HeadAnchor->SetupAttachment(PoseComp, TEXT("neck_02"));
+			HeadAnchor->SetRelativeTransform(HeadAnchorTransform);
+			HeadAnchor->RegisterComponent();
+
+			UStaticMeshComponent* FallbackHeadComp = NewObject<UStaticMeshComponent>(Act, TEXT("FallbackHead"));
+			FallbackHeadComp->SetupAttachment(HeadAnchor);
+			if (FallbackHeadMeshAsset)
+			{
+				FallbackHeadComp->SetStaticMesh(FallbackHeadMeshAsset);
+			}
+			FallbackHeadComp->SetCastShadow(true);
+			FallbackHeadComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			FallbackHeadComp->SetVisibility(bShowFallbackHead, false);
+			if (EntitySkinMats.IsValidIndex(i) && EntitySkinMats[i])
+			{
+				FallbackHeadComp->SetMaterial(0, EntitySkinMats[i]);
+			}
+			FallbackHeadComp->RegisterComponent();
+
 			Act->SetActorHiddenInGame(true);
 			EntityActors.Add(Act);
 			EntityPoseComps.Add(PoseComp);
 			EntityNumberComps.Add(NumComp);
 			EntityNumberMats.Add(NumMid);
+			EntityHeadAnchors.Add(HeadAnchor);
+			EntityFallbackHeadComps.Add(FallbackHeadComp);
 			EntityPoseStates[i].Reset();
 			EntityLastUniqueIds[i] = -1;
 			EntityLastKitPair[i] = -1;
+		}
+	}
+	else
+	{
+		for (int32 i = 0; i < EntityPoseComps.Num(); ++i)
+		{
+			if (EntityPoseComps[i])
+			{
+				ApplyPlayerMaterials(i, EntityPoseComps[i], FMath::Max(0, EntityLastKitPair[i]));
+			}
+			if (EntityHeadAnchors.IsValidIndex(i) && EntityHeadAnchors[i])
+			{
+				EntityHeadAnchors[i]->SetRelativeTransform(HeadAnchorTransform);
+			}
+			if (EntityFallbackHeadComps.IsValidIndex(i) && EntityFallbackHeadComps[i])
+			{
+				if (FallbackHeadMeshAsset)
+				{
+					EntityFallbackHeadComps[i]->SetStaticMesh(FallbackHeadMeshAsset);
+				}
+				if (EntitySkinMats.IsValidIndex(i) && EntitySkinMats[i])
+				{
+					EntityFallbackHeadComps[i]->SetMaterial(0, EntitySkinMats[i]);
+				}
+				EntityFallbackHeadComps[i]->SetVisibility(bShowFallbackHead, false);
+			}
 		}
 	}
 
@@ -1569,10 +1713,25 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		{
 			if (UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[i])
 			{
-				ApplyPlayerMaterials(PoseComp, KitIdx);
+				ApplyPlayerMaterials(static_cast<int32>(i), PoseComp, KitIdx);
 				PoseComp->MarkRenderStateDirty();
 			}
 			EntityLastKitPair[i] = KitIdx;
+		}
+
+		if (EntitySkinMats.IsValidIndex(i) && EntitySkinMats[i])
+		{
+			const FLinearColor SkinLin = ResolveSkinToneLinearColor(Meta.EntityAppearances[i]);
+			EntitySkinMats[i]->SetVectorParameterValue(TEXT("SkinColor"), SkinLin);
+		}
+		if (EntityFallbackHeadComps.IsValidIndex(i) && EntityFallbackHeadComps[i])
+		{
+			const bool bShowHead = bUsingThreeSlotHumanMesh && (FallbackHeadMeshAsset != nullptr);
+			EntityFallbackHeadComps[i]->SetVisibility(bShowHead, false);
+			if (bShowHead && EntitySkinMats.IsValidIndex(i) && EntitySkinMats[i])
+			{
+				EntityFallbackHeadComps[i]->SetMaterial(0, EntitySkinMats[i]);
+			}
 		}
 
 		if (EntityNumberComps.IsValidIndex(i) && EntityNumberComps[i])

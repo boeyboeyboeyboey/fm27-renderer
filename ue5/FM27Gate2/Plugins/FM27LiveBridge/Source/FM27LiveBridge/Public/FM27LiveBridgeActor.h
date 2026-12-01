@@ -16,6 +16,7 @@ class AStaticMeshActor;
 class UFM27PoseableMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class USceneComponent;
 class USkeletalMesh;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -31,6 +32,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<USkeletalMesh> PlayerMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<UStaticMesh> FallbackHeadMeshAsset;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<UMaterialInterface> KitBaseMaterial;
@@ -83,7 +87,7 @@ public:
 	FString KitsDirectory;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
-	FString SharedMemoryMapName = TEXT("Local\\FM27_LiveBridge_v1");
+	FString SharedMemoryMapName = TEXT("Local\\FM27_LiveBridge_v2");
 
 	UFUNCTION(BlueprintCallable, Category = "FM27")
 	bool InitializeLiveRig();
@@ -212,7 +216,7 @@ private:
 	void LoadKitsConfig();
 	UTexture2D* LoadKitPngTexture(const FString& PngPath);
 	UTexture2D* ResolveKitTextureForTeam(int32 TeamId, int8 KitType, bool bGoalkeeper);
-	void ApplyPlayerMaterials(UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
+	void ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
 
 	FFM27SharedMemoryReader Reader;
 	FFM27Retargeter         Retargeter;
@@ -230,13 +234,19 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityNumberMats;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<USceneComponent>> EntityHeadAnchors;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EntityFallbackHeadComps;
+
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitShortsMats; // 0=HomeOut, 1=HomeGK, 2=AwayOut, 3=AwayGK, 4=Official
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitShirtMats;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> PlayerSkinMid;
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntitySkinMats;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PlayerBootsMid;
@@ -326,5 +336,5 @@ private:
 	float   LastTickComputeMs = 0.0f;
 	FString ActiveStadiumLabel = TEXT("Default");
 	FString HudOverrideState;
-	FString CachedHudStatusLine = TEXT("WAITING | Local\\FM27_LiveBridge_v1");
+	FString CachedHudStatusLine = TEXT("WAITING | Local\\FM27_LiveBridge_v2");
 };

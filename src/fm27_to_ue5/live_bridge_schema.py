@@ -1,4 +1,4 @@
-"""Binary shared-memory schema for Local\\FM27_LiveBridge_v1 (mirrors LiveBridgeSchema.cs)."""
+"""Binary shared-memory schema for Local\\FM27_LiveBridge_v2 (mirrors LiveBridgeSchema.cs)."""
 
 from __future__ import annotations
 
@@ -14,23 +14,24 @@ if str(SRC_DIR) not in sys.path:
 
 from fm27_to_ue5.bone_map import FM27_TO_MANNY_BONES  # noqa: E402
 
-DEFAULT_MAP_NAME = r"Local\FM27_LiveBridge_v1"
+DEFAULT_MAP_NAME = r"Local\FM27_LiveBridge_v2"
 MAGIC_BYTES = b"FM27LIVE"
 MAGIC_U64 = int.from_bytes(MAGIC_BYTES, "little")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 HEADER_BYTES = 256
 META_OFFSET = 256
-META_BYTES = 4096
-RING_OFFSET = 4352
+META_BYTES = 8192
+RING_OFFSET = 8448
 SLOT_BYTES = 51456
 RING_SLOT_COUNT = 8
 MAX_ENTITIES = 50
 BONE_COUNT = 35
 KIT_BYTES = 80
 ENTITY_DESC_BYTES = 72
+ENTITY_APPEARANCE_BYTES = 64
 ENTITY_FRAME_BYTES = 1024
-TOTAL_BYTES = HEADER_BYTES + META_BYTES + (RING_SLOT_COUNT * SLOT_BYTES)  # 416000
+TOTAL_BYTES = HEADER_BYTES + META_BYTES + (RING_SLOT_COUNT * SLOT_BYTES)  # 420096
 
 BONE_INDICES_35: Tuple[int, ...] = tuple(
     fm_idx
@@ -75,6 +76,15 @@ class LiveEntityFrameFlags(IntFlag):
     ON_PITCH = 1 << 1
     IS_PLAYER = 1 << 2
     IS_OFFICIAL = 1 << 3
+
+
+class LiveEntityAppearanceFlags(IntFlag):
+    NONE = 0
+    HAS_APPEARANCE_DATA = 1 << 0
+    IS_REGENERATED = 1 << 1
+    IS_WEARING_HEAD_BANDAGE = 1 << 2
+    IS_WEARING_FACE_MASK = 1 << 3
+    IS_WEARING_HIJAB = 1 << 4
 
 
 class LiveEntityKindCode(IntEnum):
@@ -140,6 +150,31 @@ class EntityDescriptor(ctypes.LittleEndianStructure):
     ]
 
 
+class EntityAppearance(ctypes.LittleEndianStructure):
+    _pack_ = 1
+    _fields_ = [
+        ("appearance_flags", ctypes.c_uint8),
+        ("skin_tone", ctypes.c_uint8),
+        ("skin_tone_index", ctypes.c_int8),
+        ("ethnicity", ctypes.c_uint8),
+        ("body_type", ctypes.c_uint8),
+        ("gender_index", ctypes.c_int8),
+        ("age", ctypes.c_int8),
+        ("hair_length", ctypes.c_uint8),
+        ("hair_index", ctypes.c_int8),
+        ("hair_color_rgb", ctypes.c_uint8 * 3),
+        ("hair_color_hsb", ctypes.c_uint8 * 3),
+        ("facial_hair_length", ctypes.c_uint8),
+        ("facial_hair_index", ctypes.c_int8),
+        ("facial_hair_color_hsb", ctypes.c_uint8 * 3),
+        ("eye_color_hsb", ctypes.c_uint8 * 3),
+        ("face_detail_index", ctypes.c_int8),
+        ("weight_morph", ctypes.c_float),
+        ("age_morph", ctypes.c_float),
+        ("reserved", ctypes.c_uint8 * 32),
+    ]
+
+
 class MatchMetaBlock(ctypes.LittleEndianStructure):
     _pack_ = 1
     _fields_ = [
@@ -169,6 +204,8 @@ class MatchMetaBlock(ctypes.LittleEndianStructure):
         ("away_outfield_kit_type", ctypes.c_int8),
         ("away_goalkeeper_kit_type", ctypes.c_int8),
         ("reserved", ctypes.c_uint8 * 40),
+        ("entity_appearances", EntityAppearance * MAX_ENTITIES),
+        ("meta_reserved2", ctypes.c_uint8 * 896),
     ]
 
 
@@ -242,16 +279,18 @@ def validate_schema_sizes() -> None:
     assert ctypes.sizeof(GlobalHeader) == HEADER_BYTES
     assert ctypes.sizeof(KitColorsBlock) == KIT_BYTES
     assert ctypes.sizeof(EntityDescriptor) == ENTITY_DESC_BYTES
+    assert ctypes.sizeof(EntityAppearance) == ENTITY_APPEARANCE_BYTES
     assert ctypes.sizeof(MatchMetaBlock) == META_BYTES
     assert ctypes.sizeof(BallState) == 48
     assert ctypes.sizeof(CameraState) == 48
     assert ctypes.sizeof(EntityFrame) == ENTITY_FRAME_BYTES
     assert ctypes.sizeof(FrameSlot) == SLOT_BYTES
-    assert TOTAL_BYTES == 416000
+    assert TOTAL_BYTES == 420096
     assert FrameSlot.ball.offset == 128
     assert FrameSlot.camera.offset == 176
     assert FrameSlot.entities.offset == 224
     assert MatchMetaBlock.entities.offset == 448
+    assert MatchMetaBlock.entity_appearances.offset == 4096
 
 
 validate_schema_sizes()
