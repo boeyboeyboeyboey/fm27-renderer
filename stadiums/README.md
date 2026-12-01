@@ -1,6 +1,6 @@
 # Drop-In 3D Stadiums (`stadiums/`)
 
-Place custom `.glb` / `.gltf` 3D stadiums here for automatic runtime loading in Unreal Engine (`Map_Gate3_Live`), or drop Unity `.bundle` stadium files into `stadiums/bundles/` for future conversion.
+Place custom `.glb` or `.gltf` stadiums here for automatic runtime loading in Unreal Engine (`Map_Gate3_Live`). Keep local Unity `.bundle` inputs in `stadiums/bundles/` or select the original member in the pack ZIP.
 
 ## Lookup order in UE5 (`FM27LiveBridge`)
 
@@ -19,12 +19,47 @@ Place custom `.glb` / `.gltf` 3D stadiums here for automatic runtime loading in 
   "scale": 1.0,
   "hide_default_stadium": true,
   "hide_default_pitch": false,
-  "hide_default_goals": false
+  "hide_default_goals": false,
+  "reverse_tangents": false,
+  "broadcast_distance_offset_cm": 0,
+  "broadcast_height_offset_cm": 0
 }
 ```
 
-## Notes for BassyBoy FM27/FM26 `.bundle` stadium packs
+`native_pitch_half_extents_cm` can shrink the visible native turf for a stadium that supplies opaque surrounding ground. It takes two numbers in `[X, Y]` order, measured in centimetres from midfield. Volos uses `[5720, 3790]`. An omitted or invalid setting keeps the full native footprint. The collider and goals stay in place.
 
-- BassyBoy's stadium megapacks ship as Unity AssetBundles (`.bundle`) managed with tools like `BassyStadiumTools`.
-- UE5 cannot load `.bundle` files directly; place any standalone `.bundle` stadium file you want to convert inside `stadiums/bundles/`.
-- Press `R` in UE5 PIE to hot-reload drop-in `.glb` stadiums without restarting.
+## Convert OFI Crete from the BassyBoy pack
+
+Run from the project root with UnityPy installed in `downloads/.unitypy/`.
+
+```powershell
+& '.\downloads\.unitypy\Scripts\python.exe' src/fm27_to_ue5/stadium_to_glb.py `
+  'downloads/FM27 3D Stadium and Environment Megapack V4.0 - Public.zip' `
+  --member 'BepInEx/plugins/CustomStadium/GREEK LEAGUES/oficrete.bundle' `
+  --output-dir stadiums/687597 --center-on st081_pitch_0 `
+  --exclude-mesh st081_pitch_0 --exclude-mesh st081_pitch_1 `
+  --broadcast-distance-offset-cm -1500 --broadcast-height-offset-cm 950
+```
+
+The command reads the selected archive member. It centers the stands on the bundled field and keeps the UE pitch and goals. The converter sets `reverse_tangents` for OFI Crete so Unreal lights its authored normal maps in the correct direction. Team ID `687597` comes from `BepInEx/plugins/StadiumInjection/team_mappings.txt:420` in the pack.
+
+The camera offsets move Broadcast TV 15 m closer to the field and 9.5 m higher at OFI Crete to clear the near stand. They apply on top of the player's camera adjustments.
+
+Press `R` in UE5 PIE to reload the current home team's stadium. Converted team folders are local and gitignored.
+
+## Convert the stadium pack in batches
+
+Run from the project root with the system Python that has NumPy. The batch command uses `downloads/.unitypy/Scripts/python.exe` for each Unity bundle export.
+
+```powershell
+python src/fm27_to_ue5/stadium_pack_batch.py --catalog-only
+python src/fm27_to_ue5/stadium_pack_batch.py --limit 8 --compress
+```
+
+The catalog records unambiguous home-team mappings and the reasons other entries could not be assigned. Each batch checks the native pitch alignment and broadcast sightlines before installing a GLB and spec in `stadiums/<HomeTeamId>/`. `--compress` applies lossless NTFS compression to newly generated GLBs.
+
+Run the same command again to continue with the next pending stadiums. Use `--team <id>` to restrict the run to a mapped team. Add `--retry-failed` to include previous failures after a converter fix. The batch preserves existing team directories.
+
+When the project volume reaches its free-space reserve, `--spill-dir <path>` lets the batch store new pairs on a second Windows volume. The UE team paths stay under `stadiums/` through directory junctions. Keep the second folder in place and pass the same path when resuming. The batch records its physical and logical output paths.
+
+`recordings/ue5/stadium_rollout/progress.json` records the member and team status. Check `reports/` and `logs/` in that directory for the geometry checks and exact failure details.

@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 import math
 from pathlib import Path
+import re
 import struct
 from typing import NamedTuple
 from zipfile import ZipFile
@@ -28,6 +29,9 @@ FLOAT_UV = struct.Struct("<2f")
 BASE_SLOTS = ("baseColorTexture", "_Base_Texture", "_BaseMap", "_MainTex")
 NORMAL_SLOTS = ("normalTexture", "_BumpMap", "_NormalMap", "_NRM_Green")
 CHANNEL_SPLIT = "Stadium/PBR_ChannelSplit"
+PACK_PITCH = ("st081_pitch_0", "st081_pitch_1")
+PITCH_TEXTURES = ("FootballField_albedo", "line_alp")
+TURF_MATERIAL_NAME = re.compile(r"st\d+_turf\d+(?:\.\d+)?", re.IGNORECASE)
 CHANNEL_SPLIT_SRM = ("_SRM_Red", "_SRM_Green", "_SRM_Blue")
 CHANNEL_SPLIT_SHADERS = {
     "134552f531da0f5de7a7324f12f39d5a388ea80bf817dbec9cebe1bb058340ab",
@@ -466,14 +470,21 @@ def read_texture(reader):
     return texture, image.convert("RGBA")
 
 
+def is_urp_additive(floats):
+    return (floats.get("_Surface", floats.get("_BUILTIN_Surface")) == 1
+            and floats.get("_AlphaClip", floats.get("_BUILTIN_AlphaClip", 0)) == 0
+            and floats.get("_SrcBlend") in (1, 5) and floats.get("_DstBlend") == 1)
+
+
 def material_mode(material, floats, shader):
     surface = floats.get("_Surface", floats.get("_BUILTIN_Surface", 0.0))
     clip = floats.get("_AlphaClip", floats.get("_BUILTIN_AlphaClip", 0.0))
     if shader == "Universal Render Pipeline/Lit":
+        additive = is_urp_additive(floats)
         state = {"_SrcBlend": (1, 5) if surface == 1 else (1,),
-                 "_DstBlend": (10,) if surface == 1 else (0,),
+                 "_DstBlend": (1,) if additive else (10,) if surface == 1 else (0,),
                  "_SrcBlendAlpha": (0, 1, 5) if surface == 1 else (1,),
-                 "_DstBlendAlpha": (0, 10) if surface == 1 else (0,),
+                 "_DstBlendAlpha": (0, 1, 10) if additive else (0, 10) if surface == 1 else (0,),
                  "_ZWrite": (0, 1) if surface == 1 else (1,),
                  "_AlphaToMask": (0, 1) if clip else (0,)}
         if surface not in (0, 1) or clip not in (0, 1) or any(
@@ -510,6 +521,7 @@ class StadiumGLB:
         self.materials = {}
         self.sampler_indices = {}
         self.material_report = []
+        self.pitch_reference = {}
         self.channel_split_shaders = {}
 
     def append(self, key, value):
@@ -622,12 +634,20 @@ class StadiumGLB:
             self.images[key] = self.embed_texture(image, first.m_TextureSettings, f"{first.m_Name}_SRM")
         return self.texture_info(self.images[key], base)
 
-    def material(self, pointer):
+    def material(self, pointer, *, without_uv0=False):
         reader = pointer.deref()
         key = (id(reader.assets_file), reader.path_id)
+        removed_slots = []
+        if without_uv0:
+            material = reader.read()
+            removed_slots = sorted(name for name, binding in material.m_SavedProperties.m_TexEnvs
+                                   if binding.m_Texture)
+            if removed_slots:
+                key = (*key, "without_uv0")
         if key in self.materials:
             return self.materials[key]
-        material = reader.read()
+        if not without_uv0:
+            material = reader.read()
         shader_reader = material.m_Shader.deref()
         shader_object = shader_reader.read()
         shader = shader_object.m_ParsedForm.m_Name
@@ -650,6 +670,9 @@ class StadiumGLB:
         tint = colors.get(color_name)
         if base is None and tint is None and not unity_pbr:
             raise ValueError(f"{material.m_Name}: no usable surface definition")
+        if removed_slots:
+            base = None
+            textures = {}
         factor = (tint.r, tint.g, tint.b, tint.a) if tint is not None else (1.0, 1.0, 1.0, 1.0)
         if split:
             factor = (*map(srgb_to_linear, factor[:3]), factor[3])
@@ -664,6 +687,8 @@ class StadiumGLB:
         }
         result = {"name": material.m_Name, "pbrMetallicRoughness": pbr}
         warnings = []
+        if removed_slots:
+            warnings.append({"kind": "missing_uv0_texture_fallback", "texture_slots": removed_slots})
         consumed = {base_name}
         if split:
             pbr.update(metallicFactor=0.0, roughnessFactor=1.0)
@@ -759,7 +784,10 @@ class StadiumGLB:
             result["alphaCutoff"] = cutoff
         elif mode == "BLEND" and not unity_pbr and alpha == (255, 255) and factor[3] == 1.0:
             mode = "OPAQUE"
-        if mode == "BLEND" and ("_ALPHAPREMULTIPLY_ON" in keywords or split and surface == 3):
+        if mode == "BLEND" and urp and is_urp_additive(floats):
+            warnings.append({"kind": "transparent_blend_approximation", "source_blend": "additive",
+                             "reason": "glTF BLEND uses straight alpha instead of additive color"})
+        elif mode == "BLEND" and ("_ALPHAPREMULTIPLY_ON" in keywords or split and surface == 3):
             warnings.append({"kind": "transparent_blend_approximation", "reason": "glTF BLEND uses straight alpha"})
         result["alphaMode"] = mode
         result["doubleSided"] = cull == 0.0
@@ -784,23 +812,27 @@ class StadiumGLB:
         self.materials[key] = self.append("materials", result)
         return self.materials[key]
 
-    def mesh(self, mesh, materials, positions, handler, triangles):
+    def mesh(self, mesh, materials, positions, handler, triangles, *, generated_normals=None):
         if len(materials) != len(triangles) or any(not pointer for pointer in materials):
             raise ValueError(f"{mesh.m_Name}: expected one valid material per submesh")
-        normals = [unit(unity_to_gltf(normal)) for normal in handler.m_Normals]
-        uvs = [(u, 1 - v) for u, v in handler.m_UV0]
+        normals = (generated_normals if generated_normals is not None else
+                   [unit(unity_to_gltf(normal)) for normal in handler.m_Normals])
+        uvs = [(u, 1 - v) for u, v in (handler.m_UV0 or ())]
         uvs1 = [(u, 1 - v) for u, v in handler.m_UV1] if handler.m_UV1 else []
         colors = handler.m_Colors
         tangents, copies = [], []
         fallback = set()
         authored = handler.m_Tangents
-        if not authored and any(material_has_normal(pointer) for pointer in materials):
+        if uvs and not authored and any(material_has_normal(pointer) for pointer in materials):
             authored = [(*ZERO, 1.0)] * len(positions)
         if authored:
             if len(authored) != len(positions):
                 raise ValueError(f"{mesh.m_Name}: tangent count differs from vertex count")
-            tangents, copies = exported_tangents(positions, normals, uvs, authored, triangles, materials, mesh.m_Name,
-                                                  fallback=fallback)
+            if not all(math.isfinite(value) for tangent in authored for value in tangent):
+                raise ValueError(f"{mesh.m_Name}: non-finite authored tangent")
+            if uvs:
+                tangents, copies = exported_tangents(positions, normals, uvs, authored, triangles, materials, mesh.m_Name,
+                                                      fallback=fallback)
         if copies:
             positions = positions + [positions[i] for i in copies]
             normals.extend(normals[i] for i in copies)
@@ -812,8 +844,9 @@ class StadiumGLB:
         attributes = {
             "POSITION": self.accessor(positions, 3, position=True),
             "NORMAL": self.accessor(normals, 3),
-            "TEXCOORD_0": self.accessor(uvs, 2),
         }
+        if uvs:
+            attributes["TEXCOORD_0"] = self.accessor(uvs, 2)
         if uvs1:
             attributes["TEXCOORD_1"] = self.accessor(uvs1, 2)
         if tangents:
@@ -824,7 +857,7 @@ class StadiumGLB:
         primitives = [{
             "attributes": attributes,
             "indices": self.accessor([(index,) for tri in group for index in tri], 1, indices=True),
-            "material": self.material(material),
+            "material": self.material(material, without_uv0=not uvs),
         } for group, material in zip(triangles, materials)]
         return self.append("meshes", {"name": mesh.m_Name, "primitives": primitives}), len(copies), len(fallback)
 
@@ -859,20 +892,199 @@ def world_positions(points, chain):
     return points
 
 
+def active_mesh(component):
+    if not {"MeshFilter", "MeshRenderer"} <= component.keys():
+        return None, None
+    renderer = component["MeshRenderer"].read()
+    return (component["MeshFilter"].read().m_Mesh if renderer.m_Enabled else None), renderer
+
+
+def local_transform(transform, name):
+    position = xyz(transform.m_LocalPosition)
+    q = transform.m_LocalRotation
+    rotation = unit((q.x, q.y, q.z, q.w))
+    scale = xyz(transform.m_LocalScale)
+    if not all(map(math.isfinite, (*position, *scale))):
+        raise ValueError(f"{name}: non-finite transform")
+    return position, rotation, scale
+
+
+def static_renderers(transform, parents=()):
+    obj = transform.m_GameObject.read()
+    if not obj.m_IsActive:
+        return
+    chain = (*parents, local_transform(transform, obj.m_Name))
+    mesh, renderer = active_mesh(components(obj))
+    if mesh:
+        yield obj.m_Name, mesh, renderer, chain
+    for child in transform.m_Children:
+        yield from static_renderers(child.read(), chain)
+
+
+def source_texture_names(renderer):
+    for material in renderer.m_Materials:
+        if not material:
+            continue
+        for _, binding in material.read().m_SavedProperties.m_TexEnvs:
+            if binding.m_Texture:
+                yield binding.m_Texture.deref().peek_name()
+
+
+def pack_pitch_roles(renderers):
+    entries = [(mesh.deref().peek_name(), node, renderer, mesh, chain)
+               for node, mesh, renderer, chain in renderers]
+    if all(sum(name == canonical for name, *_ in entries) == 1 for canonical in PACK_PITCH):
+        return {role: (next(entry for entry in entries if entry[0] == name), "canonical_mesh", [])
+                for role, name in zip(("grass", "markings"), PACK_PITCH)}
+    roles = {}
+    textures_by_renderer = {}
+    for role, canonical, texture in zip(("grass", "markings"), PACK_PITCH, PITCH_TEXTURES):
+        matches = [entry for entry in entries if entry[0] == canonical or entry[1] == canonical]
+        evidence = "canonical_node"
+        if not matches:
+            matches = []
+            for index, entry in enumerate(entries):
+                if index not in textures_by_renderer:
+                    try:
+                        textures_by_renderer[index] = set(source_texture_names(entry[2]))
+                    except (ValueError, FileNotFoundError, KeyError, AttributeError):
+                        # An unresolved source reference cannot establish a pitch role.
+                        textures_by_renderer[index] = set()
+                if texture in textures_by_renderer[index]:
+                    matches.append(entry)
+            evidence = "material"
+        if not matches:
+            continue
+        if len(matches) != 1:
+            raise ValueError(f"Ambiguous source pitch {role}: {', '.join(entry[0] for entry in matches)}")
+        entry = matches[0]
+        if entry[1] != canonical and evidence == "canonical_node":
+            evidence = "canonical_mesh"
+        roles[role] = entry, evidence, [texture] if evidence == "material" else []
+    return roles
+
+
+def generated_vertex_normals(positions, triangles, mesh_name):
+    totals = [[0.0, 0.0, 0.0] for _ in positions]
+    first = [None] * len(positions)
+    for triangle in triangles:
+        if not all(0 <= index < len(positions) for index in triangle):
+            raise ValueError(f"{mesh_name}: triangle index out of range: {triangle}")
+        normal = cross(*triangle_edges([positions[index] for index in triangle]))
+        if normal == ZERO:
+            continue
+        for index in triangle:
+            if first[index] is None:
+                first[index] = normal
+            for axis in range(3):
+                totals[index][axis] += normal[axis]
+    reference = next((normal for normal in first if normal is not None), None)
+    if reference is None:
+        raise ValueError(f"{mesh_name}: cannot generate normals without a nondegenerate face")
+    return [unit(total if any(total) else incident or reference) for total, incident in zip(totals, first)]
+
+
+def centered_pitch_corners(renderers):
+    flags = [entry for entry in renderers
+             if entry["mesh"].lower().startswith(("mesh_va_flag", "mesh_flag"))]
+    corners = set()
+    for entry in flags:
+        low, high = entry["source_world_bounds_ue_cm"]
+        x, y = (5250 if low[0] > 0 else -5250), (3400 if low[1] > 0 else -3400)
+        if (max(abs(low[0] - x), abs(high[0] - x), abs(low[1] - y), abs(high[1] - y)) > 125
+                or max(high[0] - low[0], high[1] - low[1]) > 60
+                or not (-5 <= low[2] <= 20 and 40 <= high[2] <= 200)):
+            return False
+        corners.add((x, y))
+    return len(flags) == len(corners) == 4
+
+
+def duplicate_turf_materials(renderer, points, world_bounds, triangles, offset, long_axis):
+    def aligned(point):
+        x, y, z = (value + delta for value, delta in zip(point, offset))
+        return (-y, x, z) if long_axis else (x, y, z)
+
+    low, high = bounds(list(map(aligned, world_bounds)))
+    if not (-7750 <= low[0] <= -5250 <= 5250 <= high[0] <= 7750
+            and -5700 <= low[1] <= -3400 <= 3400 <= high[1] <= 5700
+            and -0.22 <= low[2] <= high[2] <= 0 and high[2] - low[2] <= 0.02):
+        return []
+    materials = [pointer.deref().peek_name() if pointer else "" for pointer in renderer.m_Materials]
+    if not materials or not all(name and TURF_MATERIAL_NAME.fullmatch(name) for name in materials):
+        return []
+    ordered = list(map(aligned, points))
+    # Full-pitch bounds alone can also describe an apron ring with no grass in the middle.
+    samples = {(x, y) for x in (-5250, -2625, 0, 2625, 5250) for y in (-3400, -1700, 0, 1700, 3400)}
+    for a, b, c in triangles:
+        face = [ordered[index] for index in (a, b, c)]
+        edges = [(start, stop[0] - start[0], stop[1] - start[1])
+                 for start, stop in zip(face, (face[1], face[2], face[0]))]
+        if abs(edges[0][1] * edges[1][2] - edges[0][2] * edges[1][1]) <= 0.01:
+            continue
+        for sample in tuple(samples):
+            sides = [dx * (sample[1] - start[1]) - dy * (sample[0] - start[0])
+                     for start, dx, dy in edges]
+            if min(sides) >= -0.01 or max(sides) <= 0.01:
+                samples.remove(sample)
+        if not samples:
+            return sorted(set(materials))
+    return []
+
+
+def parent_local_vertical_offset(offset_cm, parents):
+    delta = (0.0, offset_cm / 100, 0.0)
+    for _, (x, y, z, w), scale in parents:
+        rotated = transform_point(delta, (ZERO, (-x, -y, -z, w), ONE))
+        delta = tuple(value / axis_scale for value, axis_scale in zip(rotated, scale))
+    return delta
+
+
 def convert(raw, excluded, anchor):
     glb = StadiumGLB()
     mesh_report = []
+    pitch_roles = {}
+    requested_pack_pitch = anchor == PACK_PITCH[0] and set(PACK_PITCH) <= excluded
+    reference = {}
+    ground_offset = ZERO
+    long_axis = False
+    centered_candidate = False
+    environment = UnityPy.load(raw)
+    root_transforms = []
+    for reader in environment.objects:
+        if reader.type.name == "Transform":
+            transform = reader.read()
+            if not transform.m_Father:
+                root_transforms.append(transform)
+    if requested_pack_pitch:
+        pitch_roles = pack_pitch_roles(entry for root in root_transforms for entry in static_renderers(root))
+        if len(pitch_roles) == 2:
+            grass, markings = (pitch_roles[role][0] for role in ("grass", "markings"))
+            if grass[0] == markings[0]:
+                raise ValueError("Source pitch grass and markings use the same mesh name")
+            if (grass[0], markings[0]) != PACK_PITCH:
+                reference = {"mode": "source_meshes", "anchor_mesh": grass[0], "markings_mesh": markings[0]}
+                excluded = (excluded - set(PACK_PITCH)) | {grass[0], markings[0]}
+                anchor = grass[0]
+            grass_handler = MeshHandler(grass[3].read())
+            grass_handler.process()
+            if not grass_handler.m_Vertices:
+                raise ValueError(f"{grass[0]}: missing positions")
+            low, high = bounds(list(map(unity_to_ue, world_positions(grass_handler.m_Vertices, grass[4]))))
+            ground_offset = tuple(-(a + b) / 2 for a, b in zip(low, high))
+            long_axis = high[1] - low[1] > high[0] - low[0]
+        elif not pitch_roles:
+            centered_candidate = True
+            excluded = excluded - set(PACK_PITCH)
+            anchor = None
+        else:
+            missing = "markings" if "grass" in pitch_roles else "grass"
+            raise ValueError(f"No verified source pitch {missing} for native-pitch alignment")
 
     def visit(transform, parents):
         game_object = transform.m_GameObject.read()
         if not game_object.m_IsActive:
             return None
-        position = xyz(transform.m_LocalPosition)
-        q = transform.m_LocalRotation
-        rotation = unit((q.x, q.y, q.z, q.w))
-        scale = xyz(transform.m_LocalScale)
-        if not all(map(math.isfinite, (*position, *scale))):
-            raise ValueError(f"{game_object.m_Name}: non-finite transform")
+        position, rotation, scale = local_transform(transform, game_object.m_Name)
         chain = parents + [(position, rotation, scale)]
         component = components(game_object)
         children = [index for child in transform.m_Children if (index := visit(child.read(), chain)) is not None]
@@ -887,56 +1099,92 @@ def convert(raw, excluded, anchor):
             node["scale"] = scale
         if children:
             node["children"] = children
-        if {"MeshFilter", "MeshRenderer"} <= component.keys():
-            renderer = component["MeshRenderer"].read()
-            mesh_pointer = component["MeshFilter"].read().m_Mesh if renderer.m_Enabled else None
-            if mesh_pointer:
-                mesh = mesh_pointer.read()
-                handler = MeshHandler(mesh)
-                handler.process()
-                if not handler.m_Vertices or not handler.m_Normals or not handler.m_UV0:
-                    raise ValueError(f"{mesh.m_Name}: missing positions, normals or UV0")
-                if any(not all(map(math.isfinite, attribute)) for values in (handler.m_Vertices, handler.m_Normals, handler.m_UV0)
-                       for attribute in values):
-                    raise ValueError(f"{mesh.m_Name}: non-finite positions, normals or UV0")
-                positions = [unity_to_gltf(p) for p in handler.m_Vertices]
-                triangles = []
-                for group, submesh in zip(handler.get_triangles(), mesh.m_SubMeshes):
-                    base = submesh.baseVertex or 0
-                    triangles.append([(a + base, c + base, b + base) for a, b, c in group])
-                signs = inspect_geometry(positions, [unity_to_gltf(n) for n in handler.m_Normals], [tri for group in triangles for tri in group])
-                if not signs.get("outward") or signs.get("outward", 0) < signs.get("inward", 0):
-                    raise ValueError(f"{mesh.m_Name}: reflected winding fails the normal check ({signs})")
-                omit = mesh.m_Name in excluded
-                entry = {
-                    "node": node["name"], "mesh": mesh.m_Name, "excluded": omit,
-                    "vertices": len(positions), "triangles": sum(map(len, triangles)), "winding": signs,
-                    "source_local_bounds_m": bounds(handler.m_Vertices),
-                    "source_world_bounds_ue_cm": bounds(list(map(unity_to_ue, world_positions(handler.m_Vertices, chain)))),
-                }
-                mesh_report.append(entry)
-                if not omit:
-                    node["mesh"], split_vertices, fallback_vertices = glb.mesh(mesh, renderer.m_Materials, positions, handler, triangles)
-                    entry["gltf_mesh_index"] = node["mesh"]
-                    if fallback_vertices:
-                        entry["tangent_fallback_vertices"] = fallback_vertices
-                    if split_vertices:
-                        entry["gltf_vertices"] = len(positions) + split_vertices
-                        entry["tangent_split_vertices"] = split_vertices
+        mesh_pointer, renderer = active_mesh(component)
+        if mesh_pointer:
+            mesh = mesh_pointer.read()
+            handler = MeshHandler(mesh)
+            handler.process()
+            if not handler.m_Vertices:
+                raise ValueError(f"{mesh.m_Name}: missing positions")
+            if any(values and len(values) != len(handler.m_Vertices)
+                   for values in (handler.m_Normals, handler.m_UV0)):
+                raise ValueError(f"{mesh.m_Name}: normals or UV0 count differs from vertex count")
+            if any(not all(map(math.isfinite, attribute))
+                   for values in (handler.m_Vertices, handler.m_Normals or (), handler.m_UV0 or ())
+                   for attribute in values):
+                raise ValueError(f"{mesh.m_Name}: non-finite positions, normals or UV0")
+            positions = [unity_to_gltf(p) for p in handler.m_Vertices]
+            triangles = []
+            for group, submesh in zip(handler.get_triangles(), mesh.m_SubMeshes):
+                base = submesh.baseVertex or 0
+                triangles.append([(a + base, c + base, b + base) for a, b, c in group])
+            faces = [tri for group in triangles for tri in group]
+            generated = (None if handler.m_Normals else generated_vertex_normals(positions, faces, mesh.m_Name))
+            normals = [unity_to_gltf(n) for n in handler.m_Normals] if generated is None else generated
+            signs = inspect_geometry(positions, normals, faces)
+            if not signs.get("outward") or signs.get("outward", 0) < signs.get("inward", 0):
+                raise ValueError(f"{mesh.m_Name}: reflected winding fails the normal check ({signs})")
+            omit = mesh.m_Name in excluded
+            world = list(map(unity_to_ue, world_positions(handler.m_Vertices, chain)))
+            entry = {
+                "node": node["name"], "mesh": mesh.m_Name, "excluded": omit,
+                "vertices": len(positions), "triangles": sum(map(len, triangles)), "winding": signs,
+                "source_local_bounds_m": bounds(handler.m_Vertices),
+                "source_world_bounds_ue_cm": bounds(world),
+            }
+            warnings = []
+            if generated is not None:
+                warnings.append({"kind": "generated_vertex_normals", "vertices": len(generated)})
+            if not handler.m_UV0:
+                warnings.append({"kind": "missing_uv0", "submeshes": len(triangles)})
+            if warnings:
+                entry["warnings"] = warnings
+            if reference:
+                for role, (source, evidence, textures) in pitch_roles.items():
+                    if mesh.m_Name == source[0]:
+                        entry.update(pitch_role=role, pitch_role_evidence=evidence)
+                        if textures:
+                            entry["source_pitch_textures"] = textures
+            if (requested_pack_pitch and not omit and not children and len(renderer.m_Materials) == len(triangles)
+                    and all(axis != 0 for _, _, scale in parents for axis in scale)):
+                turf = duplicate_turf_materials(
+                    renderer, world, entry["source_world_bounds_ue_cm"], faces, ground_offset, long_axis)
+                if turf:
+                    # Retain visible apron outside the native plane while putting this sheet below its turf.
+                    lowering = -0.5 - (entry["source_world_bounds_ue_cm"][1][2] + ground_offset[2])
+                    delta = parent_local_vertical_offset(lowering, parents)
+                    node["translation"] = unity_to_gltf(tuple(value + shift for value, shift in zip(position, delta)))
+                    entry.update(pitch_role="duplicate_turf", pitch_role_evidence="turf_material",
+                                 source_turf_materials=turf, covers_playable_pitch=True, turf_lowering_cm=lowering)
+            mesh_report.append(entry)
+            if not omit:
+                node["mesh"], split_vertices, fallback_vertices = glb.mesh(
+                    mesh, renderer.m_Materials, positions, handler, triangles, generated_normals=generated)
+                entry["gltf_mesh_index"] = node["mesh"]
+                if not handler.m_UV0:
+                    primitives = glb.gltf["meshes"][node["mesh"]]["primitives"]
+                    for index, primitive in enumerate(primitives):
+                        material_warnings = glb.material_report[primitive["material"]]["warnings"]
+                        warnings.extend({**warning, "submesh": index} for warning in material_warnings
+                                        if warning["kind"] == "missing_uv0_texture_fallback")
+                if fallback_vertices:
+                    entry["tangent_fallback_vertices"] = fallback_vertices
+                if split_vertices:
+                    entry["gltf_vertices"] = len(positions) + split_vertices
+                    entry["tangent_split_vertices"] = split_vertices
         return glb.append("nodes", node) if children or "mesh" in node else None
 
-    environment = UnityPy.load(raw)
-    roots = []
-    for reader in environment.objects:
-        if reader.type.name == "Transform":
-            transform = reader.read()
-            if not transform.m_Father and (index := visit(transform, [])) is not None:
-                roots.append(index)
+    roots = [index for transform in root_transforms if (index := visit(transform, [])) is not None]
     if not roots:
         raise ValueError("The bundle has no active static meshes to export")
     mesh_names = {item["mesh"] for item in mesh_report}
     if missing := excluded - mesh_names:
         raise ValueError(f"Excluded mesh not found: {', '.join(sorted(missing))}")
+    if centered_candidate:
+        if not centered_pitch_corners(mesh_report):
+            raise ValueError("No verified source pitch meshes or four centered corner flags")
+        reference = {"mode": "centered_corner_flags"}
+    glb.pitch_reference = reference
     offset = ZERO
     if anchor:
         matches = [item for item in mesh_report if item["mesh"] == anchor]
@@ -1006,6 +1254,8 @@ def main():
         "tangent_fallback_vertices": sum(mesh.get("tangent_fallback_vertices", 0) for mesh in meshes),
         "material_warning_count": sum(len(material["warnings"]) for material in glb.material_report),
     }
+    if glb.pitch_reference:
+        stats["pitch_reference"] = glb.pitch_reference
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")

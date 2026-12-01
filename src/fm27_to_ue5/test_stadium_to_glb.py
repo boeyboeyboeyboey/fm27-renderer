@@ -10,12 +10,17 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from stadium_to_glb import CHANNEL_SPLIT, StadiumGLB, convert, exported_tangents
+from stadium_to_glb import (
+    CHANNEL_SPLIT, StadiumGLB, bounds, centered_pitch_corners, convert,
+    duplicate_turf_materials, exported_tangents, pack_pitch_roles,
+    parent_local_vertical_offset, world_positions,
+)
 
 
 class Pointer:
     def __init__(self, target, path_id):
-        self.reader = SimpleNamespace(assets_file=object(), path_id=path_id, read=lambda: target)
+        self.reader = SimpleNamespace(assets_file=object(), path_id=path_id, read=lambda: target,
+                                      peek_name=lambda: getattr(target, "m_Name", None))
 
     def deref(self):
         return self.reader
@@ -362,6 +367,24 @@ class URPLitMaterialTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unsupported URP Lit surface"):
                     StadiumGLB().material(pointer)
 
+    def test_additive_urp_keeps_alpha_and_records_approximation(self):
+        for source in (1, 5):
+            with self.subTest(source=source):
+                glb = StadiumGLB()
+                pointer = material_pointer(
+                    [("_BaseMap", self.albedo)],
+                    floats=[("_Surface", 1), ("_SrcBlend", source), ("_DstBlend", 1),
+                            ("_SrcBlendAlpha", 1), ("_DstBlendAlpha", 1), ("_ZWrite", 0)],
+                    colors=[("_BaseColor", SimpleNamespace(r=0.8, g=0.7, b=0.6, a=0.4))],
+                    keywords=["_ALPHAPREMULTIPLY_ON"],
+                )
+                index = glb.material(pointer)
+                material = glb.gltf["materials"][index]
+                self.assertEqual(material["alphaMode"], "BLEND")
+                self.assertEqual(material["pbrMetallicRoughness"]["baseColorFactor"][-1], 0.4)
+                self.assertIn("baseColorTexture", material["pbrMetallicRoughness"])
+                self.assertEqual(glb.material_report[0]["warnings"][0]["source_blend"], "additive")
+
     def test_standard_cutout_keeps_texture_alpha_tint_cutoff_and_culling(self):
         self.texture.read().image.putpixel((0, 0), (32, 64, 128, 64))
         color = SimpleNamespace(r=0.25, g=0.5, b=0.75, a=0.8)
@@ -393,22 +416,21 @@ class URPLitMaterialTests(unittest.TestCase):
                     StadiumGLB().material(pointer)
 
 
-class NullMeshTests(unittest.TestCase):
-    def test_skip_explicit_null_mesh_without_losing_rendered_child(self):
-        null = MagicMock()
-        null.__bool__.return_value = False
-        null.read.side_effect = AssertionError("Null mesh read")
+class StaticMeshTests(unittest.TestCase):
+    def fixture(self, *, vertices=None, normals=None, uvs=None, material=None):
         mesh = SimpleNamespace(m_Name="seats", m_SubMeshes=[SimpleNamespace(baseVertex=0)])
         handler = SimpleNamespace(
-            m_Vertices=[(0, 0, 0), (1, 0, 0), (0, 0, 1)],
-            m_Normals=[(0, 1, 0)] * 3, m_UV0=[(0, 0), (0, 1), (1, 0)],
+            m_Vertices=[(0, 0, 0), (1, 0, 0), (0, 0, 1)] if vertices is None else vertices,
+            m_Normals=[(0, 1, 0)] * 3 if normals is None else normals,
+            m_UV0=[(0, 0), (0, 1), (1, 0)] if uvs is None else uvs,
             m_UV1=[], m_Tangents=[], m_Colors=[], process=lambda: None,
             get_triangles=lambda: [[(0, 2, 1)]],
         )
+        material = material or material_pointer([])
 
         def transform(name, mesh_pointer, children):
             entry = {
-                "MeshRenderer": Pointer(SimpleNamespace(m_Enabled=True, m_Materials=[material_pointer([])]), 2),
+                "MeshRenderer": Pointer(SimpleNamespace(m_Enabled=True, m_Materials=[material]), 2),
                 "MeshFilter": Pointer(SimpleNamespace(m_Mesh=mesh_pointer), 3),
             }
             obj = SimpleNamespace(m_IsActive=True, m_Name=name, views=entry)
@@ -420,15 +442,111 @@ class NullMeshTests(unittest.TestCase):
             )
 
         child = transform("rendered", Pointer(mesh, 9), [])
+        null = MagicMock()
+        null.__bool__.return_value = False
+        null.read.side_effect = AssertionError("Null mesh read")
         root = transform("null", null, [Pointer(child, 8)])
         environment = SimpleNamespace(objects=[SimpleNamespace(type=SimpleNamespace(name="Transform"), read=lambda: root)])
         with (patch("stadium_to_glb.UnityPy.load", return_value=environment),
               patch("stadium_to_glb.components", side_effect=lambda obj: obj.views),
               patch("stadium_to_glb.MeshHandler", return_value=handler)):
             glb, roots, report, _ = convert(b"", set(), None)
+        null.read.assert_not_called()
+        return glb, roots, report
+
+    def test_skip_explicit_null_mesh_without_losing_rendered_child(self):
+        glb, roots, report = self.fixture()
         self.assertEqual([item["mesh"] for item in report], ["seats"])
         self.assertEqual(glb.gltf["nodes"][roots[0]], {"name": "null", "children": [0]})
-        null.read.assert_not_called()
+
+    def test_missing_positions_still_fails(self):
+        with self.assertRaisesRegex(ValueError, "missing positions"):
+            self.fixture(vertices=[])
+
+    def test_untextured_uvless_mesh_generates_upward_normals(self):
+        glb, _, report = self.fixture(normals=[], uvs=[])
+        primitive = glb.gltf["meshes"][0]["primitives"][0]
+        self.assertEqual(set(primitive["attributes"]), {"POSITION", "NORMAL"})
+        accessor = glb.gltf["accessors"][primitive["attributes"]["NORMAL"]]
+        offset = glb.gltf["bufferViews"][accessor["bufferView"]]["byteOffset"]
+        self.assertEqual(struct.unpack_from("<9f", glb.data, offset), (0, 1, 0) * 3)
+        self.assertEqual(report[0]["winding"], {"outward": 1})
+        self.assertEqual([warning["kind"] for warning in report[0]["warnings"]],
+                         ["generated_vertex_normals", "missing_uv0"])
+
+    def test_uvless_prop_uses_factor_variant_without_mutating_textured_material(self):
+        texture = Pointer(SimpleNamespace(
+            m_Name="albedo", image=Image.new("RGBA", (1, 1), (40, 70, 90, 200)),
+            m_TextureSettings=SimpleNamespace(m_FilterMode=1, m_WrapU=0, m_WrapV=1),
+        ), 3)
+        tint = SimpleNamespace(r=0.3, g=0.4, b=0.5, a=0.6)
+        pointer = material_pointer([("_BaseMap", binding(texture)), ("_BumpMap", binding(texture))],
+                                   colors=[("_BaseColor", tint)])
+        glb, _, report = self.fixture(uvs=[], material=pointer)
+        primitive = glb.gltf["meshes"][0]["primitives"][0]
+        material = glb.gltf["materials"][primitive["material"]]
+        pbr = material["pbrMetallicRoughness"]
+        self.assertEqual(pbr["baseColorFactor"], (0.3, 0.4, 0.5, 0.6))
+        self.assertNotIn("baseColorTexture", pbr)
+        self.assertNotIn("normalTexture", material)
+        self.assertNotIn("TANGENT", primitive["attributes"])
+        self.assertEqual(report[0]["warnings"][-1], {
+            "kind": "missing_uv0_texture_fallback", "texture_slots": ["_BaseMap", "_BumpMap"], "submesh": 0,
+        })
+        textured = glb.gltf["materials"][glb.material(pointer)]
+        self.assertIn("baseColorTexture", textured["pbrMetallicRoughness"])
+        self.assertIn("normalTexture", textured)
+
+
+class PitchReferenceTests(unittest.TestCase):
+    def renderer(self, node, name, texture=None):
+        materials = ([material_pointer([("_MainTex", binding(Pointer(SimpleNamespace(m_Name=texture), 3)))])]
+                     if texture else [])
+        return node, Pointer(SimpleNamespace(m_Name=name), 4), SimpleNamespace(m_Materials=materials), ()
+
+    def test_alt_pitch_prefers_canonical_node_and_accepts_verified_texture_role(self):
+        roles = pack_pitch_roles([
+            self.renderer("st081_pitch_0", "st081_pitch_0.001"),
+            self.renderer("marking renderer", "different_line_name", "line_alp"),
+            self.renderer("stands", "stands"),
+        ])
+        self.assertEqual((roles["grass"][0][0], roles["grass"][1]), ("st081_pitch_0.001", "canonical_node"))
+        self.assertEqual((roles["markings"][0][0], roles["markings"][1:]),
+                         ("different_line_name", ("material", ["line_alp"])))
+
+    def test_ambiguous_pitch_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Ambiguous source pitch grass"):
+            pack_pitch_roles([self.renderer("grass A", "first", "FootballField_albedo"),
+                              self.renderer("grass B", "second", "FootballField_albedo")])
+
+    def test_centered_shell_needs_actual_flags_at_four_distinct_corners(self):
+        flags = [{"mesh": f"MESH_flag{index}", "source_world_bounds_ue_cm": [[x - 10, y, 0], [x, y + 8, 150]]}
+                 for index, (x, y) in enumerate(((-5250, -3400), (-5250, 3400), (5250, -3400), (5250, 3400)))]
+        self.assertTrue(centered_pitch_corners(flags))
+        self.assertFalse(centered_pitch_corners(flags[:-1]))
+        flags[2]["source_world_bounds_ue_cm"] = [[-10, 0, 0], [10, 8, 150]]
+        self.assertFalse(centered_pitch_corners(flags))
+
+    def test_duplicate_turf_requires_plane_coverage_and_verified_material(self):
+        points = [(-7500, -5300, -0.1), (7500, -5300, -0.1), (7500, 5300, -0.1), (-7500, 5300, -0.1)]
+        renderer = SimpleNamespace(m_Materials=[Pointer(SimpleNamespace(m_Name="st059_turf001"), 1)])
+        faces = [(0, 1, 2), (0, 2, 3)]
+        self.assertEqual(duplicate_turf_materials(renderer, points, bounds(points), faces, (0, 0, 0), False),
+                         ["st059_turf001"])
+        self.assertEqual(duplicate_turf_materials(renderer, points, bounds(points), faces[:1], (0, 0, 0), False), [])
+        self.assertEqual(duplicate_turf_materials(renderer, points, bounds(points), faces, (0, 0, 1), False), [])
+        renderer.m_Materials = [Pointer(SimpleNamespace(m_Name="concrete"), 1)]
+        self.assertEqual(duplicate_turf_materials(renderer, points, bounds(points), faces, (0, 0, 0), False), [])
+
+    def test_turf_vertical_offset_preserves_world_xy_under_rotated_scaled_parents(self):
+        q = math.sqrt(0.5)
+        parents = [((10, 3, -2), (0, 0, q, q), (2, 3, 1)),
+                   ((-1, 2, 7), (q, 0, 0, q), (2, 2, 2))]
+        local = (3, -4, 5)
+        delta = parent_local_vertical_offset(-0.4, parents)
+        origin, moved = world_positions([local, tuple(a + b for a, b in zip(local, delta))], parents)
+        for axis, expected in enumerate((0, -0.004, 0)):
+            self.assertAlmostEqual(moved[axis] - origin[axis], expected)
 
 
 if __name__ == "__main__":

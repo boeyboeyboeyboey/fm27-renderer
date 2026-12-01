@@ -6,6 +6,7 @@ import json
 import math
 import mmap
 from pathlib import Path
+import re
 import struct
 
 import numpy as np
@@ -13,7 +14,12 @@ import numpy as np
 
 PITCH_HALF_X = 5250
 PITCH_HALF_Y = 3400
+NATIVE_TURF_VISUAL_Z_CM = -0.10
 NATIVE_TURF_COPLANAR_TOLERANCE_CM = 0.2
+BOUNDARY_DETAIL_DEPTH_CM = 100
+BOUNDARY_DETAIL_MAX_Z_CM = 5
+BOUNDARY_DETAIL_MAX_OVERLAP_CM2 = 30 * 100 ** 2
+CORNER_FLAG_NAMES = ("mesh_va_flag", "mesh_flag")
 PITCH_RAY_FLOOR_CM = 2
 PLAYER_TOP_CM = 250
 BROADCAST_HALF_X = 3600
@@ -22,6 +28,8 @@ BROADCAST_BASE_Z = 2450
 BROADCAST_PAN_Y = 700
 ANCHOR = "st081_pitch_0"
 MARKINGS = "st081_pitch_1"
+SOURCE_PITCH_NAME = re.compile(r"st081_pitch_[01](?:\.\d+)?", re.IGNORECASE)
+SOURCE_TURF_MATERIAL_NAME = re.compile(r"st\d+_turf\d+(?:\.\d+)?", re.IGNORECASE)
 ROLL_OUT_OFFSETS = (
     (0, 250), (0, 500), (-500, 200), (-750, 350), (-1000, 500),
     (-1250, 200), (-1500, 100), (-1250, 600), (-1500, 500),
@@ -50,6 +58,89 @@ def _box_points(bounds: np.ndarray) -> np.ndarray:
     return bounds[0] + BOX_CORNERS * (bounds[1] - bounds[0])
 
 
+def _source_pitch_role_matches(renderer: dict, role: str, canonical_node: str, texture: str) -> bool:
+    if renderer.get("pitch_role") != role:
+        return False
+    evidence = renderer.get("pitch_role_evidence")
+    if evidence == "canonical_node":
+        return renderer.get("node") == canonical_node
+    if evidence == "canonical_mesh":
+        return renderer["mesh"] == canonical_node
+    textures = renderer.get("source_pitch_textures")
+    return evidence == "material" and isinstance(textures, list) and texture in textures
+
+
+def _is_source_duplicate_turf(renderer: dict, points: np.ndarray) -> bool:
+    materials = renderer.get("source_turf_materials")
+    if (
+        renderer.get("pitch_role") != "duplicate_turf" or renderer.get("pitch_role_evidence") != "turf_material"
+        or renderer.get("covers_playable_pitch") is not True or renderer["triangles"] <= 0
+        or not isinstance(materials, list) or not materials
+        or not all(isinstance(name, str) and SOURCE_TURF_MATERIAL_NAME.fullmatch(name) for name in materials)
+    ):
+        return False
+    low, high = points.min(axis=0), points.max(axis=0)
+    half_pitch = np.array([PITCH_HALF_X, PITCH_HALF_Y])
+    return bool(
+        (low[:2] <= -half_pitch).all() and (high[:2] >= half_pitch).all()
+        and (np.abs(points[:, :2]).max(axis=0) <= [7750, 5700]).all()
+        and -0.22 <= low[2] <= high[2] <= 0 and high[2] - low[2] <= 0.02
+    )
+
+
+def _extra_turf_exclusions(renderers: list[dict], source_pitch: dict, yaw: np.ndarray, offset: np.ndarray) -> list[str]:
+    extra_exclusions = []
+    for renderer in renderers:
+        name = renderer["mesh"]
+        if not renderer["excluded"] or name in source_pitch:
+            continue
+        points = (_box_points(_bounds(renderer)) + offset) @ yaw.T
+        # Braga's redundant turf sheet was independently checked against
+        # the native Plane's 150 x 106 m footprint.
+        braga_sheet = (
+            name == "center1_grass.001" and np.abs(points[:, 0]).max() <= 7500
+            and np.abs(points[:, 1]).max() <= 5300 and np.abs(points[:, 2]).max() <= 2
+        )
+        if not braga_sheet:
+            raise ValueError(f"Unverified extra source mesh exclusion {name!r}")
+        extra_exclusions.append(name)
+    return extra_exclusions
+
+
+def _corner_flag_quadrant(name: str, bounds: np.ndarray) -> tuple[float, float] | None:
+    if not name.casefold().startswith(CORNER_FLAG_NAMES):
+        return None
+    low, high = bounds
+    side = np.copysign(np.ones(2), bounds[:, :2].mean(axis=0))
+    corner = side * [PITCH_HALF_X, PITCH_HALF_Y]
+    if (
+        (np.abs(bounds[:, :2] - corner) <= 125).all()
+        and (high[:2] - low[:2] <= 60).all() and low[2] >= -10 and 40 <= high[2] <= 200
+    ):
+        return tuple(side)
+    return None
+
+
+def _verify_centered_corner_flags(renderers: list[dict], rotation: tuple, offset: np.ndarray) -> None:
+    if rotation != (0, 0, 0) or offset.any():
+        raise ValueError("Centered corner flags require zero stadium root offset and rotation")
+    if any(
+        SOURCE_PITCH_NAME.fullmatch(renderer["mesh"]) or SOURCE_PITCH_NAME.fullmatch(renderer.get("node", ""))
+        or renderer.get("pitch_role") in {"grass", "markings"}
+        for renderer in renderers
+    ):
+        raise ValueError("Centered corner flags require a shell without source pitch and markings")
+    quadrants = []
+    flags = [renderer for renderer in renderers if renderer["mesh"].casefold().startswith(CORNER_FLAG_NAMES)]
+    for flag in flags:
+        bounds = _bounds(flag)
+        quadrant = _corner_flag_quadrant(flag["mesh"], bounds)
+        if not flag["excluded"] and flag["triangles"] > 0 and quadrant and -5 <= bounds[0, 2] <= 20:
+            quadrants.append(quadrant)
+    if len(flags) != 4 or len(set(quadrants)) != 4:
+        raise ValueError("Centered shell requires one verified ground-level flag at each native pitch corner")
+
+
 def _field_spec(conversion: dict) -> tuple[dict, np.ndarray, dict]:
     spec = dict(conversion["spec"])
     if conversion["center_on"] != ANCHOR:
@@ -70,15 +161,42 @@ def _field_spec(conversion: dict) -> tuple[dict, np.ndarray, dict]:
     if rotation[2]:
         offset = YAW_90.T @ offset
 
+    renderers = conversion["renderers"]
+    reference = conversion.get("pitch_reference")
+    if isinstance(reference, dict) and reference.get("mode") == "centered_corner_flags":
+        _verify_centered_corner_flags(renderers, rotation, offset)
+        yaw = np.eye(3)
+        return spec, yaw, {
+            "root_yaw_deg": 0,
+            "excluded_extra_turf_layers": _extra_turf_exclusions(renderers, {}, yaw, offset),
+            "pitch_reference": dict(reference),
+        }
+
+    anchor_name, marking_name = ANCHOR, MARKINGS
+    if "pitch_reference" in conversion:
+        if not isinstance(reference, dict) or reference.get("mode") != "source_meshes":
+            raise ValueError("Unverified source pitch reference mode")
+        anchor_name, marking_name = reference.get("anchor_mesh"), reference.get("markings_mesh")
+        if (
+            not all(isinstance(name, str) and name for name in (anchor_name, marking_name))
+            or anchor_name == marking_name or (anchor_name, marking_name) == (ANCHOR, MARKINGS)
+        ):
+            raise ValueError("Expected two distinct source pitch meshes for the alternate pitch reference")
+
     pitch = {}
-    for name in (ANCHOR, MARKINGS):
-        matches = [renderer for renderer in conversion["renderers"] if renderer["mesh"] == name]
+    for name, role, node, texture in (
+        (anchor_name, "grass", ANCHOR, "FootballField_albedo"),
+        (marking_name, "markings", MARKINGS, "line_alp"),
+    ):
+        matches = [renderer for renderer in renderers if renderer["mesh"] == name]
         if len(matches) != 1 or not matches[0]["excluded"] or matches[0]["triangles"] <= 0:
             raise ValueError(f"Expected one nonempty excluded {name!r} mesh, found {len(matches)} matches")
+        if reference is not None and not _source_pitch_role_matches(matches[0], role, node, texture):
+            raise ValueError(f"Unverified {role} role for source pitch mesh {name!r}")
         pitch[name] = _bounds(matches[0]) + offset
 
-    anchor = pitch[ANCHOR]
-    markings = pitch[MARKINGS]
+    anchor = pitch[anchor_name]
+    markings = pitch[marking_name]
     anchor_span = anchor[1] - anchor[0]
     marking_span = markings[1] - markings[0]
     if np.max(np.abs(anchor.mean(axis=0))) > 0.2 or anchor_span[2] > 10:
@@ -103,28 +221,15 @@ def _field_spec(conversion: dict) -> tuple[dict, np.ndarray, dict]:
     yaw_degrees = 90 if long_axis else 0
     spec["offset_cm"] = (yaw @ offset).tolist()
     spec["rotation_deg"] = [0, 0, yaw_degrees]
-    extra_exclusions = []
-    for renderer in conversion["renderers"]:
-        name = renderer["mesh"]
-        if not renderer["excluded"] or name in pitch:
-            continue
-        points = (_box_points(_bounds(renderer)) + offset) @ yaw.T
-        # Braga's redundant turf sheet was independently checked against
-        # the native Plane's 150 x 106 m footprint.
-        if (
-            name != "center1_grass.001" or np.abs(points[:, 0]).max() > 7500
-            or np.abs(points[:, 1]).max() > 5300 or np.abs(points[:, 2]).max() > 2
-        ):
-            raise ValueError(f"Unverified extra source mesh exclusion {name!r}")
-        extra_exclusions.append(name)
-
     evidence = {
         "anchor_span_cm": anchor_span[order].round(2).tolist(),
         "markings_span_cm": marking_span[order].round(2).tolist(),
         "source_long_axis": "Y" if long_axis else "X",
         "root_yaw_deg": yaw_degrees,
-        "excluded_extra_turf_layers": extra_exclusions,
+        "excluded_extra_turf_layers": _extra_turf_exclusions(renderers, pitch, yaw, offset),
     }
+    if reference is not None:
+        evidence["pitch_reference"] = dict(reference)
     return spec, yaw, evidence
 
 
@@ -327,7 +432,37 @@ def _clip_triangle(triangle: np.ndarray, planes: np.ndarray) -> list[np.ndarray]
     return polygon
 
 
-def _first_overlap(glb, renderers, yaw, offset, volumes) -> tuple[dict | None, int, int]:
+def _field_geometry_exception(name: str, bounds: np.ndarray) -> str | None:
+    low, high = bounds
+    half_pitch = np.array([PITCH_HALF_X, PITCH_HALF_Y])
+    # The UE bridge renders native turf below the playable plane. Keep a
+    # measurable gap below the rendered turf, including on large turf sheets.
+    if (
+        (low[:2] <= -half_pitch).all() and (high[:2] >= half_pitch).all()
+        and -NATIVE_TURF_COPLANAR_TOLERANCE_CM <= low[2] <= high[2] <= NATIVE_TURF_VISUAL_Z_CM - 0.025
+        and high[2] - low[2] <= 0.025
+    ):
+        return "subsurface_pitch_plane"
+    if _corner_flag_quadrant(name, bounds) is not None:
+        return "corner_flag"
+    return None
+
+
+def _is_low_boundary_detail(triangle: np.ndarray, polygon: np.ndarray) -> bool:
+    heights = triangle[:, 2]
+    if heights.min() < -NATIVE_TURF_COPLANAR_TOLERANCE_CM or heights.max() > BOUNDARY_DETAIL_MAX_Z_CM + 0.0001:
+        return False
+    normal = np.cross(triangle[1] - triangle[0], triangle[2] - triangle[0])
+    if abs(normal[2]) < 0.95 * np.linalg.norm(normal):
+        return False
+    # A clipped overlap must fit one edge strip. Testing only each vertex's
+    # closest edge could miss the middle of a polygon crossing a corner.
+    edges = np.array([[-PITCH_HALF_X, -PITCH_HALF_Y], [PITCH_HALF_X, PITCH_HALF_Y]])
+    distances = np.abs(polygon[:, None, :2] - edges)
+    return bool((distances <= BOUNDARY_DETAIL_DEPTH_CM).all(axis=0).any())
+
+
+def _first_overlap(glb, renderers, yaw, offset, volumes) -> tuple[dict | None, int, int, list[str]]:
     candidates = [
         (index, name, volumes_for_box)
         for index, name, box in renderers
@@ -337,7 +472,9 @@ def _first_overlap(glb, renderers, yaw, offset, volumes) -> tuple[dict | None, i
         ])
     ]
     tested = 0
+    boundary_details = set()
     for index, name, volume in candidates:
+        detail_area = 0.0
         for triangles in glb.triangles(index, yaw, offset):
             tested += len(triangles)
             for planes in volume:
@@ -349,9 +486,15 @@ def _first_overlap(glb, renderers, yaw, offset, volumes) -> tuple[dict | None, i
                         area = np.cross(points[1:-1] - points[0], points[2:] - points[0])
                         if not (np.linalg.norm(area, axis=1) > 1e-6).any():
                             continue
+                        if _is_low_boundary_detail(triangle, points):
+                            detail_area += np.abs(area[:, 2]).sum() / 2
+                            if detail_area <= BOUNDARY_DETAIL_MAX_OVERLAP_CM2:
+                                boundary_details.add(name)
+                                continue
                         bounds = [points.min(axis=0), points.max(axis=0)]
-                        return {"mesh": name, "world_bounds_cm": np.array(bounds).round(2).tolist()}, len(candidates), tested
-    return None, len(candidates), tested
+                        overlap = {"mesh": name, "world_bounds_cm": np.array(bounds).round(2).tolist()}
+                        return overlap, len(candidates), tested, sorted(boundary_details)
+    return None, len(candidates), tested, sorted(boundary_details)
 
 
 def _coplanar_apron(glb, renderers, yaw, offset) -> list[dict]:
@@ -415,6 +558,8 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path) -> tuple[dict, di
             or {r["gltf_mesh_index"] for r in source_renderers} != set(glb.transforms)):
         raise ValueError("Exported renderer list disagrees with the GLB's active meshes")
     renderers = []
+    checked_renderers = []
+    field_exceptions = []
     for renderer in source_renderers:
         index, name = renderer["gltf_mesh_index"], renderer["mesh"]
         if glb.doc["meshes"][index]["name"] != name:
@@ -422,6 +567,19 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path) -> tuple[dict, di
         measured, triangle_count = glb.mesh_bounds(index, yaw, offset)
         reported = _bounds(renderer)
         reported_points = _box_points(reported) @ yaw.T + offset
+        if "turf_lowering_cm" in renderer:
+            lowering = renderer["turf_lowering_cm"]
+            if (not isinstance(lowering, (int, float)) or isinstance(lowering, bool)
+                    or not -0.51 <= lowering <= -0.27
+                    or not _is_source_duplicate_turf(renderer, reported_points)
+                    or not -0.501 <= reported_points[:, 2].max() + lowering <= -0.499
+                    or measured[:, 2].max() >= NATIVE_TURF_VISUAL_Z_CM - 0.025):
+                raise ValueError(f"Unverified lowering of duplicate turf mesh {name!r}")
+            reported_points[:, 2] += lowering
+            field_exceptions.append({
+                "mesh": name, "rule": "lowered_duplicate_pitch_plane",
+                "turf_lowering_cm": lowering, "world_bounds_cm": measured.round(2).tolist(),
+            })
         expected = np.stack([reported_points.min(axis=0), reported_points.max(axis=0)])
         # The exported positions are float32 and may have been centered
         # hundreds of meters from their source coordinates.
@@ -430,16 +588,26 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path) -> tuple[dict, di
             raise ValueError(f"GLB mesh {name!r} world bounds disagree with the source renderer report")
         if triangle_count != renderer["triangles"]:
             raise ValueError(f"GLB mesh {name!r} triangle count disagrees with the source renderer report")
-        renderers.append((index, name, _box_points(measured)))
+        geometry = index, name, _box_points(measured)
+        renderers.append(geometry)
+        exception = _field_geometry_exception(name, measured)
+        if exception:
+            field_exceptions.append({"mesh": name, "rule": exception, "world_bounds_cm": measured.round(2).tolist()})
+        else:
+            checked_renderers.append(geometry)
 
-    # The opaque native turf is at Z=0. Allow shell triangles fully below
-    # the coplanarity band and retain the inset for narrow boundary detail.
+    # Allow shell triangles fully below the native turf's coplanarity band.
+    # The usual field prism is still inset 10 cm from the playing lines.
     field = _prism(PITCH_HALF_X - 10, PITCH_HALF_Y - 10, -NATIVE_TURF_COPLANAR_TOLERANCE_CM, PLAYER_TOP_CM)
-    overlap, candidates, triangles = _first_overlap(glb, renderers, yaw, offset, (field,))
+    overlap, candidates, triangles, details = _first_overlap(glb, checked_renderers, yaw, offset, (field,))
     if overlap:
         raise ValueError(f"Unverified playable-field overlap: {overlap['mesh']!r} at {overlap['world_bounds_cm']} cm")
     pitch["overlap_candidate_meshes"] = candidates
     pitch["overlap_triangles_checked"] = triangles
+    if field_exceptions:
+        pitch["retained_geometry_exceptions"] = field_exceptions
+    if details:
+        pitch["low_boundary_detail_meshes"] = details
     pitch["coplanar_native_apron"] = _coplanar_apron(glb, renderers, yaw, offset)
 
     dkey, hkey = "broadcast_distance_offset_cm", "broadcast_height_offset_cm"
@@ -458,8 +626,12 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path) -> tuple[dict, di
         if margin < 0.06:
             attempt["status"] = "tracked_ball_frame_margin"
             continue
-        blocker, candidates, triangles = _first_overlap(glb, renderers, yaw, offset, (_sightline_volume(distance, height),))
+        blocker, candidates, triangles, details = _first_overlap(
+            glb, checked_renderers, yaw, offset, (_sightline_volume(distance, height),),
+        )
         attempt.update(candidate_meshes=candidates, triangles_checked=triangles)
+        if details:
+            attempt["low_boundary_detail_meshes"] = details
         if blocker:
             attempt["status"] = "potential_sightline_obstruction"
             attempt["blocker"] = blocker
