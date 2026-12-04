@@ -108,7 +108,13 @@ def _look_rotation_unity_xyzw(cam_pos: np.ndarray, look_pt: np.ndarray) -> Tuple
     return float(q[0]), float(q[1]), float(q[2]), float(q[3])
 
 
-def build_meta_block(clip, match_generation: int = 1, meta_seq: int = 2) -> MatchMetaBlock:
+def build_meta_block(
+    clip,
+    match_generation: int = 1,
+    meta_seq: int = 2,
+    override_unique_ids: dict[int, int] | None = None,
+    female_slots: set[int] | None = None,
+) -> MatchMetaBlock:
     meta_dict = clip.meta
     pitch = meta_dict.get("Pitch", {})
     weather = meta_dict.get("Weather", {})
@@ -146,20 +152,26 @@ def build_meta_block(clip, match_generation: int = 1, meta_seq: int = 2) -> Matc
     for i, ent in enumerate(entities):
         desc = mb.entities[i]
         desc.entity_index = int(ent.get("Index", i))
-        desc.unique_id = int(ent.get("UniqueId", 0))
+        uid = int(ent.get("UniqueId", 0))
+        if override_unique_ids and i in override_unique_ids:
+            uid = int(override_unique_ids[i])
+        desc.unique_id = uid
         desc.team_index = int(ent.get("TeamIndex", -1))
         desc.shirt_number = int(ent.get("ShirtNumber", 0))
         kind_code = _kind_to_code(ent.get("Kind", "Other"))
         desc.kind = kind_code
+        is_male = bool(ent.get("IsMale", True))
+        if female_slots and i in female_slots:
+            is_male = False
         flags = 0
         if ent.get("IsGoalkeeper"):
             flags |= LiveEntityDescFlags.IS_GOALKEEPER
-        if ent.get("IsMale", True):
+        if is_male:
             flags |= LiveEntityDescFlags.IS_MALE
         if kind_code != LiveEntityKindCode.MANAGER and int(clip.active_bone_counts[i]) >= 86:
             flags |= LiveEntityDescFlags.IS_HUMANOID_86
         desc.flags = flags
-        desc.height_metres = float(ent.get("HeightMetres", 1.8))
+        desc.height_metres = float(ent.get("HeightMetres", 1.8 if is_male else 1.68))
         desc.height_scale = float(height_scales[i]) if i < len(height_scales) else 1.0
         desc.weight_kilograms = float(ent.get("WeightKilograms", 75.0))
         name_bytes = str(ent.get("ShirtName", "")).encode("utf-8")[:39]
@@ -167,7 +179,6 @@ def build_meta_block(clip, match_generation: int = 1, meta_seq: int = 2) -> Matc
             desc.shirt_name_utf8[j] = bval
 
         app = mb.entity_appearances[i]
-        is_male = bool(ent.get("IsMale", True))
         app.skin_tone = 255
         app.skin_tone_index = -1
         app.ethnicity = 255
@@ -191,10 +202,37 @@ def build_meta_block(clip, match_generation: int = 1, meta_seq: int = 2) -> Matc
             app.skin_tone = skin_tone
             app.skin_tone_index = skin_tone
             app.ethnicity = int(ent.get("Ethnicity", skin_tone % 11))
-            app.body_type = int(ent.get("BodyType", 3))
+            explicit_bt = ent.get("BodyType")
+            if explicit_bt is not None and int(explicit_bt) > 0:
+                app.body_type = max(1, min(5, int(explicit_bt)))
+            elif desc.height_metres > 1.2 and desc.weight_kilograms > 40.0:
+                bmi = desc.weight_kilograms / (desc.height_metres * desc.height_metres)
+                if bmi < 20.4:
+                    app.body_type = 1
+                elif bmi < 21.8:
+                    app.body_type = 2
+                elif bmi < 23.3:
+                    app.body_type = 3
+                elif bmi < 24.5:
+                    app.body_type = 4
+                else:
+                    app.body_type = 5
+            else:
+                app.body_type = (i % 5) + 1
             app.age = int(ent.get("Age", 24))
-            app.hair_length = int(ent.get("HairLength", i % 4))
+            app.hair_length = int(ent.get("HairLength", 3 if not is_male else ((i % 3) + 1)))
             app.hair_index = int(ent.get("HairIndex", i % 12))
+            hair_palette = (
+                (28, 20, 15),
+                (95, 62, 32),
+                (178, 138, 72),
+                (18, 16, 16),
+                (74, 44, 28),
+            )
+            hc = hair_palette[i % len(hair_palette)]
+            app.hair_color_rgb[0] = hc[0]
+            app.hair_color_rgb[1] = hc[1]
+            app.hair_color_rgb[2] = hc[2]
             app.facial_hair_length = int(ent.get("FacialHairLength", i % 3))
             app.facial_hair_index = int(ent.get("FacialHairIndex", 0))
     return mb
@@ -319,6 +357,8 @@ def stream_clip(
     fps: float = 60.0,
     duration_s: float = 10.0,
     loops: int = 0,
+    override_unique_ids: dict[int, int] | None = None,
+    female_slots: set[int] | None = None,
 ) -> int:
     clip = read_fm27_clip(
         clip_base.with_suffix(".meta.json"),
@@ -347,7 +387,13 @@ def stream_clip(
         hdr.total_bytes = TOTAL_BYTES
         mm[0 : ctypes.sizeof(GlobalHeader)] = bytes(hdr)
 
-        meta = build_meta_block(clip, match_generation=1, meta_seq=2)
+        meta = build_meta_block(
+            clip,
+            match_generation=1,
+            meta_seq=2,
+            override_unique_ids=override_unique_ids,
+            female_slots=female_slots,
+        )
         mm[META_OFFSET : META_OFFSET + ctypes.sizeof(MatchMetaBlock)] = bytes(meta)
 
         interval = 1.0 / max(1.0, fps)
@@ -411,9 +457,37 @@ def main() -> int:
     parser.add_argument("--fps", type=float, default=60.0)
     parser.add_argument("--duration", type=float, default=10.0)
     parser.add_argument("--loops", type=int, default=0)
+    parser.add_argument(
+        "--override-unique-ids",
+        default="",
+        help="Optional comma-separated idx=unique_id overrides (e.g. 0=14060325,1=14124634)",
+    )
+    parser.add_argument(
+        "--female-slots",
+        default="",
+        help="Optional comma-separated entity slot indices to mark female (e.g. 12,13)",
+    )
     args = parser.parse_args()
 
-    sent = stream_clip(Path(args.clip), map_name=args.map_name, fps=args.fps, duration_s=args.duration, loops=args.loops)
+    uid_overrides: dict[int, int] = {}
+    if args.override_unique_ids.strip():
+        for pair in args.override_unique_ids.split(","):
+            k, v = pair.strip().split("=")
+            uid_overrides[int(k)] = int(v)
+    fem_slots: set[int] = set()
+    if args.female_slots.strip():
+        for s in args.female_slots.split(","):
+            fem_slots.add(int(s.strip()))
+
+    sent = stream_clip(
+        Path(args.clip),
+        map_name=args.map_name,
+        fps=args.fps,
+        duration_s=args.duration,
+        loops=args.loops,
+        override_unique_ids=uid_overrides or None,
+        female_slots=fem_slots or None,
+    )
     print(f"Streamed {sent} frames to {args.map_name}")
     return 0
 

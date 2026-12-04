@@ -11,10 +11,32 @@ AMBIENTCG_DIR = ROOT / "assets" / "third_party" / "ambientcg"
 GEN_DIR = ROOT / "assets" / "generated"
 
 MANNY_MESH_PATH = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
-PLAYER_MESH_PATH = "/Game/Gate3/Characters/SKM_FM27_Player_Headless"
-PLAYER_FBX_PATH = ROOT / "downloads" / "stage_b_assets" / "SKM_FM27_Player_Headless.fbx"
+PLAYER_MESH_PATH = "/Game/Gate3/Characters/SKM_FM27_Player_Male"
+PLAYER_FBX_PATH = ROOT / "downloads" / "stage_b_assets" / "SKM_FM27_Player_Male.fbx"
+PLAYER_FEMALE_MESH_PATH = "/Game/Gate3/Characters/SKM_FM27_Player_Female"
+PLAYER_FEMALE_FBX_PATH = ROOT / "downloads" / "stage_b_assets" / "SKM_FM27_Player_Female.fbx"
+PLAYER_MALE_BT_SPECS = tuple(
+    (
+        f"/Game/Gate3/Characters/SKM_FM27_Player_Male_BT{bt}",
+        ROOT / "downloads" / "stage_b_assets" / f"SKM_FM27_Player_Male_BT{bt}.fbx",
+    )
+    for bt in range(5)
+)
+PLAYER_FEMALE_BT_SPECS = tuple(
+    (
+        f"/Game/Gate3/Characters/SKM_FM27_Player_Female_BT{bt}",
+        ROOT / "downloads" / "stage_b_assets" / f"SKM_FM27_Player_Female_BT{bt}.fbx",
+    )
+    for bt in range(5)
+)
 FALLBACK_HEAD_PATH = "/Game/Gate3/Characters/SM_FM27_FallbackHead"
 FALLBACK_HEAD_FBX_PATH = ROOT / "downloads" / "stage_b_assets" / "SM_FM27_FallbackHead.fbx"
+FALLBACK_HAIR_SPECS = (
+    ("/Game/Gate3/Characters/SM_FM27_Hair_Short", ROOT / "downloads" / "stage_b_assets" / "SM_FM27_Hair_Short.fbx"),
+    ("/Game/Gate3/Characters/SM_FM27_Hair_Medium", ROOT / "downloads" / "stage_b_assets" / "SM_FM27_Hair_Medium.fbx"),
+    ("/Game/Gate3/Characters/SM_FM27_Hair_Long", ROOT / "downloads" / "stage_b_assets" / "SM_FM27_Hair_Long.fbx"),
+)
+FACES_GLB_DIR = ROOT / "faces" / "glb"
 MANNY_SKEL_PATH = "/Game/Characters/Mannequins/Meshes/SK_Mannequin.SK_Mannequin"
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
 TEX_PKG = "/Game/Gate3/Textures"
@@ -75,6 +97,12 @@ def import_goal_net_mesh() -> unreal.StaticMesh:
     mesh = unreal.EditorAssetLibrary.load_asset(asset_path)
     if mesh is None:
         raise RuntimeError(f"Failed importing {asset_path} from {obj_path}")
+    try:
+        ns = mesh.get_editor_property("nanite_settings")
+        ns.enabled = False
+        mesh.set_editor_property("nanite_settings", ns)
+    except Exception:
+        pass
     bounds = mesh.get_bounds()
     ext = bounds.box_extent
     unreal.log(f"SM_GoalNetPanel bounds extent = ({ext.x:.2f}, {ext.y:.2f}, {ext.z:.2f})")
@@ -712,14 +740,162 @@ def build_boots_material() -> unreal.Material:
     return mat
 
 
-def ensure_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material):
-    """Import or load Stage B1 headless footballer mesh bound to SK_Mannequin."""
-    if PLAYER_FBX_PATH.exists():
+def build_realfaces_skin_material() -> unreal.Material:
+    """Subsurface skin material for glTFRuntime RealFaces heads matching M_Gate3_Skin."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_RealFaceSkin"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+
+    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -560, -120)
+    p_tex.set_editor_property("parameter_name", "FaceTexture")
+    p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    p_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -560, 80)
+    p_tint.set_editor_property("parameter_name", "SkinTint")
+    p_tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+
+    mul_col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -280, -60)
+    mel.connect_material_expressions(p_tex, "RGB", mul_col, "A")
+    mel.connect_material_expressions(p_tint, "RGB", mul_col, "B")
+
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -360, 100)
+    s_rgh.set_editor_property("parameter_name", "Roughness")
+    s_rgh.set_editor_property("default_value", 0.62)
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 180)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 260)
+    c_spec.set_editor_property("r", 0.36)
+
+    mul_sss = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -140, 320)
+    c_sss = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 340)
+    c_sss.set_editor_property("r", 0.32)
+    mel.connect_material_expressions(mul_col, "", mul_sss, "A")
+    mel.connect_material_expressions(c_sss, "", mul_sss, "B")
+
+    mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_realfaces_hair_material() -> unreal.Material:
+    """Two-sided masked hair material for glTFRuntime RealFaces hair cards with clean shadow masking."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_RealFaceHair"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("opacity_mask_clip_value", 0.35)
+    mat.set_editor_property("two_sided", True)
+
+    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -540, -80)
+    p_tex.set_editor_property("parameter_name", "HairTexture")
+    p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    p_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -540, 120)
+    p_tint.set_editor_property("parameter_name", "HairTint")
+    p_tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+
+    mul_col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -260, -20)
+    mel.connect_material_expressions(p_tex, "RGB", mul_col, "A")
+    mel.connect_material_expressions(p_tint, "RGB", mul_col, "B")
+
+    c_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 140)
+    c_rgh.set_editor_property("r", 0.85)
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 220)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 300)
+    c_spec.set_editor_property("r", 0.28)
+
+    mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(p_tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_fallback_hair_material() -> unreal.Material:
+    """Natural fallback hair-cap material with procedural strand variation, specular sheen, and micro-normal relief."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_FallbackHair"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+
+    p_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -620, -140)
+    p_col.set_editor_property("parameter_name", "HairColor")
+    p_col.set_editor_property("default_value", unreal.LinearColor(0.08, 0.06, 0.05, 1.0))
+
+    n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -640, 80)
+
+    n_strand = make_custom_node(
+        mat,
+        -420,
+        40,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["uv"],
+        """
+        float s1 = sin(uv.x * 165.0 + sin(uv.y * 18.0) * 1.4);
+        float s2 = sin(uv.x * 340.0 + sin(uv.y * 31.0) * 2.1);
+        float strand = 0.86 + 0.14 * (0.65 * s1 + 0.35 * s2);
+        float rgh = clamp(0.56 - 0.10 * s1, 0.42, 0.70);
+        float nrmX = clamp(0.32 * cos(uv.x * 260.0 + sin(uv.y * 22.0) * 1.5), -0.45, 0.45);
+        return float3(strand, rgh, nrmX);
+        """,
+        "HairStrands",
+    )
+    mel.connect_material_expressions(n_uv, "", n_strand, "uv")
+
+    c_shade = make_custom_node(mat, -200, -140, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["s"], "return float3(s.x, s.x, s.x);", "HairShade")
+    mel.connect_material_expressions(n_strand, "", c_shade, "s")
+    n_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, -140)
+    mel.connect_material_expressions(p_col, "", n_mul, "A")
+    mel.connect_material_expressions(c_shade, "", n_mul, "B")
+
+    c_rgh = make_custom_node(mat, -140, 40, unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["s"], "return s.y;", "HairRough")
+    mel.connect_material_expressions(n_strand, "", c_rgh, "s")
+
+    c_nrm = make_custom_node(mat, -140, 180, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["s"], "return normalize(float3(s.z, 0.0, 1.0));", "HairNormal")
+    mel.connect_material_expressions(n_strand, "", c_nrm, "s")
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -180, 300)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -180, 380)
+    c_spec.set_editor_property("r", 0.42)
+
+    mel.connect_material_property(n_mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(c_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def import_rigged_player_mesh(
+    asset_path: str,
+    fbx_path: Path,
+    m_skin: unreal.Material,
+    m_kit: unreal.Material,
+    m_boots: unreal.Material,
+):
+    """Import or load a Stage B3 MetaHuman headless footballer mesh bound to SK_Mannequin."""
+    if fbx_path.exists():
         skel = unreal.EditorAssetLibrary.load_asset(MANNY_SKEL_PATH)
         if skel is not None:
-            dest_pkg, asset_name = PLAYER_MESH_PATH.rsplit("/", 1)
+            dest_pkg, asset_name = asset_path.rsplit("/", 1)
             task = unreal.AssetImportTask()
-            task.filename = str(PLAYER_FBX_PATH)
+            task.filename = str(fbx_path)
             task.destination_path = dest_pkg
             task.destination_name = asset_name
             task.replace_existing = True
@@ -735,12 +911,12 @@ def ensure_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots:
             task.options = opts
             unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
 
-            for asset_path in unreal.EditorAssetLibrary.list_assets(dest_pkg, recursive=False):
-                obj = unreal.EditorAssetLibrary.load_asset(asset_path)
+            for candidate_path in unreal.EditorAssetLibrary.list_assets(dest_pkg, recursive=False):
+                obj = unreal.EditorAssetLibrary.load_asset(candidate_path)
                 if isinstance(obj, unreal.Skeleton) and obj.get_path_name() != MANNY_SKEL_PATH:
-                    unreal.EditorAssetLibrary.delete_asset(asset_path)
+                    unreal.EditorAssetLibrary.delete_asset(candidate_path)
 
-    player_mesh = unreal.EditorAssetLibrary.load_asset(PLAYER_MESH_PATH)
+    player_mesh = unreal.EditorAssetLibrary.load_asset(asset_path)
     if player_mesh is not None:
         mats = list(player_mesh.materials)
         slot_map = {"skin": m_skin, "kitcloth": m_kit, "boots": m_boots}
@@ -749,9 +925,61 @@ def ensure_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots:
             if key in slot_map:
                 sm.material_interface = slot_map[key]
         player_mesh.materials = mats
-        unreal.EditorAssetLibrary.save_asset(PLAYER_MESH_PATH)
+        unreal.EditorAssetLibrary.save_asset(asset_path)
         return player_mesh
     return unreal.EditorAssetLibrary.load_asset(MANNY_MESH_PATH)
+
+
+def ensure_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material):
+    """Import or load Stage B3 male MetaHuman footballer mesh bound to SK_Mannequin."""
+    return import_rigged_player_mesh(PLAYER_MESH_PATH, PLAYER_FBX_PATH, m_skin, m_kit, m_boots)
+
+
+def ensure_female_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material):
+    """Import or load Stage B3 female MetaHuman footballer mesh bound to SK_Mannequin."""
+    return import_rigged_player_mesh(PLAYER_FEMALE_MESH_PATH, PLAYER_FEMALE_FBX_PATH, m_skin, m_kit, m_boots)
+
+
+def ensure_body_type_meshes(
+    specs: tuple[tuple[str, Path], ...],
+    m_skin: unreal.Material,
+    m_kit: unreal.Material,
+    m_boots: unreal.Material,
+) -> list:
+    """Import or load the 5 MetaHuman body-type skeletal meshes for one gender."""
+    return [import_rigged_player_mesh(asset_path, fbx_path, m_skin, m_kit, m_boots) for asset_path, fbx_path in specs]
+
+
+def ensure_fallback_hair_meshes(m_hair: unreal.Material) -> list[unreal.StaticMesh]:
+    """Import or load Short/Medium/Long fallback hair-cap static meshes."""
+    out: list[unreal.StaticMesh] = []
+    for asset_path, fbx_path in FALLBACK_HAIR_SPECS:
+        if fbx_path.exists():
+            dest_pkg, asset_name = asset_path.rsplit("/", 1)
+            task = unreal.AssetImportTask()
+            task.filename = str(fbx_path)
+            task.destination_path = dest_pkg
+            task.destination_name = asset_name
+            task.replace_existing = True
+            task.automated = True
+            task.save = True
+            opts = unreal.FbxImportUI()
+            opts.import_mesh = True
+            opts.import_as_skeletal = False
+            opts.import_animations = False
+            opts.import_materials = False
+            opts.import_textures = False
+            task.options = opts
+            unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+        hair_mesh = unreal.EditorAssetLibrary.load_asset(asset_path)
+        if hair_mesh is not None:
+            sm_mats = list(hair_mesh.static_materials)
+            for sm in sm_mats:
+                sm.material_interface = m_hair
+            hair_mesh.static_materials = sm_mats
+            unreal.EditorAssetLibrary.save_asset(asset_path)
+            out.append(hair_mesh)
+    return out
 
 
 def ensure_fallback_head_mesh(m_skin: unreal.Material):
@@ -940,56 +1168,100 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
     unreal.EditorAssetLibrary.save_asset(ball_path)
     mats["ball"] = m_ball
 
-    # Goal Nets (Masked, TwoSided, subdivided SM_GoalNetPanel with per-panel UV tiling and impact WPO ripple)
+    # Goal Nets (Translucent, TwoSided, subdivided SM_GoalNetPanel with fwidth() square/hex cord AA, team tint, and impact WPO)
     def make_goal_net_mat(name: str, u_tile: float, v_tile: float) -> unreal.Material:
         net_path = f"{MAT_PKG}/{name}"
         m_net = ensure_clean_asset(net_path, unreal.Material, unreal.MaterialFactoryNew())
         reset_material_graph(m_net)
-        m_net.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-        m_net.set_editor_property("opacity_mask_clip_value", 0.45)
+        m_net.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        tlm = getattr(unreal.TranslucencyLightingMode, "TLM_VOLUMETRIC_NON_DIRECTIONAL", None) or getattr(
+            unreal.TranslucencyLightingMode, "TLM_VOLUMETRIC_NONDIRECTIONAL", None
+        )
+        if tlm is not None:
+            m_net.set_editor_property("translucency_lighting_mode", tlm)
         m_net.set_editor_property("two_sided", True)
-        tc_net = mel.create_material_expression(m_net, unreal.MaterialExpressionTextureCoordinate, -520, 0)
+        tc_net = mel.create_material_expression(m_net, unreal.MaterialExpressionTextureCoordinate, -640, 0)
         tc_net.set_editor_property("u_tiling", u_tile)
         tc_net.set_editor_property("v_tiling", v_tile)
+        p_cord_w = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -640, 120)
+        p_cord_w.set_editor_property("parameter_name", "CordWidthUV")
+        p_cord_w.set_editor_property("default_value", 0.020)
+        p_pattern = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -640, 220)
+        p_pattern.set_editor_property("parameter_name", "NetPattern")
+        p_pattern.set_editor_property("default_value", 0.0)
         net_grid = make_custom_node(
             m_net,
-            -280,
-            0,
+            -300,
+            40,
             unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-            ["UV"],
+            ["UV", "CordWidthUV", "NetPattern"],
             """
-            float2 p = float2(UV.x + UV.y, UV.x - UV.y) * 0.70710678;
-            float2 fw = max(fwidth(p), float2(1e-4, 1e-4));
-            float2 cell = abs(frac(p) - 0.5);
-            float2 halfW = clamp(fw * 0.45, float2(0.065, 0.065), float2(0.20, 0.20));
-            float2 dist = cell - halfW;
-            float2 aa = max(fw * 0.65, float2(0.015, 0.015));
-            float s0 = 1.0 - smoothstep(-aa.x, aa.x, dist.x);
-            float s1 = 1.0 - smoothstep(-aa.y, aa.y, dist.y);
-            return saturate(max(s0, s1));
+            float halfW = clamp(CordWidthUV, 0.008, 0.08);
+            // Square cord netting (default, NetPattern < 0.5)
+            float2 pSq = UV;
+            float2 fwSq = max(fwidth(pSq), float2(1e-4, 1e-4));
+            float2 dSq = abs(frac(pSq) - 0.5);
+            float2 halfEffSq = max(float2(halfW, halfW), fwSq * 0.5);
+            float2 aaSq = max(fwSq * 0.55, float2(0.003, 0.003));
+            float covX = (1.0 - smoothstep(max(halfEffSq.x - aaSq.x, 0.0), halfEffSq.x + aaSq.x, dSq.x))
+                       * clamp(pow(saturate((2.0 * halfW) / max(fwSq.x, 2.0 * halfW)), 0.72), 0.16, 1.0);
+            float covY = (1.0 - smoothstep(max(halfEffSq.y - aaSq.y, 0.0), halfEffSq.y + aaSq.y, dSq.y))
+                       * clamp(pow(saturate((2.0 * halfW) / max(fwSq.y, 2.0 * halfW)), 0.72), 0.16, 1.0);
+            float sqCov = saturate(max(covX, covY));
+
+            // Hexagonal cord netting (NetPattern >= 0.5)
+            float2 pHex = UV * float2(1.0, 1.15470054);
+            float fwH = max(max(fwidth(pHex.x), fwidth(pHex.y)), 1e-4);
+            float2 rHex = float2(1.0, 1.7320508);
+            float2 hHex = rHex * 0.5;
+            float2 aHex = (pHex - rHex * floor(pHex / rHex)) - hHex;
+            float2 bHex = ((pHex + hHex) - rHex * floor((pHex + hHex) / rHex)) - hHex;
+            float2 gv = (dot(aHex, aHex) < dot(bHex, bHex)) ? aHex : bHex;
+            float edgeDist = 0.5 - max(abs(gv.x), dot(abs(gv), float2(0.5, 0.8660254)));
+            float halfEffH = max(halfW, fwH * 0.5);
+            float aaH = max(fwH * 0.55, 0.003);
+            float hexCov = (1.0 - smoothstep(max(halfEffH - aaH, 0.0), halfEffH + aaH, edgeDist))
+                         * clamp(pow(saturate((2.0 * halfW) / max(fwH, 2.0 * halfW)), 0.72), 0.16, 1.0);
+
+            return saturate(((NetPattern < 0.5) ? sqCov : hexCov) * 0.94);
             """,
             "GoalNetGrid",
         )
         mel.connect_material_expressions(tc_net, "", net_grid, "UV")
-        net_col = mel.create_material_expression(m_net, unreal.MaterialExpressionConstant3Vector, -280, -120)
-        net_col.set_editor_property("constant", unreal.LinearColor(0.90, 0.91, 0.92, 1.0))
-        cn_rgh = mel.create_material_expression(m_net, unreal.MaterialExpressionConstant, -280, 180)
+        mel.connect_material_expressions(p_cord_w, "", net_grid, "CordWidthUV")
+        mel.connect_material_expressions(p_pattern, "", net_grid, "NetPattern")
+
+        p_net_col = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -640, -260)
+        p_net_col.set_editor_property("parameter_name", "NetColor")
+        p_net_col.set_editor_property("default_value", unreal.LinearColor(0.93, 0.93, 0.92, 1.0))
+        p_team_col = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -640, -140)
+        p_team_col.set_editor_property("parameter_name", "TeamNetColor")
+        p_team_col.set_editor_property("default_value", unreal.LinearColor(0.93, 0.93, 0.92, 1.0))
+        p_tint_str = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -640, -40)
+        p_tint_str.set_editor_property("parameter_name", "TeamNetTintStrength")
+        p_tint_str.set_editor_property("default_value", 0.0)
+        lerp_col = mel.create_material_expression(m_net, unreal.MaterialExpressionLinearInterpolate, -300, -160)
+        mel.connect_material_expressions(p_net_col, "RGB", lerp_col, "A")
+        mel.connect_material_expressions(p_team_col, "RGB", lerp_col, "B")
+        mel.connect_material_expressions(p_tint_str, "", lerp_col, "Alpha")
+
+        cn_rgh = mel.create_material_expression(m_net, unreal.MaterialExpressionConstant, -300, 180)
         cn_rgh.set_editor_property("r", 0.78)
-        mel.connect_material_property(net_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-        mel.connect_material_property(net_grid, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+        mel.connect_material_property(lerp_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        mel.connect_material_property(net_grid, "", unreal.MaterialProperty.MP_OPACITY)
         mel.connect_material_property(cn_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
 
-        wp_net = mel.create_material_expression(m_net, unreal.MaterialExpressionWorldPosition, -520, 320)
-        p_imp_pos = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -520, 440)
+        wp_net = mel.create_material_expression(m_net, unreal.MaterialExpressionWorldPosition, -640, 340)
+        p_imp_pos = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -640, 460)
         p_imp_pos.set_editor_property("parameter_name", "NetImpactPos")
         p_imp_pos.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
-        p_imp_dir = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -520, 620)
+        p_imp_dir = mel.create_material_expression(m_net, unreal.MaterialExpressionVectorParameter, -640, 640)
         p_imp_dir.set_editor_property("parameter_name", "NetImpactDir")
         p_imp_dir.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
-        p_imp_str = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -520, 800)
+        p_imp_str = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -640, 820)
         p_imp_str.set_editor_property("parameter_name", "NetImpactStrength")
         p_imp_str.set_editor_property("default_value", 0.0)
-        p_imp_phase = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -520, 920)
+        p_imp_phase = mel.create_material_expression(m_net, unreal.MaterialExpressionScalarParameter, -640, 940)
         p_imp_phase.set_editor_property("parameter_name", "NetImpactPhase")
         p_imp_phase.set_editor_property("default_value", 0.0)
 
@@ -1000,7 +1272,12 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
             unreal.CustomMaterialOutputType.CMOT_FLOAT3,
             ["WorldPos", "ImpactPos", "ImpactDir", "Strength", "Phase"],
             """
-            float edgePin = saturate((abs(WorldPos.x) - 5255.0) / 35.0) * saturate(WorldPos.z / 20.0);
+            float pinFront = saturate((abs(WorldPos.x) - 5255.0) / 25.0);
+            float pinGround = saturate(WorldPos.z / 20.0);
+            float pinBackTop = saturate(length(float2(abs(WorldPos.x) - 5440.0, WorldPos.z - 244.0)) / 22.0);
+            float pinSideTop = saturate(length(float2(abs(WorldPos.y) - 366.0, WorldPos.z - 244.0)) / 22.0);
+            float pinBackPost = saturate(length(float2(abs(WorldPos.x) - 5440.0, abs(WorldPos.y) - 366.0)) / 22.0);
+            float edgePin = pinFront * pinGround * pinBackTop * pinSideTop * pinBackPost;
             float dist = length(WorldPos - ImpactPos.xyz);
             float falloff = exp(-(dist * dist) / (95.0 * 95.0));
             float wave = 0.70 + 0.30 * cos(dist * 0.08 - Phase);
@@ -1019,9 +1296,9 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
         unreal.EditorAssetLibrary.save_asset(net_path)
         return m_net
 
-    mats["net_top"] = make_goal_net_mat("M_Gate3_GoalNet_Top", 10.0, 36.0)
-    mats["net_back"] = make_goal_net_mat("M_Gate3_GoalNet_Back", 12.0, 36.0)
-    mats["net_side"] = make_goal_net_mat("M_Gate3_GoalNet_Side", 10.0, 12.0)
+    mats["net_top"] = make_goal_net_mat("M_Gate3_GoalNet_Top", 16.0, 61.0)
+    mats["net_back"] = make_goal_net_mat("M_Gate3_GoalNet_Back", 20.0, 61.0)
+    mats["net_side"] = make_goal_net_mat("M_Gate3_GoalNet_Side", 16.0, 20.0)
 
     # Stadium Crowd (low physical-scale fill so roofed tiers stay legible without glowing at Night)
     crowd_path = f"{MAT_PKG}/M_Gate3_StadiumCrowd"
@@ -1115,22 +1392,54 @@ def build_goals_and_flags(actor_sub: unreal.EditorActorSubsystem, mats: dict) ->
         # Crossbar (rotated 90 deg Roll so Z-cylinder lies along Y)
         spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_Crossbar_{tag}", (gx, 0.0, 244.0), (90.0, 0.0, 0.0), (post_dia, post_dia, 744.0), goals_root, True)
 
-        # Rear support stanchions & ground frame (level 244 cm European box-frame goal for flush net seams)
-        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackN_{tag}", (bx, 366.0, 122.0), (0, 0, 0), (8.0, 8.0, 244.0), goals_root, False)
-        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackS_{tag}", (bx, -366.0, 122.0), (0, 0, 0), (8.0, 8.0, 244.0), goals_root, False)
-        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackTop_{tag}", (bx, 0.0, 244.0), (90.0, 0.0, 0.0), (8.0, 8.0, 738.0), goals_root, False)
-        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackGround_{tag}", (bx, 0.0, 4.0), (90.0, 0.0, 0.0), (8.0, 8.0, 738.0), goals_root, False)
-        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideTopN_{tag}", ((gx + bx) * 0.5, 366.0, 244.0), (0.0, 90.0, 0.0), (8.0, 8.0, depth), goals_root, False)
-        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideTopS_{tag}", ((gx + bx) * 0.5, -366.0, 244.0), (0.0, 90.0, 0.0), (8.0, 8.0, depth), goals_root, False)
+        # Rear support stanchions, side ground bars & angled tension struts (level 244 cm box-frame goal)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackN_{tag}", (bx, 366.0, 122.0), (0, 0, 0), (6.5, 6.5, 244.0), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackS_{tag}", (bx, -366.0, 122.0), (0, 0, 0), (6.5, 6.5, 244.0), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackTop_{tag}", (bx, 0.0, 244.0), (90.0, 0.0, 0.0), (6.5, 6.5, 738.0), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_BackGround_{tag}", (bx, 0.0, 3.5), (90.0, 0.0, 0.0), (6.5, 6.5, 738.0), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideTopN_{tag}", ((gx + bx) * 0.5, 366.0, 244.0), (0.0, 90.0, 0.0), (6.5, 6.5, depth), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideTopS_{tag}", ((gx + bx) * 0.5, -366.0, 244.0), (0.0, 90.0, 0.0), (6.5, 6.5, depth), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideGroundN_{tag}", ((gx + bx) * 0.5, 366.0, 3.5), (0.0, 90.0, 0.0), (6.5, 6.5, depth), goals_root, True)
+        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"Goal_SideGroundS_{tag}", ((gx + bx) * 0.5, -366.0, 3.5), (0.0, 90.0, 0.0), (6.5, 6.5, depth), goals_root, True)
 
-        # Diamond-mesh net panels (subdivided SM_GoalNetPanel 100x100 XY, normal +Z)
-        # Top net
-        spawn_mesh_actor(actor_sub, net_mesh, mats["net_top"], f"Goal_NetTop_{tag}", ((gx + bx) * 0.5, 0.0, 244.0), (0.0, 0.0, 0.0), (depth, 732.0, 100.0), goals_root, False)
-        # Back net (vertical plane at X=bx facing X)
-        spawn_mesh_actor(actor_sub, net_mesh, mats["net_back"], f"Goal_NetBack_{tag}", (bx, 0.0, 122.0), (0.0, 90.0, 0.0), (244.0, 732.0, 100.0), goals_root, False)
-        # Left & Right side nets (vertical planes at Y=+/-366 facing Y)
-        spawn_mesh_actor(actor_sub, net_mesh, mats["net_side"], f"Goal_NetSideN_{tag}", ((gx + bx) * 0.5, 366.0, 122.0), (90.0, 0.0, 0.0), (depth, 244.0, 100.0), goals_root, False)
-        spawn_mesh_actor(actor_sub, net_mesh, mats["net_side"], f"Goal_NetSideS_{tag}", ((gx + bx) * 0.5, -366.0, 122.0), (90.0, 0.0, 0.0), (depth, 244.0, 100.0), goals_root, False)
+        # Angled rear tension stanchion struts behind the goal box
+        strut_dx = -sign * 52.0
+        strut_dz = 240.0
+        strut_len = math.hypot(strut_dx, strut_dz)
+        strut_rot = unreal.MathLibrary.make_rot_from_z(unreal.Vector(strut_dx, 0.0, strut_dz))
+        for sy_tag, sy_val in (("N", 366.0), ("S", -366.0)):
+            spawn_mesh_actor(
+                actor_sub,
+                cyl_mesh,
+                mats["goal_post"],
+                f"Goal_RearStrut{sy_tag}_{tag}",
+                (bx + sign * 26.0, sy_val, 124.0),
+                (strut_rot.roll, strut_rot.pitch, strut_rot.yaw),
+                (5.5, 5.5, strut_len),
+                goals_root,
+                True,
+            )
+            spawn_mesh_actor(
+                actor_sub,
+                cyl_mesh,
+                mats["goal_post"],
+                f"Goal_RearAnchor{sy_tag}_{tag}",
+                (bx + sign * 52.0, sy_val, 4.0),
+                (0.0, 0.0, 0.0),
+                (14.0, 14.0, 8.0),
+                goals_root,
+                True,
+            )
+
+        # Thin fwidth()-AA net panels (subdivided SM_GoalNetPanel 100x100 XY, normal +Z)
+        for n_act in (
+            spawn_mesh_actor(actor_sub, net_mesh, mats["net_top"], f"Goal_NetTop_{tag}", ((gx + bx) * 0.5, 0.0, 244.0), (0.0, 0.0, 0.0), (depth, 732.0, 100.0), goals_root, False),
+            spawn_mesh_actor(actor_sub, net_mesh, mats["net_back"], f"Goal_NetBack_{tag}", (bx, 0.0, 122.0), (0.0, 90.0, 0.0), (244.0, 732.0, 100.0), goals_root, False),
+            spawn_mesh_actor(actor_sub, net_mesh, mats["net_side"], f"Goal_NetSideN_{tag}", ((gx + bx) * 0.5, 366.0, 122.0), (90.0, 0.0, 0.0), (depth, 244.0, 100.0), goals_root, False),
+            spawn_mesh_actor(actor_sub, net_mesh, mats["net_side"], f"Goal_NetSideS_{tag}", ((gx + bx) * 0.5, -366.0, 122.0), (90.0, 0.0, 0.0), (depth, 244.0, 100.0), goals_root, False),
+        ):
+            n_act.static_mesh_component.set_translucent_sort_priority(5)
+            n_act.static_mesh_component.set_editor_property("disallow_nanite", True)
 
     # 4 corner flags
     for sx, sy, tag in ((-1, -1, "SW"), (-1, 1, "NW"), (1, -1, "SE"), (1, 1, "NE")):
@@ -1323,10 +1632,17 @@ def main() -> None:
     m_skin = build_skin_material()
     m_boots = build_boots_material()
     m_num = build_shirt_number_material(tex)
+    m_rf_skin = build_realfaces_skin_material()
+    m_rf_hair = build_realfaces_hair_material()
+    m_fb_hair = build_fallback_hair_material()
     mats = build_simple_materials(tex)
 
     player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots)
+    female_player_mesh = ensure_female_player_mesh(m_skin, m_kit_cloth, m_boots)
+    male_bt_meshes = ensure_body_type_meshes(PLAYER_MALE_BT_SPECS, m_skin, m_kit_cloth, m_boots)
+    female_bt_meshes = ensure_body_type_meshes(PLAYER_FEMALE_BT_SPECS, m_skin, m_kit_cloth, m_boots)
     fallback_head = ensure_fallback_head_mesh(m_skin)
+    fallback_hair_meshes = ensure_fallback_hair_meshes(m_fb_hair)
     sphere_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Sphere")
     plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
     if player_mesh is None or sphere_mesh is None or plane_mesh is None:
@@ -1395,11 +1711,18 @@ def main() -> None:
         raise RuntimeError("Failed spawning FM27LiveBridgeActor")
     bridge.set_actor_label("FM27LiveBridge")
     bridge.set_editor_property("player_mesh_asset", player_mesh)
+    bridge.set_editor_property("female_player_mesh_asset", female_player_mesh)
+    bridge.set_editor_property("male_body_type_meshes", male_bt_meshes)
+    bridge.set_editor_property("female_body_type_meshes", female_bt_meshes)
     bridge.set_editor_property("fallback_head_mesh_asset", fallback_head)
+    bridge.set_editor_property("fallback_hair_meshes", fallback_hair_meshes)
     bridge.set_editor_property("kit_base_material", m_kit_cloth)
     bridge.set_editor_property("skin_base_material", m_skin)
     bridge.set_editor_property("boots_base_material", m_boots)
     bridge.set_editor_property("shirt_number_base_material", m_num)
+    bridge.set_editor_property("real_face_skin_base_material", m_rf_skin)
+    bridge.set_editor_property("real_face_hair_base_material", m_rf_hair)
+    bridge.set_editor_property("fallback_hair_base_material", m_fb_hair)
     bridge.set_editor_property("ball_actor", ball_actor)
     bridge.set_editor_property("broadcast_camera", cam_actor)
     bridge.set_editor_property("default_stadium_root", stadium_root)
@@ -1408,6 +1731,7 @@ def main() -> None:
     bridge.set_editor_property("ball_z_offset_cm", 0.0)
     bridge.set_editor_property("stadiums_directory", str(ROOT / "stadiums"))
     bridge.set_editor_property("kits_directory", str(ROOT / "kits"))
+    bridge.set_editor_property("faces_directory", str(FACES_GLB_DIR))
 
     world = level_sub.get_current_level().get_world()
     ws = world.get_world_settings()

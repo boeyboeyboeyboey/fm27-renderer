@@ -36,7 +36,19 @@ public:
 	TObjectPtr<USkeletalMesh> PlayerMeshAsset;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TObjectPtr<USkeletalMesh> FemalePlayerMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TArray<TObjectPtr<USkeletalMesh>> MaleBodyTypeMeshes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TArray<TObjectPtr<USkeletalMesh>> FemaleBodyTypeMeshes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<UStaticMesh> FallbackHeadMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
+	TArray<TObjectPtr<UStaticMesh>> FallbackHairMeshes;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<UMaterialInterface> KitBaseMaterial;
@@ -49,6 +61,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<UMaterialInterface> ShirtNumberBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
+	TObjectPtr<UMaterialInterface> RealFaceSkinBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
+	TObjectPtr<UMaterialInterface> RealFaceHairBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
+	TObjectPtr<UMaterialInterface> FallbackHairBaseMaterial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<AActor> BallActor;
@@ -82,11 +103,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
 	int32 LightingPreset = 0;
 
+	/** Optional home-team colour tinting on goal nets (clean off-white when false). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	bool bUseTeamColoredNets = false;
+
+	/** 0=Square cord netting (default), 1=Hexagonal cord netting. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	int32 GoalNetPattern = 0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
 	FString StadiumsDirectory;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Kits")
 	FString KitsDirectory;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
+	FString FacesDirectory;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	FString SharedMemoryMapName = TEXT("Local\\FM27_LiveBridge_v2");
@@ -123,6 +155,18 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	void SetLightingPreset(int32 PresetIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void ToggleTeamColoredNets();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetTeamColoredNets(bool bEnable);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Visuals")
+	bool IsTeamColoredNetsEnabled() const { return bUseTeamColoredNets; }
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetGoalNetPattern(int32 PatternIndex);
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	void TriggerGoalNetImpactForTest(const FVector& WorldPosCm, const FVector& PushDir);
@@ -203,6 +247,7 @@ private:
 	void ApplyLightingAndWeather(float TimeOfDay, float WetnessStrength, int32 PitchPattern);
 	void UpdateStadiumLightingCaptures();
 	int32 CalibrateLoadedStadiumMaterials(UStaticMeshComponent* Smc) const;
+	void ApplyGoalNetAppearance();
 	void UpdateGoalNetImpactMaterial(const FVector& PosCm, const FVector& DirCm, float PhaseRad, float StrengthCm);
 	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId = 0);
 	bool LoadGlbStadiumFromSpec(
@@ -220,13 +265,22 @@ private:
 	void SetActorTreeHidden(AActor* RootActor, bool bHide) const;
 	FString ResolveEffectiveStadiumsDir() const;
 	FString ResolveEffectiveKitsDir() const;
+	FString ResolveEffectiveFacesDir() const;
 	void LoadKitsConfig();
 	UTexture2D* LoadKitPngTexture(const FString& PngPath);
 	UTexture2D* ResolveKitTextureForTeam(int32 TeamId, int8 KitType, bool bGoalkeeper);
 	void ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
+	UStaticMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex);
+	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
 
 	FFM27SharedMemoryReader Reader;
 	FFM27Retargeter         Retargeter;
+	FFM27Retargeter         FemaleRetargeter;
+	bool                    bFemaleRigReady = false;
+	FTransform              MaleHeadAnchorTransform = FTransform::Identity;
+	FTransform              FemaleHeadAnchorTransform = FTransform::Identity;
+	FTransform              MaleBackNumTransform = FTransform::Identity;
+	FTransform              FemaleBackNumTransform = FTransform::Identity;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> EntityActors;
@@ -247,6 +301,15 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> EntityFallbackHeadComps;
 
 	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EntityFallbackHairComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EntityRealFaceComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityHairMats;
+
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitShortsMats; // 0=HomeOut, 1=HomeGK, 2=AwayOut, 3=AwayGK, 4=Official
 
 	UPROPERTY(Transient)
@@ -260,6 +323,17 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UTexture2D>> LoadedKitTextureCache;
+
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UStaticMesh>> RealFaceStaticMeshCache;
+
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UTexture>> RealFaceSkinTexCache;
+
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UTexture>> RealFaceHairTexCache;
+
+	TSet<int32> MissingRealFaceIds;
 
 	TMap<FString, FString> KitConfigToRelativePath;
 	int32 PlayerSkinSlotIdx = -1;
@@ -309,6 +383,9 @@ private:
 	TArray<FFM27EntityPoseState> EntityPoseStates;
 	int32                EntityLastUniqueIds[FM27_MAX_ENTITIES]{};
 	int32                EntityLastKitPair[FM27_MAX_ENTITIES]{};
+	bool                 EntityIsFemale[FM27_MAX_ENTITIES]{};
+	int32                EntityBodyType[FM27_MAX_ENTITIES]{};
+	int32                EntityMountedRealFaceId[FM27_MAX_ENTITIES]{};
 	FLinearColor         TeamNumberColors[4]{};
 	FLinearColor         TeamShirtColors[4]{};
 

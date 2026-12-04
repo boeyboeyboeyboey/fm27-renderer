@@ -54,6 +54,7 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 	const bool bToggleHud = WasInputKeyJustPressed(EKeys::H);
 	const bool bCycleLighting = WasInputKeyJustPressed(EKeys::L);
 	const bool bReloadStadium = WasInputKeyJustPressed(EKeys::R);
+	const bool bToggleNetTint = WasInputKeyJustPressed(EKeys::N);
 	const bool bResetCam = WasInputKeyJustPressed(EKeys::BackSpace);
 
 	float ScrollDelta = 0.0f;
@@ -81,7 +82,7 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 
 	const bool bHasCamAction = bResetCam || (ScrollDelta != 0.0f) || (FwdAxis != 0.0f) || (RightAxis != 0.0f)
 		|| (UpAxis != 0.0f) || (MouseDx != 0.0f) || (MouseDy != 0.0f);
-	if (!bToggleCam && !bToggleOfficials && !bToggleHud && !bCycleLighting && !bReloadStadium && !bHasCamAction)
+	if (!bToggleCam && !bToggleOfficials && !bToggleHud && !bCycleLighting && !bReloadStadium && !bToggleNetTint && !bHasCamAction)
 	{
 		return;
 	}
@@ -109,6 +110,10 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 			if (bReloadStadium)
 			{
 				It->ReloadDropInStadium();
+			}
+			if (bToggleNetTint)
+			{
+				It->ToggleTeamColoredNets();
 			}
 
 			const int32 CamMode = It->GetCameraMode();

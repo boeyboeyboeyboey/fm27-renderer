@@ -35,7 +35,7 @@ def parse_rfh_chunks(raw: bytes) -> dict[str, bytes]:
     return chunks
 
 
-def decode_rfh_mesh(comp_bytes: bytes, y_base: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def decode_rfh_mesh(comp_bytes: bytes, y_base: float, tuck_neck: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     dec = zlib.decompress(comp_bytes)
     vc, ic = struct.unpack_from("<II", dec, 0)
     if vc == 0 or ic == 0 or (ic % 3) != 0:
@@ -58,6 +58,23 @@ def decode_rfh_mesh(comp_bytes: bytes, y_base: float) -> tuple[np.ndarray, np.nd
     pos_g = pos_u
     pos_g[:, 0] = -pos_g[:, 0]
     pos_g[:, 1] -= y_base
+
+    if tuck_neck:
+        # Tuck wide PES lower-neck/trapezius skirt (y < 0.145 m) inside r <= 0.046 m around the true neck axis
+        neck_y = pos_g[:, 1]
+        ref = (neck_y >= 0.115) & (neck_y <= 0.145)
+        cx = float(pos_g[ref, 0].mean()) if np.any(ref) else 0.0
+        cz = float(pos_g[ref, 2].mean()) if np.any(ref) else 0.0
+        dx = pos_g[:, 0] - cx
+        dz = pos_g[:, 2] - cz
+        rad = np.hypot(dx, dz)
+        over = (neck_y < 0.145) & (rad > 0.046)
+        if np.any(over):
+            blend = np.clip((0.145 - neck_y[over]) / 0.040, 0.0, 1.0)
+            target_r = rad[over] * (1.0 - blend) + 0.046 * blend
+            scale = target_r / np.maximum(rad[over], 1e-6)
+            pos_g[over, 0] = cx + dx[over] * scale
+            pos_g[over, 2] = cz + dz[over] * scale
 
     uv_g = uv_u
     uv_g[:, 1] = 1.0 - uv_g[:, 1]
@@ -126,13 +143,15 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
     if "FMSH" not in chunks or "FTEX" not in chunks:
         raise ValueError(f"RFH missing required FMSH/FTEX chunks (found {sorted(chunks.keys())})")
 
+    # Use fixed anatomical collar baseline (1.43 m in FM/PES head space) so every player head aligns at the same neck height
     y_base = 1.43
+    node_extras: dict[str, Any] = {"y_base": y_base}
     if "META" in chunks:
         try:
             meta = json.loads(chunks["META"].decode("utf-8"))
-            yr = meta.get("yRange")
-            if isinstance(yr, list) and len(yr) >= 1:
-                y_base = float(yr[0])
+            for key in ("neckCut", "pesEyeY", "pesNose", "yRange", "zRange"):
+                if key in meta:
+                    node_extras[key] = meta[key]
         except Exception:
             pass
 
@@ -156,8 +175,8 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
         buffer_views.append(bv)
         return bv_idx
 
-    def add_mesh_primitive(mesh_bytes: bytes, mat_idx: int) -> None:
-        pos, nrm, uv, idx = decode_rfh_mesh(mesh_bytes, y_base)
+    def add_mesh_primitive(mesh_bytes: bytes, mat_idx: int, tuck_neck: bool = False) -> None:
+        pos, nrm, uv, idx = decode_rfh_mesh(mesh_bytes, y_base, tuck_neck=tuck_neck)
         vc = int(pos.shape[0])
         ic = int(idx.shape[0])
         bv_pos = append_bin(pos.tobytes(), 34962)
@@ -208,7 +227,7 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
             },
         }
     )
-    add_mesh_primitive(chunks["FMSH"], mat_face)
+    add_mesh_primitive(chunks["FMSH"], mat_face, tuck_neck=True)
 
     # Optional hair mesh & texture
     if "HMSH" in chunks and "HCOL" in chunks and "HALP" in chunks:
@@ -241,7 +260,7 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
         "asset": {"version": "2.0", "generator": "fm27_rfh_to_glb"},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
-        "nodes": [{"mesh": 0, "name": "RealFaceHead"}],
+        "nodes": [{"mesh": 0, "name": "RealFaceHead", "extras": node_extras}],
         "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
         "images": images,
         "textures": textures,
