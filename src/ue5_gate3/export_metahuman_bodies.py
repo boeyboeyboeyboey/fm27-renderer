@@ -1,7 +1,9 @@
 """Export UE 5.8 MetaHuman base/male/female body FBXs for Stage B3 Blender kit sculpting.
 
 Run via UnrealEditor-Cmd.exe against a temporary project with MetaHumanCharacter enabled:
-  UnrealEditor-Cmd.exe "<scratch>/MHExport.uproject" -run=pythonscript -script="E:/Projects/fm27-renderer/src/ue5_gate3/export_metahuman_bodies.py" -unattended -nop4 -nosplash -NullRHI
+  UnrealEditor-Cmd.exe "<scratch>/MHExport.uproject" -ExecutePythonScript="E:/Projects/fm27-renderer/src/ue5_gate3/export_metahuman_bodies.py" -unattended -nop4 -nosplash -dx11
+(-run=pythonscript does not run this script; see wiki/log.md 2026-12-02 update.
+-NullRHI asserts MeshObject in SkinnedMeshComponent.cpp:4987, so a real RHI such as -dx11 is required.)
 """
 
 from __future__ import annotations
@@ -126,13 +128,30 @@ def main() -> None:
                         geo_params.project_path = f"{pkg}/{label}_Geo"
                         geo_params.head_skeletal_mesh = False
                         geo_params.body_skeletal_mesh = True
-                        geo_params.full_body_skeletal_mesh = False
+                        geo_params.full_body_skeletal_mesh = True
                         geo_params.overwrite_existing_assets = True
                         unreal.MetaHumanCharacterExportBlueprintLibrary.export_geometry(mh, geo_params)
 
                         body_asset = f"{geo_params.project_path}/{name}_Body.{name}_Body"
                         out_fbx = OUT_DIR / f"mh_body_{label}_raw.fbx"
                         report[f"{label}_exported"] = export_skel_mesh_fbx(body_asset, out_fbx)
+
+                        fullbody_asset = f"{geo_params.project_path}/{name}_FullBody.{name}_FullBody"
+                        fullbody_path = fullbody_asset
+                        if unreal.EditorAssetLibrary.load_asset(fullbody_asset) is None:
+                            # Fallback: take the FullBody asset from the listing, normalised to /Game/...Name.Name form.
+                            listed = [
+                                str(a) for a in unreal.EditorAssetLibrary.list_assets(geo_params.project_path, recursive=True)
+                                if str(a).split(".")[0].endswith("_FullBody")
+                            ]
+                            if listed:
+                                base = listed[0].split(".")[0]
+                                fullbody_path = base if base.startswith("/") else f"/Game/{base}"
+                                if "." not in fullbody_path.rsplit("/", 1)[-1]:
+                                    fullbody_path = f"{fullbody_path}.{fullbody_path.rsplit('/', 1)[-1]}"
+                            report[f"{label}_fullbody_listed_path"] = fullbody_path
+                        fullbody_fbx = OUT_DIR / f"mh_fullbody_{label}_raw.fbx"
+                        report[f"{label}_fullbody_exported"] = export_skel_mesh_fbx(fullbody_path, fullbody_fbx)
                     except Exception as exc:
                         report[f"{label}_error"] = str(exc)
                     finally:

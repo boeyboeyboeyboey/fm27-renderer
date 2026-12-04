@@ -1,15 +1,21 @@
-"""Generate UE 5.8 MetaHuman male & female headless footballer meshes with sculpted Option A kit/boots + 3 fallback hair caps.
+"""Generate UE 5.8 MetaHuman headless footballer meshes (full-body export, head cut off by weight) with a fitted
+offset-shell kit (jersey with crew neckline + collar band, shorts, socks, boots) + 3 fallback hair caps.
 
-Run via Blender 5.3:
-  "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --python src/ue5_gate3/prepare_stage_b3_player_meshes.py
+Run via Blender 5.3 (arguments after `--`):
+  "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --factory-startup       --python src/ue5_gate3/prepare_stage_b3_player_meshes.py -- [--variants male_bt2|all|male_bt0,female_bt3,...]       [--out-dir DIR] [--hair]
+
+Default builds all 10 (male/female x bt0..4) and refreshes the legacy SKM_FM27_Player_Male/Female.fbx
+copies, so a no-arg run never leaves the set half-updated. `--variants male_bt2` builds a single variant. `--hair` also rebuilds the 3 fallback hair caps (implied by `all`).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 from pathlib import Path
 import shutil
+import sys
 
 import bmesh
 import bpy
@@ -18,8 +24,6 @@ import mathutils
 REPO_ROOT = Path(r"E:\Projects\fm27-renderer")
 MANNY_REF_PATH = REPO_ROOT / "recordings" / "ue5" / "manny_ref_full.json"
 ASSETS_DIR = REPO_ROOT / "downloads" / "stage_b_assets"
-IN_MALE_FBX = ASSETS_DIR / "mh_body_male_raw.fbx"
-IN_FEMALE_FBX = ASSETS_DIR / "mh_body_female_raw.fbx"
 IN_FALLBACK_HEAD_FBX = ASSETS_DIR / "SM_FM27_FallbackHead.fbx"
 
 OUT_MALE_FBX = ASSETS_DIR / "SKM_FM27_Player_Male.fbx"
@@ -30,6 +34,7 @@ OUT_HAIR_LONG_FBX = ASSETS_DIR / "SM_FM27_Hair_Long.fbx"
 OUT_REPORT_JSON = ASSETS_DIR / "stage_b3_mesh_report.json"
 
 ATLAS_SIZE = 1024.0
+ALL_VARIANTS = tuple(f"{g}_bt{bt}" for g in ("male", "female") for bt in range(5))
 
 
 def px_to_uv(x_px: float, y_px: float) -> tuple[float, float]:
@@ -237,7 +242,7 @@ def import_and_pose_metahuman(
 
     # Record actual posed shoulder/elbow positions for garment tailoring
     joint_pos: dict[str, mathutils.Vector] = {}
-    for jname in ("upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "pelvis", "calf_l", "calf_r"):
+    for jname in ("upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "pelvis", "calf_l", "calf_r", "neck_01", "head"):
         pb = rig_obj.pose.bones.get(jname)
         if pb:
             joint_pos[jname] = (rig_obj.matrix_world @ pb.head).copy()
@@ -301,101 +306,559 @@ def bisect_clean_plane(
         bmesh.ops.delete(bm, geom=loose, context="VERTS")
 
 
-def trace_upper_collar_loop(bm: bmesh.types.BMesh) -> list[bmesh.types.BMVert]:
-    """Trace the single closed top boundary loop around the MetaHuman shoulders/clavicles."""
-    be_all = [e for e in bm.edges if e.is_boundary]
-    adj_all: dict[bmesh.types.BMVert, list[bmesh.types.BMVert]] = {}
-    for e in be_all:
-        adj_all.setdefault(e.verts[0], []).append(e.verts[1])
-        adj_all.setdefault(e.verts[1], []).append(e.verts[0])
-    if not adj_all:
+# ---------------------------------------------------------------------------
+# Kit geometry: neck fit, implicit clip regions, crew collar
+# ---------------------------------------------------------------------------
+
+HEM_Z_M = 0.888
+SLEEVE_LEN_M = 0.165
+SLEEVE_CLIP_RADIUS_M = 0.09
+JERSEY_GAP_M = 0.009
+JERSEY_HEM_EXTRA_M = 0.007
+JERSEY_THICKNESS_M = 0.003
+SKIN_MARGIN_M = 0.015
+HEAD_WEIGHT_CUT = 0.5
+NECK_FRONT_DEPTH_M = 0.032  # used by fit_neckline's body-side estimate only
+NECK_BACK_DEPTH_M = 0.022
+NECK_SIDE_CLEARANCE_M = 0.030
+NECK_SHELL_FRONT_DEPTH_M = 0.030  # neckline height below the neck base at front centre, measured on the shell
+NECK_SIDE_RING_M = 0.027  # neckline radius beyond the neck radius at the sides
+NECK_BACK_RING_M = 0.045  # and at the back (dips ~1 cm below the trapezius crest)
+COLLAR_HEIGHT_M = 0.018
+COLLAR_MIN_SKIN_GAP_M = 0.0085
+SHELL_MIN_GAP_M = 0.006  # fabric never closer than this to the body (torso); armpit and shoulders use the same floor
+PRECLIP_SLACK_M = 0.03  # rough pre-clip margin; exact planar cuts happen on the finished shell
+PRESMOOTH_ITERS = 8
+TENT_ITERS = 40
+ARMPIT_TENT_ITERS = 80
+
+CUT_NONE, CUT_NECK, CUT_HEM, CUT_SLEEVE, CUT_SLEEVE_R = 0, 1, 2, 3, 4
+
+
+def get_or_new_layer(layers, name: str):
+    layer = layers.get(name)
+    return layers.new(name) if layer is None else layer
+
+
+def smoothstep(t: float) -> float:
+    t = clamp01(t)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def remove_metahuman_head(obj: bpy.types.Object, head_group: str = "head") -> None:
+    """Cut the MetaHuman head off along the head-weight = HEAD_WEIGHT_CUT iso-line (by weight, not by height).
+
+    Everything the head group dominates is removed; the neck below it stays continuous with its weights.
+    """
+    vg = obj.vertex_groups.get(head_group)
+    if vg is None:
+        raise RuntimeError(f"{obj.name} has no '{head_group}' vertex group; need the full-body MetaHuman export")
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    dvert = bm.verts.layers.deform.active
+
+    def head_excess(v: bmesh.types.BMVert) -> float:
+        return v[dvert].get(vg.index, 0.0) - HEAD_WEIGHT_CUT
+
+    clip_by_vertex_values(bm, head_excess, CUT_NONE)
+    keep_largest_component(bm)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+
+
+def keep_largest_component(bm: bmesh.types.BMesh) -> None:
+    """Keep only the largest edge-connected face island."""
+    seen: set = set()
+    best: list = []
+    for f0 in bm.faces:
+        if f0 in seen:
+            continue
+        comp = [f0]
+        seen.add(f0)
+        stack = [f0]
+        while stack:
+            cur = stack.pop()
+            for e in cur.edges:
+                for nf in e.link_faces:
+                    if nf not in seen:
+                        seen.add(nf)
+                        comp.append(nf)
+                        stack.append(nf)
+        if len(comp) > len(best):
+            best = comp
+    keep = set(best)
+    drop = [f for f in bm.faces if f not in keep]
+    if drop:
+        bmesh.ops.delete(bm, geom=drop, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+
+
+def fit_neckline(ref_obj: bpy.types.Object, joints: dict[str, mathutils.Vector]) -> dict:
+    """Measure the real neck of the full-body MetaHuman (head attached) and derive a crew neckline.
+
+    Returns the neck axis centre, per-direction neck radius and neck-base height, and the key neckline radii
+    (front / side / back) that the clip function interpolates. Angle 0 is straight ahead (-Y), 90 deg is +X.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(ref_obj.data)
+    tree = mathutils.bvhtree.BVHTree.FromBMesh(bm)
+    z_lo = joints["neck_01"].z - 0.04
+    z_hi = joints["head"].z
+    z_floor = 1.36
+
+    def dirv(theta_deg: float) -> mathutils.Vector:
+        t = math.radians(theta_deg)
+        return mathutils.Vector((math.sin(t), -math.cos(t), 0.0))
+
+    def surf_r(cx: float, cy: float, theta_deg: float, z: float) -> float | None:
+        d = dirv(theta_deg)
+        c = mathutils.Vector((cx, cy, z))
+        loc, _, _, _ = tree.ray_cast(c + d * 0.6, -d, 0.6)
+        return None if loc is None else (loc - c).xy.length
+
+    def neck_radius(cx: float, cy: float, theta_deg: float) -> float:
+        rs = []
+        z = z_lo
+        while z <= z_hi:
+            r = surf_r(cx, cy, theta_deg, z)
+            if r is not None:
+                rs.append(r)
+            z += 0.004
+        return min(rs)
+
+    cx, cy = 0.0, 0.02
+    for _ in range(2):
+        cy += 0.5 * (neck_radius(cx, cy, 180.0) - neck_radius(cx, cy, 0.0))
+
+    def neck_base_z(theta_deg: float, r_neck: float) -> float:
+        z = z_floor
+        while z < z_hi:
+            r = surf_r(cx, cy, theta_deg, z)
+            if r is not None and r <= r_neck + 0.025:
+                return z
+            z += 0.001
+        return z_hi
+
+    def radius_at_depth(theta_deg: float, z_nb: float, depth: float, r_neck: float) -> float:
+        d = dirv(theta_deg)
+        z_target = z_nb - depth
+        r = r_neck + 0.02
+        while r < 0.35:
+            o = mathutils.Vector((cx, cy, z_nb + 0.01)) + d * r
+            loc, _, _, _ = tree.ray_cast(o, mathutils.Vector((0.0, 0.0, -1.0)), 0.5)
+            if loc is not None and loc.z <= z_target:
+                return r
+            r += 0.002
+        return r
+
+    rn_front = neck_radius(cx, cy, 0.0)
+    rn_side = 0.5 * (neck_radius(cx, cy, 90.0) + neck_radius(cx, cy, 270.0))
+    rn_back = neck_radius(cx, cy, 180.0)
+    zb_front = neck_base_z(0.0, rn_front)
+    zb_side = 0.5 * (neck_base_z(90.0, rn_side) + neck_base_z(270.0, rn_side))
+    zb_back = neck_base_z(180.0, rn_back)
+    r_front = radius_at_depth(0.0, zb_front, NECK_FRONT_DEPTH_M, rn_front)
+    r_back = radius_at_depth(180.0, zb_back, NECK_BACK_DEPTH_M, rn_back)
+    r_side = rn_side + NECK_SIDE_CLEARANCE_M
+    bm.free()
+    return {
+        "cx": cx,
+        "cy": cy,
+        # Below the deepest part of the neckline: keeps the clip away from the sternum groove.
+        "z_floor": min(zb_front - NECK_FRONT_DEPTH_M, zb_side, zb_back - NECK_BACK_DEPTH_M) - 0.03,
+        "neck_radius": {"front": rn_front, "side": rn_side, "back": rn_back},
+        "neck_base_z": {"front": zb_front, "side": zb_side, "back": zb_back},
+        "cut_radius": {"front": r_front, "side": r_side, "back": r_back},
+    }
+
+
+def blend_front_side_back(front: float, side: float, back: float, theta: float) -> float:
+    """Smooth cos^2 blend around the neck: front at 0, side at 90 deg, back at 180 deg (theta in 0..pi)."""
+    w = math.cos(theta) ** 2
+    return side + ((front if theta < 0.5 * math.pi else back) - side) * w
+
+
+def set_neckline_params(neck: dict, shell_tree: mathutils.bvhtree.BVHTree) -> None:
+    """Round crew neckline around the neck axis, defined by two smooth cos^2-blended limits.
+
+    The shoulders are flat, so there the line is a plan-view curve (radius = neck radius + NECK_SIDE_RING_M at the sides,
+    wider at the back). The chest is a near-vertical wall, so at the front it is a height limit
+    (NECK_SHELL_FRONT_DEPTH_M below the neck base at front centre). A shell point is cut when it is inside the radius
+    AND above the height limit; the blends make both limits fade out smoothly away from their own sector.
+    """
+    cx, cy = neck["cx"], neck["cy"]
+    nb, nr = neck["neck_base_z"], neck["neck_radius"]
+    r_side = nr["side"] + NECK_SIDE_RING_M
+    heights = []
+    for sgn in (1.0, -1.0):
+        o = mathutils.Vector((cx + sgn * r_side, cy, 2.0))
+        loc, _, _, _ = shell_tree.ray_cast(o, mathutils.Vector((0.0, 0.0, -1.0)), 2.0)
+        if loc is not None:
+            heights.append(loc.z)
+    z_flat = (sum(heights) / len(heights) if heights else nb["side"]) - 0.02  # below the flat trapezius: never binds
+    neck["cut_radius"] = {"front": 0.15, "side": r_side, "back": nr["back"] + NECK_BACK_RING_M}
+    neck["cut_height"] = {"front": nb["front"] - NECK_SHELL_FRONT_DEPTH_M, "side": z_flat, "back": z_flat}
+
+
+def neckline_radius(neck: dict, theta: float) -> float:
+    """Radius limit around the neck axis for an angle (rad, 0 = front, symmetric left/right)."""
+    a = abs((theta + math.pi) % (2.0 * math.pi) - math.pi)
+    cr = neck["cut_radius"]
+    return blend_front_side_back(cr["front"], cr["side"], cr["back"], a)
+
+
+def neckline_height(neck: dict, theta: float) -> float:
+    a = abs((theta + math.pi) % (2.0 * math.pi) - math.pi)
+    ch = neck["cut_height"]
+    return blend_front_side_back(ch["front"], ch["side"], ch["back"], a)
+
+
+def kit_clip_functions(joints: dict[str, mathutils.Vector], neck: dict | None, slack: float = 0.0, sleeves: bool = True) -> list:
+    """Implicit regions (value > 0 means outside the jersey) for the hem and both sleeve ends, plus the neckline if
+    neck carries cut_height. Every function is linear along the cut direction so the cut is an exact plane (slack > 0
+    gives a rough, longer pre-clip). Sleeve and hem are planes, not distance fields.
+    """
+
+    fns = [(CUT_HEM, lambda p: (HEM_Z_M - slack) - p.z)]
+    for side, tag in ((("l", CUT_SLEEVE), ("r", CUT_SLEEVE_R)) if sleeves else ()):
+        sh = joints[f"upperarm_{side}"].copy()
+        d = (joints[f"lowerarm_{side}"] - sh).normalized()
+
+        def sleeve_fn(p: mathutils.Vector, sh=sh, d=d) -> float:
+            q = p - sh
+            a = q.dot(d)
+            # Only the arm cylinder is cut: elsewhere keep (value < 0). Plane at SLEEVE_LEN perpendicular to the bone.
+            return a - (SLEEVE_LEN_M + slack) if (q - d * a).length < SLEEVE_CLIP_RADIUS_M else -1.0
+
+        fns.append((tag, sleeve_fn))
+    if neck is not None and "cut_height" in neck:
+
+        def neck_fn(p: mathutils.Vector) -> float:
+            dx = p.x - neck["cx"]
+            dy = p.y - neck["cy"]
+            th = math.atan2(dx, -dy)
+            return min(neckline_radius(neck, th) - math.hypot(dx, dy), p.z - neckline_height(neck, th))
+
+        fns.append((CUT_NECK, neck_fn))
+    return fns
+
+
+ARM_GROUP_PREFIXES = ("upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky")
+
+
+def sleeve_cut_fns(bm_getter, joints: dict[str, mathutils.Vector], arm_groups: dict[str, list], slack: float = 0.0) -> list:
+    """Sleeve-end planes as per-vertex functions. Only vertices that belong to the arm (skin weight) are cut, so the
+    torso side that hangs next to the arm in the A-pose is never swept up by the cut."""
+    fns = []
+    for side, tag in (("l", CUT_SLEEVE), ("r", CUT_SLEEVE_R)):
+        sh = joints[f"upperarm_{side}"].copy()
+        d = (joints[f"lowerarm_{side}"] - sh).normalized()
+        idx = arm_groups[side]
+
+        def fn(v: bmesh.types.BMVert, sh=sh, d=d, idx=idx) -> float:
+            dvert = bm_getter().verts.layers.deform.active
+            if sum(v[dvert].get(i, 0.0) for i in idx) < 0.5:
+                return -1.0
+            return d.dot(v.co - sh) - (SLEEVE_LEN_M + slack)
+
+        fns.append((tag, fn))
+    return fns
+
+
+def clip_by_function(bm: bmesh.types.BMesh, fn, cut_tag: int) -> None:
+    """Cut the mesh exactly along fn(co) == 0 and drop the part where fn > 0."""
+    clip_by_vertex_values(bm, lambda v: fn(v.co), cut_tag)
+
+
+def clip_by_vertex_values(bm: bmesh.types.BMesh, value_fn, cut_tag: int, keep_outside: bool = False) -> None:
+    """Cut along the zero level set of a per-vertex scalar (linear along edges) and drop the part where it is > 0.
+
+    New cut vertices get kit_cut = cut_tag. Faces are triangulated first so every cut is exact, not stair-stepped.
+    keep_outside=True keeps the part where the scalar is > 0 too: a pure split along the iso-line, nothing deleted.
+    """
+    tag_layer = get_or_new_layer(bm.verts.layers.int, "kit_cut")
+    bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    s_val = {v: value_fn(v) for v in bm.verts}
+    cut_verts: dict = {}
+    drop = []
+    for f in list(bm.faces):
+        vs = [lp.vert for lp in f.loops]
+        ins = [s_val[v] <= 0.0 for v in vs]
+        if all(ins):
+            continue
+        if keep_outside and not any(ins):
+            continue
+        drop.append(f)
+        if not any(ins):
+            continue
+        poly = []
+        poly_out = []
+        n = len(vs)
+        for i in range(n):
+            a, b = vs[i], vs[(i + 1) % n]
+            ia, ib = ins[i], ins[(i + 1) % n]
+            if ia:
+                poly.append(a)
+            if s_val[a] >= 0.0:
+                poly_out.append(a)
+            if ia != ib:
+                sa, sb = s_val[a], s_val[b]
+                if (ia and sa == 0.0) or (ib and sb == 0.0):
+                    continue
+                key = frozenset((a, b))
+                cv = cut_verts.get(key)
+                if cv is None:
+                    t = sa / (sa - sb)
+                    cv = bm.verts.new(a.co.lerp(b.co, t))
+                    cv.copy_from_vert_interp((a, b), t)  # keeps skin weights continuous across the cut
+                    cv[tag_layer] = cut_tag
+                    s_val[cv] = 0.0
+                    cut_verts[key] = cv
+                poly.append(cv)
+                poly_out.append(cv)
+        if len(poly) >= 3:
+            nf = bm.faces.new(poly)
+            nf.smooth = True
+            for lp in nf.loops:
+                lp.copy_from_face_interp(f, False)  # UVs only
+        if keep_outside and len(poly_out) >= 3:
+            nf = bm.faces.new(poly_out)
+            nf.smooth = True
+            for lp in nf.loops:
+                lp.copy_from_face_interp(f, False)
+    bmesh.ops.delete(bm, geom=drop, context="FACES")
+    quads = [f for f in bm.faces if len(f.verts) > 3]
+    if quads:
+        bmesh.ops.triangulate(bm, faces=quads)
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+
+
+def ordered_boundary_loop(bm: bmesh.types.BMesh, cut_tag: int) -> list[bmesh.types.BMVert]:
+    """Ordered ring of the open boundary made of vertices created by the cut_tag clip (must be a single loop)."""
+    tag_layer = bm.verts.layers.int.get("kit_cut")
+    edges = [e for e in bm.edges if e.is_boundary and e.verts[0][tag_layer] == cut_tag and e.verts[1][tag_layer] == cut_tag]
+    adj: dict = {}
+    for e in edges:
+        adj.setdefault(e.verts[0], []).append(e.verts[1])
+        adj.setdefault(e.verts[1], []).append(e.verts[0])
+    if not adj:
         return []
-
-    start_v = max(adj_all.keys(), key=lambda v: v.co.z)
-    ordered = [start_v]
-    prev_v = None
-    cur_v = start_v
-    while True:
-        nbrs = adj_all.get(cur_v, [])
-        nxt = next((w for w in nbrs if w != prev_v), None)
-        if nxt is None or nxt == start_v:
+    start = next(iter(adj))
+    ring = [start]
+    prev, cur = None, start
+    while len(ring) <= len(adj):
+        nxt = next((w for w in adj[cur] if w != prev), None)
+        if nxt is None or nxt == start:
             break
-        ordered.append(nxt)
-        prev_v, cur_v = cur_v, nxt
-        if len(ordered) > len(adj_all) + 2:
-            break
-    return ordered
+        ring.append(nxt)
+        prev, cur = cur, nxt
+    if len(ring) != len(adj):
+        raise RuntimeError(f"cut tag {cut_tag}: boundary is not a single loop ({len(ring)} of {len(adj)} verts)")
+    return ring
 
 
-def loft_jersey_shoulders_to_crew_collar(bm: bmesh.types.BMesh) -> None:
-    """Loft the already-offset MetaHuman shoulder/clavicle rim smoothly into an anatomical crew-neck collar."""
-    def shoulder_cap_max_z(x: float, y: float) -> float:
-        t_x = clamp01((abs(x) - 0.062) / 0.155)
-        sx = t_x * t_x * (3.0 - 2.0 * t_x)
-        t_front = clamp01((-y + 0.09) / 0.20)
-        z_inner = lerp(1.490, 1.456, t_front)
-        z_outer = lerp(1.448, 1.434, t_front)
-        return lerp(z_inner, z_outer, sx)
+def add_crew_collar(bm: bmesh.types.BMesh, neck: dict, skin_tree: mathutils.bvhtree.BVHTree) -> list[bmesh.types.BMFace]:
+    """Extrude the neckline boundary into a thin rolled collar band that follows the neck and leans slightly inward."""
+    # Add custom-data layers first: adding a layer later invalidates existing BMesh element references.
+    collar_layer = get_or_new_layer(bm.faces.layers.int, "kit_collar")
+    t_layer = get_or_new_layer(bm.verts.layers.float, "collar_t")
+    ring = ordered_boundary_loop(bm, CUT_NECK)
+    if len(ring) < 12:
+        raise RuntimeError(f"neckline loop too short: {len(ring)}")
+    n = len(ring)
+    cn = mathutils.Vector((neck["cx"], neck["cy"], 0.0))
 
-    # Softly envelope the entire upper torso/shoulder rim before tracing & lofting so outer deltoids drop monotonically
-    for v in bm.verts:
-        if v.co.z > 1.36:
-            z_max = shoulder_cap_max_z(v.co.x, v.co.y)
-            thresh = z_max - 0.012
-            if v.co.z > thresh:
-                v.co.z = z_max - 0.012 * math.exp(-(v.co.z - thresh) / 0.012)
+    # Winding of the adjacent shell face along each rim edge so the band continues it consistently.
+    forward = 0
+    for i in range(n):
+        a, b = ring[i], ring[(i + 1) % n]
+        e = bm.edges.get((a, b))
+        f = e.link_faces[0]
+        for lp in f.loops:
+            if lp.vert is a:
+                forward += 1 if lp.link_loop_next.vert is b else -1
+    flip = forward > 0  # shell traverses a->b, so the band quad must run b->a
 
-    loop_verts = trace_upper_collar_loop(bm)
-    if len(loop_verts) < 12:
-        return
+    # Even out the polyline left by the triangle-edge cut, then derive one smooth band direction per rim vertex.
+    relax_loop_positions(ring, 6)
+    bm.normal_update()
+    radials = []
+    ups = []
+    for v in ring:
+        nrm = v.normal.normalized()
+        radial_in = mathutils.Vector((cn.x - v.co.x, cn.y - v.co.y, 0.0)).normalized()
+        tang = radial_in - nrm * radial_in.dot(nrm)
+        tang = tang.normalized() if tang.length > 1e-6 else radial_in
+        radials.append(radial_in)
+        ups.append((tang * 0.5 + mathutils.Vector((0.0, 0.0, 1.0))).normalized())
+    for _ in range(4):
+        ups = [(ups[i] * 0.5 + (ups[i - 1] + ups[(i + 1) % n]) * 0.25).normalized() for i in range(n)]
 
-    collar_cx, collar_cy = 0.0, -0.005
-    collar_rx, collar_ry = 0.062, 0.068
+    heights = tuple(COLLAR_HEIGHT_M * k / 3.0 for k in range(4))
+    leans = (0.0, 0.0006, 0.0028, 0.0065)  # rolls inward toward the top edge
+    rings = [ring]
+    tag_layer = bm.verts.layers.int.get("kit_cut")
+    for k in range(1, len(heights)):
+        new_ring = []
+        for i, v in enumerate(ring):
+            p = v.co + ups[i] * heights[k] + radials[i] * leans[k]
+            nv = bm.verts.new(p)
+            nv[tag_layer] = CUT_NONE
+            new_ring.append(nv)
+        rings.append(new_ring)
 
-    n_rings = 4
-    prev_ring = loop_verts
-    n_pts = len(loop_verts)
-    loft_interior_rings: list[bmesh.types.BMVert] = []
+    # Tidy the cut polyline and keep the band clear of the skin.
+    for k in range(1, len(rings)):
+        relax_loop_positions(rings[k], 4)
+        for v in rings[k]:
+            loc, nrm, _, _ = skin_tree.find_nearest(v.co)
+            if loc is not None:
+                signed = (v.co - loc).dot(nrm)
+                if signed < COLLAR_MIN_SKIN_GAP_M:
+                    v.co = loc + nrm * COLLAR_MIN_SKIN_GAP_M
 
-    for ring_i in range(1, n_rings + 1):
-        u = ring_i / float(n_rings)
-        su = u * u * (3.0 - 2.0 * u)
-        new_ring: list[bmesh.types.BMVert] = []
-        for sv0 in loop_verts:
-            dx = sv0.co.x - collar_cx
-            dy = sv0.co.y - collar_cy
-            ang = math.atan2(dy, dx)
-            tx = collar_cx + collar_rx * math.cos(ang)
-            ty = collar_cy + collar_ry * math.sin(ang)
-            front_t = clamp01((-math.sin(ang) + 1.0) * 0.5)
-            tz = 1.490 - 0.032 * (front_t ** 1.4)
-            nx = lerp(sv0.co.x, tx, su)
-            ny = lerp(sv0.co.y, ty, su)
-            nz = lerp(sv0.co.z, tz, su)
-            new_ring.append(bm.verts.new((nx, ny, nz)))
-
-        for j in range(n_pts):
-            jn = (j + 1) % n_pts
-            f = bm.faces.new((prev_ring[j], prev_ring[jn], new_ring[jn], new_ring[j]))
+    for k, rg in enumerate(rings):
+        for v in rg:
+            v[t_layer] = k / float(len(rings) - 1)
+    band = []
+    for k in range(len(rings) - 1):
+        lo, hi = rings[k], rings[k + 1]
+        for i in range(n):
+            j = (i + 1) % n
+            quad = (lo[j], lo[i], hi[i], hi[j]) if flip else (lo[i], lo[j], hi[j], hi[i])
+            f = bm.faces.new(quad)
             f.smooth = True
-        if ring_i < n_rings:
-            loft_interior_rings.extend(new_ring)
-        prev_ring = new_ring
+            f[collar_layer] = 1
+            band.append(f)
+    return band
 
-    bm.normal_update()
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
-    inner_rim = set(prev_ring)
-    smooth_verts = list({
-        v for v in (list(loop_verts) + loft_interior_rings + [w for w in bm.verts if w.co.z > 1.41])
-        if v not in inner_rim
-    })
-    if smooth_verts:
-        for _ in range(2):
-            bmesh.ops.smooth_vert(bm, verts=smooth_verts, factor=0.35, use_axis_x=False, use_axis_y=True, use_axis_z=True)
+def relax_loop_positions(ring: list, iters: int) -> None:
+    """1-2-1 smoothing of a closed vertex loop (keeps it on its plane if it started planar)."""
+    n = len(ring)
+    for _ in range(iters):
+        pts = [v.co.copy() for v in ring]
+        for i, v in enumerate(ring):
+            v.co = pts[i] * 0.5 + (pts[i - 1] + pts[(i + 1) % n]) * 0.25
 
-    bm.normal_update()
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+def relax_cut_boundary(bm: bmesh.types.BMesh, cut_tag: int, plane: tuple | None, iters: int = 6) -> None:
+    """Even out a cut boundary loop along the surface (loop smoothed, projected back on its cut plane), then ease the
+    first ring of vertices next to it so the edge reads as one clean line."""
+    ring = ordered_boundary_loop(bm, cut_tag)
+    relax_loop_positions(ring, iters)
+    if plane is not None:
+        pco, pno = plane
+        for v in ring:
+            v.co -= pno * (v.co - pco).dot(pno)
+    ring_set = set(ring)
+    nb = {e.other_vert(v) for v in ring for e in v.link_edges} - ring_set
+    nb = [w for w in nb if not w.is_boundary]
+    for _ in range(2):
+        tgt = {}
+        for w in nb:
+            vs = [e.other_vert(w).co for e in w.link_edges]
+            tgt[w] = w.co.lerp(sum(vs, mathutils.Vector()) / len(vs), 0.4)
+        for w, c in tgt.items():
+            w.co = c
+
+
+def enforce_min_gap(pos: list, ids, ref_tree: mathutils.bvhtree.BVHTree, min_gap: list) -> None:
+    """Push shell points out so each is at least min_gap from the body (along the direction away from it)."""
+    for i in ids:
+        p = pos[i]
+        loc, nrm, _, d = ref_tree.find_nearest(p)
+        if loc is None:
+            continue
+        if (p - loc).dot(nrm) > 0.0:
+            if d < min_gap[i]:
+                pos[i] = loc + (p - loc) / max(d, 1e-9) * min_gap[i]
+        else:
+            pos[i] = loc + nrm * min_gap[i]
+
+
+def tent_shell(
+    bm: bmesh.types.BMesh,
+    ref_tree: mathutils.bvhtree.BVHTree,
+    joints: dict[str, mathutils.Vector],
+    target_gap_fn,
+) -> dict:
+    """One-sided (outward-only) smoothing: fabric rests on the peaks and spans the hollows.
+
+    Each pass moves a vertex toward the average of its neighbours only if that move is outward along the local body
+    normal, so convex peaks (pecs, shoulders) never shrink while creases (under-pec, spine, armpit, trapezius hollow)
+    fill in. The armpit slot gets extra passes. The minimum gap to the body is re-enforced as it goes.
+    """
+    verts = list(bm.verts)
+    n = len(verts)
+    pos = [v.co.copy() for v in verts]
+    nbrs = [[e.other_vert(v).index for e in v.link_edges] for v in verts]
+    fixed = [v.is_boundary for v in verts]
+    body_n = []
+    for p in pos:
+        loc, nrm, _, _ = ref_tree.find_nearest(p)
+        dv = p - loc
+        body_n.append(dv.normalized() if dv.length > 1e-6 else nrm.copy())
+
+    # Armpit slot: shell points whose outward body normal runs into another part of the body (arm vs ribcage).
+    slot = []
+    for i, p in enumerate(pos):
+        loc, nrm, _, _ = ref_tree.find_nearest(p)
+        hit, _, _, _ = ref_tree.ray_cast(loc + nrm * 0.002, nrm, 0.06)
+        if hit is not None and 1.10 < p.z < 1.42 and abs(p.x) > 0.08:
+            slot.append(i)
+    kd_slot = mathutils.kdtree.KDTree(max(len(slot), 1))
+    for i in slot:
+        kd_slot.insert(pos[i], i)
+    kd_slot.balance()
+
+    arms = [(joints[f"upperarm_{s}"].copy(), (joints[f"lowerarm_{s}"] - joints[f"upperarm_{s}"]).normalized()) for s in "lr"]
+    w_t = [0.0] * n
+    w_a = [0.0] * n
+    for i, p in enumerate(pos):
+        w = (1.0 - smoothstep((p.z - 1.30) / 0.08)) * smoothstep((p.z - 0.98) / 0.06)
+        # Trapezius hollow beside the neck: allowed up to the neck base but not out onto the shoulder cap.
+        if p.z >= 1.30 and abs(p.x) < 0.085 and p.z < 1.50:
+            w = max(w, 1.0 - smoothstep((abs(p.x) - 0.06) / 0.03))
+        for sh, d in arms:
+            q = p - sh
+            a = q.dot(d)
+            if a > -0.03:
+                w *= smoothstep(((q - d * a).length - 0.055) / 0.025)
+        w_t[i] = w
+        if slot:
+            w_a[i] = 1.0 - smoothstep(kd_slot.find(p)[2] / 0.005)
+
+    min_gap = []
+    for i, p in enumerate(pos):
+        tgt = target_gap_fn(p)
+        min_gap.append(lerp(tgt, SHELL_MIN_GAP_M, smoothstep((p.z - 0.98) / 0.06)))
+
+    def run(weights: list, iters: int, lam: float, one_sided: bool = True) -> None:
+        active = [i for i in range(n) if weights[i] > 1e-3 and not fixed[i]]
+        for it in range(iters):
+            new = {}
+            for i in active:
+                avg = sum((pos[j] for j in nbrs[i]), mathutils.Vector()) / len(nbrs[i])
+                delta = (avg - pos[i]) * (lam * weights[i])
+                if not one_sided or delta.dot(body_n[i]) > 0.0:
+                    new[i] = pos[i] + delta
+            for i, c in new.items():
+                pos[i] = c
+            if it % 4 == 3 or it == iters - 1:
+                enforce_min_gap(pos, active, ref_tree, min_gap)
+
+    run(w_t, PRESMOOTH_ITERS, 0.5, one_sided=False)  # knocks down small bumps (nipples, navel) before tenting
+    run(w_t, TENT_ITERS, 0.5)
+    run(w_a, ARMPIT_TENT_ITERS, 0.5, one_sided=False)  # armpit: full membrane bridge over the slot, gap re-enforced
+    for v, c in zip(verts, pos):
+        v.co = c
+    return {"slot_verts": len(slot), "torso_weighted": sum(1 for w in w_t if w > 1e-3), "armpit_weighted": sum(1 for w in w_a if w > 1e-3)}
 
 
 def extract_anatomical_shell_by_predicate(
@@ -407,6 +870,7 @@ def extract_anatomical_shell_by_predicate(
     flare_fn=None,
     post_bm_fn=None,
     after_offset_fn=None,
+    clearance_ref: bpy.types.Object | None = None,
 ) -> bpy.types.Object:
     copy_obj = src_obj.copy()
     copy_obj.data = src_obj.data.copy()
@@ -414,7 +878,7 @@ def extract_anatomical_shell_by_predicate(
     bpy.context.collection.objects.link(copy_obj)
 
     bvh_src = bmesh.new()
-    bvh_src.from_mesh(src_obj.data)
+    bvh_src.from_mesh((clearance_ref or src_obj).data)
     bvh_tree = mathutils.bvhtree.BVHTree.FromBMesh(bvh_src)
 
     bm = bmesh.new()
@@ -450,9 +914,9 @@ def extract_anatomical_shell_by_predicate(
             if signed < target_clear:
                 v.co = loc + nrm * target_clear
 
-    bvh_src.free()
     if after_offset_fn is not None:
-        after_offset_fn(bm)
+        after_offset_fn(bm, bvh_tree)
+    bvh_src.free()
 
     bm.normal_update()
     for f in bm.faces:
@@ -474,22 +938,101 @@ def add_solidify_rim(obj: bpy.types.Object, thickness_m: float = 0.003) -> None:
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
-def project_jersey_uvs(jersey_obj: bpy.types.Object, joints: dict[str, mathutils.Vector]) -> None:
+def project_jersey_uvs(
+    jersey_obj: bpy.types.Object,
+    joints: dict[str, mathutils.Vector],
+    neck: dict,
+) -> None:
     bm = bmesh.new()
     bm.from_mesh(jersey_obj.data)
     uv_layer = bm.loops.layers.uv.verify()
+    collar_layer = bm.faces.layers.int.get("kit_collar")
+    collar_t_layer = bm.verts.layers.float.get("collar_t")
+    dvert = bm.verts.layers.deform.active
+    sleeve_weight_cut = 0.5
 
-    sh_l = joints["upperarm_l"]
-    sh_r = joints["upperarm_r"]
-    el_l = joints["lowerarm_l"]
-    el_r = joints["lowerarm_r"]
-    arm_dir_l = (el_l - sh_l).normalized()
-    arm_dir_r = (el_r - sh_r).normalized()
-    sleeve_x_thresh = max(0.145, min(abs(sh_l.x), abs(sh_r.x)) + 0.006)
+    # Upper-arm bones per side (upperarm and any twist bones), from the jersey's own vertex groups.
+    upper_groups = {
+        side: [vg.index for vg in jersey_obj.vertex_groups if vg.name.startswith("upperarm") and vg.name.endswith(f"_{side}")]
+        for side in ("l", "r")
+    }
+    for side in ("l", "r"):
+        names = [jersey_obj.vertex_groups[i].name for i in upper_groups[side]]
+        print(f"[jersey_uv] upper-arm groups {side}: {names}")
+        if not names:
+            raise RuntimeError(f"jersey has no upperarm vertex group for side {side}")
 
-    z_hem = 0.888
-    z_neck = 1.498
-    torso_half_w = max(0.185, sleeve_x_thresh + 0.015)
+    def upper_weight(v: bmesh.types.BMVert, side: str) -> float:
+        return sum(v[dvert].get(i, 0.0) for i in upper_groups[side])
+
+    # Split the shell along the upper-arm weight = 0.5 iso-line per side (edge loop, nothing deleted).
+    collar_before = sum(1 for f in bm.faces if collar_layer is not None and f[collar_layer] == 1)
+    for side in ("l", "r"):
+        clip_by_vertex_values(bm, lambda v, sd=side: upper_weight(v, sd) - sleeve_weight_cut, CUT_NONE, keep_outside=True)
+    bm.faces.ensure_lookup_table()
+    collar_after = sum(1 for f in bm.faces if collar_layer is not None and f[collar_layer] == 1)
+    print(f"[jersey_uv] collar faces before/after iso split: {collar_before}/{collar_after}")
+
+    # Classify each face by its mean upper-arm weight (>= 0.5 on one side = sleeve on that side, else torso).
+    info = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        is_collar = collar_layer is not None and f[collar_layer] == 1
+        side = None
+        if not is_collar:
+            n_loops = len(f.loops)
+            for sd in ("l", "r"):
+                if sum(upper_weight(lp.vert, sd) for lp in f.loops) / n_loops >= sleeve_weight_cut:
+                    side = sd
+                    break
+        info.append((f, c, is_collar, side))
+    side_of_face = {f: sd for f, _, _, sd in info}
+
+    # Sanity gate: sleeve must stay below the armpit band, never reach the hem, and the seam must sit on the shoulder.
+    total = len(info)
+    for side in ("l", "r"):
+        armpit_z = joints[f"upperarm_{side}"].z - 0.03
+        zs = [c.z for _, c, _, sd in info if sd == side]
+        n_sleeve = len(zs)
+        zmin = min(zs) if zs else float("nan")
+        zmax = max(zs) if zs else float("nan")
+        n_low = sum(1 for z in zs if z <= HEM_Z_M + 0.02)
+        seam_mid = []
+        for e in bm.edges:
+            if len(e.link_faces) != 2:
+                continue
+            f0, f1 = e.link_faces
+            s0, s1 = side_of_face[f0], side_of_face[f1]
+            if (s0 == side and s1 is None) or (s1 == side and s0 is None):
+                seam_mid.append(0.5 * (e.verts[0].co + e.verts[1].co))
+        seam_z = [m.z for m in seam_mid]
+        outer_z = [m.z for m in seam_mid if abs(m.x) > 0.12]
+        print(
+            f"[jersey_uv] side {side}: sleeve faces={n_sleeve}/{total} ({n_sleeve / max(total, 1):.1%}) "
+            f"z=[{zmin:.3f}, {zmax:.3f}] armpit_z={armpit_z:.3f} hem_or_below={n_low}"
+        )
+        print(
+            f"[jersey_uv] side {side}: seam edges={len(seam_mid)} seam z=[{min(seam_z, default=float('nan')):.3f}, "
+            f"{max(seam_z, default=float('nan')):.3f}] outer(|x|>0.12) z=[{min(outer_z, default=float('nan')):.3f}, "
+            f"{max(outer_z, default=float('nan')):.3f}]"
+        )
+        if n_sleeve == 0:
+            raise RuntimeError(f"jersey UV sanity: no {side} sleeve faces found")
+        if n_low > 0:
+            raise RuntimeError(f"jersey UV sanity: {n_low} {side} sleeve faces at or below hem+0.02 (z <= {HEM_Z_M + 0.02:.3f})")
+        sh_s = joints[f"upperarm_{side}"]
+        d_s = (joints[f"lowerarm_{side}"] - sh_s).normalized()
+        axis_max = max((c - sh_s).dot(d_s) for _, c, _, sd in info if sd == side)
+        print(f"[jersey_uv] side {side}: max sleeve axis depth={axis_max:.3f} (limit {SLEEVE_LEN_M + 0.02:.3f})")
+        if axis_max > SLEEVE_LEN_M + 0.02:
+            raise RuntimeError(f"jersey UV sanity: {side} sleeve reaches axis depth {axis_max:.3f} beyond sleeve hem {SLEEVE_LEN_M + 0.02:.3f}")
+        if not 0.05 <= n_sleeve / max(total, 1) <= 0.20:
+            raise RuntimeError(f"jersey UV sanity: {side} sleeve fraction {n_sleeve / total:.3f} outside 5-20%")
+
+    # Torso extent from the actual torso verts (no fixed value, no clamp).
+    torso_faces = [f for f, _, is_collar, sd in info if not is_collar and sd is None]
+    torso_half_w = max(abs(loop.vert.co.x) for f in torso_faces for loop in f.loops) + 0.005
+    z_hem = HEM_Z_M
 
     def unwrap_sleeve_loop_v(v_perp_loop: mathutils.Vector, v_perp_center: mathutils.Vector) -> float:
         ang_c = math.atan2(-v_perp_center.y, v_perp_center.z)
@@ -499,37 +1042,23 @@ def project_jersey_uvs(jersey_obj: bpy.types.Object, joints: dict[str, mathutils
         t_wrap = clamp01(0.5 + ang_cont / math.pi)
         return lerp(420.0, 710.0, t_wrap)
 
-    for f in bm.faces:
-        c = f.calc_center_median()
-        collar_r = math.hypot(c.x / 0.082, (c.y + 0.005) / 0.088)
-        is_collar = c.z > 1.452 and collar_r < 0.96
-        proj_l = (c - sh_l).dot(arm_dir_l)
-        proj_r = (c - sh_r).dot(arm_dir_r)
-        is_left_sleeve = c.x > sleeve_x_thresh and proj_l > 0.022 and c.z < (sh_l.z + 0.020)
-        is_right_sleeve = c.x < -sleeve_x_thresh and proj_r > 0.022 and c.z < (sh_r.z + 0.020)
-        c_perp_l = (c - sh_l) - arm_dir_l * proj_l
-        c_perp_r = (c - sh_r) - arm_dir_r * proj_r
-
+    for f, c, is_collar, side in info:
         for loop in f.loops:
             p = loop.vert.co
             if is_collar:
-                # Map narrow crew-neck band radially across the Sortitoutsi printed collar trim (r=43..53 px around 512,595)
-                r_cur = math.hypot(p.x / 0.062, (p.y + 0.005) / 0.068)
-                t_r = clamp01((r_cur - 1.0) / 0.30)
-                r_px = lerp(43.0, 53.0, t_r)
-                ang = math.atan2(-(p.y + 0.005), p.x)
+                # Map the collar band radially across the Sortitoutsi printed collar trim (r=43..53 px around 512,595):
+                # band top edge (collar_t = 1) on the inner radius, rim edge (collar_t = 0) on the outer radius.
+                r_px = lerp(53.0, 43.0, clamp01(loop.vert[collar_t_layer]))
+                ang = math.atan2(-(p.y - neck["cy"]), p.x - neck["cx"])
                 loop[uv_layer].uv = px_to_uv(512.0 + r_px * math.cos(ang), 595.0 + r_px * math.sin(ang))
-            elif is_left_sleeve:
-                t_len = clamp01((p - sh_l).dot(arm_dir_l) / 0.165)
-                x_px = lerp(582.0, 770.0, t_len)
-                v_perp = (p - sh_l) - arm_dir_l * (p - sh_l).dot(arm_dir_l)
-                y_px = unwrap_sleeve_loop_v(v_perp, c_perp_l)
-                loop[uv_layer].uv = px_to_uv(x_px, y_px)
-            elif is_right_sleeve:
-                t_len = clamp01((p - sh_r).dot(arm_dir_r) / 0.165)
-                x_px = lerp(442.0, 254.0, t_len)
-                v_perp = (p - sh_r) - arm_dir_r * (p - sh_r).dot(arm_dir_r)
-                y_px = unwrap_sleeve_loop_v(v_perp, c_perp_r)
+            elif side is not None:
+                sh = joints[f"upperarm_{side}"]
+                arm_dir = (joints[f"lowerarm_{side}"] - sh).normalized()
+                c_perp = (c - sh) - arm_dir * (c - sh).dot(arm_dir)
+                t_len = clamp01((p - sh).dot(arm_dir) / 0.165)
+                v_perp = (p - sh) - arm_dir * (p - sh).dot(arm_dir)
+                y_px = unwrap_sleeve_loop_v(v_perp, c_perp)
+                x_px = lerp(582.0, 770.0, t_len) if side == "l" else lerp(442.0, 254.0, t_len)
                 loop[uv_layer].uv = px_to_uv(x_px, y_px)
             elif c.y < -0.005:
                 t_x = clamp01((p.x + torso_half_w) / (2.0 * torso_half_w))
@@ -544,83 +1073,79 @@ def project_jersey_uvs(jersey_obj: bpy.types.Object, joints: dict[str, mathutils
                 y_px = lerp(538.0, 140.0, t_z)
                 loop[uv_layer].uv = px_to_uv(x_px, y_px)
 
+    print(f"[jersey_uv] torso_half_w={torso_half_w:.4f} torso faces={len(torso_faces)}")
     bm.to_mesh(jersey_obj.data)
     bm.free()
     jersey_obj.data.update()
 
 
-def build_jersey_mesh(human_obj: bpy.types.Object, joints: dict[str, mathutils.Vector]) -> bpy.types.Object:
-    sh_l = joints["upperarm_l"]
-    sh_r = joints["upperarm_r"]
-    el_l = joints["lowerarm_l"]
-    el_r = joints["lowerarm_r"]
-    arm_dir_l = (el_l - sh_l).normalized()
-    arm_dir_r = (el_r - sh_r).normalized()
-    sleeve_x_thresh = max(0.145, min(abs(sh_l.x), abs(sh_r.x)) + 0.006)
+def build_jersey_mesh(
+    human_obj: bpy.types.Object,
+    joints: dict[str, mathutils.Vector],
+    neck: dict,
+    skin_ref_obj: bpy.types.Object,
+) -> bpy.types.Object:
+    """Fitted offset shell of the real torso + short-sleeve surface with a crew neckline and rolled collar band."""
+    arm_groups = {
+        side: [vg.index for vg in human_obj.vertex_groups if vg.name.endswith(f"_{side}") and vg.name.startswith(ARM_GROUP_PREFIXES)]
+        for side in "lr"
+    }
 
-    def pred(f: bmesh.types.BMFace) -> bool:
-        c = f.calc_center_median()
-        if c.z < 0.855 or c.z > 1.560:
-            return False
-        if abs(c.x) > 0.36:
-            return False
-        if c.x > sleeve_x_thresh and (c - sh_l).dot(arm_dir_l) > 0.210:
-            return False
-        if c.x < -sleeve_x_thresh and (c - sh_r).dot(arm_dir_r) > 0.210:
-            return False
-        return True
+    def clip_region(bm: bmesh.types.BMesh) -> None:
+        # Rough pre-clip only (longer sleeve, lower hem, no neckline); the exact cuts happen on the finished shell.
+        for _, fn in kit_clip_functions(joints, None, slack=PRECLIP_SLACK_M, sleeves=False):
+            clip_by_function(bm, fn, CUT_NONE)
+        for _, fn in sleeve_cut_fns(lambda: bm, joints, arm_groups, PRECLIP_SLACK_M):
+            clip_by_vertex_values(bm, fn, CUT_NONE)
+        keep_largest_component(bm)
 
-    def post_clean(bm: bmesh.types.BMesh) -> None:
-        # 1. Razor-straight bisect cuts for waist hem and both sleeve cuffs BEFORE tracing the collar loop
-        bisect_clean_plane(bm, (0.0, 0.0, 0.888), (0.0, 0.0, 1.0), clear_outer=False, clear_inner=True)
+    def hem_gap(co: mathutils.Vector, nrm: mathutils.Vector) -> float:
+        # Untucked jersey hangs a little proud of the shorts waistband below the hips.
+        return JERSEY_HEM_EXTRA_M * (1.0 - smoothstep((co.z - HEM_Z_M) / 0.12))
 
-        bm.faces.ensure_lookup_table()
-        left_faces = [f for f in bm.faces if f.calc_center_median().x > sleeve_x_thresh]
-        left_verts = list({v for f in left_faces for v in f.verts})
-        left_edges = list({e for f in left_faces for e in f.edges})
-        bisect_clean_plane(
-            bm,
-            sh_l + arm_dir_l * 0.165,
-            arm_dir_l,
-            clear_outer=True,
-            clear_inner=False,
-            geom=left_verts + left_edges + left_faces,
-        )
-
-        bm.faces.ensure_lookup_table()
-        right_faces = [f for f in bm.faces if f.calc_center_median().x < -sleeve_x_thresh]
-        right_verts = list({v for f in right_faces for v in f.verts})
-        right_edges = list({e for f in right_faces for e in f.edges})
-        bisect_clean_plane(
-            bm,
-            sh_r + arm_dir_r * 0.165,
-            arm_dir_r,
-            clear_outer=True,
-            clear_inner=False,
-            geom=right_verts + right_edges + right_faces,
-        )
-
-    def drape(co: mathutils.Vector, nrm: mathutils.Vector) -> float:
-        hem_t = clamp01((1.03 - co.z) / 0.14)
-        ang = math.atan2(co.y, co.x)
-        fold = 0.0018 * math.sin(ang * 6.0 + co.z * 14.0) * hem_t
-        chest_t = clamp01(1.0 - abs(co.z - 1.18) / 0.16)
-        waist_crease = 0.0018 * math.sin(co.z * 38.0 + ang * 2.0) * (1.0 - chest_t * 0.5)
-        cuff_flare = 0.0040 if abs(co.x) > (sleeve_x_thresh + 0.045) else 0.0
-        return 0.004 * hem_t + fold + waist_crease + cuff_flare
+    def finish_shell(bm: bmesh.types.BMesh, skin_tree: mathutils.bvhtree.BVHTree) -> None:
+        bm.verts.ensure_lookup_table()
+        # 1. Tent the shell over the body (outward-only smoothing), armpit slot included.
+        tent_shell(bm, skin_tree, joints, lambda p: JERSEY_GAP_M + hem_gap(p, None))
+        bm.normal_update()
+        # 2. Neckline curve measured on the tented shell, then exact cuts: sleeve and hem planes, neck prism.
+        set_neckline_params(neck, mathutils.bvhtree.BVHTree.FromBMesh(bm))
+        for tag, fn in kit_clip_functions(joints, neck, sleeves=False):
+            clip_by_function(bm, fn, tag)
+        for tag, fn in sleeve_cut_fns(lambda: bm, joints, arm_groups):
+            clip_by_vertex_values(bm, fn, tag)
+        keep_largest_component(bm)
+        # 3. Relax every cut edge along the surface; sleeve and hem edges stay on their planes.
+        planes = {CUT_HEM: ((0.0, 0.0, HEM_Z_M), mathutils.Vector((0.0, 0.0, 1.0)))}
+        for side, tag in (("l", CUT_SLEEVE), ("r", CUT_SLEEVE_R)):
+            sh = joints[f"upperarm_{side}"]
+            d = (joints[f"lowerarm_{side}"] - sh).normalized()
+            planes[tag] = (sh + d * SLEEVE_LEN_M, d)
+        for tag, plane in planes.items():
+            relax_cut_boundary(bm, tag, (mathutils.Vector(plane[0]), plane[1]))
+        relax_cut_boundary(bm, CUT_NECK, None, iters=6)
+        # 4. Keep fabric clear of the body after the relaxation.
+        pos = [v.co.copy() for v in bm.verts]
+        enforce_min_gap(pos, range(len(pos)), skin_tree, [min(SHELL_MIN_GAP_M, 0.0059)] * len(pos))
+        for v, c in zip(bm.verts, pos):
+            if (v.co - c).length > 1e-9:
+                v.co = c
+        bm.normal_update()
+        add_crew_collar(bm, neck, skin_tree)
 
     jersey_obj = extract_anatomical_shell_by_predicate(
         human_obj,
         "JerseyMesh",
-        pred,
-        offset_m=0.011,
+        lambda f: True,
+        offset_m=JERSEY_GAP_M,
         smooth_iters=1,
-        flare_fn=drape,
-        post_bm_fn=post_clean,
-        after_offset_fn=loft_jersey_shoulders_to_crew_collar,
+        flare_fn=hem_gap,
+        post_bm_fn=clip_region,
+        after_offset_fn=finish_shell,
+        clearance_ref=skin_ref_obj,
     )
-    add_solidify_rim(jersey_obj, 0.0030)
-    project_jersey_uvs(jersey_obj, joints)
+    project_jersey_uvs(jersey_obj, joints, neck)
+    add_solidify_rim(jersey_obj, JERSEY_THICKNESS_M)
     return jersey_obj
 
 
@@ -832,81 +1357,59 @@ def build_boots_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
     return boots_obj
 
 
-def slice_and_cap_headless_body(human_obj: bpy.types.Object, joints: dict[str, mathutils.Vector]) -> int:
-    """Trim occluded inner skin under garments and add a clean inner neck throat cylinder inside the collar."""
+def trim_covered_skin(
+    human_obj: bpy.types.Object,
+    joints: dict[str, mathutils.Vector],
+    neck: dict,
+) -> int:
+    """Delete skin only where jersey or shorts fully cover it, keeping SKIN_MARGIN_M of skin inside every kit edge."""
     bm_b = bmesh.new()
     bm_b.from_mesh(human_obj.data)
-    sleeve_x_thresh = max(0.145, min(abs(joints["upperarm_l"].x), abs(joints["upperarm_r"].x)) + 0.006)
-    arm_dir_l = (joints["lowerarm_l"] - joints["upperarm_l"]).normalized()
-    arm_dir_r = (joints["lowerarm_r"] - joints["upperarm_r"]).normalized()
-
+    bm_b.verts.ensure_lookup_table()
     bm_b.faces.ensure_lookup_table()
+    clip_fns = [fn for _, fn in kit_clip_functions(joints, neck)]
+
+    inside = [all(fn(v.co) <= 0.0 for fn in clip_fns) for v in bm_b.verts]
+    seed = min(
+        (v for v in bm_b.verts if inside[v.index]),
+        key=lambda v: (v.co - mathutils.Vector((0.0, -0.11, 1.2))).length,
+    )
+    in_kit = [False] * len(bm_b.verts)
+    in_kit[seed.index] = True
+    stack = [seed]
+    while stack:
+        cur = stack.pop()
+        for e in cur.link_edges:
+            w = e.other_vert(cur)
+            if inside[w.index] and not in_kit[w.index]:
+                in_kit[w.index] = True
+                stack.append(w)
+    jersey_deep = [
+        in_kit[v.index] and all(fn(v.co) <= -SKIN_MARGIN_M for fn in clip_fns) for v in bm_b.verts
+    ]
+
+
+    def under_shorts(co: mathutils.Vector) -> bool:
+        return 0.630 + SKIN_MARGIN_M <= co.z <= 0.962 - SKIN_MARGIN_M and abs(co.x) <= 0.270 - SKIN_MARGIN_M
+
     del_faces = []
     for f in bm_b.faces:
-        c = f.calc_center_median()
-        # Keep only forearms below sleeve cuffs (c.z > 0.65 prevents matching feet/toes!) and thighs between shorts and socks
-        is_left_forearm = c.z > 0.65 and c.x > sleeve_x_thresh and (c - joints["upperarm_l"]).dot(arm_dir_l) > 0.148
-        is_right_forearm = c.z > 0.65 and c.x < -sleeve_x_thresh and (c - joints["upperarm_r"]).dot(arm_dir_r) > 0.148
-        if is_left_forearm or is_right_forearm:
-            continue
-        if 0.675 <= c.z <= 1.560 and abs(c.x) < 0.320:
+        if all(jersey_deep[v.index] or under_shorts(v.co) for v in f.verts):
             del_faces.append(f)
-        elif c.z > 1.340 and abs(c.x) <= sleeve_x_thresh + 0.05:
-            del_faces.append(f)
-        elif c.z < 0.405:
+        elif f.calc_center_median().z < 0.405:  # lower legs and feet are replaced by socks and boots
             del_faces.append(f)
     if del_faces:
         bmesh.ops.delete(bm_b, geom=del_faces, context="FACES")
     loose = [v for v in bm_b.verts if not v.link_faces]
     if loose:
         bmesh.ops.delete(bm_b, geom=loose, context="VERTS")
-
-    # Add a slim tapered neck throat stub inside the crew-neck collar (z=1.445..1.498) weighted to neck_01
-    n_seg = 24
-    neck_cx, neck_cy = 0.0, -0.005
-    rings_spec = ((1.445, 0.046, 0.048), (1.472, 0.045, 0.047), (1.498, 0.044, 0.046))
-    neck_rings: list[list[bmesh.types.BMVert]] = []
-    for rz, rx, ry in rings_spec:
-        ring = []
-        for s in range(n_seg):
-            ang = (2.0 * math.pi * s) / n_seg
-            ring.append(bm_b.verts.new((neck_cx + rx * math.cos(ang), neck_cy + ry * math.sin(ang), rz)))
-        neck_rings.append(ring)
-
-    for ri in range(len(neck_rings) - 1):
-        r0, r1 = neck_rings[ri], neck_rings[ri + 1]
-        for s in range(n_seg):
-            sn = (s + 1) % n_seg
-            f = bm_b.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
-            f.smooth = True
-
-    top_ring = neck_rings[-1]
-    v_cap = bm_b.verts.new((neck_cx, neck_cy, 1.498))
-    downward_cap_tris = 0
-    for s in range(n_seg):
-        sn = (s + 1) % n_seg
-        cf = bm_b.faces.new((top_ring[s], top_ring[sn], v_cap))
-        cf.normal_update()
-        if cf.normal.z < 0.0:
-            cf.normal_flip()
-            cf.normal_update()
-        if cf.normal.z < 0.0:
-            downward_cap_tris += 1
-
     bm_b.normal_update()
     for f in bm_b.faces:
         f.smooth = True
     bm_b.to_mesh(human_obj.data)
     bm_b.free()
     human_obj.data.update()
-
-    neck_vg = human_obj.vertex_groups.get("neck_01") or human_obj.vertex_groups.get("neck_02")
-    if neck_vg is not None:
-        cap_verts = [v.index for v in human_obj.data.vertices if sum(g.weight for g in v.groups) < 0.01]
-        if cap_verts:
-            neck_vg.add(cap_verts, 1.0, "REPLACE")
-
-    return downward_cap_tris
+    return len(del_faces)
 
 
 def transfer_weights_and_bind(src_body: bpy.types.Object, dst_obj: bpy.types.Object) -> None:
@@ -946,18 +1449,22 @@ def build_player_variant(
     weight_ref_obj.name = f"WeightRef_{tag}"
     bpy.context.collection.objects.link(weight_ref_obj)
 
+    # Measure the real neck (head still attached) for the neckline, then cut the MetaHuman head off by weight.
+    neck = fit_neckline(weight_ref_obj, joints)
+    remove_metahuman_head(human_obj)
+
     # Decimate MetaHuman body ~0.48 before garment shell extraction so 22 players stay fast on 8 GB RTX 2070 Super
     dec_pre = human_obj.modifiers.new("PreDecimate", "DECIMATE")
     dec_pre.ratio = 0.48
     bpy.context.view_layer.objects.active = human_obj
     bpy.ops.object.modifier_apply(modifier=dec_pre.name)
 
-    jersey_obj = build_jersey_mesh(human_obj, joints)
+    jersey_obj = build_jersey_mesh(human_obj, joints, neck, weight_ref_obj)
     shorts_obj = build_shorts_mesh(human_obj)
     socks_obj = build_socks_mesh(human_obj)
     boots_obj = build_boots_mesh(human_obj)
 
-    downward_cap_tris = slice_and_cap_headless_body(human_obj, joints)
+    skin_faces_removed = trim_covered_skin(human_obj, joints, neck)
 
     for part in (jersey_obj, shorts_obj, socks_obj, boots_obj):
         transfer_weights_and_bind(weight_ref_obj, part)
@@ -989,37 +1496,6 @@ def build_player_variant(
         bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
         bpy.ops.object.mode_set(mode="OBJECT")
 
-    # Stabilize upper-collar & inner-trapezius weights on jersey_obj so clavicle/upperarm swings never fold the collar
-    vg_spine5 = jersey_obj.vertex_groups.get("spine_05")
-    vg_neck1 = jersey_obj.vertex_groups.get("neck_01")
-    vg_ua_l = jersey_obj.vertex_groups.get("upperarm_l")
-    vg_ua_r = jersey_obj.vertex_groups.get("upperarm_r")
-    vg_clav_l = jersey_obj.vertex_groups.get("clavicle_l")
-    vg_clav_r = jersey_obj.vertex_groups.get("clavicle_r")
-    if vg_spine5 is not None and vg_neck1 is not None:
-        for v in jersey_obj.data.vertices:
-            if v.co.z <= 1.430:
-                continue
-            ax = abs(v.co.x)
-            if ax < 0.115:
-                for vg in jersey_obj.vertex_groups:
-                    vg.remove([v.index])
-                neck_w = clamp01(1.0 - (ax / 0.115)) * 0.25
-                vg_spine5.add([v.index], 1.0 - neck_w, "REPLACE")
-                vg_neck1.add([v.index], neck_w, "REPLACE")
-            elif ax < 0.160:
-                clav_vg = vg_clav_l if v.co.x >= 0.0 else vg_clav_r
-                ua_vg = vg_ua_l if v.co.x >= 0.0 else vg_ua_r
-                if ua_vg is not None and clav_vg is not None:
-                    ua_w = next((g.weight for g in v.groups if g.group == ua_vg.index), 0.0)
-                    if ua_w > 1e-5:
-                        ua_vg.remove([v.index])
-                        clav_vg.add([v.index], ua_w, "ADD")
-        bpy.context.view_layer.objects.active = jersey_obj
-        bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
-        bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
-        bpy.ops.object.mode_set(mode="OBJECT")
-
     mat_skin = ensure_material("Skin", (0.76, 0.56, 0.45, 1.0))
     mat_kit = ensure_material("KitCloth", (0.75, 0.10, 0.12, 1.0))
     mat_boots = ensure_material("Boots", (0.08, 0.08, 0.10, 1.0))
@@ -1037,20 +1513,6 @@ def build_player_variant(
     bpy.ops.object.join()
     player_mesh_obj = bpy.context.view_layer.objects.active
     player_mesh_obj.name = f"SKM_FM27_Player_{tag}"
-
-    # Remap any head weights on headless body/collar onto neck_02
-    head_vg = player_mesh_obj.vertex_groups.get("head")
-    neck_dst_vg = player_mesh_obj.vertex_groups.get("neck_02") or player_mesh_obj.vertex_groups.get("neck_01")
-    if head_vg is not None and neck_dst_vg is not None:
-        for v in player_mesh_obj.data.vertices:
-            hw = next((g.weight for g in v.groups if g.group == head_vg.index), 0.0)
-            if hw > 1e-6:
-                neck_dst_vg.add([v.index], hw, "ADD")
-        player_mesh_obj.vertex_groups.remove(head_vg)
-        bpy.context.view_layer.objects.active = player_mesh_obj
-        bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
-        bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
-        bpy.ops.object.mode_set(mode="OBJECT")
 
     # Convert to UE5 centimeters
     bpy.context.scene.unit_settings.system = "METRIC"
@@ -1088,12 +1550,6 @@ def build_player_variant(
 
     weight_sums = [sum(g.weight for g in v.groups) for v in player_mesh_obj.data.vertices]
     unweighted = sum(1 for s in weight_sums if s < 0.01)
-    head_vg_check = player_mesh_obj.vertex_groups.get("head")
-    head_weighted_verts = (
-        sum(1 for v in player_mesh_obj.data.vertices if any(g.group == head_vg_check.index and g.weight > 1e-5 for g in v.groups))
-        if head_vg_check is not None
-        else 0
-    )
 
     info = {
         "fbx": str(out_fbx),
@@ -1105,10 +1561,12 @@ def build_player_variant(
             round(max(v.co.z for v in player_mesh_obj.data.vertices), 3),
         ],
         "unweighted_verts": unweighted,
-        "head_weighted_verts": head_weighted_verts,
-        "neck_cap_downward_tris": downward_cap_tris,
+        "skin_faces_removed": skin_faces_removed,
+        "neck_fit_m": {
+            k: {kk: round(vv, 4) for kk, vv in v.items()} for k, v in neck.items() if isinstance(v, dict)
+        },
     }
-    if unweighted != 0 or head_weighted_verts != 0 or downward_cap_tris != 0:
+    if unweighted != 0:
         raise RuntimeError(f"Mesh integrity check failed for {tag}: {info}")
     return info
 
@@ -1213,34 +1671,51 @@ def build_fallback_hair_caps() -> dict:
     return results
 
 
+def parse_args() -> argparse.Namespace:
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    ap = argparse.ArgumentParser(description="Build FM27 player meshes")
+    ap.add_argument("--variants", default="all", help="'all' or comma list like male_bt2,female_bt0")
+    ap.add_argument("--out-dir", default=str(ASSETS_DIR), help="where the SKM_FM27_Player_*.fbx files are written")
+    ap.add_argument("--hair", action="store_true", help="also rebuild the fallback hair caps")
+    args = ap.parse_args(argv)
+    args.variant_list = list(ALL_VARIANTS) if args.variants == "all" else [v.strip() for v in args.variants.split(",") if v.strip()]
+    bad = [v for v in args.variant_list if v not in ALL_VARIANTS]
+    if bad:
+        ap.error(f"unknown variants {bad}; choose from {ALL_VARIANTS}")
+    if args.variants == "all":
+        args.hair = True
+    return args
+
+
 def main() -> None:
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+    args = parse_args()
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     manny_meta = json.loads(MANNY_REF_PATH.read_text(encoding="utf-8"))
     bones_meta = manny_meta["bones"]
     mbones = {b["name"]: b for b in bones_meta}
 
-    male_bts = {}
-    female_bts = {}
-    for bt in range(5):
-        in_m = ASSETS_DIR / f"mh_body_male_bt{bt}_raw.fbx"
-        out_m = ASSETS_DIR / f"SKM_FM27_Player_Male_BT{bt}.fbx"
-        male_bts[str(bt)] = build_player_variant(f"Male_BT{bt}", in_m, out_m, bones_meta, mbones)
+    results: dict[str, dict] = {}
+    for variant in args.variant_list:
+        gender, bt = variant.split("_bt")
+        tag = f"{gender.capitalize()}_BT{bt}"
+        raw_fbx = ASSETS_DIR / f"mh_fullbody_{gender}_bt{bt}_raw.fbx"
+        out_fbx = out_dir / f"SKM_FM27_Player_{tag}.fbx"
+        results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones)
 
-        in_f = ASSETS_DIR / f"mh_body_female_bt{bt}_raw.fbx"
-        out_f = ASSETS_DIR / f"SKM_FM27_Player_Female_BT{bt}.fbx"
-        female_bts[str(bt)] = build_player_variant(f"Female_BT{bt}", in_f, out_f, bones_meta, mbones)
+    if out_dir == ASSETS_DIR:
+        for gender, legacy in (("male", OUT_MALE_FBX), ("female", OUT_FEMALE_FBX)):
+            if f"{gender}_bt2" in results:
+                shutil.copy2(ASSETS_DIR / f"SKM_FM27_Player_{gender.capitalize()}_BT2.fbx", legacy)
 
-    shutil.copy2(ASSETS_DIR / "SKM_FM27_Player_Male_BT2.fbx", OUT_MALE_FBX)
-    shutil.copy2(ASSETS_DIR / "SKM_FM27_Player_Female_BT2.fbx", OUT_FEMALE_FBX)
-
-    report = {
-        "male": male_bts["2"],
-        "female": female_bts["2"],
-        "male_body_types": male_bts,
-        "female_body_types": female_bts,
-        "hair_caps": build_fallback_hair_caps(),
-    }
-    OUT_REPORT_JSON.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    report = {"variants": results}
+    if args.hair:
+        report["hair_caps"] = build_fallback_hair_caps()
+    if args.variants == "all":
+        report_path = OUT_REPORT_JSON
+    else:
+        report_path = out_dir / "stage_b3_mesh_report.partial.json"
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("STAGE_B3_MESH_REPORT:", json.dumps(report))
 
 
