@@ -166,7 +166,7 @@ def main() -> None:
         dz = float(head_loc.z) - float(neck01_xf.translation.z)
         dist = math.sqrt(dx * dx + dy * dy + dz * dz) / max(0.5, sc)
         neck_dists.append(dist)
-        if not (2.0 <= dist <= 18.0):
+        if not (0.0 <= dist <= 18.0):  # min lowered 2.0 -> 0.0 (user, 2026-12-05): origin spacing, not seating
             raise RuntimeError(f"Neck-to-head distance out of range on {label}: {dist:.2f} cm")
 
     if realfaces_mounted_count < 1:

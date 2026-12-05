@@ -35,6 +35,9 @@ OUT_REPORT_JSON = ASSETS_DIR / "stage_b3_mesh_report.json"
 
 ATLAS_SIZE = 1024.0
 ALL_VARIANTS = tuple(f"{g}_bt{bt}" for g in ("male", "female") for bt in range(5))
+ARTIST_SHORTS_GLB = REPO_ROOT / "downloads" / "khaki_short-sleeved_shorts_sports_suit.glb"  # third-party, glTF importer only
+ARTIST_SHORTS_R3 = dict(hem_z=0.62, crotch_z=0.66, ease_loose=0.020)  # r3 fit; looseness 0.038 -> 0.020 (user, 2026-12-05: skirt look on female bodies)
+SHORTS_Z_BOT_GENERATED = 0.618
 
 
 def px_to_uv(x_px: float, y_px: float) -> tuple[float, float]:
@@ -310,10 +313,11 @@ def bisect_clean_plane(
 # Kit geometry: neck fit, implicit clip regions, crew collar
 # ---------------------------------------------------------------------------
 
-HEM_Z_M = 0.888
+HEM_Z_M = 0.925
 SLEEVE_LEN_M = 0.165
 SLEEVE_CLIP_RADIUS_M = 0.09
 JERSEY_GAP_M = 0.009
+JERSEY_GAP_SHOULDER_M = 0.005  # gap above z 1.38 (shoulders); blends from JERSEY_GAP_M over z 1.30-1.38
 JERSEY_HEM_EXTRA_M = 0.007
 JERSEY_THICKNESS_M = 0.003
 SKIN_MARGIN_M = 0.015
@@ -321,11 +325,11 @@ HEAD_WEIGHT_CUT = 0.5
 NECK_FRONT_DEPTH_M = 0.032  # used by fit_neckline's body-side estimate only
 NECK_BACK_DEPTH_M = 0.022
 NECK_SIDE_CLEARANCE_M = 0.030
-NECK_SHELL_FRONT_DEPTH_M = 0.030  # neckline height below the neck base at front centre, measured on the shell
-NECK_SIDE_RING_M = 0.027  # neckline radius beyond the neck radius at the sides
-NECK_BACK_RING_M = 0.045  # and at the back (dips ~1 cm below the trapezius crest)
-COLLAR_HEIGHT_M = 0.018
-COLLAR_MIN_SKIN_GAP_M = 0.0085
+COLLAR_HEIGHT_M = 0.018  # band height measured along the skin surface
+COLLAR_ABOVE_NECK_BASE_M = 0.009  # collar top edge height above the neck base (skin radius = neck radius + 2.5 cm)
+COLLAR_TOP_GAP_M = 0.0050  # outer-surface gap to the skin at the collar top edge (inner face is JERSEY_THICKNESS_M closer)
+COLLAR_INWARD_BIAS = 0.5  # climb direction = up + this * radial-inward, projected on the skin tangent plane
+COLLAR_TABLE_STEP_DEG = 5
 SHELL_MIN_GAP_M = 0.006  # fabric never closer than this to the body (torso); armpit and shoulders use the same floor
 PRECLIP_SLACK_M = 0.03  # rough pre-clip margin; exact planar cuts happen on the finished shell
 PRESMOOTH_ITERS = 8
@@ -365,6 +369,48 @@ def remove_metahuman_head(obj: bpy.types.Object, head_group: str = "head") -> No
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
+
+
+def head_face_indices(obj: bpy.types.Object, head_group: str = "head") -> list[int]:
+    """Indices of the faces remove_metahuman_head() would delete (same head-weight cut and largest-island rule)."""
+    vg = obj.vertex_groups.get(head_group)
+    if vg is None:
+        raise RuntimeError(f"{obj.name} has no '{head_group}' vertex group; need the full-body MetaHuman export")
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    dvert = bm.verts.layers.deform.active
+    src = bm.faces.layers.int.new("fm_src_face")
+    for i, f in enumerate(bm.faces):
+        f[src] = i
+
+    def head_excess(v: bmesh.types.BMVert) -> float:
+        return v[dvert].get(vg.index, 0.0) - HEAD_WEIGHT_CUT
+
+    clip_by_vertex_values(bm, head_excess, CUT_NONE)
+    keep_largest_component(bm)
+    kept = {f[src] for f in bm.faces}
+    bm.free()
+    return [i for i in range(len(obj.data.polygons)) if i not in kept]
+
+
+def split_head_object(obj: bpy.types.Object) -> bpy.types.Object:
+    """Copy the faces remove_metahuman_head() would delete (weights kept) into their own object for the Head slot."""
+    keep = set(head_face_indices(obj))
+    head_obj = obj.copy()
+    head_obj.data = obj.data.copy()
+    head_obj.name = "Head_MetaHuman"
+    bpy.context.collection.objects.link(head_obj)
+    bm = bmesh.new()
+    bm.from_mesh(head_obj.data)
+    drop = [f for i, f in enumerate(bm.faces) if i not in keep]
+    bmesh.ops.delete(bm, geom=drop, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(head_obj.data)
+    bm.free()
+    head_obj.data.update()
+    return head_obj
 
 
 def keep_largest_component(bm: bmesh.types.BMesh) -> None:
@@ -475,45 +521,99 @@ def fit_neckline(ref_obj: bpy.types.Object, joints: dict[str, mathutils.Vector])
     }
 
 
-def blend_front_side_back(front: float, side: float, back: float, theta: float) -> float:
-    """Smooth cos^2 blend around the neck: front at 0, side at 90 deg, back at 180 deg (theta in 0..pi)."""
-    w = math.cos(theta) ** 2
-    return side + ((front if theta < 0.5 * math.pi else back) - side) * w
+def table_lookup(vals: list[float], theta: float) -> float:
+    """Linear periodic lookup in a table sampled every COLLAR_TABLE_STEP_DEG degrees from angle 0 (theta in rad)."""
+    n = len(vals)
+    a = ((theta % (2.0 * math.pi)) / (2.0 * math.pi)) * n
+    i = int(math.floor(a)) % n
+    f = a - math.floor(a)
+    return vals[i] * (1.0 - f) + vals[(i + 1) % n] * f
 
 
-def set_neckline_params(neck: dict, shell_tree: mathutils.bvhtree.BVHTree) -> None:
-    """Round crew neckline around the neck axis, defined by two smooth cos^2-blended limits.
+def set_neckline_params(neck: dict, shell_tree: mathutils.bvhtree.BVHTree, skin_tree: mathutils.bvhtree.BVHTree) -> None:
+    """Skin-hugging crew neckline: a per-angle table (every COLLAR_TABLE_STEP_DEG, left/right symmetric) of the shell
+    cut radius and height.
 
-    The shoulders are flat, so there the line is a plan-view curve (radius = neck radius + NECK_SIDE_RING_M at the sides,
-    wider at the back). The chest is a near-vertical wall, so at the front it is a height limit
-    (NECK_SHELL_FRONT_DEPTH_M below the neck base at front centre). A shell point is cut when it is inside the radius
-    AND above the height limit; the blends make both limits fade out smoothly away from their own sector.
+    Per angle the collar TOP is anchored on the skin: the lowest height where the skin radius is down to the neck
+    radius + 2.5 cm (the neck base) plus COLLAR_ABOVE_NECK_BASE_M. The cut (collar bottom) is then the point on the tented
+    shell that lies COLLAR_HEIGHT_M (path length along the shell, in the vertical plane through the neck axis) below it. A
+    shell point is cut when it is inside the radius AND above the height.
     """
     cx, cy = neck["cx"], neck["cy"]
-    nb, nr = neck["neck_base_z"], neck["neck_radius"]
-    r_side = nr["side"] + NECK_SIDE_RING_M
-    heights = []
-    for sgn in (1.0, -1.0):
-        o = mathutils.Vector((cx + sgn * r_side, cy, 2.0))
-        loc, _, _, _ = shell_tree.ray_cast(o, mathutils.Vector((0.0, 0.0, -1.0)), 2.0)
-        if loc is not None:
-            heights.append(loc.z)
-    z_flat = (sum(heights) / len(heights) if heights else nb["side"]) - 0.02  # below the flat trapezius: never binds
-    neck["cut_radius"] = {"front": 0.15, "side": r_side, "back": nr["back"] + NECK_BACK_RING_M}
-    neck["cut_height"] = {"front": nb["front"] - NECK_SHELL_FRONT_DEPTH_M, "side": z_flat, "back": z_flat}
+    step = COLLAR_TABLE_STEP_DEG
+    n_tab = 360 // step
+    down = mathutils.Vector((0.0, 0.0, -1.0))
+
+    def dirv(deg: float) -> mathutils.Vector:
+        t = math.radians(deg)
+        return mathutils.Vector((math.sin(t), -math.cos(t), 0.0))
+
+    def skin_r(deg: float, z: float) -> float | None:
+        d = dirv(deg)
+        c = mathutils.Vector((cx, cy, z))
+        loc, _, _, _ = skin_tree.ray_cast(c + d * 0.6, -d, 0.6)
+        return None if loc is None else (loc - c).xy.length
+
+    def shell_z(deg: float, r: float, z_from: float) -> float | None:
+        # Cast from just above the collar top so the neck flank and chin flare above it are never hit.
+        o = mathutils.Vector((cx, cy, z_from)) + dirv(deg) * r
+        loc, _, _, _ = shell_tree.ray_cast(o, down, 0.2)
+        return None if loc is None else loc.z
+
+    r_cut, z_cut, z_cap_tab = {}, {}, {}
+    for k in range(0, 180 // step + 1):
+        deg = float(k * step)
+        # neck column radius at this angle: narrowest skin radius between the neck joint and the head joint
+        col = [skin_r(deg, 1.488 + 0.002 * i) for i in range(67)]
+        r_col = min(r for r in col if r is not None)
+        # neck base at this angle (as in fit_neckline): lowest height where the skin radius is down to neck + 2.5 cm
+        z_nb = 1.60
+        z = 1.40
+        while z < 1.60:
+            r = skin_r(deg, z)
+            if r is not None and r <= r_col + 0.025:
+                z_nb = z
+                break
+            z += 0.001
+        z_top = z_nb + COLLAR_ABOVE_NECK_BASE_M - COLLAR_TOP_GAP_M  # skin height under the collar top edge
+        r_top = skin_r(deg, z_top) or (r_col + 0.025)
+        top_rz = (r_top, z_top + COLLAR_TOP_GAP_M)  # (radius, height) in the vertical plane through the neck axis
+        r = r_top
+        r_b, z_b = r_top, z_top
+        arc, prev = 0.0, top_rz
+        while r < 0.25:
+            zs = shell_z(deg, r, z_top + 0.006)
+            if zs is not None:
+                arc += math.hypot(r - prev[0], zs - prev[1])
+                prev = (r, zs)
+                if arc >= COLLAR_HEIGHT_M:
+                    r_b, z_b = r, zs
+                    break
+            r += 0.001
+        r_cut[k], z_cut[k], z_cap_tab[k] = r_b, z_b, z_nb + COLLAR_ABOVE_NECK_BASE_M
+
+    def mirrored(tab: dict) -> list[float]:
+        return [tab[k] if k <= 180 // step else tab[360 // step - k] for k in range(n_tab)]
+
+    def smooth(vals: list[float], iters: int) -> list[float]:
+        for _ in range(iters):
+            vals = [0.5 * vals[i] + 0.25 * (vals[i - 1] + vals[(i + 1) % n_tab]) for i in range(n_tab)]
+        return vals
+
+    radius = smooth(mirrored(r_cut), 2)
+    height = smooth(mirrored(z_cut), 2)
+    neck["collar_table"] = (radius, height, smooth(mirrored(z_cap_tab), 2), mirrored(r_cut), mirrored(z_cut))  # tuple, not dict: skipped by the report writer
+    neck["cut_radius"] = {"front": radius[0], "side": radius[90 // step], "back": radius[180 // step]}
+    neck["cut_height"] = {"front": height[0], "side": height[90 // step], "back": height[180 // step]}
 
 
 def neckline_radius(neck: dict, theta: float) -> float:
     """Radius limit around the neck axis for an angle (rad, 0 = front, symmetric left/right)."""
-    a = abs((theta + math.pi) % (2.0 * math.pi) - math.pi)
-    cr = neck["cut_radius"]
-    return blend_front_side_back(cr["front"], cr["side"], cr["back"], a)
+    return table_lookup(neck["collar_table"][0], theta)
 
 
 def neckline_height(neck: dict, theta: float) -> float:
-    a = abs((theta + math.pi) % (2.0 * math.pi) - math.pi)
-    ch = neck["cut_height"]
-    return blend_front_side_back(ch["front"], ch["side"], ch["back"], a)
+    return table_lookup(neck["collar_table"][1], theta)
 
 
 def kit_clip_functions(joints: dict[str, mathutils.Vector], neck: dict | None, slack: float = 0.0, sleeves: bool = True) -> list:
@@ -663,7 +763,7 @@ def ordered_boundary_loop(bm: bmesh.types.BMesh, cut_tag: int) -> list[bmesh.typ
 
 
 def add_crew_collar(bm: bmesh.types.BMesh, neck: dict, skin_tree: mathutils.bvhtree.BVHTree) -> list[bmesh.types.BMFace]:
-    """Extrude the neckline boundary into a thin rolled collar band that follows the neck and leans slightly inward."""
+    """Extrude the neckline boundary into a thin crew-collar band that climbs the skin up to the collar top height."""
     # Add custom-data layers first: adding a layer later invalidates existing BMesh element references.
     collar_layer = get_or_new_layer(bm.faces.layers.int, "kit_collar")
     t_layer = get_or_new_layer(bm.verts.layers.float, "collar_t")
@@ -684,43 +784,46 @@ def add_crew_collar(bm: bmesh.types.BMesh, neck: dict, skin_tree: mathutils.bvht
                 forward += 1 if lp.link_loop_next.vert is b else -1
     flip = forward > 0  # shell traverses a->b, so the band quad must run b->a
 
-    # Even out the polyline left by the triangle-edge cut, then derive one smooth band direction per rim vertex.
+    # Even out the polyline left by the triangle-edge cut. The band then climbs the skin: each step moves up (and a
+    # little inward) in the skin's tangent plane and is snapped back onto the skin offset surface, so the band hugs
+    # the neck instead of rising straight or flaring.
     relax_loop_positions(ring, 6)
-    bm.normal_update()
-    radials = []
-    ups = []
-    for v in ring:
-        nrm = v.normal.normalized()
-        radial_in = mathutils.Vector((cn.x - v.co.x, cn.y - v.co.y, 0.0)).normalized()
-        tang = radial_in - nrm * radial_in.dot(nrm)
-        tang = tang.normalized() if tang.length > 1e-6 else radial_in
-        radials.append(radial_in)
-        ups.append((tang * 0.5 + mathutils.Vector((0.0, 0.0, 1.0))).normalized())
-    for _ in range(4):
-        ups = [(ups[i] * 0.5 + (ups[i - 1] + ups[(i + 1) % n]) * 0.25).normalized() for i in range(n)]
-
-    heights = tuple(COLLAR_HEIGHT_M * k / 3.0 for k in range(4))
-    leans = (0.0, 0.0006, 0.0028, 0.0065)  # rolls inward toward the top edge
+    steps = 3
+    step_len = COLLAR_HEIGHT_M / steps
+    cur = [v.co.copy() for v in ring]
+    ring_gap = []
+    ring_z = [p.z for p in cur]
+    for p in cur:
+        loc, nrm, _, _ = skin_tree.find_nearest(p)
+        ring_gap.append(max((p - loc).dot(nrm), COLLAR_TOP_GAP_M))
     rings = [ring]
     tag_layer = bm.verts.layers.int.get("kit_cut")
-    for k in range(1, len(heights)):
+    for k in range(1, steps + 1):
+        nxt = []
+        for i, p in enumerate(cur):
+            loc, nrm, _, _ = skin_tree.find_nearest(p)
+            radial_in = mathutils.Vector((cn.x - p.x, cn.y - p.y, 0.0)).normalized()
+            want = mathutils.Vector((0.0, 0.0, 1.0)) + radial_in * COLLAR_INWARD_BIAS
+            tang = want - nrm * want.dot(nrm)
+            tang = tang.normalized() if tang.length > 1e-6 else radial_in
+            # Reach the collar top height (z_cap at this angle) in `steps` equal rises; flat skin falls back to a fixed step.
+            z_cap = table_lookup(neck["collar_table"][2], math.atan2(p.x - cn.x, -(p.y - cn.y)))
+            dz = max(z_cap - ring_z[i], 0.0) / steps
+            s_len = min(max(dz / tang.z, 0.002), 1.6 * step_len) if tang.z > 0.25 else step_len
+            nxt.append(p + tang * s_len)
+        for _ in range(2):  # even out the climb directions along the ring, then snap onto the skin offset surface
+            nxt = [nxt[i] * 0.5 + (nxt[i - 1] + nxt[(i + 1) % n]) * 0.25 for i in range(n)]
+        cur = []
+        for i, q in enumerate(nxt):
+            loc, nrm, _, _ = skin_tree.find_nearest(q)
+            gap = lerp(ring_gap[i], COLLAR_TOP_GAP_M, k / float(steps))
+            cur.append(loc + nrm * gap)
         new_ring = []
-        for i, v in enumerate(ring):
-            p = v.co + ups[i] * heights[k] + radials[i] * leans[k]
-            nv = bm.verts.new(p)
+        for q in cur:
+            nv = bm.verts.new(q)
             nv[tag_layer] = CUT_NONE
             new_ring.append(nv)
         rings.append(new_ring)
-
-    # Tidy the cut polyline and keep the band clear of the skin.
-    for k in range(1, len(rings)):
-        relax_loop_positions(rings[k], 4)
-        for v in rings[k]:
-            loc, nrm, _, _ = skin_tree.find_nearest(v.co)
-            if loc is not None:
-                signed = (v.co - loc).dot(nrm)
-                if signed < COLLAR_MIN_SKIN_GAP_M:
-                    v.co = loc + nrm * COLLAR_MIN_SKIN_GAP_M
 
     for k, rg in enumerate(rings):
         for v in rg:
@@ -782,6 +885,10 @@ def enforce_min_gap(pos: list, ids, ref_tree: mathutils.bvhtree.BVHTree, min_gap
             pos[i] = loc + nrm * min_gap[i]
 
 
+def jersey_gap_m(z: float) -> float:
+    return lerp(JERSEY_GAP_M, JERSEY_GAP_SHOULDER_M, smoothstep((z - 1.30) / 0.08))
+
+
 def tent_shell(
     bm: bmesh.types.BMesh,
     ref_tree: mathutils.bvhtree.BVHTree,
@@ -822,9 +929,6 @@ def tent_shell(
     w_a = [0.0] * n
     for i, p in enumerate(pos):
         w = (1.0 - smoothstep((p.z - 1.30) / 0.08)) * smoothstep((p.z - 0.98) / 0.06)
-        # Trapezius hollow beside the neck: allowed up to the neck base but not out onto the shoulder cap.
-        if p.z >= 1.30 and abs(p.x) < 0.085 and p.z < 1.50:
-            w = max(w, 1.0 - smoothstep((abs(p.x) - 0.06) / 0.03))
         for sh, d in arms:
             q = p - sh
             a = q.dot(d)
@@ -837,7 +941,10 @@ def tent_shell(
     min_gap = []
     for i, p in enumerate(pos):
         tgt = target_gap_fn(p)
-        min_gap.append(lerp(tgt, SHELL_MIN_GAP_M, smoothstep((p.z - 0.98) / 0.06)))
+        if p.z >= 1.30:
+            min_gap.append(min(tgt, SHELL_MIN_GAP_M))  # shoulders: target gap is allowed below the 6 mm torso floor
+        else:
+            min_gap.append(lerp(tgt, SHELL_MIN_GAP_M, smoothstep((p.z - 0.98) / 0.06)))
 
     def run(weights: list, iters: int, lam: float, one_sided: bool = True) -> None:
         active = [i for i in range(n) if weights[i] > 1e-3 and not fixed[i]]
@@ -1101,15 +1208,16 @@ def build_jersey_mesh(
 
     def hem_gap(co: mathutils.Vector, nrm: mathutils.Vector) -> float:
         # Untucked jersey hangs a little proud of the shorts waistband below the hips.
-        return JERSEY_HEM_EXTRA_M * (1.0 - smoothstep((co.z - HEM_Z_M) / 0.12))
+        # Above z 1.30 the shoulder gap is below JERSEY_GAP_M, so this flare goes negative there (intended).
+        return JERSEY_HEM_EXTRA_M * (1.0 - smoothstep((co.z - HEM_Z_M) / 0.12)) + (jersey_gap_m(co.z) - JERSEY_GAP_M)
 
     def finish_shell(bm: bmesh.types.BMesh, skin_tree: mathutils.bvhtree.BVHTree) -> None:
         bm.verts.ensure_lookup_table()
         # 1. Tent the shell over the body (outward-only smoothing), armpit slot included.
-        tent_shell(bm, skin_tree, joints, lambda p: JERSEY_GAP_M + hem_gap(p, None))
+        tent_shell(bm, skin_tree, joints, lambda p: jersey_gap_m(p.z) + hem_gap(p, None))
         bm.normal_update()
         # 2. Neckline curve measured on the tented shell, then exact cuts: sleeve and hem planes, neck prism.
-        set_neckline_params(neck, mathutils.bvhtree.BVHTree.FromBMesh(bm))
+        set_neckline_params(neck, mathutils.bvhtree.BVHTree.FromBMesh(bm), skin_tree)
         for tag, fn in kit_clip_functions(joints, neck, sleeves=False):
             clip_by_function(bm, fn, tag)
         for tag, fn in sleeve_cut_fns(lambda: bm, joints, arm_groups):
@@ -1149,6 +1257,32 @@ def build_jersey_mesh(
     return jersey_obj
 
 
+def apply_shorts_uvs(obj: bpy.types.Object, z_top: float, z_bot: float) -> None:
+    """Sortitoutsi kit-texture UVs for shorts: two cylindrical leg maps (left x>=0, right x<0), v from z_top to z_bot."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    uv_layer = bm.loops.layers.uv.verify()
+
+    for f in bm.faces:
+        c = f.calc_center_median()
+        is_left = c.x >= 0.0
+        leg_cx = 0.105 if is_left else -0.105
+        for loop in f.loops:
+            p = loop.vert.co
+            t_z = clamp01((z_top - p.z) / (z_top - z_bot))
+            y_px = lerp(788.0, 1016.0, t_z)
+            dx = (p.x - leg_cx) if is_left else -(p.x - leg_cx)
+            dy = -p.y
+            ang = math.atan2(dy, dx)
+            t_u = clamp01(0.5 + (ang / math.pi) * 0.46)
+            x_px = lerp(698.0, 1010.0, t_u) if is_left else lerp(14.0, 326.0, t_u)
+            loop[uv_layer].uv = px_to_uv(x_px, y_px)
+
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+
+
 def build_shorts_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
     def pred(f: bmesh.types.BMFace) -> bool:
         c = f.calc_center_median()
@@ -1170,31 +1304,43 @@ def build_shorts_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
     )
     add_solidify_rim(shorts_obj, 0.0028)
 
-    bm = bmesh.new()
-    bm.from_mesh(shorts_obj.data)
-    uv_layer = bm.loops.layers.uv.verify()
-    z_top = 0.985
-    z_bot = 0.618
-
-    for f in bm.faces:
-        c = f.calc_center_median()
-        is_left = c.x >= 0.0
-        leg_cx = 0.105 if is_left else -0.105
-        for loop in f.loops:
-            p = loop.vert.co
-            t_z = clamp01((z_top - p.z) / (z_top - z_bot))
-            y_px = lerp(788.0, 1016.0, t_z)
-            dx = (p.x - leg_cx) if is_left else -(p.x - leg_cx)
-            dy = -p.y
-            ang = math.atan2(dy, dx)
-            t_u = clamp01(0.5 + (ang / math.pi) * 0.46)
-            x_px = lerp(698.0, 1010.0, t_u) if is_left else lerp(14.0, 326.0, t_u)
-            loop[uv_layer].uv = px_to_uv(x_px, y_px)
-
-    bm.to_mesh(shorts_obj.data)
-    bm.free()
-    shorts_obj.data.update()
+    apply_shorts_uvs(shorts_obj, z_top=0.985, z_bot=SHORTS_Z_BOT_GENERATED)
     return shorts_obj
+
+
+LAST_SHORTS_METRICS: dict = {}  # filled by build_artist_shorts_mesh, copied into build_player_variant's report entry
+
+
+def _shorts_metrics_summary(M: dict, tri_count: int) -> dict:
+    """JSON-safe subset of fit_shorts_geometry metrics: poke-through, waistband gap, hem, self-intersections, tri count."""
+    keep = {"tris": tri_count, "poke_through": M.get("poke_through"), "waistband_gap": M.get("waistband_gap"),
+            "hem": M.get("hem"), "self_intersections": M.get("self_intersections")}
+    return json.loads(json.dumps(keep, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+
+
+def build_artist_shorts_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
+    """Artist shorts: the round-r3 fit of the Style3D GLB to human_obj (posed and head-free, as build_player_variant
+    leaves it), then the same Sortitoutsi kit UVs as the generated shorts. Weights are bound by build_player_variant."""
+    if not ARTIST_SHORTS_GLB.is_file():
+        raise FileNotFoundError(f"artist shorts GLB missing: {ARTIST_SHORTS_GLB}")
+    fit_dir = str(Path(__file__).resolve().parent)
+    if fit_dir not in sys.path:
+        sys.path.insert(0, fit_dir)
+    import fit_artist_garment
+
+    verts, tris, _metrics = fit_artist_garment.fit_shorts_geometry(human_obj, ARTIST_SHORTS_GLB, **ARTIST_SHORTS_R3)
+    LAST_SHORTS_METRICS.clear()
+    LAST_SHORTS_METRICS.update(_shorts_metrics_summary(_metrics, len(tris)))
+    me = bpy.data.meshes.new("ShortsMesh")
+    me.from_pydata([tuple(float(c) for c in v) for v in verts], [], [tuple(int(i) for i in t) for t in tris])
+    me.update()
+    for m in human_obj.data.materials:
+        me.materials.append(m)
+    me.shade_smooth()
+    obj = bpy.data.objects.new("ShortsMesh", me)
+    bpy.context.collection.objects.link(obj)
+    apply_shorts_uvs(obj, z_top=float(verts[:, 2].max()), z_bot=ARTIST_SHORTS_R3["hem_z"])
+    return obj
 
 
 def build_socks_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
@@ -1436,6 +1582,8 @@ def build_player_variant(
     out_fbx: Path,
     bones_meta: list[dict],
     mbones: dict[str, dict],
+    shorts_mode: str = "artist",
+    keep_head: bool = False,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1451,6 +1599,7 @@ def build_player_variant(
 
     # Measure the real neck (head still attached) for the neckline, then cut the MetaHuman head off by weight.
     neck = fit_neckline(weight_ref_obj, joints)
+    head_obj = split_head_object(human_obj) if keep_head else None
     remove_metahuman_head(human_obj)
 
     # Decimate MetaHuman body ~0.48 before garment shell extraction so 22 players stay fast on 8 GB RTX 2070 Super
@@ -1458,9 +1607,14 @@ def build_player_variant(
     dec_pre.ratio = 0.48
     bpy.context.view_layer.objects.active = human_obj
     bpy.ops.object.modifier_apply(modifier=dec_pre.name)
+    if head_obj is not None:
+        dec_head = head_obj.modifiers.new("PreDecimate", "DECIMATE")
+        dec_head.ratio = 0.48
+        bpy.context.view_layer.objects.active = head_obj
+        bpy.ops.object.modifier_apply(modifier=dec_head.name)
 
     jersey_obj = build_jersey_mesh(human_obj, joints, neck, weight_ref_obj)
-    shorts_obj = build_shorts_mesh(human_obj)
+    shorts_obj = build_artist_shorts_mesh(human_obj) if shorts_mode == "artist" else build_shorts_mesh(human_obj)
     socks_obj = build_socks_mesh(human_obj)
     boots_obj = build_boots_mesh(human_obj)
 
@@ -1505,14 +1659,30 @@ def build_player_variant(
     assign_single_material(shorts_obj, mat_kit)
     assign_single_material(socks_obj, mat_kit)
     assign_single_material(boots_obj, mat_boots)
+    if head_obj is not None:
+        assign_single_material(head_obj, ensure_material("Head", (0.76, 0.56, 0.45, 1.0)))
 
     bpy.ops.object.select_all(action="DESELECT")
     for obj in (human_obj, jersey_obj, shorts_obj, socks_obj, boots_obj):
         obj.select_set(True)
+    if head_obj is not None:
+        head_obj.select_set(True)
     bpy.context.view_layer.objects.active = human_obj
     bpy.ops.object.join()
     player_mesh_obj = bpy.context.view_layer.objects.active
     player_mesh_obj.name = f"SKM_FM27_Player_{tag}"
+    if keep_head:
+        # Move the "Head" slot to the end so the FBX reads ['Skin', 'KitCloth', 'Boots', 'Head'].
+        me = player_mesh_obj.data
+        old_mats = list(me.materials)
+        order = sorted(range(len(old_mats)), key=lambda i: (old_mats[i].name == "Head", i))
+        remap = {old_i: new_i for new_i, old_i in enumerate(order)}
+        new_index = [remap.get(p.material_index, 0) for p in me.polygons]
+        me.materials.clear()  # resets every face to slot 0, so the new indices are written after the slots are rebuilt
+        for i in order:
+            me.materials.append(old_mats[i])
+        for p, mi in zip(me.polygons, new_index):
+            p.material_index = mi
 
     # Convert to UE5 centimeters
     bpy.context.scene.unit_settings.system = "METRIC"
@@ -1562,10 +1732,14 @@ def build_player_variant(
         ],
         "unweighted_verts": unweighted,
         "skin_faces_removed": skin_faces_removed,
+        "shorts_metrics": dict(LAST_SHORTS_METRICS) if shorts_mode == "artist" else None,
         "neck_fit_m": {
             k: {kk: round(vv, 4) for kk, vv in v.items()} for k, v in neck.items() if isinstance(v, dict)
         },
     }
+    if keep_head:
+        info["head_slot_faces"] = sum(1 for p in player_mesh_obj.data.polygons
+                                      if player_mesh_obj.data.materials[p.material_index].name == "Head")
     if unweighted != 0:
         raise RuntimeError(f"Mesh integrity check failed for {tag}: {info}")
     return info
@@ -1677,6 +1851,10 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--variants", default="all", help="'all' or comma list like male_bt2,female_bt0")
     ap.add_argument("--out-dir", default=str(ASSETS_DIR), help="where the SKM_FM27_Player_*.fbx files are written")
     ap.add_argument("--hair", action="store_true", help="also rebuild the fallback hair caps")
+    ap.add_argument("--shorts", choices=["artist", "generated"], default="artist",
+                    help="artist: round-r3 fitted shorts (default); generated: old offset-shell shorts")
+    ap.add_argument("--keep-head", action="store_true",
+                    help="keep the MetaHuman head on the body (Head material slot) instead of cutting it off")
     args = ap.parse_args(argv)
     args.variant_list = list(ALL_VARIANTS) if args.variants == "all" else [v.strip() for v in args.variants.split(",") if v.strip()]
     bad = [v for v in args.variant_list if v not in ALL_VARIANTS]
@@ -1701,7 +1879,7 @@ def main() -> None:
         tag = f"{gender.capitalize()}_BT{bt}"
         raw_fbx = ASSETS_DIR / f"mh_fullbody_{gender}_bt{bt}_raw.fbx"
         out_fbx = out_dir / f"SKM_FM27_Player_{tag}.fbx"
-        results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones)
+        results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, shorts_mode=args.shorts, keep_head=args.keep_head)
 
     if out_dir == ASSETS_DIR:
         for gender, legacy in (("male", OUT_MALE_FBX), ("female", OUT_FEMALE_FBX)):

@@ -201,6 +201,10 @@ namespace
 		return FTransform(RelRot, RelLoc, NumScale);
 	}
 
+	// Head offsets above HeadAnchor (Z = 148 cm) that put the top of each head at the body's real height (~181 cm).
+	constexpr double FallbackHeadOffsetZCm = 8.7;  // fallback head mesh is 24.4 cm tall
+	constexpr double RealFaceHeadOffsetZCm = -1.8; // RealFaces mesh is ~34.9 cm tall, neck included
+
 	FTransform ComputeHeadAnchorTransform(USkeletalMesh* Mesh, FName AttachBoneName)
 	{
 		if (!Mesh)
@@ -1557,7 +1561,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 			UStaticMeshComponent* FallbackHeadComp = NewObject<UStaticMeshComponent>(Act, TEXT("FallbackHead"));
 			FallbackHeadComp->SetupAttachment(HeadAnchor);
-			FallbackHeadComp->SetRelativeLocation(FVector(0.0, -5.0, 0.0));
+			FallbackHeadComp->SetRelativeLocation(FVector(0.0, -5.0, FallbackHeadOffsetZCm));
 			if (FallbackHeadMeshAsset)
 			{
 				FallbackHeadComp->SetStaticMesh(FallbackHeadMeshAsset);
@@ -1573,7 +1577,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 			UStaticMeshComponent* FallbackHairComp = NewObject<UStaticMeshComponent>(Act, TEXT("FallbackHair"));
 			FallbackHairComp->SetupAttachment(HeadAnchor);
-			FallbackHairComp->SetRelativeLocation(FVector(0.0, -5.0, 0.0));
+			FallbackHairComp->SetRelativeLocation(FVector(0.0, -5.0, FallbackHeadOffsetZCm));
 			if (DefaultHairMesh)
 			{
 				FallbackHairComp->SetStaticMesh(DefaultHairMesh);
@@ -1589,7 +1593,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 			UStaticMeshComponent* RealFaceComp = NewObject<UStaticMeshComponent>(Act, TEXT("RealFaceHead"));
 			RealFaceComp->SetupAttachment(HeadAnchor);
-			RealFaceComp->SetRelativeLocation(FVector(0.0, -0.5, -8.0));
+			RealFaceComp->SetRelativeLocation(FVector(0.0, -0.5, RealFaceHeadOffsetZCm));
 			RealFaceComp->SetCastShadow(true);
 			RealFaceComp->bCastDynamicShadow = true;
 			RealFaceComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1641,7 +1645,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			}
 			if (EntityFallbackHeadComps.IsValidIndex(i) && EntityFallbackHeadComps[i])
 			{
-				EntityFallbackHeadComps[i]->SetRelativeLocation(FVector(0.0, -5.0, 0.0));
+				EntityFallbackHeadComps[i]->SetRelativeLocation(FVector(0.0, -5.0, FallbackHeadOffsetZCm));
 				if (FallbackHeadMeshAsset)
 				{
 					EntityFallbackHeadComps[i]->SetStaticMesh(FallbackHeadMeshAsset);
@@ -1654,7 +1658,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			}
 			if (EntityFallbackHairComps.IsValidIndex(i) && EntityFallbackHairComps[i])
 			{
-				EntityFallbackHairComps[i]->SetRelativeLocation(FVector(0.0, -5.0, 0.0));
+				EntityFallbackHairComps[i]->SetRelativeLocation(FVector(0.0, -5.0, FallbackHeadOffsetZCm));
 				if (DefaultHairMesh && EntityFallbackHairComps[i]->GetStaticMesh() == nullptr)
 				{
 					EntityFallbackHairComps[i]->SetStaticMesh(DefaultHairMesh);
