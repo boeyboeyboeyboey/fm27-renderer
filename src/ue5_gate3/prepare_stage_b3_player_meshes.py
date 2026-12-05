@@ -1576,6 +1576,1142 @@ def transfer_weights_and_bind(src_body: bpy.types.Object, dst_obj: bpy.types.Obj
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+EYE_FRONT_AXIS = mathutils.Vector((0.0, -1.0, 0.0))  # probe eye forward is -Y in Blender default FBX import
+EYE_LID_MARGIN_M = 0.0003
+EYE_FIT_MAX_MEAN_MM = 2.0
+EYE_FIT_ITERS = 300
+EYE_REGION_RADIUS_M = 0.06
+
+
+def _bbox_of(points) -> tuple[mathutils.Vector, mathutils.Vector]:
+    lo = mathutils.Vector((min(p[i] for p in points) for i in range(3)))
+    hi = mathutils.Vector((max(p[i] for p in points) for i in range(3)))
+    return lo, hi
+
+
+def _mesh_object_from_world(name: str, world_verts: list, polys: list[list[int]]) -> bpy.types.Object:
+    """New mesh object (identity transform) from world-space verts and the given polygons."""
+    used = sorted({v for f in polys for v in f})
+    remap = {v: i for i, v in enumerate(used)}
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(world_verts[v]) for v in used], [], [[remap[v] for v in f] for f in polys])
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
+def _eye_colour(angle_deg: float) -> tuple[float, float, float, float]:
+    if angle_deg < 9.0:
+        return (0.01, 0.01, 0.01, 1.0)  # pupil
+    if angle_deg < 26.0:
+        return (0.20, 0.10, 0.04, 1.0)  # iris
+    if angle_deg <= 29.0:
+        return (0.06, 0.04, 0.03, 1.0)  # limbal ring
+    return (0.85, 0.82, 0.78, 1.0)  # sclera
+
+
+EYE_FIT_INIT_SCALE = 1.7974 / 1.7199  # body head top / probe head top, metres (round 13 measurement)
+EYE_FIT_TOL = 1e-5
+EYE_FRONT_LIMIT_DEG = 70.0
+SEG_LASH_MAX_FACES = 8
+SEG_LASH_RADIUS_MM = 30.0
+SEG_SHELL_RADIUS_MM = 25.0
+SEG_MIN_LASH_SHELL_FACES = 100
+SEG_CLASS_SLOT = {"SKIN": 0, "OTHER": 1, "LASH": 2, "EYESHELL": 3}
+
+
+def import_probe_eye_geometry(eyes_fbx: Path):
+    """Import the probe FBX, return (world verts, [(poly verts, material index)]) and remove the import again."""
+    before_obj = set(bpy.data.objects)
+    before_mesh = set(bpy.data.meshes)
+    before_arm = set(bpy.data.armatures)
+    before_mat = set(bpy.data.materials)
+    bpy.ops.import_scene.fbx(filepath=str(eyes_fbx))
+    imp_objs = [o for o in bpy.data.objects if o not in before_obj]
+    imp_meshes = [o for o in imp_objs if o.type == "MESH"]
+    if len(imp_meshes) != 1:
+        raise RuntimeError(f"eye FBX must import exactly one mesh, found {len(imp_meshes)}")
+    src = imp_meshes[0]
+    world = [tuple(src.matrix_world @ v.co) for v in src.data.vertices]
+    polys = [(list(p.vertices), p.material_index) for p in src.data.polygons]
+    for o in imp_objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    for m in set(bpy.data.meshes) - before_mesh:
+        bpy.data.meshes.remove(m)
+    for a in set(bpy.data.armatures) - before_arm:
+        bpy.data.armatures.remove(a)
+    for mt in set(bpy.data.materials) - before_mat:
+        bpy.data.materials.remove(mt)
+    return world, polys
+
+
+def probe_eye_centres_for_segmentation(head_obj: bpy.types.Object, eyes_fbx: Path) -> list:
+    """Probe eye centres at the bbox start placement used by build_eyes_for_head (before any ICP)."""
+    world, polys = import_probe_eye_geometry(eyes_fbx)
+    skin_idx = {v for vs, mi in polys if mi == 0 for v in vs}
+    skin_pts = [mathutils.Vector(world[v]) for v in skin_idx]
+    eye_raw = []
+    for mi in (3, 4):
+        idx = {v for vs, m in polys if m == mi for v in vs}
+        lo, hi = _bbox_of([mathutils.Vector(world[v]) for v in idx])
+        eye_raw.append((lo + hi) * 0.5)
+    body_pts = [head_obj.matrix_world @ v.co for v in head_obj.data.vertices]
+    b_lo, b_hi = _bbox_of(body_pts)
+    p_lo, p_hi = _bbox_of(skin_pts)
+    t0 = mathutils.Vector(((b_lo.x + b_hi.x) * 0.5 - (p_lo.x + p_hi.x) * 0.5,
+                           (b_lo.y + b_hi.y) * 0.5 - (p_lo.y + p_hi.y) * 0.5,
+                           b_hi.z - p_hi.z))
+    return [c + t0 for c in eye_raw]
+
+
+def _head_face_islands(bm: bmesh.types.BMesh) -> list[list]:
+    """Loose parts: faces joined through shared vertices (flood fill)."""
+    seen: set[int] = set()
+    comps: list[list] = []
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        seen.add(f0.index)
+        stack = [f0]
+        comp = []
+        while stack:
+            cur = stack.pop()
+            comp.append(cur)
+            for v in cur.verts:
+                for nf in v.link_faces:
+                    if nf.index not in seen:
+                        seen.add(nf.index)
+                        stack.append(nf)
+        comps.append(comp)
+    return comps
+
+
+def segment_head_islands(head_obj: bpy.types.Object, eye_centres: list) -> tuple[dict, dict]:
+    """Split the head mesh (as imported, before decimation) into loose islands and classify them.
+    EYESHELL islands are deleted. Returns ({'skin','other','lash'}: separate objects, report dict).
+    Raises RuntimeError after printing the table when the parts do not look like eye shells and lashes."""
+    mw = head_obj.matrix_world.copy()
+    bm = bmesh.new()
+    bm.from_mesh(head_obj.data)
+    bm.faces.ensure_lookup_table()
+    bm.faces.index_update()
+    comps = _head_face_islands(bm)
+
+    rows = []
+    for comp in comps:
+        vset = {v for f in comp for v in f.verts}
+        pts = [mw @ v.co for v in vset]
+        lo, hi = _bbox_of(pts)
+        cen = mathutils.Vector((sum(p.x for p in pts) / len(pts),
+                                sum(p.y for p in pts) / len(pts),
+                                sum(p.z for p in pts) / len(pts)))
+        dist_mm = 1000.0 * min((cen - c).length for c in eye_centres)
+        rows.append({"faces": len(comp), "verts": len(vset),
+                     "bbox_mm": [round(1000.0 * (hi[i] - lo[i]), 2) for i in range(3)],
+                     "centroid": cen, "dist_mm": dist_mm, "comp": comp})
+    rows.sort(key=lambda r: -r["faces"])
+    for i, r in enumerate(rows):
+        r["id"] = i
+        if i == 0:
+            cls = "SKIN"
+        elif r["faces"] <= SEG_LASH_MAX_FACES and r["dist_mm"] <= SEG_LASH_RADIUS_MM:
+            cls = "LASH"
+        elif r["faces"] > SEG_LASH_MAX_FACES and r["dist_mm"] <= SEG_SHELL_RADIUS_MM:
+            cls = "EYESHELL"
+        else:
+            cls = "OTHER"
+        r["cls"] = cls
+
+    counts = {k: sum(1 for r in rows if r["cls"] == k) for k in SEG_CLASS_SLOT}
+    faces = {k: sum(r["faces"] for r in rows if r["cls"] == k) for k in SEG_CLASS_SLOT}
+    print(f"[seg] head islands: {len(rows)}; island counts {counts}; face counts {faces}")
+
+    def _print_row(r: dict) -> None:
+        c = r["centroid"]
+        print(f"[seg] id {r['id']:5d} cls {r['cls']:8s} faces {r['faces']:6d} verts {r['verts']:6d} "
+              f"bbox_mm {r['bbox_mm']} centroid_m ({c.x:.4f}, {c.y:.4f}, {c.z:.4f}) dist_eye_mm {r['dist_mm']:.2f}")
+
+    if len(rows) > 40:
+        for r in rows[:15]:
+            _print_row(r)
+        print("[seg] histogram: faces bucket, islands within 30 mm of an eye centre / elsewhere")
+        for lo_f, hi_f, label in ((1, 1, "1"), (2, 8, "2-8"), (9, 50, "9-50"), (51, 500, "51-500"), (501, 10 ** 9, ">500")):
+            in_b = [r for r in rows if lo_f <= r["faces"] <= hi_f]
+            near = sum(1 for r in in_b if r["dist_mm"] <= 30.0)
+            print(f"[seg]   {label:>8}: near {near}, elsewhere {len(in_b) - near}")
+    else:
+        for r in rows:
+            _print_row(r)
+
+    lash_shell = faces["LASH"] + faces["EYESHELL"]
+    if counts["EYESHELL"] == 0 or lash_shell < SEG_MIN_LASH_SHELL_FACES:
+        bm.free()
+        raise RuntimeError(f"[seg] STOP: EYESHELL islands {counts['EYESHELL']}, LASH+EYESHELL faces {lash_shell} "
+                           f"(need >= {SEG_MIN_LASH_SHELL_FACES}); parts may be connected to the skin, needs another method")
+
+    temp_names = {"SKIN": "_seg_skin", "OTHER": "_seg_other", "LASH": "_seg_lash", "EYESHELL": "_seg_eyeshell"}
+    temp = {}
+    head_obj.data.materials.clear()
+    for key in ("SKIN", "OTHER", "LASH", "EYESHELL"):
+        m = bpy.data.materials.new(temp_names[key])
+        temp[key] = m
+        head_obj.data.materials.append(m)
+    for r in rows:
+        for f in r["comp"]:
+            f.material_index = SEG_CLASS_SLOT[r["cls"]]
+    shell_faces = [f for r in rows if r["cls"] == "EYESHELL" for f in r["comp"]]
+    bmesh.ops.delete(bm, geom=shell_faces, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(head_obj.data)
+    bm.free()
+    head_obj.data.update()
+
+    before = set(bpy.data.objects)
+    bpy.ops.object.select_all(action="DESELECT")
+    head_obj.select_set(True)
+    bpy.context.view_layer.objects.active = head_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.separate(type="MATERIAL")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    cands = [head_obj] + [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+
+    role_map = {"_seg_skin": ("skin", "Head", (0.76, 0.56, 0.45, 1.0)),
+                "_seg_other": ("other", "Head", (0.76, 0.56, 0.45, 1.0)),
+                "_seg_lash": ("lash", "Eyelashes", (0.03, 0.02, 0.02, 1.0))}
+    pieces: dict = {}
+    for ob in cands:
+        names = {ob.data.materials[p.material_index].name for p in ob.data.polygons
+                 if p.material_index < len(ob.data.materials)}
+        if not names:
+            bpy.data.objects.remove(ob, do_unlink=True)
+            continue
+        if len(names) != 1:
+            raise RuntimeError(f"[seg] piece {ob.name} has several materials {names}")
+        key = names.pop()
+        if key not in role_map:
+            raise RuntimeError(f"[seg] unexpected piece material {key}")
+        role, final_name, rgba = role_map[key]
+        ob.data.materials.clear()
+        ob.data.materials.append(ensure_material(final_name, rgba))
+        for p in ob.data.polygons:
+            p.material_index = 0
+        if role == "lash":
+            for vg in list(ob.vertex_groups):
+                ob.vertex_groups.remove(vg)
+            hv = ob.vertex_groups.new(name="head")
+            hv.add(list(range(len(ob.data.vertices))), 1.0, "REPLACE")
+        tag = ob.data.attributes.new(name="seg_lash", type="BOOLEAN", domain="FACE")
+        tag.data.foreach_set("value", [role == "lash"] * len(ob.data.polygons))
+        ob.name = f"Head_{role}_seg"
+        pieces[role] = ob
+    for m in temp.values():
+        if m.users == 0:
+            bpy.data.materials.remove(m)
+    if "skin" not in pieces:
+        raise RuntimeError("[seg] no skin piece after separation")
+
+    report = {"islands": len(rows), "island_counts": counts, "face_counts": faces}
+    print(f"[seg] pieces: {sorted(pieces)}; faces skin {len(pieces['skin'].data.polygons)}, "
+          f"other {len(pieces['other'].data.polygons) if 'other' in pieces else 0}, "
+          f"lash {len(pieces['lash'].data.polygons) if 'lash' in pieces else 0}")
+    return pieces, report
+
+
+def _dedupe_material_slots(obj: bpy.types.Object) -> None:
+    me = obj.data
+    uniq: list = []
+    remap: dict[int, int] = {}
+    for i, m in enumerate(me.materials):
+        j = next((k for k, u in enumerate(uniq) if getattr(u, "name", None) == getattr(m, "name", None)), -1)
+        if j < 0:
+            uniq.append(m)
+            j = len(uniq) - 1
+        remap[i] = j
+    for p in me.polygons:
+        p.material_index = remap.get(p.material_index, 0)
+    me.materials.clear()
+    for m in uniq:
+        me.materials.append(m)
+
+
+def retag_eyelash_faces(obj: bpy.types.Object) -> None:
+    """After the final body join, put faces tagged by seg_lash into the Eyelashes slot.
+    In the round 13 run the join left the lash faces in Head, so the tag is the source of truth."""
+    me = obj.data
+    if "seg_lash" not in me.attributes:
+        raise RuntimeError("seg_lash attribute missing after join")
+    flags = [False] * len(me.polygons)
+    me.attributes["seg_lash"].data.foreach_get("value", flags)
+    names = [m.name if m else "" for m in me.materials]
+    if "Eyelashes" not in names:
+        me.materials.append(ensure_material("Eyelashes", (0.03, 0.02, 0.02, 1.0)))
+        names.append("Eyelashes")
+    lash_i, head_i = names.index("Eyelashes"), names.index("Head")
+    for pl, is_lash in zip(me.polygons, flags):
+        if is_lash:
+            pl.material_index = lash_i
+        elif pl.material_index == lash_i:
+            pl.material_index = head_i
+    me.attributes.remove(me.attributes["seg_lash"])
+    print(f"[seg] retagged {sum(flags)} lash faces into Eyelashes")
+
+
+def _set_line_slots_after_join(obj: bpy.types.Object) -> None:
+    """Line mode, after the final body join: set Eyes and LashLine from eye_role (opening and lash-line faces), every
+    other face of the head to Head, drop the seg_lash tag and the eye_role attribute."""
+    me = obj.data
+    if "eye_role" not in me.attributes:
+        raise RuntimeError("[line] eye_role attribute missing after join")
+    for name in ("Head", "Eyes", "LashLine"):
+        if name not in [m.name if m else "" for m in me.materials]:
+            me.materials.append(ensure_material(name, (0.03, 0.02, 0.02, 1.0) if name == "LashLine"
+                                                else (0.85, 0.82, 0.78, 1.0) if name == "Eyes"
+                                                else (0.76, 0.56, 0.45, 1.0)))
+    roles = [0] * len(me.polygons)
+    me.attributes["eye_role"].data.foreach_get("value", roles)
+    names = [m.name if m else "" for m in me.materials]
+    slot_of = {EYE_ROLE_SKIN: names.index("Head"), EYE_ROLE_OPEN: names.index("Eyes"),
+               EYE_ROLE_LASHLINE: names.index("LashLine")}
+    head_i = names.index("Head")
+    for pl, r in zip(me.polygons, roles):
+        if names[pl.material_index] not in ("Head", "Eyes", "LashLine") and r not in (EYE_ROLE_OPEN, EYE_ROLE_LASHLINE):
+            continue  # body, jersey, shorts, socks and boots faces keep their slots
+        pl.material_index = slot_of[r] if r in slot_of else head_i
+    for attr in ("seg_lash", "eye_role"):
+        if attr in me.attributes:
+            me.attributes.remove(me.attributes[attr])
+    print(f"[line] slots after join: Eyes {sum(1 for p in me.polygons if p.material_index == slot_of[EYE_ROLE_OPEN])}, "
+          f"LashLine {sum(1 for p in me.polygons if p.material_index == slot_of[EYE_ROLE_LASHLINE])}")
+
+
+def assemble_head_pieces(pieces: dict) -> bpy.types.Object:
+    """Join skin (decimated), other and lash pieces back into one head object with slots Head and Eyelashes."""
+    parts = [pieces[k] for k in ("skin", "other", "lash") if k in pieces]
+    bpy.ops.object.select_all(action="DESELECT")
+    for p in parts:
+        p.select_set(True)
+    bpy.context.view_layer.objects.active = pieces["skin"]
+    bpy.ops.object.join()
+    head = bpy.context.view_layer.objects.active
+    head.name = "Head_MetaHuman"
+    _dedupe_material_slots(head)
+    return head
+
+
+def build_eyes_for_head(head_obj: bpy.types.Object, eyes_fbx: Path) -> tuple[list[bpy.types.Object], dict, mathutils.bvhtree.BVHTree]:
+    """Import probe eyes, align the probe head skin to the body head skin (ICP from EYE_FIT_INIT_SCALE about the
+    origin, solving scale and translation), apply that transform to both eyeballs, colour them, and weight them to
+    the 'head' group. head_obj must be the skin island only (no eye shells or lashes)."""
+    world, polys = import_probe_eye_geometry(eyes_fbx)
+    skin_polys = [f for f, mi in polys if mi == 0]
+    eye_polys = {"A": [f for f, mi in polys if mi == 3], "B": [f for f, mi in polys if mi == 4]}
+    if len(eye_polys["A"]) != 1536 or len(eye_polys["B"]) != 1536:
+        print(f"[eyes] WARNING: eye slot face counts are {len(eye_polys['A'])}/{len(eye_polys['B'])}, expected 1536 each")
+
+    skin_obj = _mesh_object_from_world("EyeFit_ProbeHeadSkin_tmp", world, skin_polys)
+    eye_objs = [_mesh_object_from_world(f"Eye_{k}", world, eye_polys[k]) for k in ("A", "B")]
+    skin_pts = [v.co.copy() for v in skin_obj.data.vertices]
+    bpy.data.objects.remove(skin_obj, do_unlink=True)
+
+    # Body head skin surface in world space (skin island only).
+    body_pts = [head_obj.matrix_world @ v.co for v in head_obj.data.vertices]
+    body_polys = [list(p.vertices) for p in head_obj.data.polygons]
+    bvh = mathutils.bvhtree.BVHTree.FromPolygons(body_pts, body_polys)
+
+    # Start: probe placed at the body head scale about the origin, zero translation. ICP solves the rest.
+    S = EYE_FIT_INIT_SCALE
+    T = mathutils.Vector((0.0, 0.0, 0.0))
+    eye_centres_raw = []
+    for o in eye_objs:
+        lo, hi = _bbox_of([v.co for v in o.data.vertices])
+        eye_centres_raw.append((lo + hi) * 0.5)
+    skin_cur = [S * p for p in skin_pts]
+    eye_centres_cur = [S * c for c in eye_centres_raw]
+
+    # Eye region: probe skin within 6 cm of either eye centre and at or above 2 cm below eye level (mouth excluded).
+    z_floor = min(c.z for c in eye_centres_cur) - 0.02
+    region = [i for i, p in enumerate(skin_cur)
+              if p.z >= z_floor and min((p - c).length for c in eye_centres_cur) <= EYE_REGION_RADIUS_M]
+    if len(region) < 50:
+        raise RuntimeError(f"eye fit region too small: {len(region)} verts")
+    src_pts = [skin_cur[i].copy() for i in region]
+    n = len(src_pts)
+    init_res = [1000.0 * (p - bvh.find_nearest(p)[0]).length for p in src_pts]
+    print(f"[eyes] start: scale {S:.5f}, translation (0, 0, 0), residual mean {sum(init_res) / n:.3f} mm, "
+          f"max {max(init_res):.3f} mm over {n} verts")
+
+    fit_iters = 0
+    for it in range(EYE_FIT_ITERS):
+        targets = [bvh.find_nearest(p)[0] for p in src_pts]
+        pbar = mathutils.Vector((0.0, 0.0, 0.0))
+        qbar = mathutils.Vector((0.0, 0.0, 0.0))
+        for p, q in zip(src_pts, targets):
+            pbar += p
+            qbar += q
+        pbar /= n
+        qbar /= n
+        num = sum((p - pbar).dot(q - qbar) for p, q in zip(src_pts, targets))
+        den = sum((p - pbar).length_squared for p in src_pts)
+        s = num / den
+        t = qbar - s * pbar
+        src_pts = [s * p + t for p in src_pts]
+        S = s * S
+        T = s * T + t
+        fit_iters = it + 1
+        mean_mm = 1000.0 * sum((p - bvh.find_nearest(p)[0]).length for p in src_pts) / n
+        print(f"[eyes] ICP iter {fit_iters:03d}: step scale {s:.7f}, mean residual {mean_mm:.3f} mm")
+        if abs(s - 1.0) < EYE_FIT_TOL:
+            break
+
+    res = [1000.0 * (p - bvh.find_nearest(p)[0]).length for p in src_pts]
+    res_mean = sum(res) / n
+    res_max = max(res)
+    print(f"[eyes] final fit: scale {S:.5f}, translation ({T.x:.5f}, {T.y:.5f}, {T.z:.5f}), "
+          f"iterations {fit_iters}, residual mean {res_mean:.3f} mm, max {res_max:.3f} mm over {n} verts")
+    if res_mean > EYE_FIT_MAX_MEAN_MM:
+        raise RuntimeError(f"eye ICP residual mean {res_mean:.3f} mm exceeds {EYE_FIT_MAX_MEAN_MM} mm; stopping")
+
+    def xform(v):
+        return S * v + T
+
+    lid_counts: dict[str, int] = {}
+    lid_detail: dict[str, dict] = {}
+    ring_info: dict[str, dict] = {}
+    eye_centres = []
+    eye_radii = []
+    mat_eyes = ensure_material("Eyes", (0.85, 0.82, 0.78, 1.0))
+    for key, o in zip(("L", "R"), eye_objs):
+        me = o.data
+        for v in me.vertices:
+            v.co = xform(v.co)
+        me.update()
+        lo, hi = _bbox_of([v.co for v in me.vertices])
+        ctr = (lo + hi) * 0.5
+        radius = sum(hi[i] - lo[i] for i in range(3)) / 3.0 * 0.5
+        eye_centres.append(ctr)
+        eye_radii.append(radius)
+
+        # Lid check on skin verts only: inside the eyeball by more than EYE_LID_MARGIN_M, split by angle from -Y.
+        front = back = inside = 0
+        front_depth = back_depth = 0.0
+        for bp in body_pts:
+            d = bp - ctr
+            dist = d.length
+            if dist >= radius - EYE_LID_MARGIN_M:
+                continue
+            inside += 1
+            depth_mm = 1000.0 * (radius - dist)
+            cosang = max(-1.0, min(1.0, d.normalized().dot(EYE_FRONT_AXIS))) if dist > 1e-9 else 1.0
+            if math.degrees(math.acos(cosang)) < EYE_FRONT_LIMIT_DEG:
+                front += 1
+                front_depth = max(front_depth, depth_mm)
+            else:
+                back += 1
+                back_depth = max(back_depth, depth_mm)
+        lid_counts[key] = inside
+        lid_detail[key] = {"front": front, "back": back,
+                           "front_max_depth_mm": round(front_depth, 3), "back_max_depth_mm": round(back_depth, 3)}
+
+        # Angle from the eye's forward axis, then colour bands.
+        angles = []
+        for v in me.vertices:
+            d = v.co - ctr
+            if d.length < 1e-9:
+                angles.append(0.0)
+                continue
+            cosang = max(-1.0, min(1.0, d.normalized().dot(EYE_FRONT_AXIS)))
+            angles.append(math.degrees(math.acos(cosang)))
+        ca = me.color_attributes.new(name="EyeColor", type="BYTE_COLOR", domain="POINT")
+        for i, a in enumerate(angles):
+            ca.data[i].color = _eye_colour(a)
+        nearest = sorted(angles)[:10]
+        ring_info[key] = {
+            "mean10_deg": round(sum(nearest) / len(nearest), 3),
+            "nearest10_deg": [round(a, 3) for a in nearest],
+        }
+
+        vg = o.vertex_groups.new(name="head")
+        vg.add(list(range(len(me.vertices))), 1.0, "REPLACE")
+        assign_single_material(o, mat_eyes)
+        o.name = f"Eyes_{key}"
+        print(f"[eyes] {key}: centre {tuple(round(c, 4) for c in ctr)}, radius {radius * 1000:.2f} mm, "
+              f"lid-inside skin verts {inside} (front {front}, back {back}), front ring mean10 {ring_info[key]['mean10_deg']} deg")
+
+    eyes_faces = sum(len(o.data.polygons) for o in eye_objs)
+    metrics = {
+        "eyes_faces": eyes_faces,
+        "eye_centres_m": [list(c) for c in eye_centres],
+        "eye_radii_m": list(eye_radii),
+        "eye_fit_scale": round(S, 5),
+        "eye_fit_translation_m": [round(c, 5) for c in T],
+        "eye_fit_iterations": fit_iters,
+        "eye_fit_region_verts": n,
+        "eye_fit_init_residual_mean_mm": round(sum(init_res) / n, 3),
+        "eye_fit_residual_mean_mm": round(res_mean, 3),
+        "eye_fit_residual_max_mm": round(res_max, 3),
+        "eye_lid_inside_count": lid_counts,
+        "eye_lid_front_back": lid_detail,
+        "eye_front_ring_spacing_deg": {k: v["mean10_deg"] for k, v in ring_info.items()},
+        "eye_front_nearest10_deg": {k: v["nearest10_deg"] for k, v in ring_info.items()},
+    }
+    # Fitted probe skin (same transform as the eyeballs), as a BVH for the opening-face rule. Holes at the eyes
+    # are kept, so body skin that sits off this surface near an eye is the cover over the opening.
+    fit_used = sorted({v for f in skin_polys for v in f})
+    fit_remap = {v: i for i, v in enumerate(fit_used)}
+    fit_polys = [[fit_remap[v] for v in f] for f in skin_polys]
+    fit_skin_bvh = mathutils.bvhtree.BVHTree.FromPolygons([xform(p) for p in skin_pts], fit_polys)
+    return eye_objs, metrics, fit_skin_bvh
+
+
+EYE_STYLES = ("painted", "mesh")
+EYE_PEEL_RADIUS_M = 0.030  # lash peel works within this distance of an eye centre
+EYE_PEEL_MAX_PASSES = 50
+EYE_PEEL_MAX_FACES = 1500
+EYE_OPEN_INSET_M = 0.0005  # sphere rule: opening faces have centroid closer than radius minus this
+EYE_SELECT_MODES = ("probe", "sphere")
+EYE_SELECT_RADIUS_M = 0.025  # probe rule: candidate faces have centroid within this distance of an eye centre
+EYE_SELECT_OFF_PROBE_M = 0.0008  # probe rule: and more than this from the fitted probe skin surface
+EYE_SELECT_MIN_FACES = 20  # sanity stop, per eye
+EYE_SELECT_MAX_FACES = 3000
+EYE_UV_SPAN_M = 0.030  # EyeUV maps a 30 mm square around each eye centre onto 0..1
+EYE_ROLE_SKIN, EYE_ROLE_LASH, EYE_ROLE_OPEN = 0, 1, 2
+EYE_ROLE_LASHLINE, EYE_ROLE_DELETE = 3, 9  # line mode only: upper-lid line slot; faces removed before decimation
+EYE_ROLE_DBG_PEEL, EYE_ROLE_DBG_FRONT = 4, 5  # --eye-debug-keep only: peeled lash faces and front-skin faces kept
+EYE_DEBUG_KEEP = False  # set from --eye-debug-keep in main()
+EYE_PEEL_MIN_FRONT_MM = None  # None = off. 0.8 (round 13 build7) left lash-card remnants on the lower lids; reverted
+LASH_MODES = ("line", "cards")
+SLIVER_FILL_PASSES = 3
+LASHLINE_WIDTH_MIN_MM = 1.2  # line mode: a second ring is added when the mean ring width is below this
+
+
+def _line_mode_lashes(me: bpy.types.Mesh, mw: mathutils.Matrix, role: list, chosen: dict, fedges: list,
+                      cent: list, centres: list, eye_radii: list) -> tuple[list, dict]:
+    """Line mode, on the skin piece after the opening selection. a) delete lash faces, b) delete stray opening faces
+    (XZ distance from the eye centre beyond the eyeball radius), c) fill slivers, d) mark the upper-lid ring as
+    LashLine (second ring if the mean width is under LASHLINE_WIDTH_MIN_MM). Then removes the DELETE faces with
+    bmesh. Returns the surviving roles in mesh order and the report. chosen is updated in place (face -> eye)."""
+    n_f = len(role)
+    n_eyes = len(centres)
+    fverts = [list(p.vertices) for p in me.polygons]
+
+    def nearest_eye(p):
+        k = min(range(n_eyes), key=lambda i: (p - centres[i]).length)
+        return k, (p - centres[k]).length
+
+    # a. lash faces (peeled ones) are deleted, the island ones were removed before the paint step.
+    lash_deleted = sum(1 for r in role if r == EYE_ROLE_LASH)
+    for f in range(n_f):
+        if role[f] == EYE_ROLE_LASH:
+            role[f] = EYE_ROLE_DELETE
+
+    # b. stray openings: opening faces whose XZ distance from their eye centre is beyond the eyeball radius.
+    stray = [0] * n_eyes
+    for f in range(n_f):
+        if role[f] != EYE_ROLE_OPEN:
+            continue
+        k = chosen[f]
+        if math.hypot(cent[f].x - centres[k].x, cent[f].z - centres[k].z) > eye_radii[k]:
+            role[f] = EYE_ROLE_DELETE
+            chosen.pop(f, None)
+            stray[k] += 1
+
+    # c. sliver fill: skin faces near an eye that share 2+ edges with opening faces become opening faces.
+    fill_passes = []
+    for _ in range(SLIVER_FILL_PASSES):
+        open_edges = set()
+        for f in range(n_f):
+            if role[f] == EYE_ROLE_OPEN:
+                open_edges.update(fedges[f])
+        new = []
+        for f in range(n_f):
+            if role[f] != EYE_ROLE_SKIN:
+                continue
+            k, d = nearest_eye(cent[f])
+            if d > EYE_SELECT_RADIUS_M:
+                continue
+            if sum(1 for e in fedges[f] if e in open_edges) >= 2:
+                new.append((f, k))
+        for f, k in new:
+            role[f] = EYE_ROLE_OPEN
+            chosen[f] = k
+        fill_passes.append(len(new))
+
+    # d. lash line: skin faces sharing a vertex with an opening face, centroid above the eye centre (upper lid).
+    def upper_lid_ring(vset: set) -> list:
+        out = []
+        for f in range(n_f):
+            if role[f] != EYE_ROLE_SKIN or not any(v in vset for v in fverts[f]):
+                continue
+            k, _ = nearest_eye(cent[f])
+            if cent[f].z > centres[k].z:
+                out.append((f, k))
+        return out
+
+    open_verts_by_eye = [set() for _ in range(n_eyes)]
+    for f in range(n_f):
+        if role[f] == EYE_ROLE_OPEN:
+            open_verts_by_eye[chosen[f]].update(fverts[f])
+    def xz(v: int) -> mathutils.Vector:
+        co = mw @ me.vertices[v].co
+        return mathutils.Vector((co.x, 0.0, co.z))
+
+    kd_by_eye = []
+    for k in range(n_eyes):
+        kd = mathutils.kdtree.KDTree(max(len(open_verts_by_eye[k]), 1))
+        for v in open_verts_by_eye[k]:
+            kd.insert(xz(v), v)
+        kd.balance()
+        kd_by_eye.append(kd)
+
+    def ring_width_mm(faces: list) -> dict:
+        """Per ring face: max over its vertices of the XZ distance to the nearest opening vertex of its eye."""
+        per_eye: dict = {k: [] for k in range(n_eyes)}
+        for f, k in faces:
+            w = max(kd_by_eye[k].find(xz(v))[2] for v in fverts[f])
+            per_eye[k].append(1000.0 * w)
+        return per_eye
+
+    ring1 = upper_lid_ring(set().union(*open_verts_by_eye))
+    for f, _k in ring1:
+        role[f] = EYE_ROLE_LASHLINE
+    rings = [ring1]
+    widths = ring_width_mm(ring1)
+    all_w = [w for k in widths for w in widths[k]]
+    mean_w = sum(all_w) / len(all_w) if all_w else 0.0
+    if all_w and mean_w < LASHLINE_WIDTH_MIN_MM:
+        ring1_verts = set()
+        for f, _k in ring1:
+            ring1_verts.update(fverts[f])
+        ring2 = upper_lid_ring(ring1_verts)
+        for f, _k in ring2:
+            role[f] = EYE_ROLE_LASHLINE
+        rings.append(ring2)
+    lashline = [(f, k) for f in range(n_f) if role[f] == EYE_ROLE_LASHLINE for k in [nearest_eye(cent[f])[0]]]
+    widths = ring_width_mm(lashline)
+    all_w = [w for k in widths for w in widths[k]]
+    report = {
+        "lashes_mode": "line",
+        "lash_faces_deleted": lash_deleted,
+        "stray_deleted": {("L", "R")[k]: stray[k] for k in range(n_eyes)},
+        "sliver_fill_added": fill_passes,
+        "lashline_faces": {("L", "R")[k]: sum(1 for _f, kk in lashline if kk == k) for k in range(n_eyes)},
+        "lashline_width_mm": {"mean": round(sum(all_w) / len(all_w), 3) if all_w else 0.0,
+                              "max": round(max(all_w), 3) if all_w else 0.0},
+        "lashline_width_per_eye_mm": {("L", "R")[k]: {"mean": round(sum(widths[k]) / len(widths[k]), 3) if widths[k] else 0.0,
+                                                      "max": round(max(widths[k]), 3) if widths[k] else 0.0}
+                                      for k in range(n_eyes)},
+        "lashline_rings": len(rings),
+    }
+    print(f"[line] {report}")
+
+    report["eye_opening_faces"] = {("L", "R")[k]: sum(1 for f in range(n_f)
+                                                       if role[f] == EYE_ROLE_OPEN and chosen[f] == k)
+                                   for k in range(n_eyes)}
+
+    # Physical deletion of DELETE faces (and the loose edges and verts they leave behind).
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    del_faces = [bm.faces[f] for f in range(n_f) if role[f] == EYE_ROLE_DELETE]
+    bmesh.ops.delete(bm, geom=del_faces, context="FACES")
+    wire = [e for e in bm.edges if not e.link_faces]
+    if wire:
+        bmesh.ops.delete(bm, geom=wire, context="EDGES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    survivors = [r for r in role if r != EYE_ROLE_DELETE]
+    if len(survivors) != len(me.polygons):
+        raise RuntimeError(f"[line] face count {len(me.polygons)} after deletion, expected {len(survivors)}")
+    report["faces_after_delete"] = len(me.polygons)
+    return survivors, report
+
+
+FLAP_ZONE_M = 0.030  # eye flap pass: skin faces within this distance of an eye centre
+FRONT_RULE_RADIUS_M = 0.040  # front-skin rule: faces with centroid within this distance of an eye centre
+FRONT_RULE_MARGIN_M = 0.001  # front-skin rule: delete faces whose centroid is more than this in front of the probe skin
+FRONT_RULE_KEEP_R_FRAC = 0.8  # front-skin rule: keep faces within this fraction of R (XZ) of the eye centre (opening)
+FRONT_RULE_MAX_PER_EYE = 600  # front-skin rule: sanity stop
+FRONT_RULE_MIN_PIECE = 4  # front-skin rule: isolated pieces with fewer faces are deleted
+DEC_CHECK_MARGIN_M = 0.002  # decimation check: faces this far in front of the probe skin
+DEC_CHECK_BELOW_M = 0.025  # decimation check: region starts this far below the eye centre
+DEC_CHECK_HALF_WIDTH_M = 0.015  # decimation check: half width in X around the eye centre
+
+
+def _skin_face_edges(me: bpy.types.Mesh) -> list:
+    out = []
+    for p in me.polygons:
+        vs = list(p.vertices)
+        out.append([tuple(sorted((vs[i], vs[(i + 1) % len(vs)]))) for i in range(len(vs))])
+    return out
+
+
+def _eye_letter(k: int) -> str:
+    return ("L", "R")[k]
+
+
+def _face_components(bm: bmesh.types.BMesh) -> list[list]:
+    seen: set = set()
+    comps: list[list] = []
+    for f0 in bm.faces:
+        if f0 in seen:
+            continue
+        seen.add(f0)
+        comp = [f0]
+        stack = [f0]
+        while stack:
+            f = stack.pop()
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g not in seen:
+                        seen.add(g)
+                        comp.append(g)
+                        stack.append(g)
+        comps.append(comp)
+    return comps
+
+
+def remove_front_skin_faces(head_obj: bpy.types.Object, role: list, centres: list, eye_radii: list,
+                            probe_skin_bvh: mathutils.bvhtree.BVHTree) -> tuple[list, dict]:
+    """Front-skin rule, on the skin island before decimation. Within FRONT_RULE_RADIUS_M of an eye centre, deletes
+    each skin face whose centroid is more than FRONT_RULE_MARGIN_M in front of the fitted probe skin (signed distance
+    along the probe normal at the nearest probe point). Keeps faces within FRONT_RULE_KEEP_R_FRAC * R of the eye
+    centre in XZ (the opening). Then deletes isolated pieces under FRONT_RULE_MIN_PIECE faces near an eye and loose
+    verts. Returns the role list for the remaining faces and a report. Changes the mesh (face indices shift)."""
+    me = head_obj.data
+    mw = head_obj.matrix_world.copy()
+    cent = [mw @ p.center for p in me.polygons]
+    breakdown = {_eye_letter(k): {"above eye": 0, "0 to -10 mm": 0, "-10 to -25 mm": 0, "below -25 mm": 0}
+                 for k in range(len(centres))}
+    drop_idx: list[int] = []
+    per_eye = [0] * len(centres)
+    for f in range(len(me.polygons)):
+        if role[f] != EYE_ROLE_SKIN:
+            continue
+        c = cent[f]
+        k = min(range(len(centres)), key=lambda i: (c - centres[i]).length)
+        if (c - centres[k]).length > FRONT_RULE_RADIUS_M:
+            continue
+        hit = probe_skin_bvh.find_nearest(c)
+        if hit[0] is None or (c - hit[0]).dot(hit[1]) <= FRONT_RULE_MARGIN_M:
+            continue
+        if math.hypot(c.x - centres[k].x, c.z - centres[k].z) < FRONT_RULE_KEEP_R_FRAC * eye_radii[k]:
+            continue
+        drop_idx.append(f)
+        per_eye[k] += 1
+        dz = 1000.0 * (c.z - centres[k].z)
+        bucket = ("above eye" if dz > 0 else "0 to -10 mm" if dz >= -10 else
+                  "-10 to -25 mm" if dz >= -25 else "below -25 mm")
+        breakdown[_eye_letter(k)][bucket] += 1
+    print(f"[front] faces to delete per eye {dict(zip(('L', 'R'), per_eye))}; dz breakdown {breakdown}")
+    if max(per_eye) > FRONT_RULE_MAX_PER_EYE:
+        raise RuntimeError(f"[front] more than {FRONT_RULE_MAX_PER_EYE} faces per eye ({per_eye}); stopping before the build")
+    if EYE_DEBUG_KEEP:
+        for f in drop_idx:
+            role[f] = EYE_ROLE_DBG_FRONT
+        print(f"[front] eye-debug-keep: {len(drop_idx)} front faces kept as DbgFront (not deleted), per eye {per_eye}")
+        return role, {"debug_keep": True, "front_faces_kept_as_DbgFront": len(drop_idx), "dz_breakdown": breakdown,
+                      "deleted_per_eye": {_eye_letter(k): 0 for k in range(len(centres))}}
+
+    if "eye_role" in me.attributes:
+        me.attributes.remove(me.attributes["eye_role"])
+    me.attributes.new(name="eye_role", type="INT", domain="FACE")
+    me.attributes["eye_role"].data.foreach_set("value", role)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    if drop_idx:
+        bmesh.ops.delete(bm, geom=[bm.faces[f] for f in drop_idx], context="FACES")
+    small: list = []
+    for comp in _face_components(bm):
+        if len(comp) < FRONT_RULE_MIN_PIECE and all(
+                min((mw @ f.calc_center_median() - c).length for c in centres) <= FRONT_RULE_RADIUS_M for f in comp):
+            small.extend(comp)
+    if small:
+        bmesh.ops.delete(bm, geom=small, context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    if "eye_role" not in me.attributes or len(me.attributes["eye_role"].data) != len(me.polygons):
+        raise RuntimeError("[front] eye_role attribute lost in the bmesh round trip")
+    role = [0] * len(me.polygons)
+    me.attributes["eye_role"].data.foreach_get("value", role)
+    print(f"[front] deleted {sum(per_eye)} front faces, {len(small)} small isolated faces, {len(loose)} loose verts; "
+          f"polygons now {len(me.polygons)}")
+    return role, {"deleted_per_eye": {_eye_letter(k): per_eye[k] for k in range(len(centres))},
+                  "dz_breakdown": breakdown, "small_piece_faces_deleted": len(small),
+                  "loose_verts_deleted": len(loose)}
+
+
+def eye_edge_counts(obj: bpy.types.Object, centres: list) -> dict:
+    """Boundary (1 face) and non-manifold (3+ faces) edge counts, by nearest eye, for edge midpoints within
+    FLAP_ZONE_M of an eye centre."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.edges.ensure_lookup_table()
+    mw = obj.matrix_world
+    out = {_eye_letter(k): {"boundary": 0, "nonmanifold": 0} for k in range(len(centres))}
+    for e in bm.edges:
+        n = len(e.link_faces)
+        if n == 2 or n == 0:
+            continue
+        mid = mw @ ((e.verts[0].co + e.verts[1].co) * 0.5)
+        k = min(range(len(centres)), key=lambda j: (mid - centres[j]).length)
+        if (mid - centres[k]).length > FLAP_ZONE_M:
+            continue
+        out[_eye_letter(k)]["boundary" if n == 1 else "nonmanifold"] += 1
+    bm.free()
+    return out
+
+
+def _set_eye_protect_group(obj: bpy.types.Object, eye_centres: list) -> bpy.types.VertexGroup:
+    """Vertex group for the Decimate modifier: weight 0 within FLAP_ZONE_M of an eye centre, 1 elsewhere."""
+    centres = [mathutils.Vector(c) for c in eye_centres]
+    vg = obj.vertex_groups.new(name="EyeDecProtect")
+    mw = obj.matrix_world
+    inside, outside = [], []
+    for v in obj.data.vertices:
+        c = mw @ v.co
+        (inside if min((c - ce).length for ce in centres) <= FLAP_ZONE_M else outside).append(v.index)
+    if outside:
+        vg.add(outside, 1.0, "REPLACE")
+    if inside:
+        vg.add(inside, 0.0, "REPLACE")
+    print(f"[flap] eye protect group: {len(inside)} verts weight 0, {len(outside)} verts weight 1")
+    return vg
+
+
+def count_eye_flap_faces(obj: bpy.types.Object, centres: list, eye_radii: list,
+                         probe_skin_bvh: mathutils.bvhtree.BVHTree) -> dict:
+    """Faces more than DEC_CHECK_MARGIN_M in front of the probe skin along its normal, below each eye
+    (z in [cz - DEC_CHECK_BELOW_M, cz - 0.6 R], |x - cx| < DEC_CHECK_HALF_WIDTH_M). Also counts all faces within
+    FLAP_ZONE_M of each eye centre, to show whether protection changed the eye region."""
+    me = obj.data
+    mw = obj.matrix_world
+    centres = [mathutils.Vector(c) for c in centres]
+    front = [0] * len(centres)
+    zone = [0] * len(centres)
+    for p in me.polygons:
+        c = mw @ p.center
+        for k, (ce, r) in enumerate(zip(centres, eye_radii)):
+            if (c - ce).length <= FLAP_ZONE_M:
+                zone[k] += 1
+            dz = c.z - ce.z
+            if not (-DEC_CHECK_BELOW_M <= dz <= -0.6 * r) or abs(c.x - ce.x) >= DEC_CHECK_HALF_WIDTH_M:
+                continue
+            hit = probe_skin_bvh.find_nearest(c)
+            if hit[0] is not None and (c - hit[0]).dot(hit[1]) > DEC_CHECK_MARGIN_M:
+                front[k] += 1
+    return {"front_faces": {_eye_letter(k): front[k] for k in range(len(centres))},
+            "zone_faces": {_eye_letter(k): zone[k] for k in range(len(centres))}}
+
+
+def _debug_peel_stats(role: list, cent: list, centres: list, probe_skin_bvh) -> tuple[dict, dict]:
+    """Diagnosis (--eye-debug-keep only): signed distance of each peeled face centroid to the fitted probe skin along
+    the probe normal (positive = in front). Buckets: on_skin |sd| <= 0.5 mm, 0.5_to_0.8_front, gt_0.8_front,
+    behind_lt_-0.5. Flap zone: dz from the eye centre -25..-8 mm and |dx| < 15 mm. Returns (counts, centres in mm)."""
+    keys = ("total", "on_skin", "0.5_to_0.8_front", "gt_0.8_front", "behind_lt_-0.5")
+    out = {_eye_letter(k): {"all": {x: 0 for x in keys}, "flap": {x: 0 for x in keys}} for k in range(len(centres))}
+    for f, r in enumerate(role):
+        if r != EYE_ROLE_DBG_PEEL:
+            continue
+        c = cent[f]
+        k = min(range(len(centres)), key=lambda i: (c - centres[i]).length)
+        hit = probe_skin_bvh.find_nearest(c)
+        sd_mm = 1000.0 * (c - hit[0]).dot(hit[1]) if hit[0] is not None else float("nan")
+        if abs(sd_mm) <= 0.5:
+            b = "on_skin"
+        elif 0.5 < sd_mm <= 0.8:
+            b = "0.5_to_0.8_front"
+        elif sd_mm > 0.8:
+            b = "gt_0.8_front"
+        else:
+            b = "behind_lt_-0.5"
+        dz = 1000.0 * (c.z - centres[k].z)
+        dx = 1000.0 * (c.x - centres[k].x)
+        L = _eye_letter(k)
+        out[L]["all"]["total"] += 1
+        out[L]["all"][b] += 1
+        if -25.0 <= dz <= -8.0 and abs(dx) < 15.0:
+            out[L]["flap"]["total"] += 1
+            out[L]["flap"][b] += 1
+    cm = {_eye_letter(k): [round(1000.0 * v, 1) for v in centres[k]] for k in range(len(centres))}
+    return out, cm
+
+
+def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_radii: list,
+                            probe_skin_bvh: mathutils.bvhtree.BVHTree | None = None, eye_select: str = "probe",
+                            lashes: str = "cards") -> dict:
+    """Painted-eye mode, on the skin island before decimation. Peels lash-card faces off the skin (role lash, slot
+    Eyelashes, seg_lash True) and marks the eye-opening faces in front of each eyeball (role opening, slot Eyes).
+    Roles are stored in the eye_role INT face attribute so they can be checked after decimation."""
+    me = head_obj.data
+    mw = head_obj.matrix_world.copy()
+    n_f = len(me.polygons)
+    cent = [mw @ p.center for p in me.polygons]
+    fedges = []
+    for p in me.polygons:
+        vs = list(p.vertices)
+        fedges.append([tuple(sorted((vs[i], vs[(i + 1) % len(vs)]))) for i in range(len(vs))])
+    centres = [mathutils.Vector(c) for c in eye_centres]
+    role = [EYE_ROLE_SKIN] * n_f
+
+    # Lash peel: skin faces within the radius with >= 2 boundary edges (edges used by one remaining skin face).
+    within = [f for f in range(n_f) if min((cent[f] - c).length for c in centres) <= EYE_PEEL_RADIUS_M]
+    if probe_skin_bvh is not None and EYE_PEEL_MIN_FRONT_MM is not None:
+        def _in_front_mm(f: int) -> float:
+            hit = probe_skin_bvh.find_nearest(cent[f])
+            return 1000.0 * (cent[f] - hit[0]).dot(hit[1]) if hit[0] is not None else -1.0
+        within = [f for f in within if _in_front_mm(f) > EYE_PEEL_MIN_FRONT_MM]
+    passes: list[int] = []
+    for _ in range(EYE_PEEL_MAX_PASSES):
+        edge_use: dict = {}
+        for f in range(n_f):
+            if role[f] == EYE_ROLE_SKIN:
+                for e in fedges[f]:
+                    edge_use[e] = edge_use.get(e, 0) + 1
+        new = [f for f in within if role[f] == EYE_ROLE_SKIN
+               and sum(1 for e in fedges[f] if edge_use[e] == 1) >= 2]
+        if not new:
+            break
+        for f in new:
+            role[f] = EYE_ROLE_DBG_PEEL if EYE_DEBUG_KEEP else EYE_ROLE_LASH
+        passes.append(len(new))
+        print(f"[painted] lash peel pass {len(passes)}: {len(new)} faces (total {sum(passes)})")
+        if sum(passes) > EYE_PEEL_MAX_FACES:
+            raise RuntimeError(f"[painted] lash peel exceeded {EYE_PEEL_MAX_FACES} faces (passes {passes}); "
+                               "stopping, it may be eating the lids")
+    else:
+        print(f"[painted] WARNING: lash peel reached the {EYE_PEEL_MAX_PASSES}-pass cap")
+
+    debug_peel = None
+    if EYE_DEBUG_KEEP and probe_skin_bvh is not None:
+        counts, cm = _debug_peel_stats(role, cent, centres, probe_skin_bvh)
+        debug_peel = {"counts": counts, "centres_mm": cm}
+        print(f"[debug-peel] centres mm {cm}")
+        print(f"[debug-peel] {counts}")
+    # Front-skin rule: delete skin faces in front of the probe skin within 40 mm of an eye (not the opening).
+    if probe_skin_bvh is not None:
+        front_before = count_eye_flap_faces(head_obj, eye_centres, eye_radii, probe_skin_bvh)
+        role, flap_report = remove_front_skin_faces(head_obj, role, centres, eye_radii, probe_skin_bvh)
+        flap_report["front_before"] = front_before
+        flap_report["front_after_rule"] = count_eye_flap_faces(head_obj, eye_centres, eye_radii, probe_skin_bvh)
+        print(f"[front] decimation-check count before rule {front_before}, after rule {flap_report['front_after_rule']}")
+        n_f = len(me.polygons)
+        cent = [mw @ p.center for p in me.polygons]
+        fedges = _skin_face_edges(me)
+    else:
+        flap_report = {"skipped": "no probe skin BVH"}
+
+    # Opening faces, sphere rule (old): remaining skin faces inside the eyeball, in front of it (angle from -Y).
+    sphere_sel: dict[int, int] = {}
+    for f in range(n_f):
+        if role[f] != EYE_ROLE_SKIN:
+            continue
+        for k, (c, r) in enumerate(zip(centres, eye_radii)):
+            d = cent[f] - c
+            dist = d.length
+            if dist <= 1e-9 or dist >= r - EYE_OPEN_INSET_M:
+                continue
+            cosang = max(-1.0, min(1.0, d.normalized().dot(EYE_FRONT_AXIS)))
+            if math.degrees(math.acos(cosang)) < EYE_FRONT_LIMIT_DEG:
+                sphere_sel[f] = k
+                break
+
+    # Opening faces, probe rule (default): remaining skin faces within EYE_SELECT_RADIUS_M of an eye centre whose
+    # centroid is more than EYE_SELECT_OFF_PROBE_M from the fitted probe skin, i.e. the cover over each opening.
+    probe_sel: dict[int, int] = {}
+    probe_dist: dict[int, float] = {}
+    if probe_skin_bvh is not None:
+        for f in range(n_f):
+            if role[f] != EYE_ROLE_SKIN:
+                continue
+            k = min(range(len(centres)), key=lambda i: (cent[f] - centres[i]).length)
+            if (cent[f] - centres[k]).length > EYE_SELECT_RADIUS_M:
+                continue
+            hit = probe_skin_bvh.find_nearest(cent[f])
+            dist = hit[3] if hit[3] is not None else float("inf")
+            probe_dist[f] = dist
+            if dist > EYE_SELECT_OFF_PROBE_M:
+                probe_sel[f] = k
+
+    if eye_select not in EYE_SELECT_MODES:
+        raise RuntimeError(f"[painted] unknown eye_select {eye_select!r}")
+    if eye_select == "probe" and probe_skin_bvh is None:
+        raise RuntimeError("[painted] probe selection needs the fitted probe skin BVH")
+    chosen = probe_sel if eye_select == "probe" else sphere_sel
+
+    # Report: counts per eye, depth histogram (positive = in front of the eye centre, along -Y), and overlap.
+    bins = ((">10 mm in front", 10.0, None), ("5-10 mm in front", 10.0, 5.0), ("0-5 mm in front", 5.0, 0.0),
+            ("0-5 mm behind", 0.0, -5.0), (">5 mm behind", -5.0, None))
+    hist = {k: [0] * len(bins) for k in range(len(centres))}
+    for f, k in chosen.items():
+        depth_mm = 1000.0 * (cent[f] - centres[k]).dot(EYE_FRONT_AXIS)
+        if depth_mm > 10.0:
+            hist[k][0] += 1
+        elif depth_mm > 5.0:
+            hist[k][1] += 1
+        elif depth_mm > 0.0:
+            hist[k][2] += 1
+        elif depth_mm > -5.0:
+            hist[k][3] += 1
+        else:
+            hist[k][4] += 1
+    per_eye_count = {k: sum(1 for v in chosen.values() if v == k) for k in range(len(centres))}
+    overlap = len(set(sphere_sel) & set(probe_sel))
+    select_report = {"eye_select": eye_select, "per_eye_count": {("L", "R")[k]: per_eye_count[k] for k in per_eye_count},
+                     "depth_hist_mm": {("L", "R")[k]: {bins[i][0]: hist[k][i] for i in range(len(bins))} for k in hist},
+                     "sphere_rule_count": {("L", "R")[k]: sum(1 for v in sphere_sel.values() if v == k) for k in range(len(centres))},
+                     "probe_rule_count": {("L", "R")[k]: sum(1 for v in probe_sel.values() if v == k) for k in range(len(centres))},
+                     "overlap_sphere_and_probe": overlap}
+    print(f"[painted] select report: {select_report}")
+    if eye_select == "probe":
+        print(f"[painted] probe rule: {len(probe_dist)} candidate faces within {EYE_SELECT_RADIUS_M * 1000:.0f} mm, "
+              f"{len(probe_sel)} selected")
+    for k, cnt in per_eye_count.items():
+        if cnt < EYE_SELECT_MIN_FACES or cnt > EYE_SELECT_MAX_FACES:
+            raise RuntimeError(f"[painted] eye {('L', 'R')[k]} selected {cnt} opening faces, outside "
+                               f"{EYE_SELECT_MIN_FACES}..{EYE_SELECT_MAX_FACES}; stopping before the build")
+
+    open_count = [0] * len(centres)
+    for f, k in chosen.items():
+        role[f] = EYE_ROLE_OPEN
+        open_count[k] += 1
+
+    if lashes not in LASH_MODES:
+        raise RuntimeError(f"[painted] unknown lashes mode {lashes!r}")
+    if lashes == "line":
+        survivors, line_report = _line_mode_lashes(me, mw, role, chosen, fedges, cent, centres, eye_radii)
+        # Write back: slots Head(0), Eyes(1), LashLine(2); no Eyelashes slot in line mode.
+        me.materials.clear()
+        for name, rgba in (("Head", (0.76, 0.56, 0.45, 1.0)), ("Eyes", (0.85, 0.82, 0.78, 1.0)),
+                           ("LashLine", (0.03, 0.02, 0.02, 1.0))):
+            me.materials.append(ensure_material(name, rgba))
+        dbg_slots = [("DbgPeel", EYE_ROLE_DBG_PEEL), ("DbgFront", EYE_ROLE_DBG_FRONT)] if EYE_DEBUG_KEEP else []
+        for name, _r in dbg_slots:
+            me.materials.append(ensure_material(name, (1.0, 0.85, 0.0, 1.0)))
+        slot_of = {EYE_ROLE_SKIN: 0, EYE_ROLE_OPEN: 1, EYE_ROLE_LASHLINE: 2}
+        slot_of.update({r: 3 + i for i, (_n, r) in enumerate(dbg_slots)})
+        for p, r in zip(me.polygons, survivors):
+            p.material_index = slot_of[r]
+        for attr in ("seg_lash", "eye_role"):
+            if attr in me.attributes:
+                me.attributes.remove(me.attributes[attr])
+        me.attributes.new(name="eye_role", type="INT", domain="FACE")
+        me.attributes["eye_role"].data.foreach_set("value", survivors)
+        me.update()
+        report = {"lash_peel_faces": sum(passes), "lash_peel_passes": passes, "select": select_report, "eye_flap": flap_report, "debug_peel": debug_peel, **line_report}
+        print(f"[painted] line mode: lash peel {sum(passes)} faces in {len(passes)} passes, report {line_report}")
+        return report
+
+    # Write back: slots Head(0), Eyes(1), Eyelashes(2) and the face attributes.
+    me.materials.clear()
+    for name, rgba in (("Head", (0.76, 0.56, 0.45, 1.0)), ("Eyes", (0.85, 0.82, 0.78, 1.0)),
+                       ("Eyelashes", (0.03, 0.02, 0.02, 1.0))):
+        me.materials.append(ensure_material(name, rgba))
+    slot_of = {EYE_ROLE_SKIN: 0, EYE_ROLE_OPEN: 1, EYE_ROLE_LASH: 2}
+    for p, r in zip(me.polygons, role):
+        p.material_index = slot_of[r]
+    if "seg_lash" not in me.attributes:
+        raise RuntimeError("[painted] seg_lash attribute missing on skin piece")
+    me.attributes["seg_lash"].data.foreach_set("value", [r == EYE_ROLE_LASH for r in role])
+    if "eye_role" in me.attributes:
+        me.attributes.remove(me.attributes["eye_role"])
+    me.attributes.new(name="eye_role", type="INT", domain="FACE")
+    me.attributes["eye_role"].data.foreach_set("value", role)
+    me.update()
+    report = {"lash_peel_faces": sum(passes), "lash_peel_passes": passes,
+              "eye_opening_faces": {k: open_count[i] for i, k in enumerate(("L", "R"))}, "select": select_report,
+              "eye_flap": flap_report}
+    print(f"[painted] lash peel total {sum(passes)} faces in {len(passes)} passes; opening faces "
+          f"L {open_count[0]}, R {open_count[1]}")
+    return report
+
+
+def restore_eye_slots_from_roles(obj: bpy.types.Object) -> dict:
+    """Decimation kept the eye_role attribute but not the painted material indices. Set Head, Eyes and Eyelashes
+    slots again from eye_role, and report the counts before and after."""
+    me = obj.data
+    names = [m.name if m else "" for m in me.materials]
+    role_slot = {EYE_ROLE_SKIN: "Head", EYE_ROLE_OPEN: "Eyes", EYE_ROLE_LASH: "Eyelashes", EYE_ROLE_LASHLINE: "LashLine",
+                 EYE_ROLE_DBG_PEEL: "DbgPeel", EYE_ROLE_DBG_FRONT: "DbgFront"}
+    slot_names = [n for n in ("Head", "Eyes", "Eyelashes", "LashLine", "DbgPeel", "DbgFront") if n in names]
+    slot = {r: names.index(n) for r, n in role_slot.items() if n in names}
+    roles = [0] * len(me.polygons)
+    me.attributes["eye_role"].data.foreach_get("value", roles)
+    before = {n: sum(1 for p in me.polygons if p.material_index < len(names) and names[p.material_index] == n)
+              for n in slot_names}
+    for p, r in zip(me.polygons, roles):
+        p.material_index = slot[r]
+    after = {n: sum(1 for p in me.polygons if names[p.material_index] == n) for n in slot_names}
+    return {"roles": eye_role_counts(obj), "slots_before_restore": before, "slots_after_restore": after}
+
+
+def eye_role_counts(obj: bpy.types.Object) -> dict:
+    """Face counts by eye_role attribute (skin / lash / opening) on a mesh object."""
+    me = obj.data
+    if "eye_role" not in me.attributes:
+        return {"missing": True}
+    vals = [0] * len(me.polygons)
+    me.attributes["eye_role"].data.foreach_get("value", vals)
+    counts = {"skin": vals.count(EYE_ROLE_SKIN), "lash": vals.count(EYE_ROLE_LASH), "opening": vals.count(EYE_ROLE_OPEN)}
+    if vals.count(EYE_ROLE_LASHLINE):  # only present in line mode, so cards-mode output is unchanged
+        counts["lashline"] = vals.count(EYE_ROLE_LASHLINE)
+    return counts
+
+
+def add_eye_uv_layer(obj: bpy.types.Object, eye_centres_m: list) -> dict:
+    """Second UV layer EyeUV. Frame: world axes of obj (Z up), in metres (mesh cm / 100). For loops on Eyes faces,
+    u = 0.5 + (x - cx) / EYE_UV_SPAN_M and v = 0.5 + (z - cz) / EYE_UV_SPAN_M, with (cx, cz) the nearest eye centre
+    of the face. Other faces get (0, 0). The first UV layer stays first and active."""
+    me = obj.data
+    if len(me.uv_layers) < 1:
+        raise RuntimeError("EyeUV: mesh has no UV layer to keep first")
+    uv0_name = me.uv_layers[0].name
+    eyes_i = next((i for i, m in enumerate(me.materials) if m is not None and m.name == "Eyes"), None)
+    if eyes_i is None:
+        raise RuntimeError("EyeUV: no Eyes slot")
+    layer = me.uv_layers.new(name="EyeUV")
+    mw = obj.matrix_world.copy()
+    centres = [mathutils.Vector(c) for c in eye_centres_m]
+    per_eye = [0] * len(centres)
+    uvs = layer.data
+    for poly in me.polygons:
+        if poly.material_index != eyes_i:
+            for li in poly.loop_indices:
+                uvs[li].uv = (0.0, 0.0)
+            continue
+        fc = (mw @ poly.center) / 100.0
+        k = min(range(len(centres)), key=lambda i: (fc - centres[i]).length)
+        per_eye[k] += 1
+        c = centres[k]
+        for li in poly.loop_indices:
+            co = (mw @ me.vertices[me.loops[li].vertex_index].co) / 100.0
+            uvs[li].uv = (0.5 + (co.x - c.x) / EYE_UV_SPAN_M, 0.5 + (co.z - c.z) / EYE_UV_SPAN_M)
+    for i, l in enumerate(me.uv_layers):
+        l.active_render = (i == 0)
+    me.uv_layers.active_index = 0
+    vals = [tuple(d.uv) for d in uvs]
+    us = [v[0] for v in vals]
+    vs = [v[1] for v in vals]
+    report = {"uv0_name": uv0_name, "eyeuv_faces_per_eye": per_eye,
+              "eyeuv_u_range": [round(min(us), 4), round(max(us), 4)],
+              "eyeuv_v_range": [round(min(vs), 4), round(max(vs), 4)],
+              "uv_layer_names": [l.name for l in me.uv_layers]}
+    print(f"[EyeUV] {report}")
+    return report
+
+
 def build_player_variant(
     tag: str,
     raw_fbx: Path,
@@ -1584,6 +2720,11 @@ def build_player_variant(
     mbones: dict[str, dict],
     shorts_mode: str = "artist",
     keep_head: bool = False,
+    eyes_from: Path | None = None,
+    eye_style: str = "painted",
+    eye_select: str = "probe",
+    lashes: str = "cards",
+    protect_eye_decimation: bool = False,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -1600,6 +2741,30 @@ def build_player_variant(
     # Measure the real neck (head still attached) for the neckline, then cut the MetaHuman head off by weight.
     neck = fit_neckline(weight_ref_obj, joints)
     head_obj = split_head_object(human_obj) if keep_head else None
+    seg_parts = None
+    seg_report = None
+    if head_obj is not None and eyes_from is not None:
+        # Split loose parts before any decimation: eye shells deleted, lashes to their own slot, skin left for decimation.
+        seg_parts, seg_report = segment_head_islands(head_obj, probe_eye_centres_for_segmentation(head_obj, eyes_from))
+        head_obj = seg_parts["skin"]
+        if eye_style == "painted" and lashes == "line" and "lash" in seg_parts:
+            # Line mode: the lash island pieces are deleted, not joined back.
+            lash_piece = seg_parts.pop("lash")
+            seg_report["lash_island_faces_deleted"] = len(lash_piece.data.polygons)
+            bpy.data.objects.remove(lash_piece, do_unlink=True)
+    painted_report = None
+    eye_pre = None
+    probe_skin_bvh = None
+    if head_obj is not None and eyes_from is not None and eye_style == "painted":
+        # Eye centres and radius come from the fit on the undecimated skin; the probe eyeballs are not joined.
+        pre_objs, eye_pre, probe_skin_bvh = build_eyes_for_head(head_obj, eyes_from)
+        for o in pre_objs:
+            bpy.data.objects.remove(o, do_unlink=True)
+        painted_report = paint_eye_faces_on_skin(head_obj, eye_pre["eye_centres_m"], eye_pre["eye_radii_m"],
+                                                 probe_skin_bvh=probe_skin_bvh, eye_select=eye_select, lashes=lashes)
+        painted_report["edge_counts_pre_decimation"] = eye_edge_counts(head_obj, [mathutils.Vector(c) for c in eye_pre["eye_centres_m"]])
+        print(f"[flap] boundary/non-manifold edges within {FLAP_ZONE_M * 1000:.0f} mm of each eye, pre-decimation: "
+              f"{painted_report['edge_counts_pre_decimation']}")
     remove_metahuman_head(human_obj)
 
     # Decimate MetaHuman body ~0.48 before garment shell extraction so 22 players stay fast on 8 GB RTX 2070 Super
@@ -1610,8 +2775,40 @@ def build_player_variant(
     if head_obj is not None:
         dec_head = head_obj.modifiers.new("PreDecimate", "DECIMATE")
         dec_head.ratio = 0.48
+        check_eyes = eye_pre is not None and probe_skin_bvh is not None
+        protect_vg = None
+        if protect_eye_decimation and check_eyes:
+            protect_vg = _set_eye_protect_group(head_obj, eye_pre["eye_centres_m"])
+            dec_head.vertex_group = protect_vg.name
+            dec_head.vertex_group_factor = 0.0
+            dec_head.invert_vertex_group = False
         bpy.context.view_layer.objects.active = head_obj
+        flap_before = count_eye_flap_faces(head_obj, eye_pre["eye_centres_m"], eye_pre["eye_radii_m"], probe_skin_bvh) if check_eyes else None
         bpy.ops.object.modifier_apply(modifier=dec_head.name)
+        if protect_vg is not None:
+            head_obj.vertex_groups.remove(protect_vg)
+        if check_eyes:
+            flap_after = count_eye_flap_faces(head_obj, eye_pre["eye_centres_m"], eye_pre["eye_radii_m"], probe_skin_bvh)
+            print(f"[flap] decimation check (protect={protect_eye_decimation}): before {flap_before}, after {flap_after}")
+            painted_report["decimation_check"] = {"protect": protect_eye_decimation, "before": flap_before, "after": flap_after}
+            painted_report["edge_counts_post_decimation"] = eye_edge_counts(head_obj, [mathutils.Vector(c) for c in eye_pre["eye_centres_m"]])
+            del probe_skin_bvh  # fitted probe skin is not exported
+
+    eye_objs: list = []
+    eye_metrics: dict | None = None
+    if eyes_from is not None:
+        if head_obj is None:
+            raise RuntimeError("--eyes-from requires --keep-head")
+        if eye_style == "mesh":
+            eye_objs, eye_metrics, _unused_bvh = build_eyes_for_head(head_obj, eyes_from)
+        else:
+            eye_metrics = dict(eye_pre)
+            print(f"[painted] after decimation: {restore_eye_slots_from_roles(head_obj)}")
+        if eye_metrics is not None and seg_report is not None:
+            eye_metrics["eye_islands"] = seg_report
+
+    if seg_parts is not None:
+        head_obj = assemble_head_pieces(seg_parts)
 
     jersey_obj = build_jersey_mesh(human_obj, joints, neck, weight_ref_obj)
     shorts_obj = build_artist_shorts_mesh(human_obj) if shorts_mode == "artist" else build_shorts_mesh(human_obj)
@@ -1659,7 +2856,7 @@ def build_player_variant(
     assign_single_material(shorts_obj, mat_kit)
     assign_single_material(socks_obj, mat_kit)
     assign_single_material(boots_obj, mat_boots)
-    if head_obj is not None:
+    if head_obj is not None and seg_parts is None:
         assign_single_material(head_obj, ensure_material("Head", (0.76, 0.56, 0.45, 1.0)))
 
     bpy.ops.object.select_all(action="DESELECT")
@@ -1667,15 +2864,42 @@ def build_player_variant(
         obj.select_set(True)
     if head_obj is not None:
         head_obj.select_set(True)
+    for eo in eye_objs:
+        eo.select_set(True)
     bpy.context.view_layer.objects.active = human_obj
     bpy.ops.object.join()
     player_mesh_obj = bpy.context.view_layer.objects.active
     player_mesh_obj.name = f"SKM_FM27_Player_{tag}"
+    if seg_parts is not None and eye_style == "painted" and lashes == "line":
+        _set_line_slots_after_join(player_mesh_obj)
+    elif seg_parts is not None:
+        retag_eyelash_faces(player_mesh_obj)
+        if "eye_role" in player_mesh_obj.data.attributes:
+            # The final join left the painted Eyes faces in the Head slot (the lash slot index collided), so set
+            # them from eye_role here. Only opening-role faces may take the Eyes slot.
+            me_j = player_mesh_obj.data
+            names_j = [m.name if m else "" for m in me_j.materials]
+            roles_j = [0] * len(me_j.polygons)
+            me_j.attributes["eye_role"].data.foreach_get("value", roles_j)
+            eyes_j, head_j = names_j.index("Eyes"), names_j.index("Head")
+            moved = 0
+            for pl, r in zip(me_j.polygons, roles_j):
+                if r == EYE_ROLE_OPEN:
+                    if pl.material_index != eyes_j:
+                        moved += 1
+                    pl.material_index = eyes_j
+                elif pl.material_index == eyes_j:
+                    pl.material_index = head_j
+            print(f"[painted] Eyes slot after join: {moved} opening faces moved from Head/other slots")
+            me_j.attributes.remove(me_j.attributes["eye_role"])
     if keep_head:
-        # Move the "Head" slot to the end so the FBX reads ['Skin', 'KitCloth', 'Boots', 'Head'].
+        # Slot order: ['Skin', 'KitCloth', 'Boots', 'Head'], plus 'Eyes' and 'Eyelashes' when --eyes-from is given.
         me = player_mesh_obj.data
         old_mats = list(me.materials)
-        order = sorted(range(len(old_mats)), key=lambda i: (old_mats[i].name == "Head", i))
+        slot_rank = {"Skin": 0, "KitCloth": 1, "Boots": 2, "Head": 3, "Eyes": 4, "Eyelashes": 5}
+        if eye_style == "painted" and lashes == "line":
+            slot_rank = {"Skin": 0, "KitCloth": 1, "Boots": 2, "Head": 3, "Eyes": 4, "LashLine": 5}
+        order = sorted(range(len(old_mats)), key=lambda i: (slot_rank.get(old_mats[i].name, 9), i))
         remap = {old_i: new_i for new_i, old_i in enumerate(order)}
         new_index = [remap.get(p.material_index, 0) for p in me.polygons]
         me.materials.clear()  # resets every face to slot 0, so the new indices are written after the slots are rebuilt
@@ -1693,6 +2917,10 @@ def build_player_variant(
     player_mesh_obj.select_set(True)
     bpy.context.view_layer.objects.active = player_mesh_obj
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+
+    eye_uv_report = None
+    if eye_style == "painted" and eyes_from is not None:
+        eye_uv_report = add_eye_uv_layer(player_mesh_obj, eye_pre["eye_centres_m"])
 
     arm_obj = build_exact_manny_armature(bones_meta)
     mod = player_mesh_obj.modifiers.new("Armature", "ARMATURE")
@@ -1740,6 +2968,26 @@ def build_player_variant(
     if keep_head:
         info["head_slot_faces"] = sum(1 for p in player_mesh_obj.data.polygons
                                       if player_mesh_obj.data.materials[p.material_index].name == "Head")
+    if eye_metrics is not None:
+        info.update(eye_metrics)
+        info["eye_style"] = eye_style
+        info["lash_peel_faces"] = painted_report["lash_peel_faces"] if painted_report else 0
+        info["eye_opening_faces"] = painted_report["eye_opening_faces"] if painted_report else None
+        info["eyes_faces"] = sum(1 for p in player_mesh_obj.data.polygons
+                                 if player_mesh_obj.data.materials[p.material_index].name == "Eyes")
+        info["color_attributes"] = [a.name for a in player_mesh_obj.data.color_attributes]
+        info["eye_uv"] = eye_uv_report
+        if painted_report is not None:
+            info["lashes_mode"] = lashes
+            if lashes == "line":
+                for key in ("lash_faces_deleted", "faces_after_delete", "stray_deleted", "sliver_fill_added",
+                            "lashline_faces", "lashline_width_mm", "lashline_width_per_eye_mm", "lashline_rings"):
+                    info[key] = painted_report[key]
+                info["lashline_faces_final"] = sum(1 for p in player_mesh_obj.data.polygons
+                                                   if player_mesh_obj.data.materials[p.material_index].name == "LashLine")
+    if keep_head:
+        info["eyelashes_faces"] = sum(1 for p in player_mesh_obj.data.polygons
+                                      if player_mesh_obj.data.materials[p.material_index].name == "Eyelashes")
     if unweighted != 0:
         raise RuntimeError(f"Mesh integrity check failed for {tag}: {info}")
     return info
@@ -1855,7 +3103,31 @@ def parse_args() -> argparse.Namespace:
                     help="artist: round-r3 fitted shorts (default); generated: old offset-shell shorts")
     ap.add_argument("--keep-head", action="store_true",
                     help="keep the MetaHuman head on the body (Head material slot) instead of cutting it off")
+    ap.add_argument("--eyes-from", default=None,
+                    help="probe head FBX (e.g. probe_MH_male_bt2_Head.fbx) to take eyeballs from; requires --keep-head")
+    ap.add_argument("--eye-style", choices=list(EYE_STYLES), default="painted",
+                    help="painted (default): eyes painted onto the skin opening faces, lashes peeled to Eyelashes; "
+                         "mesh: join the probe eyeball meshes (only with --eyes-from)")
+    ap.add_argument("--lashes", choices=list(LASH_MODES), default="line",
+                    help="painted mode only: line (default) deletes the lash cards and marks a simple upper-lid "
+                         "LashLine slot; cards keeps the peeled lash cards in the Eyelashes slot")
+    ap.add_argument("--protect-eye-decimation", action="store_true",
+                    help="keep the eye regions (within 30 mm of each eye centre) out of the head decimation")
+    ap.add_argument("--eye-select", choices=list(EYE_SELECT_MODES), default="probe",
+                    help="painted mode only: probe (default) selects cover faces off the fitted probe skin; "
+                         "sphere is the old rule (faces inside the eyeball sphere)")
+    ap.add_argument("--eye-debug-keep", action="store_true",
+                    help="diagnosis only: keep the peeled lash faces (slot DbgPeel) and front-skin faces (slot DbgFront) "
+                         "instead of deleting them; requires painted line mode with --eyes-from")
     args = ap.parse_args(argv)
+    if args.eye_debug_keep and (args.eyes_from is None or args.lashes != "line" or args.eye_style != "painted"):
+        ap.error("--eye-debug-keep requires --eyes-from, --eye-style painted and --lashes line")
+    if args.eyes_from is not None:
+        if not args.keep_head:
+            ap.error("--eyes-from requires --keep-head")
+        args.eyes_from = Path(args.eyes_from)
+        if not args.eyes_from.is_file():
+            ap.error(f"--eyes-from file not found: {args.eyes_from}")
     args.variant_list = list(ALL_VARIANTS) if args.variants == "all" else [v.strip() for v in args.variants.split(",") if v.strip()]
     bad = [v for v in args.variant_list if v not in ALL_VARIANTS]
     if bad:
@@ -1866,7 +3138,9 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    global EYE_DEBUG_KEEP
     args = parse_args()
+    EYE_DEBUG_KEEP = args.eye_debug_keep
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manny_meta = json.loads(MANNY_REF_PATH.read_text(encoding="utf-8"))
@@ -1879,7 +3153,7 @@ def main() -> None:
         tag = f"{gender.capitalize()}_BT{bt}"
         raw_fbx = ASSETS_DIR / f"mh_fullbody_{gender}_bt{bt}_raw.fbx"
         out_fbx = out_dir / f"SKM_FM27_Player_{tag}.fbx"
-        results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, shorts_mode=args.shorts, keep_head=args.keep_head)
+        results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, eye_select=args.eye_select, lashes=args.lashes, protect_eye_decimation=args.protect_eye_decimation)
 
     if out_dir == ASSETS_DIR:
         for gender, legacy in (("male", OUT_MALE_FBX), ("female", OUT_FEMALE_FBX)):
