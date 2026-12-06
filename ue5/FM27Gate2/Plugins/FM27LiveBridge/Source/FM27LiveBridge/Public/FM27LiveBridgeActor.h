@@ -12,6 +12,7 @@ class AExponentialHeightFog;
 class APointLight;
 class APostProcessVolume;
 class ASkyLight;
+class USkyAtmosphereComponent;
 class ASphereReflectionCapture;
 class ASpotLight;
 class AStaticMeshActor;
@@ -107,6 +108,14 @@ public:
 	/** 0=Auto (FM27 Weather), 1=Clear, 2=Overcast, 3=Rain, 4=Heavy Rain, 5=Snow. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
 	int32 WeatherPreset = 0;
+
+	/** Day overcast scene gloom (exposure, saturation, fill tint): 0 = the old bright exposure, 1 = default, higher = darker. The grey sky is fixed and does not follow this. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float DayOvercastGloom = 1.0f;
+
+	/** Day overcast haze: 0 = none, 1 = density 0.02 (about 8% on the far stand from the stands camera), 2 = default (user pick), higher = foggier. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals", meta = (ClampMin = "0.0", ClampMax = "8.0"))
+	float DayOvercastFog = 2.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
 	TObjectPtr<UStaticMesh> WeatherParticleMeshAsset;
@@ -401,6 +410,16 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AExponentialHeightFog> HeightFogActor;
+
+	// Env_SkyAtmosphere, greyed for day overcast. Level defaults are cached on first use and restored otherwise.
+	UPROPERTY(Transient)
+	TObjectPtr<USkyAtmosphereComponent> SkyAtmosphereComp;
+
+	bool bSkyAtmoDefaultsCached = false;
+	float SkyAtmoDefaultRayleighScale = 0.0331f;
+	FLinearColor SkyAtmoDefaultRayleighColor = FLinearColor(0.175287f, 0.409607f, 1.0f, 1.0f);
+	float SkyAtmoDefaultMieScale = 0.003996f;
+	FLinearColor SkyAtmoDefaultLuminance = FLinearColor::White;
 
 	UPROPERTY(Transient)
 	TObjectPtr<APostProcessVolume> PostProcessActor;

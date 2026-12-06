@@ -9,6 +9,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -1285,6 +1286,11 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		{
 			HeightFogActor = Cast<AExponentialHeightFog>(Act);
 		}
+		else if (!SkyAtmosphereComp && (Label == TEXT("Env_SkyAtmosphere") || Act->FindComponentByClass<USkyAtmosphereComponent>()))
+		{
+			SkyAtmosphereComp = Act->FindComponentByClass<USkyAtmosphereComponent>();
+			bSkyAtmoDefaultsCached = false; // a new binding caches its own level defaults
+		}
 		else if (!PostProcessActor && (Label == TEXT("PostProcess_BroadcastTV") || Act->IsA<APostProcessVolume>()))
 		{
 			PostProcessActor = Cast<APostProcessVolume>(Act);
@@ -1330,6 +1336,52 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 						}
 					}
 				}
+			}
+		}
+	}
+
+	// Map_Gate3_Live holds 62 copies each of the sky light, sky atmosphere and height fog (left by repeated
+	// scene builds). The renderer uses only one of each, which need not be the one bound above, so the
+	// bridge's fog settings had no effect. Hide every copy except the bound one, and make sure the bound
+	// ones are visible (the hidden flag is serialized if an editor session saves the map).
+	if (SkyLightActor && SkyLightActor->GetLightComponent())
+	{
+		SkyLightActor->GetLightComponent()->SetVisibility(true);
+	}
+	if (HeightFogActor && HeightFogActor->GetComponent())
+	{
+		HeightFogActor->GetComponent()->SetVisibility(true);
+	}
+	if (SkyAtmosphereComp)
+	{
+		SkyAtmosphereComp->SetVisibility(true);
+	}
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Act = *It;
+		if (!IsValid(Act))
+		{
+			continue;
+		}
+		if (ASkyLight* OtherSkyLight = Cast<ASkyLight>(Act))
+		{
+			if (SkyLightActor && OtherSkyLight != SkyLightActor.Get() && OtherSkyLight->GetLightComponent())
+			{
+				OtherSkyLight->GetLightComponent()->SetVisibility(false);
+			}
+		}
+		else if (AExponentialHeightFog* OtherFog = Cast<AExponentialHeightFog>(Act))
+		{
+			if (HeightFogActor && OtherFog != HeightFogActor.Get() && OtherFog->GetComponent())
+			{
+				OtherFog->GetComponent()->SetVisibility(false);
+			}
+		}
+		else if (USkyAtmosphereComponent* OtherAtmo = Act->FindComponentByClass<USkyAtmosphereComponent>())
+		{
+			if (SkyAtmosphereComp && OtherAtmo != SkyAtmosphereComp.Get())
+			{
+				OtherAtmo->SetVisibility(false);
 			}
 		}
 	}
@@ -2260,6 +2312,94 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FogDensity = FMath::Max(FogDensity, 0.000022f + CachedFogDensity * 0.00014f);
 	}
 
+	// Stand fill. Day and Golden: clear weather only (overcast/rain/snow keep their approved look).
+	// Night: every weather, because the stands were black in all of them. Roof shadows and
+	// the point-light falloff left seats near black: lift the sky fill, use a solid
+	// pitch-bounce colour for the lower hemisphere, soften SSAO and add local exposure.
+	const bool bClearWeather = (WMode == 1);
+	bool bSolidLowerHemi = false;
+	float AOIntensityVal = (WMode >= 2 && Mode != 3) ? 0.78f : 0.55f;
+	float LocalExpShadow = 1.0f;
+	float LocalExpHighlight = 1.0f;
+	float StandCanopyRadius = 8500.0f;
+	if (bClearWeather && Mode == 1)
+	{
+		bSolidLowerHemi = true;
+		SkyIntensity *= 1.80f;
+		LowerHemiColor = FLinearColor(2500.0f, 2800.0f, 2300.0f, 1.0f); // near-neutral, slight green bias
+		AOIntensityVal = 0.28f;
+		LocalExpShadow = 0.55f;
+		LocalExpHighlight = 0.85f;
+		TurfBright *= 0.96f; // keep the approved pitch brightness against the extra fill
+	}
+	else if (bClearWeather && Mode == 2)
+	{
+		bSolidLowerHemi = true;
+		SkyIntensity *= 1.35f;
+		LowerHemiColor = FLinearColor(1300.0f, 1450.0f, 900.0f, 1.0f);
+		AOIntensityVal = 0.30f;
+		LocalExpShadow = 0.60f;
+		LocalExpHighlight = 0.85f;
+		TurfBright *= 0.72f;
+	}
+	else if (Mode == 3)
+	{
+		bSolidLowerHemi = true;
+		SkyIntensity *= 1.50f;
+		LowerHemiColor = FLinearColor(60.0f, 75.0f, 60.0f, 1.0f);
+		AOIntensityVal = 0.35f;
+		LocalExpShadow = 0.70f;
+		LocalExpHighlight = 1.0f;
+		// Rain/snow nights already cut the canopy fill to limit glare in the fog, so lift those more.
+		StandCanopyCd *= (WMode >= 3) ? 1.60f : 1.20f;
+		StandCanopyRadius = 9500.0f;
+		if (bClearWeather)
+		{
+			TurfBright *= 0.75f;
+		}
+	}
+
+	// Day overcast read brighter and bluer than a sunny day: its key light is unshadowed (so it reaches
+	// seats under the roofs) and exposure is lifted 1.75 stops. Make it greyer and gloomier: cut exposure,
+	// give most of it back to the turf, desaturate, neutral grey fill and fog, and a grey sky (applied to
+	// SkyAtmosphere below, before the sky light recapture, so the stand fill picks up the grey sky).
+	const bool bDayOvercast = (Mode == 1 && WMode == 2);
+	const float Gloom = bDayOvercast ? FMath::Clamp(DayOvercastGloom, 0.0f, 2.0f) : 0.0f;
+	const float GloomTint = FMath::Min(Gloom, 1.0f);
+	// The sky keeps the look it has at gloom 0.6 whatever the scene gloom: its luminance factor below
+	// undoes the extra exposure cut.
+	const float SkyGloom = bDayOvercast ? 0.6f : 0.0f;
+	if (bDayOvercast)
+	{
+		AutoExposureBias -= 0.55f * Gloom;
+		TurfBright *= FMath::Pow(2.0f, 0.40f * Gloom);
+		ColorSaturationVal -= 0.10f * Gloom;
+		SkyTint = FMath::Lerp(SkyTint, FLinearColor(0.80f, 0.82f, 0.85f, 1.0f), GloomTint);
+		FogInscatter = FMath::Lerp(FogInscatter, FLinearColor(0.60f, 0.62f, 0.65f, 1.0f), GloomTint);
+		// Light haze in the air. UE divides FogDensity by 1000 (SceneCore.cpp), so the presets' 0.00002-0.0001
+		// is invisible; 0.02 (UE's default, fog 1) gives about 8% haze on the far stand from the stands camera.
+		FogDensity = FMath::Max(FogDensity, 0.02f * FMath::Clamp(DayOvercastFog, 0.0f, 8.0f));
+		FogStartDist = 1500.0f;
+	}
+
+	if (SkyAtmosphereComp)
+	{
+		if (!bSkyAtmoDefaultsCached)
+		{
+			SkyAtmoDefaultRayleighScale = SkyAtmosphereComp->RayleighScatteringScale;
+			SkyAtmoDefaultRayleighColor = SkyAtmosphereComp->RayleighScattering;
+			SkyAtmoDefaultMieScale = SkyAtmosphereComp->MieScatteringScale;
+			SkyAtmoDefaultLuminance = SkyAtmosphereComp->SkyLuminanceFactor;
+			bSkyAtmoDefaultsCached = true;
+		}
+		// Grey overcast sky: wavelength-neutral Rayleigh (white, not blue), more Mie haze, slightly dimmed.
+		// Gloom is 0 outside day overcast, which restores the level defaults.
+		SkyAtmosphereComp->SetRayleighScatteringScale(SkyAtmoDefaultRayleighScale);
+		SkyAtmosphereComp->SetRayleighScattering(FMath::Lerp(SkyAtmoDefaultRayleighColor, FLinearColor(0.55f, 0.55f, 0.55f, 1.0f), SkyGloom));
+		SkyAtmosphereComp->SetMieScatteringScale(SkyAtmoDefaultMieScale * (1.0f + 2.0f * SkyGloom));
+		SkyAtmosphereComp->SetSkyLuminanceFactor(SkyAtmoDefaultLuminance * ((1.0f - 0.15f * SkyGloom) * FMath::Pow(2.0f, 0.55f * (Gloom - SkyGloom))));
+	}
+
 	if (KeyLightActor)
 	{
 		KeyLightActor->SetActorRotation(KeyRot);
@@ -2286,7 +2426,12 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		if (USkyLightComponent* SLC = SkyLightActor->GetLightComponent())
 		{
 			SLC->SetCastShadows(false);
-			SLC->bLowerHemisphereIsBlack = false;
+			if (SLC->bLowerHemisphereIsBlack != bSolidLowerHemi)
+			{
+				// The scene proxy reads this flag at creation, so a flip needs a render state rebuild.
+				SLC->bLowerHemisphereIsBlack = bSolidLowerHemi;
+				SLC->MarkRenderStateDirty();
+			}
 			SLC->SetLowerHemisphereColor(LowerHemiColor);
 			if (SLC->SourceType != SLS_CapturedScene || SLC->bRealTimeCapture)
 			{
@@ -2333,7 +2478,13 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.bOverride_BloomThreshold = true;
 		PostProcessActor->Settings.BloomThreshold = BloomThresholdVal;
 		PostProcessActor->Settings.bOverride_AmbientOcclusionIntensity = true;
-		PostProcessActor->Settings.AmbientOcclusionIntensity = (WMode >= 2 && Mode != 3) ? 0.78f : 0.55f;
+		PostProcessActor->Settings.AmbientOcclusionIntensity = AOIntensityVal;
+		PostProcessActor->Settings.bOverride_LocalExposureMethod = true;
+		PostProcessActor->Settings.LocalExposureMethod = ELocalExposureMethod::Bilateral;
+		PostProcessActor->Settings.bOverride_LocalExposureHighlightContrastScale = true;
+		PostProcessActor->Settings.LocalExposureHighlightContrastScale = LocalExpHighlight;
+		PostProcessActor->Settings.bOverride_LocalExposureShadowContrastScale = true;
+		PostProcessActor->Settings.LocalExposureShadowContrastScale = LocalExpShadow;
 	}
 	UTextureLightProfile* FloodIes = LoadObject<UTextureLightProfile>(nullptr, TEXT("/Game/Gate3/Lighting/IES_StadiumFloodlight.IES_StadiumFloodlight"));
 	const FVector MidfieldTarget(0.0, 0.0, 0.0);
@@ -2394,7 +2545,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		if (UPointLightComponent* PLC = Cast<UPointLightComponent>(PL->GetLightComponent()))
 		{
 			PLC->SetIntensityUnits(ELightUnits::Candelas);
-			PLC->SetAttenuationRadius(8500.0f);
+			PLC->SetAttenuationRadius(StandCanopyRadius);
 			PLC->SetCastShadows(false);
 			PLC->SetSpecularScale(0.18f);
 			PLC->SetLightColor(FLinearColor(0.95f, 0.97f, 1.0f, 1.0f));
