@@ -53,6 +53,7 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 	const bool bToggleOfficials = WasInputKeyJustPressed(EKeys::O);
 	const bool bToggleHud = WasInputKeyJustPressed(EKeys::H);
 	const bool bCycleLighting = WasInputKeyJustPressed(EKeys::L);
+	const bool bCycleWeather = WasInputKeyJustPressed(EKeys::P);
 	const bool bReloadStadium = WasInputKeyJustPressed(EKeys::R);
 	const bool bToggleNetTint = WasInputKeyJustPressed(EKeys::N);
 	const bool bResetCam = WasInputKeyJustPressed(EKeys::BackSpace);
@@ -82,7 +83,7 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 
 	const bool bHasCamAction = bResetCam || (ScrollDelta != 0.0f) || (FwdAxis != 0.0f) || (RightAxis != 0.0f)
 		|| (UpAxis != 0.0f) || (MouseDx != 0.0f) || (MouseDy != 0.0f);
-	if (!bToggleCam && !bToggleOfficials && !bToggleHud && !bCycleLighting && !bReloadStadium && !bToggleNetTint && !bHasCamAction)
+	if (!bToggleCam && !bToggleOfficials && !bToggleHud && !bCycleLighting && !bCycleWeather && !bReloadStadium && !bToggleNetTint && !bHasCamAction)
 	{
 		return;
 	}
@@ -106,6 +107,10 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 			if (bCycleLighting)
 			{
 				It->CycleLightingPreset();
+			}
+			if (bCycleWeather)
+			{
+				It->CycleWeatherPreset();
 			}
 			if (bReloadStadium)
 			{

@@ -96,6 +96,14 @@ class LiveEntityKindCode(IntEnum):
     OTHER = 5
 
 
+class LivePrecipitationType(IntEnum):
+    NONE = 0
+    DRIZZLE = 1
+    RAIN = 2
+    HEAVY_RAIN = 3
+    SNOW = 4
+
+
 class GlobalHeader(ctypes.LittleEndianStructure):
     _pack_ = 1
     _fields_ = [
@@ -203,7 +211,10 @@ class MatchMetaBlock(ctypes.LittleEndianStructure):
         ("home_goalkeeper_kit_type", ctypes.c_int8),
         ("away_outfield_kit_type", ctypes.c_int8),
         ("away_goalkeeper_kit_type", ctypes.c_int8),
-        ("reserved", ctypes.c_uint8 * 40),
+        ("precipitation_type", ctypes.c_uint8),
+        ("weather_pad", ctypes.c_uint8 * 3),
+        ("precipitation_intensity", ctypes.c_float),
+        ("reserved", ctypes.c_uint8 * 32),
         ("entity_appearances", EntityAppearance * MAX_ENTITIES),
         ("meta_reserved2", ctypes.c_uint8 * 896),
     ]
@@ -290,6 +301,8 @@ def validate_schema_sizes() -> None:
     assert FrameSlot.camera.offset == 176
     assert FrameSlot.entities.offset == 224
     assert MatchMetaBlock.entities.offset == 448
+    assert MatchMetaBlock.precipitation_type.offset == 4056
+    assert MatchMetaBlock.precipitation_intensity.offset == 4060
     assert MatchMetaBlock.entity_appearances.offset == 4096
 
 

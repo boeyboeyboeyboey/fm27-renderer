@@ -72,6 +72,15 @@ internal enum LiveEntityKindCode : byte
     Other = 5,
 }
 
+internal enum LivePrecipitationType : byte
+{
+    None = 0,
+    Drizzle = 1,
+    Rain = 2,
+    HeavyRain = 3,
+    Snow = 4,
+}
+
 internal static unsafe class LiveBridgeSchema
 {
     internal const string MapName = @"Local\FM27_LiveBridge_v2";
@@ -235,7 +244,10 @@ internal unsafe struct MatchMetaBlock
     [FieldOffset(4053)] public sbyte HomeGoalkeeperKitType;
     [FieldOffset(4054)] public sbyte AwayOutfieldKitType;
     [FieldOffset(4055)] public sbyte AwayGoalkeeperKitType;
-    [FieldOffset(4056)] public fixed byte Reserved[40];
+    [FieldOffset(4056)] public byte PrecipitationType;
+    [FieldOffset(4057)] public fixed byte WeatherPad[3];
+    [FieldOffset(4060)] public float PrecipitationIntensity;
+    [FieldOffset(4064)] public fixed byte Reserved[32];
     [FieldOffset(4096)] public fixed byte EntityAppearancesRaw[50 * 64];
     [FieldOffset(7296)] public fixed byte MetaReserved2[896];
 }

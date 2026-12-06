@@ -88,6 +88,15 @@ namespace EFM27EntityKindCode
 	inline constexpr uint8 Other            = 5;
 }
 
+namespace EFM27PrecipitationType
+{
+	inline constexpr uint8 None      = 0;
+	inline constexpr uint8 Drizzle   = 1;
+	inline constexpr uint8 Rain      = 2;
+	inline constexpr uint8 HeavyRain = 3;
+	inline constexpr uint8 Snow      = 4;
+}
+
 #pragma pack(push, 1)
 
 struct FFM27GlobalHeader
@@ -188,7 +197,10 @@ struct FFM27MatchMetaBlock
 	int8                  HomeGoalkeeperKitType;
 	int8                  AwayOutfieldKitType;
 	int8                  AwayGoalkeeperKitType;
-	uint8                 Reserved[40];
+	uint8                 PrecipitationType;
+	uint8                 WeatherPad[3];
+	float                 PrecipitationIntensity;
+	uint8                 Reserved[32];
 	FFM27EntityAppearance EntityAppearances[50];
 	uint8                 MetaReserved2[896];
 };
@@ -274,6 +286,8 @@ static_assert(offsetof(FFM27MatchMetaBlock, HomeOutfield) == 48, "MatchMetaBlock
 static_assert(offsetof(FFM27MatchMetaBlock, HomeTeamId) == 368, "MatchMetaBlock::HomeTeamId offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, BoneIndices) == 376, "MatchMetaBlock::BoneIndices offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, Entities) == 448, "MatchMetaBlock::Entities offset mismatch");
+static_assert(offsetof(FFM27MatchMetaBlock, PrecipitationType) == 4056, "MatchMetaBlock::PrecipitationType offset mismatch");
+static_assert(offsetof(FFM27MatchMetaBlock, PrecipitationIntensity) == 4060, "MatchMetaBlock::PrecipitationIntensity offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, EntityAppearances) == 4096, "MatchMetaBlock::EntityAppearances offset mismatch");
 
 static_assert(offsetof(FFM27EntityFrame, RootPos) == 4, "EntityFrame::RootPos offset mismatch");

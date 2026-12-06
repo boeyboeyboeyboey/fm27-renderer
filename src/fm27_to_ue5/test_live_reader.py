@@ -66,6 +66,8 @@ class LiveBridgeTests(unittest.TestCase):
         self.assertEqual(MatchMetaBlock.stadium_id.offset, 4048)
         self.assertEqual(MatchMetaBlock.home_outfield_kit_type.offset, 4052)
         self.assertEqual(MatchMetaBlock.away_goalkeeper_kit_type.offset, 4055)
+        self.assertEqual(MatchMetaBlock.precipitation_type.offset, 4056)
+        self.assertEqual(MatchMetaBlock.precipitation_intensity.offset, 4060)
         self.assertEqual(MatchMetaBlock.entity_appearances.offset, 4096)
         self.assertEqual(ctypes.sizeof(EntityFrame), 1024)
         self.assertEqual(ctypes.sizeof(FrameSlot), 51456)

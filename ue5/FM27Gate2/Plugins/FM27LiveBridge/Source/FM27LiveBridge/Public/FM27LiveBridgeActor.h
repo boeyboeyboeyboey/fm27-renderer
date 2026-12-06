@@ -16,6 +16,7 @@ class ASphereReflectionCapture;
 class ASpotLight;
 class AStaticMeshActor;
 class UFM27PoseableMeshComponent;
+class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USceneComponent;
@@ -103,6 +104,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
 	int32 LightingPreset = 0;
 
+	/** 0=Auto (FM27 Weather), 1=Clear, 2=Overcast, 3=Rain, 4=Heavy Rain, 5=Snow. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	int32 WeatherPreset = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	TObjectPtr<UStaticMesh> WeatherParticleMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	TObjectPtr<UMaterialInterface> WeatherParticleBaseMaterial;
+
 	/** Optional home-team colour tinting on goal nets (clean off-white when false). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
 	bool bUseTeamColoredNets = false;
@@ -155,6 +166,24 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	void SetLightingPreset(int32 PresetIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void CycleWeatherPreset();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetWeatherPreset(int32 PresetIndex);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Visuals")
+	int32 GetEffectiveWeatherMode() const { return EffectiveWeatherMode; }
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Visuals")
+	FString GetWeatherPresetName() const;
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void PositionWeatherPrecipAt(const FVector& WorldLocation);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetWeatherCameraPose(const FVector& WorldLocation, const FRotator& WorldRotation);
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	void ToggleTeamColoredNets();
@@ -244,7 +273,14 @@ private:
 	void SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm);
 	void HideAllEntities();
 	void RefreshHudStatusString(const FFM27FrameSlot* LatestSlot);
-	void ApplyLightingAndWeather(float TimeOfDay, float WetnessStrength, int32 PitchPattern);
+	void ApplyLightingAndWeather(
+		float TimeOfDay,
+		float WetnessStrength,
+		int32 PitchPattern,
+		float FogDensity = 0.0f,
+		float WindStrength = 0.0f,
+		uint8 PrecipType = 0,
+		float PrecipIntensity = 0.0f);
 	void UpdateStadiumLightingCaptures();
 	int32 CalibrateLoadedStadiumMaterials(UStaticMeshComponent* Smc) const;
 	void ApplyGoalNetAppearance();
@@ -381,6 +417,18 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> GoalNetMids;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> WeatherPrecipISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WeatherPrecipMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> WeatherSprayISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WeatherSprayMid;
+
 	TArray<FFM27EntityPoseState> EntityPoseStates;
 	int32                EntityLastUniqueIds[FM27_MAX_ENTITIES]{};
 	int32                EntityLastKitPair[FM27_MAX_ENTITIES]{};
@@ -408,7 +456,23 @@ private:
 	TUniquePtr<FFM27FrameSlot> LastAppliedSlot;
 	uint32  LastStreamFlags = 0;
 
+	TArray<FTransform>   PrecipTransforms;
+	TArray<FTransform>   SprayTransforms;
+	FVector              EntityPrevPosCm[FM27_MAX_ENTITIES]{};
+	FVector              EntityVelCmPerSec[FM27_MAX_ENTITIES]{};
+	bool                 bHasEntityPrevPos[FM27_MAX_ENTITIES]{};
+	FVector              BallVelCmPerSec = FVector::ZeroVector;
+	FVector              LastPrecipCamLoc = FVector::ZeroVector;
+	FVector              LastPrecipCamFwd = FVector(0.0, 0.93, -0.36);
+	float                WeatherSimTime = 0.0f;
+	float                LastEffectiveWetness = 0.0f;
+	float                LastRainIntensity = 0.0f;
+	float                LastSnowIntensity = 0.0f;
+	float                LastSkinWetRgh = 0.58f;
+	void                 UpdateWeatherParticles(float DeltaTime, const FVector& CamLoc);
+
 	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night
+	int32   EffectiveWeatherMode = 1;  // 1=Clear, 2=Overcast, 3=Rain, 4=HeavyRain, 5=Snow
 	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly
 	float   BroadcastFocalMm = 35.0f;
 	float   BroadcastHeightOffsetCm = 0.0f;
@@ -419,6 +483,10 @@ private:
 	float    FreeCamFocalMm = 35.0f;
 	float   CachedTimeOfDay = 15.0f;
 	float   CachedWetness = 0.0f;
+	float   CachedFogDensity = 0.0f;
+	float   CachedWindStrength = 0.0f;
+	uint8   CachedPrecipType = 0;
+	float   CachedPrecipIntensity = 0.0f;
 	int32   CachedPitchPattern = 0;
 	int32   LastLoadedHomeTeamId = MIN_int32;
 	int32   LastLoadedStadiumId = MIN_int32;

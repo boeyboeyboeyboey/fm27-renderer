@@ -115,6 +115,35 @@ def import_goal_net_mesh() -> unreal.StaticMesh:
     return mesh
 
 
+def import_generated_static_mesh(obj_filename: str, asset_name: str) -> unreal.StaticMesh:
+    """Import a generated OBJ mesh into /Game/Gate3/Meshes with Nanite disabled."""
+    obj_path = GEN_DIR / obj_filename
+    if not obj_path.exists():
+        raise FileNotFoundError(f"Missing {obj_path}; run generate_weather_assets.py first")
+    mesh_pkg = "/Game/Gate3/Meshes"
+    asset_path = f"{mesh_pkg}/{asset_name}"
+    task = unreal.AssetImportTask()
+    task.filename = str(obj_path)
+    task.destination_path = mesh_pkg
+    task.destination_name = asset_name
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    mesh = unreal.EditorAssetLibrary.load_asset(asset_path)
+    if mesh is None:
+        raise RuntimeError(f"Failed importing {asset_path} from {obj_path}")
+    try:
+        ns = mesh.get_editor_property("nanite_settings")
+        ns.enabled = False
+        mesh.set_editor_property("nanite_settings", ns)
+    except Exception:
+        pass
+    unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
+    return mesh
+
+
 def find_ambientcg_file(asset_id: str, suffix: str) -> Path:
     folder = AMBIENTCG_DIR / asset_id
     matches = sorted(folder.glob(f"*{suffix}.png"))
@@ -391,6 +420,16 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     p_bright.set_editor_property("parameter_name", "TurfBrightness")
     p_bright.set_editor_property("default_value", 1.0)
 
+    p_snow = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -440, 920)
+    p_snow.set_editor_property("parameter_name", "SnowCoverage")
+    p_snow.set_editor_property("default_value", 0.0)
+
+    p_ripples = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -440, 1020)
+    p_ripples.set_editor_property("parameter_name", "RainRipples")
+    p_ripples.set_editor_property("default_value", 0.0)
+
+    n_time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -1400, 520)
+
     hlsl_inputs = [
         "WorldXY",
         "CamVecWS",
@@ -409,7 +448,54 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         "Wetness",
         "Pattern",
     ]
-    col_inputs = hlsl_inputs + ["TurfDesat", "TurfBright"]
+    col_inputs = hlsl_inputs + ["TurfDesat", "TurfBright", "SnowCov", "Masks"]
+    rgh_inputs = hlsl_inputs + ["Masks"]
+    nrm_inputs = hlsl_inputs + ["Masks", "TimeSec", "RainRipples"]
+
+    turf_masks = make_custom_node(
+        mat,
+        -120,
+        -480,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["WorldXY", "G1Col", "WearRGB", "Wetness", "SnowCov"],
+        """
+        float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
+        // 3-octave rotated 2D hash fBm noise (organic puddles and natural dusted/drifted snow, zero zebra stripes)
+        float2 p1 = WorldXY / 680.0;
+        float2 i1 = floor(p1); float2 f1 = smoothstep(0.0, 1.0, frac(p1));
+        float a1 = frac(sin(dot(i1, float2(127.1, 311.7))) * 43758.5453);
+        float b1 = frac(sin(dot(i1 + float2(1.0, 0.0), float2(127.1, 311.7))) * 43758.5453);
+        float c1 = frac(sin(dot(i1 + float2(0.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+        float d1 = frac(sin(dot(i1 + float2(1.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+        float n1 = lerp(lerp(a1, b1, f1.x), lerp(c1, d1, f1.x), f1.y);
+
+        float2 p2 = float2(WorldXY.x * 0.8 + WorldXY.y * 0.6, -WorldXY.x * 0.6 + WorldXY.y * 0.8) / 210.0;
+        float2 i2 = floor(p2); float2 f2 = smoothstep(0.0, 1.0, frac(p2));
+        float a2 = frac(sin(dot(i2, float2(269.5, 183.3))) * 23421.631);
+        float b2 = frac(sin(dot(i2 + float2(1.0, 0.0), float2(269.5, 183.3))) * 23421.631);
+        float c2 = frac(sin(dot(i2 + float2(0.0, 1.0), float2(269.5, 183.3))) * 23421.631);
+        float d2 = frac(sin(dot(i2 + float2(1.0, 1.0), float2(269.5, 183.3))) * 23421.631);
+        float n2 = lerp(lerp(a2, b2, f2.x), lerp(c2, d2, f2.x), f2.y);
+
+        float2 p3 = (WorldXY + float2(-41.0, 312.0)) / 52.0;
+        float2 i3 = floor(p3); float2 f3 = smoothstep(0.0, 1.0, frac(p3));
+        float a3 = frac(sin(dot(i3, float2(419.2, 371.9))) * 19532.417);
+        float b3 = frac(sin(dot(i3 + float2(1.0, 0.0), float2(419.2, 371.9))) * 19532.417);
+        float c3 = frac(sin(dot(i3 + float2(0.0, 1.0), float2(419.2, 371.9))) * 19532.417);
+        float d3 = frac(sin(dot(i3 + float2(1.0, 1.0), float2(419.2, 371.9))) * 19532.417);
+        float n3 = lerp(lerp(a3, b3, f3.x), lerp(c3, d3, f3.x), f3.y);
+
+        float fbm = n1 * 0.56 + n2 * 0.30 + n3 * 0.14;
+        float puddleField = saturate(fbm * 0.78 + WearRGB.b * 0.34 - WearRGB.r * 0.10);
+        float puddleMask = smoothstep(0.56, 0.72, puddleField) * smoothstep(0.25, 0.85, saturate(Wetness));
+
+        float bladeTip = saturate(G1Col.g * 1.9 + WearRGB.r * 0.35);
+        float snowField = saturate(fbm * 0.46 + (1.0 - bladeTip) * 0.36 + 0.30 + (1.0 - insidePitch) * 0.24);
+        float snowMask = saturate(smoothstep(0.22, 0.70, snowField - (1.0 - saturate(SnowCov)) * 0.60) * 0.78 + 0.18 * saturate(SnowCov)) * smoothstep(0.0, 0.22, saturate(SnowCov));
+        return float2(puddleMask, snowMask);
+        """,
+        "BroadcastTurfMasks",
+    )
 
     turf_col = make_custom_node(
         mat,
@@ -452,10 +538,13 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float3 soilTinted = SoilCol.rgb * float3(0.30, 0.32, 0.22);
         float3 turf = lerp(baseGrass, soilTinted, wearAmt);
 
-        // Rain darkening (kept at 0.0 during clear-weather calibration)
-        turf *= (1.0 - 0.16 * saturate(Wetness));
+        // FIFA-style deep wet grass & puddle darkening, plus patchy wind-drifted snow
+        turf *= (1.0 - 0.28 * saturate(Wetness) - 0.14 * Masks.x);
         float turfLum = dot(turf, float3(0.299, 0.587, 0.114));
         turf = lerp(turf, float3(turfLum, turfLum, turfLum), saturate(TurfDesat)) * TurfBright;
+
+        float3 snowCol = lerp(float3(0.80, 0.85, 0.92), float3(0.88, 0.92, 0.96), stripe) * (0.94 + 0.08 * G1MicroNrm.x);
+        turf = lerp(turf, snowCol, Masks.y);
 
         // Crisp analytic SDF FIFA pitch chalk lines (12 cm width, anti-aliased)
         float2 p = WorldXY;
@@ -485,7 +574,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
             d = min(d, abs(length(cCorner) - 100.0));
         }
         float chalkMask = 1.0 - smoothstep(hw - aa, hw + aa, d);
-        float3 chalkCol = float3(0.84, 0.85, 0.82);
+        float3 chalkCol = lerp(float3(0.84, 0.85, 0.82), float3(0.92, 0.42, 0.08), smoothstep(0.35, 0.85, saturate(SnowCov)));
         return lerp(turf, chalkCol, chalkMask);
         """,
         "BroadcastTurfBaseColor",
@@ -496,7 +585,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         80,
         40,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        hlsl_inputs,
+        rgh_inputs,
         """
         float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
         float macroMix = lerp(0.48, 0.80, WearRGB.g);
@@ -519,8 +608,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float wearAmt = saturate(WearRGB.r * inside * 0.55);
         rgh = lerp(rgh, lerp(0.78, 0.95, SoilRgh.r), wearAmt);
 
-        float wetMask = saturate(Wetness) * (0.45 + 0.55 * WearRGB.b);
-        return lerp(rgh, 0.34, wetMask * 0.65);
+        float wetRgh = lerp(lerp(rgh, 0.42, saturate(Wetness) * 0.72), 0.05, Masks.x * 0.96);
+        return lerp(wetRgh, 0.72, Masks.y * 0.85);
         """,
         "BroadcastTurfRoughness",
     )
@@ -530,16 +619,48 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         80,
         280,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        hlsl_inputs,
+        nrm_inputs,
         """
         float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
         float3 gBase = lerp(G1Nrm.xyz, G4Nrm.xyz, 0.35);
         float3 gNrm = normalize(gBase + float3(G1MicroNrm.xy * 0.28, 0.0));
         float wearAmt = saturate(WearRGB.r * inside * 0.55);
-        return normalize(lerp(gNrm, SoilNrm.xyz, wearAmt));
+        float3 baseNrm = normalize(lerp(gNrm, SoilNrm.xyz, wearAmt));
+
+        // Animated expanding raindrop ripples inside puddles (independent per-cell radial directions, flat water mirror)
+        float2 rip = float2(0.0, 0.0);
+        if (RainRipples > 0.01 && Masks.x > 0.02) {
+            float2 g1 = WorldXY / 44.0;
+            float2 c1 = floor(g1);
+            float h1 = frac(sin(dot(c1, float2(12.9898, 78.233))) * 43758.5453);
+            float t1 = frac(TimeSec * 1.45 + h1);
+            float2 d1 = frac(g1) - float2(0.30 + 0.40 * h1, 0.30 + 0.40 * frac(h1 * 17.3));
+            float r1 = length(d1);
+            float ring1 = sin((r1 - t1 * 0.48) * 18.0) * exp(-abs(r1 - t1 * 0.48) * 10.0) * (1.0 - t1) * step(0.55, h1);
+            float2 dir1 = d1 / max(r1, 1e-4);
+
+            float2 g2 = (WorldXY + 21.0) / 62.0;
+            float2 c2 = floor(g2);
+            float h2 = frac(sin(dot(c2, float2(39.346, 11.135))) * 31415.926);
+            float t2 = frac(TimeSec * 1.25 + h2);
+            float2 d2 = frac(g2) - float2(0.30 + 0.40 * h2, 0.30 + 0.40 * frac(h2 * 13.7));
+            float r2 = length(d2);
+            float ring2 = sin((r2 - t2 * 0.48) * 16.0) * exp(-abs(r2 - t2 * 0.48) * 10.0) * (1.0 - t2) * step(0.55, h2);
+            float2 dir2 = d2 / max(r2, 1e-4);
+
+            rip = (dir1 * ring1 + dir2 * ring2 * 0.8) * Masks.x * saturate(RainRipples) * 0.10;
+        }
+        float3 puddleNrm = normalize(lerp(baseNrm, float3(0.0, 0.0, 1.0), Masks.x * 0.99) + float3(rip, 0.0));
+        return normalize(lerp(puddleNrm, baseNrm, Masks.y));
         """,
         "BroadcastTurfNormal",
     )
+
+    mel.connect_material_expressions(mask_xy, "", turf_masks, "WorldXY")
+    mel.connect_material_expressions(s_g1_col, "RGB", turf_masks, "G1Col")
+    mel.connect_material_expressions(s_wear, "RGB", turf_masks, "WearRGB")
+    mel.connect_material_expressions(p_wet, "", turf_masks, "Wetness")
+    mel.connect_material_expressions(p_snow, "", turf_masks, "SnowCov")
 
     def wire_all(target_node) -> None:
         mel.connect_material_expressions(mask_xy, "", target_node, "WorldXY")
@@ -562,13 +683,32 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     wire_all(turf_col)
     mel.connect_material_expressions(p_desat, "", turf_col, "TurfDesat")
     mel.connect_material_expressions(p_bright, "", turf_col, "TurfBright")
+    mel.connect_material_expressions(p_snow, "", turf_col, "SnowCov")
+    mel.connect_material_expressions(turf_masks, "", turf_col, "Masks")
     wire_all(turf_rgh)
+    mel.connect_material_expressions(turf_masks, "", turf_rgh, "Masks")
     wire_all(turf_nrm)
+    mel.connect_material_expressions(turf_masks, "", turf_nrm, "Masks")
+    mel.connect_material_expressions(n_time, "", turf_nrm, "TimeSec")
+    mel.connect_material_expressions(p_ripples, "", turf_nrm, "RainRipples")
+
+    turf_spec = make_custom_node(
+        mat,
+        80,
+        540,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        ["Wetness", "Masks"],
+        """
+        float wetSpec = lerp(0.24, 0.50, saturate(Wetness) * 0.45 + Masks.x * 0.55);
+        return lerp(wetSpec, 0.38, Masks.y);
+        """,
+        "BroadcastTurfSpecular",
+    )
+    mel.connect_material_expressions(p_wet, "", turf_spec, "Wetness")
+    mel.connect_material_expressions(turf_masks, "", turf_spec, "Masks")
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 80, 460)
     c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 80, 540)
-    c_spec.set_editor_property("r", 0.22)
     mul_sub = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 260, -80)
     mul_sub.set_editor_property("const_b", 0.22)
     mel.connect_material_expressions(turf_col, "", mul_sub, "A")
@@ -578,12 +718,79 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_property(turf_nrm, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(s_g1_ao, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(turf_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sub, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
     mat.set_editor_property("used_with_static_lighting", True)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_weather_particle_material() -> unreal.Material:
+    """Two-sided translucent unlit 3D instanced weather particle card (rain/snow/boot-spray)."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_WeatherParticle"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+
+    p_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -540, -120)
+    p_col.set_editor_property("parameter_name", "ParticleColor")
+    p_col.set_editor_property("default_value", unreal.LinearColor(0.88, 0.93, 1.0, 1.0))
+
+    p_op = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -540, 40)
+    p_op.set_editor_property("parameter_name", "ParticleOpacity")
+    p_op.set_editor_property("default_value", 0.30)
+
+    p_soft = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -540, 140)
+    p_soft.set_editor_property("parameter_name", "Softness")
+    p_soft.set_editor_property("default_value", 1.8)
+
+    n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -540, 260)
+    n_wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -740, 380)
+    n_wz = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -540, 380)
+    n_wz.set_editor_property("r", False)
+    n_wz.set_editor_property("g", False)
+    n_wz.set_editor_property("b", True)
+    n_wz.set_editor_property("a", False)
+    mel.connect_material_expressions(n_wp, "", n_wz, "")
+
+    n_shape = make_custom_node(
+        mat,
+        -240,
+        140,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["UV", "WorldZ", "ParticleOp", "Softness"],
+        """
+        float d = length((UV - 0.5) * 2.0);
+        float mask = pow(saturate(1.0 - d), max(0.25, Softness));
+        float glint = 0.58 + 0.62 * saturate(WorldZ / 1800.0);
+        return float2(glint, saturate(mask * ParticleOp));
+        """,
+        "WeatherParticleCard",
+    )
+    mel.connect_material_expressions(n_uv, "", n_shape, "UV")
+    mel.connect_material_expressions(n_wz, "", n_shape, "WorldZ")
+    mel.connect_material_expressions(p_op, "", n_shape, "ParticleOp")
+    mel.connect_material_expressions(p_soft, "", n_shape, "Softness")
+
+    c_glint = make_custom_node(mat, -20, -40, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["p"], "return float3(p.x, p.x, p.x);", "ParticleGlint")
+    mel.connect_material_expressions(n_shape, "", c_glint, "p")
+    n_em = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 140, -40)
+    mel.connect_material_expressions(p_col, "RGB", n_em, "A")
+    mel.connect_material_expressions(c_glint, "", n_em, "B")
+
+    c_op = make_custom_node(mat, -20, 120, unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["p"], "return p.y;", "ParticleAlpha")
+    mel.connect_material_expressions(n_shape, "", c_op, "p")
+
+    mel.connect_material_property(n_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(c_op, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
     return mat
 
 
@@ -1629,7 +1836,10 @@ def build_default_stadium(actor_sub: unreal.EditorActorSubsystem, mats: dict) ->
     return stadium_root
 
 
-def build_lighting_and_postprocess(actor_sub: unreal.EditorActorSubsystem, ies_profile: unreal.TextureLightProfile) -> None:
+def build_lighting_and_postprocess(
+    actor_sub: unreal.EditorActorSubsystem,
+    ies_profile: unreal.TextureLightProfile,
+) -> None:
     sun = actor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 3500), unreal.Rotator(0, -58, 28))
     sun.set_actor_label("Light_StadiumKey")
     sc = sun.light_component
@@ -1755,7 +1965,10 @@ def main() -> None:
     m_rf_skin = build_realfaces_skin_material()
     m_rf_hair = build_realfaces_hair_material()
     m_fb_hair = build_fallback_hair_material(import_fallback_hair_texture())
+    m_particle = build_weather_particle_material()
     mats = build_simple_materials(tex)
+
+    particle_mesh = import_generated_static_mesh("SM_WeatherParticleQuad.obj", "SM_WeatherParticleQuad")
 
     player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
     female_player_mesh = ensure_female_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
@@ -1848,6 +2061,8 @@ def main() -> None:
     bridge.set_editor_property("default_stadium_root", stadium_root)
     bridge.set_editor_property("goals_root", goals_root)
     bridge.set_editor_property("pitch_surface_actor", pitch)
+    bridge.set_editor_property("weather_particle_mesh_asset", particle_mesh)
+    bridge.set_editor_property("weather_particle_base_material", m_particle)
     bridge.set_editor_property("ball_z_offset_cm", 0.0)
     bridge.set_editor_property("stadiums_directory", str(ROOT / "stadiums"))
     bridge.set_editor_property("kits_directory", str(ROOT / "kits"))

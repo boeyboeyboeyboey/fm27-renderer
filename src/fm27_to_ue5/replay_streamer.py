@@ -108,12 +108,33 @@ def _look_rotation_unity_xyzw(cam_pos: np.ndarray, look_pt: np.ndarray) -> Tuple
     return float(q[0]), float(q[1]), float(q[2]), float(q[3])
 
 
+def _parse_precip_type(name: str | None, intensity: float) -> int:
+    """Map FM27 weather precipitation enum string onto LivePrecipitationType."""
+    s = (name or "").strip().lower()
+    if not s or "none" in s or "clear" in s:
+        return 0
+    if "snow" in s or "sleet" in s or "hail" in s:
+        return 4
+    if "heavy" in s or "storm" in s:
+        return 3
+    if "shower" in s or "drizzle" in s:
+        return 1 if intensity < 0.7 else 2
+    if "rain" in s:
+        return 3 if intensity >= 0.8 else 2
+    return 0
+
+
 def build_meta_block(
     clip,
     match_generation: int = 1,
     meta_seq: int = 2,
     override_unique_ids: dict[int, int] | None = None,
     female_slots: set[int] | None = None,
+    weather_override: str = "auto",
+    wetness_override: float | None = None,
+    fog_override: float | None = None,
+    wind_override: float | None = None,
+    time_of_day_override: float | None = None,
 ) -> MatchMetaBlock:
     meta_dict = clip.meta
     pitch = meta_dict.get("Pitch", {})
@@ -131,6 +152,45 @@ def build_meta_block(
     mb.time_of_day = float(weather.get("TimeOfDay", 15.0))
     mb.weather_day = int(weather.get("Day", 1))
     mb.pitch_pattern = int(pitch.get("PitchPattern", 0))
+    clip_intens = max(0.0, min(1.0, float(weather.get("PrecipitationIntensity", 0.0))))
+    mb.precipitation_type = _parse_precip_type(weather.get("Precipitation"), clip_intens)
+    mb.precipitation_intensity = clip_intens
+
+    w_mode = (weather_override or "auto").strip().lower()
+    if w_mode == "clear":
+        mb.wetness_strength = 0.0
+        mb.fog_density = 0.0
+        mb.precipitation_type = 0
+        mb.precipitation_intensity = 0.0
+    elif w_mode == "overcast":
+        mb.wetness_strength = 0.15
+        mb.fog_density = max(mb.fog_density, 0.35)
+        mb.precipitation_type = 0
+        mb.precipitation_intensity = 0.0
+    elif w_mode == "rain":
+        mb.wetness_strength = max(mb.wetness_strength, 0.65)
+        mb.fog_density = max(mb.fog_density, 0.45)
+        mb.precipitation_type = 2
+        mb.precipitation_intensity = 0.65
+    elif w_mode == "heavy_rain":
+        mb.wetness_strength = 1.0
+        mb.fog_density = max(mb.fog_density, 0.70)
+        mb.precipitation_type = 3
+        mb.precipitation_intensity = 1.0
+    elif w_mode == "snow":
+        mb.wetness_strength = 0.35
+        mb.fog_density = max(mb.fog_density, 0.55)
+        mb.precipitation_type = 4
+        mb.precipitation_intensity = 0.85
+
+    if wetness_override is not None:
+        mb.wetness_strength = max(0.0, min(1.0, float(wetness_override)))
+    if fog_override is not None:
+        mb.fog_density = max(0.0, min(1.0, float(fog_override)))
+    if wind_override is not None:
+        mb.wind_strength = max(0.0, float(wind_override))
+    if time_of_day_override is not None:
+        mb.time_of_day = float(time_of_day_override)
 
     home_kit = meta_dict.get("HomeKit") or {}
     away_kit = meta_dict.get("AwayKit") or {}
@@ -359,6 +419,11 @@ def stream_clip(
     loops: int = 0,
     override_unique_ids: dict[int, int] | None = None,
     female_slots: set[int] | None = None,
+    weather_override: str = "auto",
+    wetness_override: float | None = None,
+    fog_override: float | None = None,
+    wind_override: float | None = None,
+    time_of_day_override: float | None = None,
 ) -> int:
     clip = read_fm27_clip(
         clip_base.with_suffix(".meta.json"),
@@ -393,6 +458,11 @@ def stream_clip(
             meta_seq=2,
             override_unique_ids=override_unique_ids,
             female_slots=female_slots,
+            weather_override=weather_override,
+            wetness_override=wetness_override,
+            fog_override=fog_override,
+            wind_override=wind_override,
+            time_of_day_override=time_of_day_override,
         )
         mm[META_OFFSET : META_OFFSET + ctypes.sizeof(MatchMetaBlock)] = bytes(meta)
 
@@ -467,6 +537,16 @@ def main() -> int:
         default="",
         help="Optional comma-separated entity slot indices to mark female (e.g. 12,13)",
     )
+    parser.add_argument(
+        "--weather",
+        choices=("auto", "clear", "overcast", "rain", "heavy_rain", "snow"),
+        default="auto",
+        help="Optional weather preset override for Stage C testing (default: clip metadata)",
+    )
+    parser.add_argument("--wetness", type=float, default=None, help="Optional WetnessStrength override [0..1]")
+    parser.add_argument("--fog", type=float, default=None, help="Optional FogDensity override [0..1]")
+    parser.add_argument("--wind", type=float, default=None, help="Optional WindStrength override")
+    parser.add_argument("--time-of-day", type=float, default=None, help="Optional TimeOfDay override (hours 0..24)")
     args = parser.parse_args()
 
     uid_overrides: dict[int, int] = {}
@@ -487,6 +567,11 @@ def main() -> int:
         loops=args.loops,
         override_unique_ids=uid_overrides or None,
         female_slots=fem_slots or None,
+        weather_override=args.weather,
+        wetness_override=args.wetness,
+        fog_override=args.fog,
+        wind_override=args.wind,
+        time_of_day_override=args.time_of_day,
     )
     print(f"Streamed {sent} frames to {args.map_name}")
     return 0

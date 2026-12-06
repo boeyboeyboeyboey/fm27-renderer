@@ -383,6 +383,8 @@ internal static unsafe class LiveBridgeEmitter
             meta->TimeOfDay = weather.time;
             meta->WeatherDay = weather.day;
             meta->PitchPattern = pitch.pitchPattern;
+            meta->PrecipitationType = MapPrecipitationType(weather.precipitationType.ToString(), weather.precipitationIntensity);
+            meta->PrecipitationIntensity = Math.Clamp(weather.precipitationIntensity, 0f, 1f);
             meta->StadiumId = unchecked((int)setup.Stadium.stadiumSetupInfo.stadiumID);
 
             if (scene?.HomeTeam != null)
@@ -932,6 +934,24 @@ internal static unsafe class LiveBridgeEmitter
         dst.FarClip = farClip;
         dst.Aspect = aspect;
         return true;
+    }
+
+    private static byte MapPrecipitationType(string rawName, float intensity)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+            return (byte)LivePrecipitationType.None;
+        string s = rawName.Trim().ToLowerInvariant();
+        if (s.Contains("none") || s.Contains("clear"))
+            return (byte)LivePrecipitationType.None;
+        if (s.Contains("snow") || s.Contains("sleet") || s.Contains("hail"))
+            return (byte)LivePrecipitationType.Snow;
+        if (s.Contains("heavy") || s.Contains("storm"))
+            return (byte)LivePrecipitationType.HeavyRain;
+        if (s.Contains("shower") || s.Contains("drizzle"))
+            return intensity < 0.7f ? (byte)LivePrecipitationType.Drizzle : (byte)LivePrecipitationType.Rain;
+        if (s.Contains("rain"))
+            return intensity >= 0.8f ? (byte)LivePrecipitationType.HeavyRain : (byte)LivePrecipitationType.Rain;
+        return (byte)LivePrecipitationType.None;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
