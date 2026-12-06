@@ -44,6 +44,7 @@ MAT_PKG = "/Game/Gate3/Materials"
 LIGHT_PKG = "/Game/Gate3/Lighting"
 IES_FLOODLIGHT_PATH = ROOT / "downloads" / "stage_b_assets" / "IES_StadiumFloodlight.ies"
 EYE_PAINTED_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_EyePainted_D.png"
+FALLBACK_HAIR_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_FallbackHair_D.png"
 EYE_UV_INDEX = 1  # player FBX UV layers: UVMap(0), EyeUV(1)
 
 
@@ -184,6 +185,31 @@ def import_eye_texture() -> unreal.Texture2D:
     tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
     tex.set_editor_property("never_stream", True)
     unreal.EditorAssetLibrary.save_asset(asset_path)
+    return tex
+
+
+def import_fallback_hair_texture() -> unreal.Texture2D:
+    """Import the 2x2 fallback hair atlas (Short/Medium/Long quadrants) into TEX_PKG."""
+    if not FALLBACK_HAIR_PNG_PATH.exists():
+        raise FileNotFoundError(f"Missing fallback hair atlas {FALLBACK_HAIR_PNG_PATH}")
+    asset_path = f"{TEX_PKG}/T_FM27_FallbackHair_D"
+    task = unreal.AssetImportTask()
+    task.filename = str(FALLBACK_HAIR_PNG_PATH)
+    task.destination_path = TEX_PKG
+    task.destination_name = "T_FM27_FallbackHair_D"
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    tex = unreal.EditorAssetLibrary.load_asset(asset_path)
+    if tex is None:
+        raise RuntimeError(f"Failed importing fallback hair atlas {asset_path} from {FALLBACK_HAIR_PNG_PATH}")
+    tex.set_editor_property("srgb", True)
+    tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+    tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+    tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    tex.set_editor_property("never_stream", True)
+    unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
     return tex
 
 
@@ -890,62 +916,41 @@ def build_realfaces_hair_material() -> unreal.Material:
     return mat
 
 
-def build_fallback_hair_material() -> unreal.Material:
-    """Natural fallback hair-cap material with procedural strand variation, specular sheen, and micro-normal relief."""
+def build_fallback_hair_material(hair_tex: unreal.Texture2D) -> unreal.Material:
+    """Two-sided masked fallback hair material sampling the 2x2 hair atlas tinted by HairColor."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_FallbackHair"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("opacity_mask_clip_value", 0.33)
+    mat.set_editor_property("two_sided", True)
 
-    p_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -620, -140)
+    p_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -560, -140)
     p_col.set_editor_property("parameter_name", "HairColor")
     p_col.set_editor_property("default_value", unreal.LinearColor(0.08, 0.06, 0.05, 1.0))
 
-    n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -640, 80)
+    n_tex = make_tex_sample(mat, hair_tex, -560, 80, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
 
-    n_strand = make_custom_node(
-        mat,
-        -420,
-        40,
-        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["uv"],
-        """
-        float s1 = sin(uv.x * 165.0 + sin(uv.y * 18.0) * 1.4);
-        float s2 = sin(uv.x * 340.0 + sin(uv.y * 31.0) * 2.1);
-        float strand = 0.86 + 0.14 * (0.65 * s1 + 0.35 * s2);
-        float rgh = clamp(0.56 - 0.10 * s1, 0.42, 0.70);
-        float nrmX = clamp(0.32 * cos(uv.x * 260.0 + sin(uv.y * 22.0) * 1.5), -0.45, 0.45);
-        return float3(strand, rgh, nrmX);
-        """,
-        "HairStrands",
-    )
-    mel.connect_material_expressions(n_uv, "", n_strand, "uv")
+    n_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -240, -60)
+    mel.connect_material_expressions(p_col, "RGB", n_mul, "A")
+    mel.connect_material_expressions(n_tex, "RGB", n_mul, "B")
 
-    c_shade = make_custom_node(mat, -200, -140, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["s"], "return float3(s.x, s.x, s.x);", "HairShade")
-    mel.connect_material_expressions(n_strand, "", c_shade, "s")
-    n_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -40, -140)
-    mel.connect_material_expressions(p_col, "", n_mul, "A")
-    mel.connect_material_expressions(c_shade, "", n_mul, "B")
-
-    c_rgh = make_custom_node(mat, -140, 40, unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["s"], "return s.y;", "HairRough")
-    mel.connect_material_expressions(n_strand, "", c_rgh, "s")
-
-    c_nrm = make_custom_node(mat, -140, 180, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["s"], "return normalize(float3(s.z, 0.0, 1.0));", "HairNormal")
-    mel.connect_material_expressions(n_strand, "", c_nrm, "s")
-
-    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -180, 300)
+    c_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -240, 140)
+    c_rgh.set_editor_property("r", 0.62)
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -240, 220)
     c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -180, 380)
-    c_spec.set_editor_property("r", 0.42)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -240, 300)
+    c_spec.set_editor_property("r", 0.34)
 
     mel.connect_material_property(n_mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(n_tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
     mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
-    mel.connect_material_property(c_nrm, "", unreal.MaterialProperty.MP_NORMAL)
     mat.set_editor_property("used_with_static_lighting", True)
     mel.recompile_material(mat)
-    unreal.EditorAssetLibrary.save_asset(path)
+    unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
     return mat
 
 
@@ -1079,11 +1084,17 @@ def ensure_fallback_hair_meshes(m_hair: unreal.Material) -> list[unreal.StaticMe
             unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
         hair_mesh = unreal.EditorAssetLibrary.load_asset(asset_path)
         if hair_mesh is not None:
-            sm_mats = list(hair_mesh.static_materials)
+            sm_mats = list(hair_mesh.get_editor_property("static_materials"))
             for sm in sm_mats:
                 sm.material_interface = m_hair
-            hair_mesh.static_materials = sm_mats
-            unreal.EditorAssetLibrary.save_asset(asset_path)
+            hair_mesh.set_editor_property("static_materials", sm_mats)
+            unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
+            saved = list(hair_mesh.get_editor_property("static_materials"))
+            mapping = ", ".join(
+                f"{str(sm.material_slot_name)} -> {sm.material_interface.get_name() if sm.material_interface else 'None'}"
+                for sm in saved
+            )
+            unreal.log(f"{asset_path} static_materials: {mapping}")
             out.append(hair_mesh)
     return out
 
@@ -1743,7 +1754,7 @@ def main() -> None:
     m_num = build_shirt_number_material(tex)
     m_rf_skin = build_realfaces_skin_material()
     m_rf_hair = build_realfaces_hair_material()
-    m_fb_hair = build_fallback_hair_material()
+    m_fb_hair = build_fallback_hair_material(import_fallback_hair_texture())
     mats = build_simple_materials(tex)
 
     player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)

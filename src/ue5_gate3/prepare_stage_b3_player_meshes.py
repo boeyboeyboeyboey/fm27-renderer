@@ -2988,13 +2988,13 @@ def build_player_variant(
     return info
 
 
-def build_fallback_hair_caps() -> dict:
+def build_fallback_hair_caps(out_dir: Path = ASSETS_DIR) -> dict:
     """Build 3 clean static hair-cap meshes fitted to SM_FM27_FallbackHead (in cm) with strand UVs."""
     results = {}
     configs = (
-        ("Short", OUT_HAIR_SHORT_FBX, 12.6, 10.6, 0.48, 0.0),
-        ("Medium", OUT_HAIR_MEDIUM_FBX, 10.4, 9.8, 0.78, 0.9),
-        ("Long", OUT_HAIR_LONG_FBX, 5.2, 9.2, 1.08, 3.2),
+        ("Short", out_dir / OUT_HAIR_SHORT_FBX.name, 12.6, 10.6, 0.48, 0.0),
+        ("Medium", out_dir / OUT_HAIR_MEDIUM_FBX.name, 10.4, 9.8, 0.78, 0.9),
+        ("Long", out_dir / OUT_HAIR_LONG_FBX.name, 5.2, 9.2, 1.08, 3.2),
     )
     for tag, out_fbx, z_nape_cm, z_forehead_cm, thickness_cm, nape_drop_cm in configs:
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -3117,8 +3117,6 @@ def parse_args() -> argparse.Namespace:
     bad = [v for v in args.variant_list if v not in ALL_VARIANTS]
     if bad:
         ap.error(f"unknown variants {bad}; choose from {ALL_VARIANTS}")
-    if args.variants == "all":
-        args.hair = True
     return args
 
 
@@ -3130,8 +3128,10 @@ def main() -> None:
     bones_meta = manny_meta["bones"]
     mbones = {b["name"]: b for b in bones_meta}
 
-    if args.variants == "all":
+    if out_dir == ASSETS_DIR and args.variants == "all":
         report_path = OUT_REPORT_JSON
+    elif args.variants == "all":
+        report_path = out_dir / "stage_b3_mesh_report.json"
     else:
         report_path = out_dir / "stage_b3_mesh_report.partial.json"
 
@@ -3141,7 +3141,7 @@ def main() -> None:
     def write_report(final: bool) -> dict:
         report = {"variants": results}
         if final and args.hair:
-            report["hair_caps"] = build_fallback_hair_caps()
+            report["hair_caps"] = build_fallback_hair_caps(out_dir)
         report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
         return report
 

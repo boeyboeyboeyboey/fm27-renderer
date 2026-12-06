@@ -230,11 +230,13 @@ def main() -> None:
                         raise RuntimeError(f"{sec} section still shown on LOD 0 with RealFace on {label}")
             head_loc = rf_comp.get_world_location()
         elif body_has_head:
-            if fh_vis or fhair_vis:
+            if fh_vis:
                 raise RuntimeError(f"double head on {label}")
             if section_api and not pc.is_material_section_shown(slots.index("Head"), 0):
                 raise RuntimeError(f"no head on {label}: body Head section hidden without a RealFace")
             body_head_count += 1
+            if fhair_vis:
+                fallback_hair_visible_count += 1
             if not is_female:
                 body_head_nonrf_comps.append(pc)
             skip_neck = True
@@ -258,9 +260,9 @@ def main() -> None:
 
     if realfaces_mounted_count < 1:
         raise RuntimeError(f"Expected >= 1 RealFaces mounted entity, got {realfaces_mounted_count}")
-    if fallback_nohead_count >= 1 and fallback_hair_visible_count < 1:
+    if (fallback_nohead_count + body_head_count) >= 1 and fallback_hair_visible_count < 1:
         raise RuntimeError(
-            f"Expected >= 1 FallbackHair visible entity among no-Head-slot fallbacks, got {fallback_hair_visible_count}"
+            f"Expected >= 1 FallbackHair visible entity among fallback players, got {fallback_hair_visible_count}"
         )
     if any_body_head and body_head_count < 1:
         raise RuntimeError(f"Body has Head slot but no body-head fallback entity counted, got {body_head_count}")
