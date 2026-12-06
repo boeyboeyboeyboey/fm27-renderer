@@ -825,6 +825,27 @@ class ResumeAndPublishTests(unittest.TestCase):
                     self.assertEqual(legacy["team_statuses"]["905"]["status"], "preserved_existing_incomplete_pair")
                     self.assertEqual((stadiums / "905" / "user-data.txt").read_text(encoding="utf-8"), "preserve")
 
+    def test_plan_unassigned_targets_routes_context_rows_and_extras(self):
+        from fm27_to_ue5.stadium_pack_batch import plan_unassigned_targets
+        mapping = "\n".join([
+            "1211:1100:asroma.bundle",
+            "1211:1301412:olimpico_neutral.bundle",
+            "303794:centenario_copalibertadores.bundle",
+        ])
+        unassigned = [
+            "BepInEx/plugins/CustomStadium/ITALIAN LEAGUES/asroma.bundle",
+            "BepInEx/plugins/CustomStadium/ITALIAN LEAGUES/olimpico_neutral.bundle",
+            "BepInEx/plugins/CustomStadium/COLOMBIAN LEAGUES/centenario_copalibertadores.bundle",
+            "BepInEx/plugins/CustomStadium/URUGUAYAN LEAGUES/centenario_copalibertadores.bundle",
+            "BepInEx/plugins/CustomStadium/FRENCH LEAGUES/parisfc.bundle",
+        ]
+        planned = dict(plan_unassigned_targets(mapping, unassigned, {"1301412"}))
+        self.assertEqual(planned["BepInEx/plugins/CustomStadium/ITALIAN LEAGUES/asroma.bundle"], "1100")
+        self.assertEqual(planned["BepInEx/plugins/CustomStadium/ITALIAN LEAGUES/olimpico_neutral.bundle"], "_extras/olimpico_neutral")
+        self.assertEqual(planned["BepInEx/plugins/CustomStadium/URUGUAYAN LEAGUES/centenario_copalibertadores.bundle"], "303794")
+        self.assertEqual(planned["BepInEx/plugins/CustomStadium/COLOMBIAN LEAGUES/centenario_copalibertadores.bundle"], "_extras/centenario_copalibertadores")
+        self.assertEqual(planned["BepInEx/plugins/CustomStadium/FRENCH LEAGUES/parisfc.bundle"], "_extras/parisfc")
+
 
 if __name__ == "__main__":
     unittest.main()

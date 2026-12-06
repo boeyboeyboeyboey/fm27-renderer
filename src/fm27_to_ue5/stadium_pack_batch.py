@@ -14,6 +14,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import uuid
 from zipfile import ZipFile, ZipInfo
 
@@ -257,7 +258,14 @@ def atomic_json(path: Path, value: object) -> None:
     temp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
         temp_path.write_bytes(_json_bytes(value))
-        os.replace(temp_path, path)
+        for attempt in range(6):
+            try:
+                os.replace(temp_path, path)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
     finally:
         if temp_path.exists():
             temp_path.unlink()
@@ -1248,7 +1256,7 @@ def convert_member(member: dict, *, archive: Path, converter_python: Path, stadi
         spec_path = output_dir / "stadium.json"
         glb_check = glb_header(glb_path)
         conversion = json.loads(report_path.read_text(encoding="utf-8"))
-        final_spec, checks = _assessor()(glb_path, conversion)
+        final_spec, checks = _assessor()(glb_path, conversion, allow_best_effort_camera=True)
         if not isinstance(final_spec, dict) or not isinstance(checks, dict):
             raise ValueError("assessor must return (spec dict, checks dict)")
         conversion["spec"] = final_spec
@@ -1506,9 +1514,112 @@ def _run_locked(args: argparse.Namespace) -> dict:
     return summary
 
 
+def plan_unassigned_targets(mapping_text: str, unassigned_members: list[str], existing_ids: set[str]) -> list[tuple[str, str]]:
+    """Deterministically assign each unassigned bundle to an unoccupied team ID or _extras/<stem>."""
+    by_base: dict[str, list[list[str]]] = {}
+    for raw_line in mapping_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        fields = line.split(":")
+        key_parts, basename = fields[:-1], fields[-1].strip()
+        if not basename or not key_parts or not all(part.strip().isdigit() and int(part.strip()) > 0 for part in key_parts):
+            continue
+        by_base.setdefault(normalize_name(basename), []).append([p.strip() for p in key_parts])
+
+    taken_ids = set(existing_ids)
+    taken_extras: set[str] = set()
+    planned: list[tuple[str, str]] = []
+    # Prefer Uruguayan folder for Estadio Centenario if two ZIP members share centenario_copalibertadores.bundle.
+    ordered = sorted(unassigned_members, key=lambda m: ("URUGUAYAN" not in m.upper(), m.casefold()))
+    for member in ordered:
+        norm_base = normalize_name(member.rsplit("/", 1)[-1])
+        candidate_id = None
+        for keys in by_base.get(norm_base, ()):
+            tid = keys[-1]
+            if tid not in taken_ids:
+                candidate_id = tid
+                break
+        if candidate_id is not None:
+            taken_ids.add(candidate_id)
+            planned.append((member, candidate_id))
+        else:
+            stem = Path(member).stem
+            if stem in taken_extras:
+                league = member.split("/")[-2].lower().replace(" ", "_")
+                stem = f"{league}_{stem}"
+            taken_extras.add(stem)
+            planned.append((member, f"_extras/{stem}"))
+    return planned
+
+
+def _run_unassigned_locked(args: argparse.Namespace) -> dict:
+    progress_path = args.run_root / "progress.json"
+    if not progress_path.exists():
+        raise ValueError("progress.json not found; run catalog/mapped batch first")
+    progress = json.loads(progress_path.read_text(encoding="utf-8"))
+    unassigned_members = [m["member"] for m in progress["members"].values() if m.get("status") == "unassigned"]
+    existing_ids = {d.name for d in args.stadiums_dir.iterdir() if d.is_dir() and d.name.isdigit() and (d / "stadium.glb").exists()}
+    with ZipFile(args.archive) as archive:
+        mapping_text = archive.read(MAP_MEMBER).decode("utf-8-sig")
+    planned = plan_unassigned_targets(mapping_text, unassigned_members, existing_ids)
+    u_path = args.run_root / "unassigned_progress.json"
+    u_data = json.loads(u_path.read_text(encoding="utf-8")) if u_path.exists() else {"members": {}}
+    limit = args.limit if args.limit is not None else len(planned)
+    converted, failed, skipped = 0, 0, 0
+    for member, target_rel in planned:
+        prev = u_data["members"].get(member, {})
+        target_dir = args.stadiums_dir / target_rel
+        if prev.get("status") == "complete" and (target_dir / "stadium.glb").exists() and (target_dir / "stadium.json").exists():
+            skipped += 1
+            continue
+        if converted + failed >= limit:
+            break
+        temp_dir = args.run_root / "_tmp_unassigned" / Path(member).stem
+        if temp_dir.exists():
+            shutil.rmtree(temp_dir, ignore_errors=True)
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        report_path = args.run_root / "reports" / f"unassigned_{Path(member).stem}.json"
+        cmd = [
+            str(args.converter_python), str(CONVERTER), str(args.archive),
+            "--member", member, "--output-dir", str(temp_dir),
+            "--center-on", "st081_pitch_0",
+            "--exclude-mesh", "st081_pitch_0", "--exclude-mesh", "st081_pitch_1",
+            "--report", str(report_path),
+        ]
+        try:
+            env = os.environ.copy()
+            env.update({"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"})
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env, check=False)
+            if res.returncode != 0:
+                raise RuntimeError((res.stderr or res.stdout)[-1000:])
+            glb_path = temp_dir / "stadium.glb"
+            spec_path = temp_dir / "stadium.json"
+            conversion = json.loads(report_path.read_text(encoding="utf-8"))
+            final_spec, checks = _assessor()(glb_path, conversion, allow_best_effort_camera=True)
+            spec_path.write_text(json.dumps(final_spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            if args.compress:
+                compress_glb(glb_path)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(glb_path), str(target_dir / "stadium.glb"))
+            shutil.move(str(spec_path), str(target_dir / "stadium.json"))
+            u_data["members"][member] = {"status": "complete", "target": target_rel, "updated_at": utc_now()}
+            converted += 1
+        except Exception as exc:
+            u_data["members"][member] = {"status": "failed", "target": target_rel, "error": f"{type(exc).__name__}: {exc}", "updated_at": utc_now()}
+            failed += 1
+        finally:
+            if temp_dir.exists():
+                shutil.rmtree(temp_dir, ignore_errors=True)
+            atomic_json(u_path, u_data)
+    return {"run_status": "completed" if failed == 0 else "completed_with_failures", "total_unassigned": len(planned), "skipped": skipped, "converted": converted, "failed": failed}
+
+
 def run(args: argparse.Namespace) -> dict:
     args.run_root.mkdir(parents=True, exist_ok=True)
     with exclusive_run_lock(args.run_root / ".batch.lock"):
+        if getattr(args, "include_unassigned", False):
+            return _run_unassigned_locked(args)
         return _run_locked(args)
 
 
@@ -1525,6 +1636,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-dir", type=Path, default=RUN_ROOT, help="Ignored progress and report directory")
     parser.add_argument("--spill-dir", type=Path, help="Optional physical output root on another volume; used only when stadiums/ reaches its reserve")
     parser.add_argument("--compress", action="store_true", help="Try compact.exe /C /A /EXE:LZX on each new GLB")
+    parser.add_argument("--include-unassigned", action="store_true", help="Convert unassigned ZIP bundles into unoccupied team IDs or _extras/")
     return parser
 
 

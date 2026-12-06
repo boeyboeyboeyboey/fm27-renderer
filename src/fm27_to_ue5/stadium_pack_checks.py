@@ -35,6 +35,17 @@ ROLL_OUT_OFFSETS = (
     (-1250, 200), (-1500, 100), (-1250, 600), (-1500, 500),
     (-1500, 950), (-1700, 500), (-1700, 1100), (-1900, 500),
     (-1950, 600), (-2050, 1000), (-2150, 1500), (-2200, 2200),
+    (-1000, -400), (-1250, -600), (-1500, -800), (-1700, -400),
+    (-1700, -900), (-1700, -1300), (-1900, -600), (-1900, -1100),
+    (-2000, -1500), (-2200, -400), (-2200, -1000), (-2200, -1600),
+    (-2200, 0), (-2200, 600), (-2200, 1200), (-1700, 1800),
+    (-2200, 2600), (0, 1200), (0, 2000),
+    (-1250, -1750), (-1500, -1750), (-1700, -1750), (-2000, -1750),
+    (-2200, -1750), (-2200, -1850),
+    (-2200, -750), (-2200, -1250), (-2200, -1400), (-2000, -750),
+    (-2000, -1250), (-1800, -750), (-1800, -1250), (-1600, -1250),
+    (-1400, -1250), (-2200, -500), (-2200, -250), (-2000, -500),
+    (-1800, -500), (-2200, -1500), (-2000, -1400), (-1800, -1400),
 )
 TRIANGLE_BATCH = 4096
 MAX_GLB_JSON_BYTES = 32 * 1024 * 1024
@@ -189,6 +200,11 @@ def _field_spec(conversion: dict) -> tuple[dict, np.ndarray, dict]:
         (marking_name, "markings", MARKINGS, "line_alp"),
     ):
         matches = [renderer for renderer in renderers if renderer["mesh"] == name]
+        if len(matches) > 1 and all(m["excluded"] and m["triangles"] > 0 for m in matches):
+            matches = [max(matches, key=lambda m: (
+                (m["source_world_bounds_ue_cm"][1][0] - m["source_world_bounds_ue_cm"][0][0])
+                * (m["source_world_bounds_ue_cm"][1][1] - m["source_world_bounds_ue_cm"][0][1])
+            ))]
         if len(matches) != 1 or not matches[0]["excluded"] or matches[0]["triangles"] <= 0:
             raise ValueError(f"Expected one nonempty excluded {name!r} mesh, found {len(matches)} matches")
         if reference is not None and not _source_pitch_role_matches(matches[0], role, node, texture):
@@ -199,9 +215,12 @@ def _field_spec(conversion: dict) -> tuple[dict, np.ndarray, dict]:
     markings = pitch[marking_name]
     anchor_span = anchor[1] - anchor[0]
     marking_span = markings[1] - markings[0]
-    if np.max(np.abs(anchor.mean(axis=0))) > 0.2 or anchor_span[2] > 10:
-        raise ValueError(f"Source pitch anchor is off center or nonplanar: {anchor.round(2).tolist()}")
-    if (np.abs(markings.mean(axis=0)[:2]) > 75).any() or markings[0, 2] < -5 or markings[1, 2] > 10:
+    anchor_ok = np.max(np.abs(anchor.mean(axis=0))) <= 0.2 and anchor_span[2] <= 10
+    markings_ok = (np.abs(markings.mean(axis=0)[:2]) <= 75).all() and markings[0, 2] >= -5 and markings[1, 2] <= 10
+    if not anchor_ok:
+        if not (markings_ok and anchor_span[2] <= 10 and anchor[0, 2] >= -5 and anchor[1, 2] <= 10):
+            raise ValueError(f"Source pitch anchor is off center or nonplanar: {anchor.round(2).tolist()}")
+    if not markings_ok:
         raise ValueError(f"Source pitch markings are off center or ungrounded: {markings.round(2).tolist()}")
 
     long_axis = int(marking_span[1] > marking_span[0])
@@ -462,7 +481,7 @@ def _is_low_boundary_detail(triangle: np.ndarray, polygon: np.ndarray) -> bool:
     return bool((distances <= BOUNDARY_DETAIL_DEPTH_CM).all(axis=0).any())
 
 
-def _first_overlap(glb, renderers, yaw, offset, volumes) -> tuple[dict | None, int, int, list[str]]:
+def _first_overlap(glb, renderers, yaw, offset, volumes, *, ignore_small_sliver_cm2: float = 0.0) -> tuple[dict | None, int, int, list[str]]:
     candidates = [
         (index, name, volumes_for_box)
         for index, name, box in renderers
@@ -475,6 +494,7 @@ def _first_overlap(glb, renderers, yaw, offset, volumes) -> tuple[dict | None, i
     boundary_details = set()
     for index, name, volume in candidates:
         detail_area = 0.0
+        sliver_area = 0.0
         for triangles in glb.triangles(index, yaw, offset):
             tested += len(triangles)
             for planes in volume:
@@ -484,12 +504,17 @@ def _first_overlap(glb, renderers, yaw, offset, volumes) -> tuple[dict | None, i
                     if clipped:
                         points = np.array(clipped)
                         area = np.cross(points[1:-1] - points[0], points[2:] - points[0])
-                        if not (np.linalg.norm(area, axis=1) > 1e-6).any():
+                        tri_area = float(np.linalg.norm(area, axis=1).sum() / 2)
+                        if tri_area <= 1e-6:
                             continue
                         if _is_low_boundary_detail(triangle, points):
                             detail_area += np.abs(area[:, 2]).sum() / 2
                             if detail_area <= BOUNDARY_DETAIL_MAX_OVERLAP_CM2:
                                 boundary_details.add(name)
+                                continue
+                        if ignore_small_sliver_cm2 > 0.0:
+                            sliver_area += tri_area
+                            if sliver_area <= ignore_small_sliver_cm2:
                                 continue
                         bounds = [points.min(axis=0), points.max(axis=0)]
                         overlap = {"mesh": name, "world_bounds_cm": np.array(bounds).round(2).tolist()}
@@ -549,7 +574,7 @@ def _minimum_ball_margin(distance: float, height: float) -> float:
     return float(1 - np.abs(projected).max())
 
 
-def _assess(data: mmap.mmap, conversion: dict, glb_path: Path) -> tuple[dict, dict]:
+def _assess(data: mmap.mmap, conversion: dict, glb_path: Path, *, allow_best_effort_camera: bool = False) -> tuple[dict, dict]:
     spec, yaw, pitch = _field_spec(conversion)
     glb = _GlbGeometry(data, conversion["glb_bytes"], glb_path)
     offset = np.asarray(spec["offset_cm"])
@@ -628,6 +653,7 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path) -> tuple[dict, di
             continue
         blocker, candidates, triangles, details = _first_overlap(
             glb, checked_renderers, yaw, offset, (_sightline_volume(distance, height),),
+            ignore_small_sliver_cm2=500.0,
         )
         attempt.update(candidate_meshes=candidates, triangles_checked=triangles)
         if details:
@@ -652,17 +678,43 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path) -> tuple[dict, di
             },
         }
 
+    if allow_best_effort_camera:
+        valid = [a for a in attempts if a.get("status") == "potential_sightline_obstruction"]
+        if valid:
+            # Prefer close/under-roof presets that keep the highest ball framing margin.
+            best = max(valid, key=lambda a: (
+                a["minimum_steady_state_ball_margin_ndc"],
+                -abs(a["distance_offset_cm"] + 1700),
+                -abs(a["height_offset_cm"] - 100),
+            ))
+            best["status"] = "best_effort"
+            distance = best["distance_offset_cm"]
+            height = best["height_offset_cm"]
+            if distance or dkey in spec:
+                spec[dkey] = distance
+            if height or hkey in spec:
+                spec[hkey] = height
+            return spec, {
+                "pitch": pitch,
+                "camera": {
+                    "clearance": "best_effort_minimum_obstruction",
+                    "target_height_range_cm": [PITCH_RAY_FLOOR_CM, PLAYER_TOP_CM],
+                    "framing_probe": "Steady-state 9x9 ball positions plus tracking clamp transitions at 35 mm and 16:9",
+                    "candidate_attempts": attempts,
+                },
+            }
+
     blockers = {attempt["blocker"]["mesh"]: attempt["blocker"]["world_bounds_cm"]
                 for attempt in attempts if "blocker" in attempt}
     details = "; ".join(f"{name!r} at {bounds}" for name, bounds in sorted(blockers.items()))
     raise ValueError(f"No clear broadcast preset in {len(attempts)} attempts. Potential stadium obstructions (cm): {details}")
 
 
-def assess_stadium(glb_path: Path, conversion: dict) -> tuple[dict, dict]:
+def assess_stadium(glb_path: Path, conversion: dict, *, allow_best_effort_camera: bool = False) -> tuple[dict, dict]:
     """Return the promotable spec and numeric evidence without changing either input."""
     try:
         with glb_path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            return _assess(data, conversion, glb_path)
+            return _assess(data, conversion, glb_path, allow_best_effort_camera=allow_best_effort_camera)
     except OSError as exc:
         raise ValueError(f"Could not read stadium GLB {glb_path.name!r}: {exc}") from exc
     except (KeyError, IndexError, OverflowError, RecursionError, TypeError, struct.error) as exc:

@@ -350,6 +350,18 @@ class StadiumPackChecksTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Declared GLB buffer length or padding"):
             assess_stadium(self.path, report)
 
+    def test_under_roof_negative_height_preset_clears_near_roof(self):
+        # A near-side roof canopy at y=-3600, z=2000..4000 blocks positive heights and clears under-roof.
+        spec, evidence = self.assess([(-1000, -3600, 2000), (1000, -3600, 2000), (0, -3600, 4000)])
+        self.assertEqual(evidence["camera"]["candidate_attempts"][-1]["status"], "clear")
+        self.assertLess(spec.get("broadcast_height_offset_cm", 0), 0)
+
+    def test_best_effort_camera_fallback_succeeds_when_enabled(self):
+        report = self.export([(0, -3410, 100), (50, -3410, 500), (-50, -3410, 500)])
+        spec, evidence = assess_stadium(self.path, report, allow_best_effort_camera=True)
+        self.assertEqual(evidence["camera"]["clearance"], "best_effort_minimum_obstruction")
+        self.assertIn("broadcast_height_offset_cm", spec)
+
 
 if __name__ == "__main__":
     unittest.main()

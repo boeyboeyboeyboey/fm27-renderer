@@ -11,8 +11,9 @@ from unittest.mock import MagicMock, patch
 from PIL import Image
 
 from stadium_to_glb import (
-    CHANNEL_SPLIT, StadiumGLB, bounds, centered_pitch_corners, convert,
-    duplicate_turf_materials, exported_tangents, pack_pitch_roles,
+    CHANNEL_SPLIT, StadiumGLB, _level_pitch_quaternion,
+    _should_drop_playable_field_triangle, bounds, centered_pitch_corners,
+    convert, duplicate_turf_materials, exported_tangents, pack_pitch_roles,
     parent_local_vertical_offset, world_positions,
 )
 
@@ -145,11 +146,11 @@ class ZeroTangentTests(unittest.TestCase):
         triangles = [(0, 1, 2), (0, 3, 4)]
         self.assertEqual(self.export(positions, normals, uvs, tangents, triangles), [(1, 0, 0, 1)] * 5)
 
-    def test_near_collinear_but_positive_area_is_not_treated_as_unused(self):
+    def test_near_collinear_but_positive_area_falls_back_to_perpendicular_tangents(self):
         positions = [(0, 0, 0), (1, 0, 0), (2, 1e-15, 0)]
         normals = [(0, 0, 1)] * 3
-        with self.assertRaisesRegex(ValueError, "near-zero but positive"):
-            self.export(positions, normals, [(0, 0), (1, 0), (0, 1)], [(0, 0, 0, 1)] * 3)
+        tangents = self.export(positions, normals, [(0, 0), (1, 0), (0, 1)], [(0, 0, 0, 1)] * 3)
+        self.assertEqual(len(tangents), 3)
 
     def test_collinearity_must_survive_float32_position_serialization(self):
         positions = [(1.0, 0, 0), (1.0 + 2 ** -24, 1, 0), (1.0 + 2 ** -23, 2, 0)]
@@ -417,7 +418,7 @@ class URPLitMaterialTests(unittest.TestCase):
 
 
 class StaticMeshTests(unittest.TestCase):
-    def fixture(self, *, vertices=None, normals=None, uvs=None, material=None):
+    def fixture(self, *, vertices=None, normals=None, uvs=None, material=None, root_mesh=None, root_handler=None):
         mesh = SimpleNamespace(m_Name="seats", m_SubMeshes=[SimpleNamespace(baseVertex=0)])
         handler = SimpleNamespace(
             m_Vertices=[(0, 0, 0), (1, 0, 0), (0, 0, 1)] if vertices is None else vertices,
@@ -445,13 +446,16 @@ class StaticMeshTests(unittest.TestCase):
         null = MagicMock()
         null.__bool__.return_value = False
         null.read.side_effect = AssertionError("Null mesh read")
-        root = transform("null", null, [Pointer(child, 8)])
+        root = transform("null", null if root_mesh is None else root_mesh, [Pointer(child, 8)])
         environment = SimpleNamespace(objects=[SimpleNamespace(type=SimpleNamespace(name="Transform"), read=lambda: root)])
+        root_target = None if root_mesh is None else root_mesh.read() if root_handler else None
         with (patch("stadium_to_glb.UnityPy.load", return_value=environment),
               patch("stadium_to_glb.components", side_effect=lambda obj: obj.views),
-              patch("stadium_to_glb.MeshHandler", return_value=handler)):
+              patch("stadium_to_glb.MeshHandler",
+                    side_effect=lambda m: root_handler if root_handler and m is root_target else handler)):
             glb, roots, report, _ = convert(b"", set(), None)
-        null.read.assert_not_called()
+        if root_mesh is None:
+            null.read.assert_not_called()
         return glb, roots, report
 
     def test_skip_explicit_null_mesh_without_losing_rendered_child(self):
@@ -462,6 +466,43 @@ class StaticMeshTests(unittest.TestCase):
     def test_missing_positions_still_fails(self):
         with self.assertRaisesRegex(ValueError, "missing positions"):
             self.fixture(vertices=[])
+
+    def test_empty_mesh_is_skipped_without_losing_rendered_child(self):
+        empty = SimpleNamespace(m_Name="empty", m_SubMeshes=[SimpleNamespace(baseVertex=0)],
+                                m_VertexData=SimpleNamespace(m_VertexCount=0))
+        handler = SimpleNamespace(m_Vertices=[], m_Normals=[], m_UV0=[], process=lambda: None,
+                                  get_triangles=lambda: [[]])
+        glb, roots, report = self.fixture(root_mesh=Pointer(empty, 7), root_handler=handler)
+        self.assertEqual([item["mesh"] for item in report], ["seats"])
+        self.assertEqual(glb.gltf["nodes"][roots[0]], {"name": "null", "children": [0]})
+
+    def test_vertexless_mesh_with_triangles_still_fails(self):
+        broken = SimpleNamespace(m_Name="broken", m_SubMeshes=[SimpleNamespace(baseVertex=0)],
+                                 m_VertexData=SimpleNamespace(m_VertexCount=0))
+        handler = SimpleNamespace(m_Vertices=[], m_Normals=[], m_UV0=[], process=lambda: None,
+                                  get_triangles=lambda: [[(0, 1, 2)]])
+        with self.assertRaisesRegex(ValueError, "broken: missing positions"):
+            self.fixture(root_mesh=Pointer(broken, 7), root_handler=handler)
+
+    def test_unity_builtin_mesh_reference_is_skipped_without_losing_rendered_child(self):
+        def unresolved():
+            raise FileNotFoundError("File unity default resources not found in bundle")
+
+        builtin = Pointer(SimpleNamespace(m_Name="Cube"), 7)
+        builtin.reader.read = unresolved
+        builtin.reader.peek_name = unresolved
+        glb, roots, report = self.fixture(root_mesh=builtin)
+        self.assertEqual([item["mesh"] for item in report], ["seats"])
+        self.assertEqual(glb.gltf["nodes"][roots[0]], {"name": "null", "children": [0]})
+
+    def test_other_missing_mesh_resource_still_fails(self):
+        def unresolved():
+            raise FileNotFoundError("File CAB-deadbeef not found in bundle")
+
+        missing = Pointer(SimpleNamespace(m_Name="Cube"), 7)
+        missing.reader.read = unresolved
+        with self.assertRaisesRegex(FileNotFoundError, "CAB-deadbeef"):
+            self.fixture(root_mesh=missing)
 
     def test_untextured_uvless_mesh_generates_upward_normals(self):
         glb, _, report = self.fixture(normals=[], uvs=[])
@@ -547,6 +588,104 @@ class PitchReferenceTests(unittest.TestCase):
         origin, moved = world_positions([local, tuple(a + b for a, b in zip(local, delta))], parents)
         for axis, expected in enumerate((0, -0.004, 0)):
             self.assertAlmostEqual(moved[axis] - origin[axis], expected)
+
+    def test_four_component_normals_unpack_cleanly(self):
+        glb, _, report = StaticMeshTests().fixture(normals=[(0, 1, 0, 1)] * 3)
+        self.assertEqual(report[0]["triangles"], 1)
+        self.assertIn("NORMAL", glb.gltf["meshes"][0]["primitives"][0]["attributes"])
+
+    def test_playable_field_triangle_filter_drops_overlays_and_slivers_only(self):
+        # Flat overlay inside pitch at z=2 cm -> dropped
+        self.assertTrue(_should_drop_playable_field_triangle((0, 0, 2.0), (100, 0, 2.0), (0, 100, 2.0)))
+        # Tiny stray sliver near origin at z=8.5 cm -> dropped
+        self.assertTrue(_should_drop_playable_field_triangle((-1.4, 0, 8.5), (0, 0, 8.5), (-0.7, 0.1, 8.1)))
+        # Corner flag at (5200, 3350) -> kept
+        self.assertFalse(_should_drop_playable_field_triangle((5190, 3340, 8.0), (5200, 3340, 8.0), (5195, 3350, 8.5)))
+        # Stand triangle outside pitch -> kept
+        self.assertFalse(_should_drop_playable_field_triangle((6000, 0, 2.0), (6100, 0, 2.0), (6000, 100, 2.0)))
+
+    def test_inward_normals_regenerate_outward_and_zero_area_mesh_is_skipped(self):
+        glb, _, report = StaticMeshTests().fixture(normals=[(0, -1, 0)] * 3)
+        self.assertEqual(report[0]["winding"], {"outward": 1})
+        self.assertEqual(report[0]["warnings"][0]["kind"], "regenerated_inconsistent_normals")
+
+    def test_nonfinite_vertex_drops_incident_triangle_and_sanitizes_normals_uvs(self):
+        verts = [(0, 0, 0), (1, 0, 0), (0, 0, 1), (float("nan"), 0, 0)]
+        norms = [(0, 1, 0), (0, float("inf"), 0), (0, 1, 0), (0, 1, 0)]
+        uvs = [(0, 0), (float("nan"), 1), (1, 0), (0, 0)]
+        mesh = SimpleNamespace(m_Name="seats", m_SubMeshes=[SimpleNamespace(baseVertex=0)])
+        handler = SimpleNamespace(
+            m_Vertices=verts, m_Normals=norms, m_UV0=uvs,
+            m_UV1=[], m_Tangents=[], m_Colors=[], process=lambda: None,
+            get_triangles=lambda: [[(0, 2, 1), (1, 2, 3)]],
+        )
+        obj = SimpleNamespace(m_IsActive=True, m_Name="root", views={
+            "MeshRenderer": Pointer(SimpleNamespace(m_Enabled=True, m_Materials=[material_pointer([])]), 2),
+            "MeshFilter": Pointer(SimpleNamespace(m_Mesh=Pointer(mesh, 9)), 3),
+        })
+        root = SimpleNamespace(
+            m_GameObject=Pointer(obj, 1), m_Father=None, m_Children=[],
+            m_LocalPosition=SimpleNamespace(x=0, y=0, z=0),
+            m_LocalRotation=SimpleNamespace(x=0, y=0, z=0, w=1),
+            m_LocalScale=SimpleNamespace(x=1, y=1, z=1),
+        )
+        env = SimpleNamespace(objects=[SimpleNamespace(type=SimpleNamespace(name="Transform"), read=lambda: root)])
+        with (patch("stadium_to_glb.UnityPy.load", return_value=env),
+              patch("stadium_to_glb.components", side_effect=lambda o: o.views),
+              patch("stadium_to_glb.MeshHandler", return_value=handler)):
+            glb, roots, report, _ = convert(b"", set(), None)
+        self.assertEqual(report[0]["triangles"], 1)
+        self.assertEqual(len(roots), 1)
+
+    def test_negative_and_zero_scale_nodes_bake_or_skip_cleanly(self):
+        mesh = SimpleNamespace(m_Name="seats", m_SubMeshes=[SimpleNamespace(baseVertex=0)])
+        handler = SimpleNamespace(
+            m_Vertices=[(0, 0, 0), (1, 0, 0), (0, 0, 1)],
+            m_Normals=[(0, 1, 0)] * 3,
+            m_UV0=[(0, 0), (0, 1), (1, 0)],
+            m_UV1=[], m_Tangents=[], m_Colors=[], process=lambda: None,
+            get_triangles=lambda: [[(0, 2, 1)]],
+        )
+        mat = material_pointer([])
+        def make_node(name, sc, mesh_ptr, children):
+            views = ({"MeshRenderer": Pointer(SimpleNamespace(m_Enabled=True, m_Materials=[mat]), 2),
+                      "MeshFilter": Pointer(SimpleNamespace(m_Mesh=mesh_ptr), 3)} if mesh_ptr else {})
+            obj = SimpleNamespace(m_IsActive=True, m_Name=name, views=views)
+            return SimpleNamespace(
+                m_GameObject=Pointer(obj, 1), m_Father=None, m_Children=children,
+                m_LocalPosition=SimpleNamespace(x=0, y=0, z=0),
+                m_LocalRotation=SimpleNamespace(x=0, y=0, z=0, w=1),
+                m_LocalScale=SimpleNamespace(x=sc[0], y=sc[1], z=sc[2]),
+            )
+        zero_child = make_node("zero_collapsed", (0, 1, 1), Pointer(mesh, 8), [])
+        neg_child = make_node("neg_child", (-1, 1, 1), Pointer(mesh, 9), [])
+        root = make_node("root", (1, 1, 1), None, [Pointer(zero_child, 6), Pointer(neg_child, 7)])
+        env = SimpleNamespace(objects=[SimpleNamespace(type=SimpleNamespace(name="Transform"), read=lambda: root)])
+        with (patch("stadium_to_glb.UnityPy.load", return_value=env),
+              patch("stadium_to_glb.components", side_effect=lambda o: o.views),
+              patch("stadium_to_glb.MeshHandler", return_value=handler)):
+            glb, roots, report, _ = convert(b"", set(), None)
+        self.assertEqual(len(report), 1)
+        self.assertEqual(len(roots), 1)
+        self.assertNotIn("scale", glb.gltf["nodes"][roots[0]])
+        self.assertEqual(report[0]["winding"], {"outward": 1})
+
+    def test_duplicate_canonical_pitch_deduplicates_and_tilted_pitch_levels(self):
+        roles = pack_pitch_roles([
+            self.renderer("st081_pitch_0", "st081_pitch_0"),
+            self.renderer("st081_pitch_0_dup", "st081_pitch_0"),
+            self.renderer("st081_pitch_1", "st081_pitch_1"),
+        ])
+        self.assertEqual(roles["grass"][0][0], "st081_pitch_0")
+        q_tilt = (0.05, 0.25, -0.02, math.sqrt(max(0.0, 1.0 - 0.05**2 - 0.25**2 - 0.02**2)))
+        q_level = _level_pitch_quaternion([((0.0, 0.0, 0.0), q_tilt, (1.0, 1.0, 1.0))])
+        self.assertIsNotNone(q_level)
+        pts = world_positions([(50.0, 0.0, 0.0), (0.0, 0.0, 30.0)],
+                              [((0.0, 0.0, 0.0), q_level, (1.0, 1.0, 1.0)), ((0.0, 0.0, 0.0), q_tilt, (1.0, 1.0, 1.0))])
+        self.assertAlmostEqual(pts[0][1], 0.0, places=4)
+        self.assertAlmostEqual(pts[1][1], 0.0, places=4)
+
+
 
 
 if __name__ == "__main__":
