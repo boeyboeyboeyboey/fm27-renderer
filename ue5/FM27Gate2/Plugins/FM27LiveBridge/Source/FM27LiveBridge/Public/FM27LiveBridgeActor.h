@@ -270,6 +270,7 @@ private:
 	UTexture2D* LoadKitPngTexture(const FString& PngPath);
 	UTexture2D* ResolveKitTextureForTeam(int32 TeamId, int8 KitType, bool bGoalkeeper);
 	void ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
+	void UpdateBodyHeadSections(int32 EntityIdx) const;
 	UStaticMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex);
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
 

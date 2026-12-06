@@ -16,6 +16,7 @@ import math
 from pathlib import Path
 import shutil
 import sys
+import traceback
 
 import bmesh
 import bpy
@@ -1045,6 +1046,10 @@ def add_solidify_rim(obj: bpy.types.Object, thickness_m: float = 0.003) -> None:
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
+JERSEY_UV_BAD_MAX_FRAC = 0.01  # build fails if more than this share of a sleeve's faces has collapsed UVs
+SLEEVE_CAP_SOFT_PX = 14.0  # sleeve cap behind the shoulder pivot fits in this many px, clear of the collar ring
+
+
 def project_jersey_uvs(
     jersey_obj: bpy.types.Object,
     joints: dict[str, mathutils.Vector],
@@ -1141,44 +1146,102 @@ def project_jersey_uvs(
     torso_half_w = max(abs(loop.vert.co.x) for f in torso_faces for loop in f.loops) + 0.005
     z_hem = HEM_Z_M
 
-    def unwrap_sleeve_loop_v(v_perp_loop: mathutils.Vector, v_perp_center: mathutils.Vector) -> float:
-        ang_c = math.atan2(-v_perp_center.y, v_perp_center.z)
-        ang_l = math.atan2(-v_perp_loop.y, v_perp_loop.z)
-        da = (ang_l - ang_c + math.pi) % (2.0 * math.pi) - math.pi
-        ang_cont = max(-math.pi, min(math.pi, ang_c + da))
-        t_wrap = clamp01(0.5 + ang_cont / math.pi)
-        return lerp(420.0, 710.0, t_wrap)
+    # Sleeve frame per side: angle 0 on the arm's top/outer line (world up made perpendicular to the arm), +90 deg at
+    # the front, +-180 deg on the inner line (the seam). The full turn spans rows 420-710.
+    sleeve_frame = {}
+    for sd in ("l", "r"):
+        sh = joints[f"upperarm_{sd}"]
+        d = (joints[f"lowerarm_{sd}"] - sh).normalized()
+        e_top = mathutils.Vector((0.0, 0.0, 1.0)) - d * d.z
+        if e_top.length < 0.2:
+            raise RuntimeError(f"sleeve UV frame {sd}: arm direction {tuple(round(c, 3) for c in d)} is too close to vertical")
+        e_top.normalize()
+        e_front = mathutils.Vector((0.0, -1.0, 0.0)) + d * d.y
+        e_front -= e_top * e_front.dot(e_top)
+        e_front.normalize()
+        sleeve_frame[sd] = (sh, d, e_top, e_front)
+    sleeve_stats = {sd: {"t_min": math.inf, "t_max": -math.inf, "y_min": math.inf, "y_max": -math.inf} for sd in ("l", "r")}
 
     for f, c, is_collar, side in info:
         for loop in f.loops:
-            p = loop.vert.co
+            v = loop.vert
+            p = v.co
             if is_collar:
                 # Map the collar band radially across the Sortitoutsi printed collar trim (r=43..53 px around 512,595):
                 # band top edge (collar_t = 1) on the inner radius, rim edge (collar_t = 0) on the outer radius.
-                r_px = lerp(53.0, 43.0, clamp01(loop.vert[collar_t_layer]))
+                r_px = lerp(53.0, 43.0, clamp01(v[collar_t_layer]))
                 ang = math.atan2(-(p.y - neck["cy"]), p.x - neck["cx"])
-                loop[uv_layer].uv = px_to_uv(512.0 + r_px * math.cos(ang), 595.0 + r_px * math.sin(ang))
+                x_px, y_px = 512.0 + r_px * math.cos(ang), 595.0 + r_px * math.sin(ang)
             elif side is not None:
-                sh = joints[f"upperarm_{side}"]
-                arm_dir = (joints[f"lowerarm_{side}"] - sh).normalized()
-                c_perp = (c - sh) - arm_dir * (c - sh).dot(arm_dir)
-                t_len = clamp01((p - sh).dot(arm_dir) / 0.165)
-                v_perp = (p - sh) - arm_dir * (p - sh).dot(arm_dir)
-                y_px = unwrap_sleeve_loop_v(v_perp, c_perp)
-                x_px = lerp(582.0, 770.0, t_len) if side == "l" else lerp(442.0, 254.0, t_len)
-                loop[uv_layer].uv = px_to_uv(x_px, y_px)
+                sh, d, e_top, e_front = sleeve_frame[side]
+                c_rel = c - sh
+                rel = p - sh
+                ang_c = math.atan2(c_rel.dot(e_front), c_rel.dot(e_top))
+                ang_l = math.atan2(rel.dot(e_front), rel.dot(e_top))
+                ang = ang_c + ((ang_l - ang_c + math.pi) % (2.0 * math.pi) - math.pi)
+                y_px = lerp(420.0, 710.0, 0.5 + ang / (2.0 * math.pi))
+                t_len = rel.dot(d) / SLEEVE_LEN_M
+                if t_len >= 0.0:
+                    off = 188.0 * t_len
+                else:
+                    # Cap behind the shoulder pivot: squeezed into SLEEVE_CAP_SOFT_PX (value and slope match at 0) so it
+                    # stays clear of the collar ring; u / (1 + u) compresses the tip far less than tanh.
+                    u = -188.0 * t_len / SLEEVE_CAP_SOFT_PX
+                    off = -SLEEVE_CAP_SOFT_PX * u / (1.0 + u)
+                x_px = 582.0 + off if side == "l" else 442.0 - off
+                st = sleeve_stats[side]
+                st["t_min"], st["t_max"] = min(st["t_min"], t_len), max(st["t_max"], t_len)
+                st["y_min"], st["y_max"] = min(st["y_min"], y_px), max(st["y_max"], y_px)
             elif c.y < -0.005:
-                t_x = clamp01((p.x + torso_half_w) / (2.0 * torso_half_w))
-                x_px = lerp(358.0, 666.0, t_x)
-                t_z = clamp01((1.460 - p.z) / (1.460 - z_hem))
-                y_px = lerp(656.0, 996.0, t_z)
-                loop[uv_layer].uv = px_to_uv(x_px, y_px)
+                # Front panel, round-12 map: it still clamps the shoulder tops above z 1.46 (wiki/known-defects.md).
+                x_px = lerp(358.0, 666.0, clamp01((p.x + torso_half_w) / (2.0 * torso_half_w)))
+                y_px = lerp(656.0, 996.0, clamp01((1.460 - p.z) / (1.460 - z_hem)))
             else:
-                t_x = clamp01((p.x + torso_half_w) / (2.0 * torso_half_w))
-                x_px = lerp(358.0, 666.0, t_x)
-                t_z = clamp01((1.490 - p.z) / (1.490 - z_hem))
-                y_px = lerp(538.0, 140.0, t_z)
-                loop[uv_layer].uv = px_to_uv(x_px, y_px)
+                # Back panel, round-12 map: clamps above z 1.49.
+                x_px = lerp(358.0, 666.0, clamp01((p.x + torso_half_w) / (2.0 * torso_half_w)))
+                y_px = lerp(538.0, 140.0, clamp01((1.490 - p.z) / (1.490 - z_hem)))
+            loop[uv_layer].uv = px_to_uv(x_px, y_px)
+
+    for sd, st in sleeve_stats.items():
+        print(
+            f"[jersey_uv] sleeve {sd}: t_len=[{st['t_min']:.3f}, {st['t_max']:.3f}] "
+            f"rows=[{st['y_min']:.1f}, {st['y_max']:.1f}] (band 420-710)"
+        )
+
+    # Collapse / flip check per region: signed UV area over 3D area. Sleeve collapse is gated (the sleeve smear this
+    # map fixes). The torso keeps the round-12 panel map, whose shoulder-top collapse and flank flips are known
+    # defects, so it is only reported; sleeve flips sit on faces turned toward the arm axis (armpit wall).
+    regions: dict = {}
+    for f, c, is_collar, side in info:
+        if is_collar:
+            continue
+        area_3d = f.calc_area()
+        if area_3d < 1e-10:
+            continue
+        uvs = [lp[uv_layer].uv for lp in f.loops]
+        signed = 0.5 * sum(uvs[k].x * uvs[k - 1].y - uvs[k - 1].x * uvs[k].y for k in range(len(uvs)))
+        where = ""
+        if side is not None:
+            sh, d, _, _ = sleeve_frame[side]
+            c_rel = c - sh
+            radial = c_rel - d * c_rel.dot(d)
+            where = ("cap" if c_rel.dot(d) < 0.0 else "arm") + ("_facing_axis" if f.normal.dot(radial) < 0.0 else "")
+        regions.setdefault(side or "torso", []).append((signed / area_3d, where))
+    for key, items in regions.items():
+        med = sorted(abs(r) for r, _ in items)[len(items) // 2]
+        sign = 1.0 if sum(1 for r, _ in items if r > 0) * 2 >= len(items) else -1.0
+        collapsed = sum(1 for r, _ in items if abs(r) < 0.02 * med)
+        where_counts: dict = {}
+        for r, w in items:
+            if abs(r) >= 0.02 * med and r * sign < 0:
+                where_counts[w] = where_counts.get(w, 0) + 1
+        gated = key != "torso"
+        print(
+            f"[jersey_uv] check {key}: faces={len(items)} collapsed={collapsed} (gated={gated}) "
+            f"flipped={sum(where_counts.values())} flipped_where={where_counts or '-'}"
+        )
+        if gated and collapsed > JERSEY_UV_BAD_MAX_FRAC * len(items):
+            raise RuntimeError(f"jersey UV check {key}: {collapsed} collapsed of {len(items)} faces")
 
     print(f"[jersey_uv] torso_half_w={torso_half_w:.4f} torso faces={len(torso_faces)}")
     bm.to_mesh(jersey_obj.data)
@@ -1275,7 +1338,8 @@ def apply_shorts_uvs(obj: bpy.types.Object, z_top: float, z_bot: float) -> None:
             dy = -p.y
             ang = math.atan2(dy, dx)
             t_u = clamp01(0.5 + (ang / math.pi) * 0.46)
-            x_px = lerp(698.0, 1010.0, t_u) if is_left else lerp(14.0, 326.0, t_u)
+            # The two shorts panels are mirror images (logos at x 220 and 804), so the left leg runs right to left.
+            x_px = lerp(1010.0, 698.0, t_u) if is_left else lerp(14.0, 326.0, t_u)
             loop[uv_layer].uv = px_to_uv(x_px, y_px)
 
     bm.to_mesh(obj.data)
@@ -1334,6 +1398,8 @@ def build_artist_shorts_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
     me = bpy.data.meshes.new("ShortsMesh")
     me.from_pydata([tuple(float(c) for c in v) for v in verts], [], [tuple(int(i) for i in t) for t in tris])
     me.update()
+    # Name the layer: bmesh verify() on a mesh without one creates "Float2", which the join leaves off UVMap.
+    me.uv_layers.new(name="UVMap")
     for m in human_obj.data.materials:
         me.materials.append(m)
     me.shade_smooth()
@@ -1578,7 +1644,8 @@ def transfer_weights_and_bind(src_body: bpy.types.Object, dst_obj: bpy.types.Obj
 
 EYE_FRONT_AXIS = mathutils.Vector((0.0, -1.0, 0.0))  # probe eye forward is -Y in Blender default FBX import
 EYE_LID_MARGIN_M = 0.0003
-EYE_FIT_MAX_MEAN_MM = 2.0
+EYE_FIT_MAX_MEAN_MM = 0.5
+EYE_FIT_MAX_MAX_MM = 1.5
 EYE_FIT_ITERS = 300
 EYE_REGION_RADIUS_M = 0.06
 
@@ -1613,6 +1680,7 @@ def _eye_colour(angle_deg: float) -> tuple[float, float, float, float]:
 
 EYE_FIT_INIT_SCALE = 1.7974 / 1.7199  # body head top / probe head top, metres (round 13 measurement)
 EYE_FIT_TOL = 1e-5
+EYE_FIT_MIN_GAIN_MM = 0.001  # ICP also needs the mean residual to improve by less than this per iteration to stop
 EYE_FRONT_LIMIT_DEG = 70.0
 SEG_LASH_MAX_FACES = 8
 SEG_LASH_RADIUS_MM = 30.0
@@ -1910,7 +1978,7 @@ def build_eyes_for_head(head_obj: bpy.types.Object, eyes_fbx: Path) -> tuple[lis
     skin_polys = [f for f, mi in polys if mi == 0]
     eye_polys = {"A": [f for f, mi in polys if mi == 3], "B": [f for f, mi in polys if mi == 4]}
     if len(eye_polys["A"]) != 1536 or len(eye_polys["B"]) != 1536:
-        print(f"[eyes] WARNING: eye slot face counts are {len(eye_polys['A'])}/{len(eye_polys['B'])}, expected 1536 each")
+        raise RuntimeError(f"eye slot face counts are {len(eye_polys['A'])}/{len(eye_polys['B'])}, expected 1536 each")
 
     skin_obj = _mesh_object_from_world("EyeFit_ProbeHeadSkin_tmp", world, skin_polys)
     eye_objs = [_mesh_object_from_world(f"Eye_{k}", world, eye_polys[k]) for k in ("A", "B")]
@@ -1945,6 +2013,7 @@ def build_eyes_for_head(head_obj: bpy.types.Object, eyes_fbx: Path) -> tuple[lis
           f"max {max(init_res):.3f} mm over {n} verts")
 
     fit_iters = 0
+    prev_mean_mm = sum(init_res) / n
     for it in range(EYE_FIT_ITERS):
         targets = [bvh.find_nearest(p)[0] for p in src_pts]
         pbar = mathutils.Vector((0.0, 0.0, 0.0))
@@ -1964,8 +2033,11 @@ def build_eyes_for_head(head_obj: bpy.types.Object, eyes_fbx: Path) -> tuple[lis
         fit_iters = it + 1
         mean_mm = 1000.0 * sum((p - bvh.find_nearest(p)[0]).length for p in src_pts) / n
         print(f"[eyes] ICP iter {fit_iters:03d}: step scale {s:.7f}, mean residual {mean_mm:.3f} mm")
-        if abs(s - 1.0) < EYE_FIT_TOL:
+        # Stop only when the scale has settled AND the residual has stopped falling: the translation can still be
+        # converging after the scale settles (male_bt1 and female_bt4 stopped early at 0.534 / 1.118 mm in round 14).
+        if abs(s - 1.0) < EYE_FIT_TOL and prev_mean_mm - mean_mm < EYE_FIT_MIN_GAIN_MM:
             break
+        prev_mean_mm = mean_mm
 
     res = [1000.0 * (p - bvh.find_nearest(p)[0]).length for p in src_pts]
     res_mean = sum(res) / n
@@ -1974,6 +2046,8 @@ def build_eyes_for_head(head_obj: bpy.types.Object, eyes_fbx: Path) -> tuple[lis
           f"iterations {fit_iters}, residual mean {res_mean:.3f} mm, max {res_max:.3f} mm over {n} verts")
     if res_mean > EYE_FIT_MAX_MEAN_MM:
         raise RuntimeError(f"eye ICP residual mean {res_mean:.3f} mm exceeds {EYE_FIT_MAX_MEAN_MM} mm; stopping")
+    if res_max > EYE_FIT_MAX_MAX_MM:
+        raise RuntimeError(f"eye ICP residual max {res_max:.3f} mm exceeds {EYE_FIT_MAX_MAX_MM} mm; stopping")
 
     def xform(v):
         return S * v + T
@@ -2071,8 +2145,6 @@ EYE_STYLES = ("painted", "mesh")
 EYE_PEEL_RADIUS_M = 0.030  # lash peel works within this distance of an eye centre
 EYE_PEEL_MAX_PASSES = 50
 EYE_PEEL_MAX_FACES = 1500
-EYE_OPEN_INSET_M = 0.0005  # sphere rule: opening faces have centroid closer than radius minus this
-EYE_SELECT_MODES = ("probe", "sphere")
 EYE_SELECT_RADIUS_M = 0.025  # probe rule: candidate faces have centroid within this distance of an eye centre
 EYE_SELECT_OFF_PROBE_M = 0.0008  # probe rule: and more than this from the fitted probe skin surface
 EYE_SELECT_MIN_FACES = 20  # sanity stop, per eye
@@ -2080,9 +2152,6 @@ EYE_SELECT_MAX_FACES = 3000
 EYE_UV_SPAN_M = 0.030  # EyeUV maps a 30 mm square around each eye centre onto 0..1
 EYE_ROLE_SKIN, EYE_ROLE_LASH, EYE_ROLE_OPEN = 0, 1, 2
 EYE_ROLE_LASHLINE, EYE_ROLE_DELETE = 3, 9  # line mode only: upper-lid line slot; faces removed before decimation
-EYE_ROLE_DBG_PEEL, EYE_ROLE_DBG_FRONT = 4, 5  # --eye-debug-keep only: peeled lash faces and front-skin faces kept
-EYE_DEBUG_KEEP = False  # set from --eye-debug-keep in main()
-EYE_PEEL_MIN_FRONT_MM = None  # None = off. 0.8 (round 13 build7) left lash-card remnants on the lower lids; reverted
 LASH_MODES = ("line", "cards")
 SLIVER_FILL_PASSES = 3
 LASHLINE_WIDTH_MIN_MM = 1.2  # line mode: a second ring is added when the mean ring width is below this
@@ -2234,15 +2303,11 @@ def _line_mode_lashes(me: bpy.types.Mesh, mw: mathutils.Matrix, role: list, chos
     return survivors, report
 
 
-FLAP_ZONE_M = 0.030  # eye flap pass: skin faces within this distance of an eye centre
 FRONT_RULE_RADIUS_M = 0.040  # front-skin rule: faces with centroid within this distance of an eye centre
 FRONT_RULE_MARGIN_M = 0.001  # front-skin rule: delete faces whose centroid is more than this in front of the probe skin
 FRONT_RULE_KEEP_R_FRAC = 0.8  # front-skin rule: keep faces within this fraction of R (XZ) of the eye centre (opening)
 FRONT_RULE_MAX_PER_EYE = 600  # front-skin rule: sanity stop
 FRONT_RULE_MIN_PIECE = 4  # front-skin rule: isolated pieces with fewer faces are deleted
-DEC_CHECK_MARGIN_M = 0.002  # decimation check: faces this far in front of the probe skin
-DEC_CHECK_BELOW_M = 0.025  # decimation check: region starts this far below the eye centre
-DEC_CHECK_HALF_WIDTH_M = 0.015  # decimation check: half width in X around the eye centre
 
 
 def _skin_face_edges(me: bpy.types.Mesh) -> list:
@@ -2313,13 +2378,6 @@ def remove_front_skin_faces(head_obj: bpy.types.Object, role: list, centres: lis
     print(f"[front] faces to delete per eye {dict(zip(('L', 'R'), per_eye))}; dz breakdown {breakdown}")
     if max(per_eye) > FRONT_RULE_MAX_PER_EYE:
         raise RuntimeError(f"[front] more than {FRONT_RULE_MAX_PER_EYE} faces per eye ({per_eye}); stopping before the build")
-    if EYE_DEBUG_KEEP:
-        for f in drop_idx:
-            role[f] = EYE_ROLE_DBG_FRONT
-        print(f"[front] eye-debug-keep: {len(drop_idx)} front faces kept as DbgFront (not deleted), per eye {per_eye}")
-        return role, {"debug_keep": True, "front_faces_kept_as_DbgFront": len(drop_idx), "dz_breakdown": breakdown,
-                      "deleted_per_eye": {_eye_letter(k): 0 for k in range(len(centres))}}
-
     if "eye_role" in me.attributes:
         me.attributes.remove(me.attributes["eye_role"])
     me.attributes.new(name="eye_role", type="INT", domain="FACE")
@@ -2353,105 +2411,9 @@ def remove_front_skin_faces(head_obj: bpy.types.Object, role: list, centres: lis
                   "loose_verts_deleted": len(loose)}
 
 
-def eye_edge_counts(obj: bpy.types.Object, centres: list) -> dict:
-    """Boundary (1 face) and non-manifold (3+ faces) edge counts, by nearest eye, for edge midpoints within
-    FLAP_ZONE_M of an eye centre."""
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    bm.edges.ensure_lookup_table()
-    mw = obj.matrix_world
-    out = {_eye_letter(k): {"boundary": 0, "nonmanifold": 0} for k in range(len(centres))}
-    for e in bm.edges:
-        n = len(e.link_faces)
-        if n == 2 or n == 0:
-            continue
-        mid = mw @ ((e.verts[0].co + e.verts[1].co) * 0.5)
-        k = min(range(len(centres)), key=lambda j: (mid - centres[j]).length)
-        if (mid - centres[k]).length > FLAP_ZONE_M:
-            continue
-        out[_eye_letter(k)]["boundary" if n == 1 else "nonmanifold"] += 1
-    bm.free()
-    return out
-
-
-def _set_eye_protect_group(obj: bpy.types.Object, eye_centres: list) -> bpy.types.VertexGroup:
-    """Vertex group for the Decimate modifier: weight 0 within FLAP_ZONE_M of an eye centre, 1 elsewhere."""
-    centres = [mathutils.Vector(c) for c in eye_centres]
-    vg = obj.vertex_groups.new(name="EyeDecProtect")
-    mw = obj.matrix_world
-    inside, outside = [], []
-    for v in obj.data.vertices:
-        c = mw @ v.co
-        (inside if min((c - ce).length for ce in centres) <= FLAP_ZONE_M else outside).append(v.index)
-    if outside:
-        vg.add(outside, 1.0, "REPLACE")
-    if inside:
-        vg.add(inside, 0.0, "REPLACE")
-    print(f"[flap] eye protect group: {len(inside)} verts weight 0, {len(outside)} verts weight 1")
-    return vg
-
-
-def count_eye_flap_faces(obj: bpy.types.Object, centres: list, eye_radii: list,
-                         probe_skin_bvh: mathutils.bvhtree.BVHTree) -> dict:
-    """Faces more than DEC_CHECK_MARGIN_M in front of the probe skin along its normal, below each eye
-    (z in [cz - DEC_CHECK_BELOW_M, cz - 0.6 R], |x - cx| < DEC_CHECK_HALF_WIDTH_M). Also counts all faces within
-    FLAP_ZONE_M of each eye centre, to show whether protection changed the eye region."""
-    me = obj.data
-    mw = obj.matrix_world
-    centres = [mathutils.Vector(c) for c in centres]
-    front = [0] * len(centres)
-    zone = [0] * len(centres)
-    for p in me.polygons:
-        c = mw @ p.center
-        for k, (ce, r) in enumerate(zip(centres, eye_radii)):
-            if (c - ce).length <= FLAP_ZONE_M:
-                zone[k] += 1
-            dz = c.z - ce.z
-            if not (-DEC_CHECK_BELOW_M <= dz <= -0.6 * r) or abs(c.x - ce.x) >= DEC_CHECK_HALF_WIDTH_M:
-                continue
-            hit = probe_skin_bvh.find_nearest(c)
-            if hit[0] is not None and (c - hit[0]).dot(hit[1]) > DEC_CHECK_MARGIN_M:
-                front[k] += 1
-    return {"front_faces": {_eye_letter(k): front[k] for k in range(len(centres))},
-            "zone_faces": {_eye_letter(k): zone[k] for k in range(len(centres))}}
-
-
-def _debug_peel_stats(role: list, cent: list, centres: list, probe_skin_bvh) -> tuple[dict, dict]:
-    """Diagnosis (--eye-debug-keep only): signed distance of each peeled face centroid to the fitted probe skin along
-    the probe normal (positive = in front). Buckets: on_skin |sd| <= 0.5 mm, 0.5_to_0.8_front, gt_0.8_front,
-    behind_lt_-0.5. Flap zone: dz from the eye centre -25..-8 mm and |dx| < 15 mm. Returns (counts, centres in mm)."""
-    keys = ("total", "on_skin", "0.5_to_0.8_front", "gt_0.8_front", "behind_lt_-0.5")
-    out = {_eye_letter(k): {"all": {x: 0 for x in keys}, "flap": {x: 0 for x in keys}} for k in range(len(centres))}
-    for f, r in enumerate(role):
-        if r != EYE_ROLE_DBG_PEEL:
-            continue
-        c = cent[f]
-        k = min(range(len(centres)), key=lambda i: (c - centres[i]).length)
-        hit = probe_skin_bvh.find_nearest(c)
-        sd_mm = 1000.0 * (c - hit[0]).dot(hit[1]) if hit[0] is not None else float("nan")
-        if abs(sd_mm) <= 0.5:
-            b = "on_skin"
-        elif 0.5 < sd_mm <= 0.8:
-            b = "0.5_to_0.8_front"
-        elif sd_mm > 0.8:
-            b = "gt_0.8_front"
-        else:
-            b = "behind_lt_-0.5"
-        dz = 1000.0 * (c.z - centres[k].z)
-        dx = 1000.0 * (c.x - centres[k].x)
-        L = _eye_letter(k)
-        out[L]["all"]["total"] += 1
-        out[L]["all"][b] += 1
-        if -25.0 <= dz <= -8.0 and abs(dx) < 15.0:
-            out[L]["flap"]["total"] += 1
-            out[L]["flap"][b] += 1
-    cm = {_eye_letter(k): [round(1000.0 * v, 1) for v in centres[k]] for k in range(len(centres))}
-    return out, cm
-
-
 def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_radii: list,
-                            probe_skin_bvh: mathutils.bvhtree.BVHTree | None = None, eye_select: str = "probe",
-                            lashes: str = "cards") -> dict:
+                            probe_skin_bvh: mathutils.bvhtree.BVHTree | None = None,
+                            lashes: str = "line") -> dict:
     """Painted-eye mode, on the skin island before decimation. Peels lash-card faces off the skin (role lash, slot
     Eyelashes, seg_lash True) and marks the eye-opening faces in front of each eyeball (role opening, slot Eyes).
     Roles are stored in the eye_role INT face attribute so they can be checked after decimation."""
@@ -2468,11 +2430,6 @@ def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_r
 
     # Lash peel: skin faces within the radius with >= 2 boundary edges (edges used by one remaining skin face).
     within = [f for f in range(n_f) if min((cent[f] - c).length for c in centres) <= EYE_PEEL_RADIUS_M]
-    if probe_skin_bvh is not None and EYE_PEEL_MIN_FRONT_MM is not None:
-        def _in_front_mm(f: int) -> float:
-            hit = probe_skin_bvh.find_nearest(cent[f])
-            return 1000.0 * (cent[f] - hit[0]).dot(hit[1]) if hit[0] is not None else -1.0
-        within = [f for f in within if _in_front_mm(f) > EYE_PEEL_MIN_FRONT_MM]
     passes: list[int] = []
     for _ in range(EYE_PEEL_MAX_PASSES):
         edge_use: dict = {}
@@ -2485,7 +2442,7 @@ def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_r
         if not new:
             break
         for f in new:
-            role[f] = EYE_ROLE_DBG_PEEL if EYE_DEBUG_KEEP else EYE_ROLE_LASH
+            role[f] = EYE_ROLE_LASH
         passes.append(len(new))
         print(f"[painted] lash peel pass {len(passes)}: {len(new)} faces (total {sum(passes)})")
         if sum(passes) > EYE_PEEL_MAX_FACES:
@@ -2494,39 +2451,14 @@ def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_r
     else:
         print(f"[painted] WARNING: lash peel reached the {EYE_PEEL_MAX_PASSES}-pass cap")
 
-    debug_peel = None
-    if EYE_DEBUG_KEEP and probe_skin_bvh is not None:
-        counts, cm = _debug_peel_stats(role, cent, centres, probe_skin_bvh)
-        debug_peel = {"counts": counts, "centres_mm": cm}
-        print(f"[debug-peel] centres mm {cm}")
-        print(f"[debug-peel] {counts}")
     # Front-skin rule: delete skin faces in front of the probe skin within 40 mm of an eye (not the opening).
     if probe_skin_bvh is not None:
-        front_before = count_eye_flap_faces(head_obj, eye_centres, eye_radii, probe_skin_bvh)
         role, flap_report = remove_front_skin_faces(head_obj, role, centres, eye_radii, probe_skin_bvh)
-        flap_report["front_before"] = front_before
-        flap_report["front_after_rule"] = count_eye_flap_faces(head_obj, eye_centres, eye_radii, probe_skin_bvh)
-        print(f"[front] decimation-check count before rule {front_before}, after rule {flap_report['front_after_rule']}")
         n_f = len(me.polygons)
         cent = [mw @ p.center for p in me.polygons]
         fedges = _skin_face_edges(me)
     else:
         flap_report = {"skipped": "no probe skin BVH"}
-
-    # Opening faces, sphere rule (old): remaining skin faces inside the eyeball, in front of it (angle from -Y).
-    sphere_sel: dict[int, int] = {}
-    for f in range(n_f):
-        if role[f] != EYE_ROLE_SKIN:
-            continue
-        for k, (c, r) in enumerate(zip(centres, eye_radii)):
-            d = cent[f] - c
-            dist = d.length
-            if dist <= 1e-9 or dist >= r - EYE_OPEN_INSET_M:
-                continue
-            cosang = max(-1.0, min(1.0, d.normalized().dot(EYE_FRONT_AXIS)))
-            if math.degrees(math.acos(cosang)) < EYE_FRONT_LIMIT_DEG:
-                sphere_sel[f] = k
-                break
 
     # Opening faces, probe rule (default): remaining skin faces within EYE_SELECT_RADIUS_M of an eye centre whose
     # centroid is more than EYE_SELECT_OFF_PROBE_M from the fitted probe skin, i.e. the cover over each opening.
@@ -2545,39 +2477,16 @@ def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_r
             if dist > EYE_SELECT_OFF_PROBE_M:
                 probe_sel[f] = k
 
-    if eye_select not in EYE_SELECT_MODES:
-        raise RuntimeError(f"[painted] unknown eye_select {eye_select!r}")
-    if eye_select == "probe" and probe_skin_bvh is None:
+    if probe_skin_bvh is None:
         raise RuntimeError("[painted] probe selection needs the fitted probe skin BVH")
-    chosen = probe_sel if eye_select == "probe" else sphere_sel
+    chosen = probe_sel
 
-    # Report: counts per eye, depth histogram (positive = in front of the eye centre, along -Y), and overlap.
-    bins = ((">10 mm in front", 10.0, None), ("5-10 mm in front", 10.0, 5.0), ("0-5 mm in front", 5.0, 0.0),
-            ("0-5 mm behind", 0.0, -5.0), (">5 mm behind", -5.0, None))
-    hist = {k: [0] * len(bins) for k in range(len(centres))}
-    for f, k in chosen.items():
-        depth_mm = 1000.0 * (cent[f] - centres[k]).dot(EYE_FRONT_AXIS)
-        if depth_mm > 10.0:
-            hist[k][0] += 1
-        elif depth_mm > 5.0:
-            hist[k][1] += 1
-        elif depth_mm > 0.0:
-            hist[k][2] += 1
-        elif depth_mm > -5.0:
-            hist[k][3] += 1
-        else:
-            hist[k][4] += 1
     per_eye_count = {k: sum(1 for v in chosen.values() if v == k) for k in range(len(centres))}
-    overlap = len(set(sphere_sel) & set(probe_sel))
-    select_report = {"eye_select": eye_select, "per_eye_count": {("L", "R")[k]: per_eye_count[k] for k in per_eye_count},
-                     "depth_hist_mm": {("L", "R")[k]: {bins[i][0]: hist[k][i] for i in range(len(bins))} for k in hist},
-                     "sphere_rule_count": {("L", "R")[k]: sum(1 for v in sphere_sel.values() if v == k) for k in range(len(centres))},
-                     "probe_rule_count": {("L", "R")[k]: sum(1 for v in probe_sel.values() if v == k) for k in range(len(centres))},
-                     "overlap_sphere_and_probe": overlap}
+    select_report = {"per_eye_count": {("L", "R")[k]: per_eye_count[k] for k in per_eye_count},
+                     "probe_rule_count": {("L", "R")[k]: sum(1 for v in probe_sel.values() if v == k) for k in range(len(centres))}}
     print(f"[painted] select report: {select_report}")
-    if eye_select == "probe":
-        print(f"[painted] probe rule: {len(probe_dist)} candidate faces within {EYE_SELECT_RADIUS_M * 1000:.0f} mm, "
-              f"{len(probe_sel)} selected")
+    print(f"[painted] probe rule: {len(probe_dist)} candidate faces within {EYE_SELECT_RADIUS_M * 1000:.0f} mm, "
+          f"{len(probe_sel)} selected")
     for k, cnt in per_eye_count.items():
         if cnt < EYE_SELECT_MIN_FACES or cnt > EYE_SELECT_MAX_FACES:
             raise RuntimeError(f"[painted] eye {('L', 'R')[k]} selected {cnt} opening faces, outside "
@@ -2597,11 +2506,7 @@ def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_r
         for name, rgba in (("Head", (0.76, 0.56, 0.45, 1.0)), ("Eyes", (0.85, 0.82, 0.78, 1.0)),
                            ("LashLine", (0.03, 0.02, 0.02, 1.0))):
             me.materials.append(ensure_material(name, rgba))
-        dbg_slots = [("DbgPeel", EYE_ROLE_DBG_PEEL), ("DbgFront", EYE_ROLE_DBG_FRONT)] if EYE_DEBUG_KEEP else []
-        for name, _r in dbg_slots:
-            me.materials.append(ensure_material(name, (1.0, 0.85, 0.0, 1.0)))
         slot_of = {EYE_ROLE_SKIN: 0, EYE_ROLE_OPEN: 1, EYE_ROLE_LASHLINE: 2}
-        slot_of.update({r: 3 + i for i, (_n, r) in enumerate(dbg_slots)})
         for p, r in zip(me.polygons, survivors):
             p.material_index = slot_of[r]
         for attr in ("seg_lash", "eye_role"):
@@ -2610,7 +2515,7 @@ def paint_eye_faces_on_skin(head_obj: bpy.types.Object, eye_centres: list, eye_r
         me.attributes.new(name="eye_role", type="INT", domain="FACE")
         me.attributes["eye_role"].data.foreach_set("value", survivors)
         me.update()
-        report = {"lash_peel_faces": sum(passes), "lash_peel_passes": passes, "select": select_report, "eye_flap": flap_report, "debug_peel": debug_peel, **line_report}
+        report = {"lash_peel_faces": sum(passes), "lash_peel_passes": passes, "select": select_report, "eye_flap": flap_report, **line_report}
         print(f"[painted] line mode: lash peel {sum(passes)} faces in {len(passes)} passes, report {line_report}")
         return report
 
@@ -2643,9 +2548,8 @@ def restore_eye_slots_from_roles(obj: bpy.types.Object) -> dict:
     slots again from eye_role, and report the counts before and after."""
     me = obj.data
     names = [m.name if m else "" for m in me.materials]
-    role_slot = {EYE_ROLE_SKIN: "Head", EYE_ROLE_OPEN: "Eyes", EYE_ROLE_LASH: "Eyelashes", EYE_ROLE_LASHLINE: "LashLine",
-                 EYE_ROLE_DBG_PEEL: "DbgPeel", EYE_ROLE_DBG_FRONT: "DbgFront"}
-    slot_names = [n for n in ("Head", "Eyes", "Eyelashes", "LashLine", "DbgPeel", "DbgFront") if n in names]
+    role_slot = {EYE_ROLE_SKIN: "Head", EYE_ROLE_OPEN: "Eyes", EYE_ROLE_LASH: "Eyelashes", EYE_ROLE_LASHLINE: "LashLine"}
+    slot_names = [n for n in ("Head", "Eyes", "Eyelashes", "LashLine") if n in names]
     slot = {r: names.index(n) for r, n in role_slot.items() if n in names}
     roles = [0] * len(me.polygons)
     me.attributes["eye_role"].data.foreach_get("value", roles)
@@ -2712,6 +2616,101 @@ def add_eye_uv_layer(obj: bpy.types.Object, eye_centres_m: list) -> dict:
     return report
 
 
+EYE_STRAY_MAX_FACES = 20      # eye islands at or above this size are never moved
+EYE_STRAY_DZ_MM = -6.0        # moved if the island centroid is more than 6 mm below the eye centre
+EYE_STRAY_DX_MM = 10.0        # or more than 10 mm to the side of the eye centre
+
+
+def move_stray_eye_islands_to_head(mesh_obj: bpy.types.Object) -> int:
+    """Cleanup on the final body mesh, run once before FBX export on the painted eye path. Mesh units are cm (the object
+    was scaled by 100 and applied), so mm = units * 10. Axes match the export: lateral X, up Z, front -Y.
+    Eyes faces are split by the sign of x about the midpoint of the Eyes face centroids. In each half the largest
+    edge-connected island is the eye. Another island moves to the Head slot when it has fewer than EYE_STRAY_MAX_FACES
+    faces and its area-weighted centroid is dz < EYE_STRAY_DZ_MM or |dx| > EYE_STRAY_DX_MM from the eye centre.
+    Returns the number of faces moved."""
+    me = mesh_obj.data
+    names = [m.name if m else "" for m in me.materials]
+    for needed in ("Head", "Eyes"):
+        if needed not in names:
+            raise RuntimeError(f"[eye_strays] slot {needed!r} missing on {mesh_obj.name}; slots are {names}")
+    head_i, eyes_i = names.index("Head"), names.index("Eyes")
+    polys = me.polygons
+    verts = me.vertices
+    head_z = [verts[v].co.z for p in polys if p.material_index == head_i for v in p.vertices]
+    if not head_z:
+        raise RuntimeError(f"[eye_strays] Head slot has no faces on {mesh_obj.name}")
+    head_h = max(head_z) - min(head_z)
+    if not 15.0 <= head_h <= 35.0:
+        raise RuntimeError(f"[eye_strays] head height {head_h:.2f} units is not cm; the mm conversion would be wrong")
+    eye_ids = [p.index for p in polys if p.material_index == eyes_i]
+    if not eye_ids:
+        raise RuntimeError(f"[eye_strays] Eyes slot has no faces on {mesh_obj.name}")
+    xs = [polys[i].center.x for i in eye_ids]
+    x_mid = (min(xs) + max(xs)) / 2.0
+
+    edge_map: dict = {}
+    for i in eye_ids:
+        vs = list(polys[i].vertices)
+        for k in range(len(vs)):
+            a, b = vs[k], vs[(k + 1) % len(vs)]
+            edge_map.setdefault((min(a, b), max(a, b)), []).append(i)
+
+    def islands(ids: list) -> list:
+        seen: set = set()
+        out = []
+        for s in ids:
+            if s in seen:
+                continue
+            seen.add(s)
+            comp, stack = [], [s]
+            while stack:
+                f = stack.pop()
+                comp.append(f)
+                vs = list(polys[f].vertices)
+                for k in range(len(vs)):
+                    a, b = vs[k], vs[(k + 1) % len(vs)]
+                    for g in edge_map.get((min(a, b), max(a, b)), []):
+                        if g not in seen:
+                            seen.add(g)
+                            stack.append(g)
+            out.append(comp)
+        out.sort(key=len, reverse=True)
+        return out
+
+    def area_centroid_xz(ids: list) -> tuple[float, float]:
+        a = sum(polys[i].area for i in ids)
+        if a <= 0.0:
+            raise RuntimeError("[eye_strays] zero-area island")
+        cx = sum(polys[i].center.x * polys[i].area for i in ids) / a
+        cz = sum(polys[i].center.z * polys[i].area for i in ids) / a
+        return cx, cz
+
+    sides = (("+X", [i for i in eye_ids if polys[i].center.x - x_mid > 0.0]),
+             ("-X", [i for i in eye_ids if polys[i].center.x - x_mid <= 0.0]))
+    moved_total = 0
+    for side, ids in sides:
+        if not ids:
+            raise RuntimeError(f"[eye_strays] no Eyes faces on the {side} side of {mesh_obj.name}")
+        groups = islands(ids)
+        ecx, ecz = area_centroid_xz(groups[0])
+        print(f"[eye_strays] {side} eye: faces {len(ids)}, islands {len(groups)}, "
+              f"eye centre x {ecx:.3f} z {ecz:.3f} cm (head height {head_h:.2f} cm)")
+        print(f"[eye_strays] {side} {'id':>3} {'faces':>6} {'dx_mm':>8} {'dz_mm':>8} moved")
+        for k, g in enumerate(groups):
+            cx, cz = area_centroid_xz(g)
+            dx_mm = (cx - ecx) * 10.0
+            dz_mm = (cz - ecz) * 10.0
+            move = (k > 0 and len(g) < EYE_STRAY_MAX_FACES
+                    and (dz_mm < EYE_STRAY_DZ_MM or abs(dx_mm) > EYE_STRAY_DX_MM))
+            if move:
+                for f in g:
+                    polys[f].material_index = head_i
+                moved_total += len(g)
+            print(f"[eye_strays] {side} {k:>3} {len(g):>6} {dx_mm:>8.2f} {dz_mm:>8.2f} {'yes' if move else 'no'}")
+    print(f"[eye_strays] moved {moved_total} Eyes faces to the Head slot on {mesh_obj.name}")
+    return moved_total
+
+
 def build_player_variant(
     tag: str,
     raw_fbx: Path,
@@ -2722,9 +2721,7 @@ def build_player_variant(
     keep_head: bool = False,
     eyes_from: Path | None = None,
     eye_style: str = "painted",
-    eye_select: str = "probe",
-    lashes: str = "cards",
-    protect_eye_decimation: bool = False,
+    lashes: str = "line",
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -2761,10 +2758,7 @@ def build_player_variant(
         for o in pre_objs:
             bpy.data.objects.remove(o, do_unlink=True)
         painted_report = paint_eye_faces_on_skin(head_obj, eye_pre["eye_centres_m"], eye_pre["eye_radii_m"],
-                                                 probe_skin_bvh=probe_skin_bvh, eye_select=eye_select, lashes=lashes)
-        painted_report["edge_counts_pre_decimation"] = eye_edge_counts(head_obj, [mathutils.Vector(c) for c in eye_pre["eye_centres_m"]])
-        print(f"[flap] boundary/non-manifold edges within {FLAP_ZONE_M * 1000:.0f} mm of each eye, pre-decimation: "
-              f"{painted_report['edge_counts_pre_decimation']}")
+                                                 probe_skin_bvh=probe_skin_bvh, lashes=lashes)
     remove_metahuman_head(human_obj)
 
     # Decimate MetaHuman body ~0.48 before garment shell extraction so 22 players stay fast on 8 GB RTX 2070 Super
@@ -2776,22 +2770,9 @@ def build_player_variant(
         dec_head = head_obj.modifiers.new("PreDecimate", "DECIMATE")
         dec_head.ratio = 0.48
         check_eyes = eye_pre is not None and probe_skin_bvh is not None
-        protect_vg = None
-        if protect_eye_decimation and check_eyes:
-            protect_vg = _set_eye_protect_group(head_obj, eye_pre["eye_centres_m"])
-            dec_head.vertex_group = protect_vg.name
-            dec_head.vertex_group_factor = 0.0
-            dec_head.invert_vertex_group = False
         bpy.context.view_layer.objects.active = head_obj
-        flap_before = count_eye_flap_faces(head_obj, eye_pre["eye_centres_m"], eye_pre["eye_radii_m"], probe_skin_bvh) if check_eyes else None
         bpy.ops.object.modifier_apply(modifier=dec_head.name)
-        if protect_vg is not None:
-            head_obj.vertex_groups.remove(protect_vg)
         if check_eyes:
-            flap_after = count_eye_flap_faces(head_obj, eye_pre["eye_centres_m"], eye_pre["eye_radii_m"], probe_skin_bvh)
-            print(f"[flap] decimation check (protect={protect_eye_decimation}): before {flap_before}, after {flap_after}")
-            painted_report["decimation_check"] = {"protect": protect_eye_decimation, "before": flap_before, "after": flap_after}
-            painted_report["edge_counts_post_decimation"] = eye_edge_counts(head_obj, [mathutils.Vector(c) for c in eye_pre["eye_centres_m"]])
             del probe_skin_bvh  # fitted probe skin is not exported
 
     eye_objs: list = []
@@ -2803,7 +2784,8 @@ def build_player_variant(
             eye_objs, eye_metrics, _unused_bvh = build_eyes_for_head(head_obj, eyes_from)
         else:
             eye_metrics = dict(eye_pre)
-            print(f"[painted] after decimation: {restore_eye_slots_from_roles(head_obj)}")
+            restored = restore_eye_slots_from_roles(head_obj)
+            print(f"[painted] after decimation: {restored}")
         if eye_metrics is not None and seg_report is not None:
             eye_metrics["eye_islands"] = seg_report
 
@@ -2927,6 +2909,16 @@ def build_player_variant(
     mod.object = arm_obj
     player_mesh_obj.parent = arm_obj
 
+    eye_stray_moved = None
+    if eye_style == "painted" and eyes_from is not None:
+        eye_stray_moved = move_stray_eye_islands_to_head(player_mesh_obj)
+
+    # UE samples the eye texture from UV channel 1, so the painted eye path must export exactly these layers in order.
+    if eye_style == "painted" and eyes_from is not None:
+        uv_names = [l.name for l in player_mesh_obj.data.uv_layers]
+        if uv_names != ["UVMap", "EyeUV"]:
+            raise RuntimeError(f"UV layer order for {tag} is {uv_names}, expected ['UVMap', 'EyeUV']")
+
     bpy.ops.object.select_all(action="DESELECT")
     arm_obj.select_set(True)
     player_mesh_obj.select_set(True)
@@ -2965,14 +2957,17 @@ def build_player_variant(
             k: {kk: round(vv, 4) for kk, vv in v.items()} for k, v in neck.items() if isinstance(v, dict)
         },
     }
+    if eye_stray_moved is not None:
+        info["eye_stray_faces_moved"] = eye_stray_moved
     if keep_head:
-        info["head_slot_faces"] = sum(1 for p in player_mesh_obj.data.polygons
+        info["head_slot_faces"] =sum(1 for p in player_mesh_obj.data.polygons
                                       if player_mesh_obj.data.materials[p.material_index].name == "Head")
     if eye_metrics is not None:
         info.update(eye_metrics)
         info["eye_style"] = eye_style
         info["lash_peel_faces"] = painted_report["lash_peel_faces"] if painted_report else 0
         info["eye_opening_faces"] = painted_report["eye_opening_faces"] if painted_report else None
+        info["eye_select_per_eye"] = painted_report["select"]["probe_rule_count"] if painted_report else None
         info["eyes_faces"] = sum(1 for p in player_mesh_obj.data.polygons
                                  if player_mesh_obj.data.materials[p.material_index].name == "Eyes")
         info["color_attributes"] = [a.name for a in player_mesh_obj.data.color_attributes]
@@ -3111,17 +3106,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--lashes", choices=list(LASH_MODES), default="line",
                     help="painted mode only: line (default) deletes the lash cards and marks a simple upper-lid "
                          "LashLine slot; cards keeps the peeled lash cards in the Eyelashes slot")
-    ap.add_argument("--protect-eye-decimation", action="store_true",
-                    help="keep the eye regions (within 30 mm of each eye centre) out of the head decimation")
-    ap.add_argument("--eye-select", choices=list(EYE_SELECT_MODES), default="probe",
-                    help="painted mode only: probe (default) selects cover faces off the fitted probe skin; "
-                         "sphere is the old rule (faces inside the eyeball sphere)")
-    ap.add_argument("--eye-debug-keep", action="store_true",
-                    help="diagnosis only: keep the peeled lash faces (slot DbgPeel) and front-skin faces (slot DbgFront) "
-                         "instead of deleting them; requires painted line mode with --eyes-from")
     args = ap.parse_args(argv)
-    if args.eye_debug_keep and (args.eyes_from is None or args.lashes != "line" or args.eye_style != "painted"):
-        ap.error("--eye-debug-keep requires --eyes-from, --eye-style painted and --lashes line")
     if args.eyes_from is not None:
         if not args.keep_head:
             ap.error("--eyes-from requires --keep-head")
@@ -3138,37 +3123,57 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
-    global EYE_DEBUG_KEEP
     args = parse_args()
-    EYE_DEBUG_KEEP = args.eye_debug_keep
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manny_meta = json.loads(MANNY_REF_PATH.read_text(encoding="utf-8"))
     bones_meta = manny_meta["bones"]
     mbones = {b["name"]: b for b in bones_meta}
 
+    if args.variants == "all":
+        report_path = OUT_REPORT_JSON
+    else:
+        report_path = out_dir / "stage_b3_mesh_report.partial.json"
+
     results: dict[str, dict] = {}
+    failures: list[str] = []
+
+    def write_report(final: bool) -> dict:
+        report = {"variants": results}
+        if final and args.hair:
+            report["hair_caps"] = build_fallback_hair_caps()
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        return report
+
     for variant in args.variant_list:
         gender, bt = variant.split("_bt")
         tag = f"{gender.capitalize()}_BT{bt}"
         raw_fbx = ASSETS_DIR / f"mh_fullbody_{gender}_bt{bt}_raw.fbx"
         out_fbx = out_dir / f"SKM_FM27_Player_{tag}.fbx"
-        results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, eye_select=args.eye_select, lashes=args.lashes, protect_eye_decimation=args.protect_eye_decimation)
+        # A stale FBX from an earlier run must never pass as this run's output.
+        if out_fbx.exists():
+            out_fbx.unlink()
+        try:
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes)
+        except Exception as exc:
+            print(f"[FAIL] {variant}: {exc}")
+            traceback.print_exc()
+            results[variant] = {"failed": True, "error": str(exc)}
+            failures.append(variant)
+            if out_fbx.exists():
+                out_fbx.unlink()
+        write_report(final=False)
 
     if out_dir == ASSETS_DIR:
         for gender, legacy in (("male", OUT_MALE_FBX), ("female", OUT_FEMALE_FBX)):
-            if f"{gender}_bt2" in results:
+            if f"{gender}_bt2" in results and not results[f"{gender}_bt2"].get("failed"):
                 shutil.copy2(ASSETS_DIR / f"SKM_FM27_Player_{gender.capitalize()}_BT2.fbx", legacy)
 
-    report = {"variants": results}
-    if args.hair:
-        report["hair_caps"] = build_fallback_hair_caps()
-    if args.variants == "all":
-        report_path = OUT_REPORT_JSON
-    else:
-        report_path = out_dir / "stage_b3_mesh_report.partial.json"
-    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    report = write_report(final=True)
     print("STAGE_B3_MESH_REPORT:", json.dumps(report))
+    if failures:
+        print(f"[SUMMARY] {len(failures)} of {len(args.variant_list)} variant(s) failed: {', '.join(failures)}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

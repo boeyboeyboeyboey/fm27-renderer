@@ -43,6 +43,8 @@ TEX_PKG = "/Game/Gate3/Textures"
 MAT_PKG = "/Game/Gate3/Materials"
 LIGHT_PKG = "/Game/Gate3/Lighting"
 IES_FLOODLIGHT_PATH = ROOT / "downloads" / "stage_b_assets" / "IES_StadiumFloodlight.ies"
+EYE_PAINTED_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_EyePainted_D.png"
+EYE_UV_INDEX = 1  # player FBX UV layers: UVMap(0), EyeUV(1)
 
 
 def ensure_clean_asset(asset_path: str, asset_class, factory):
@@ -157,6 +159,29 @@ def import_texture(src_path: Path, ue_name: str, kind: str = "color") -> unreal.
         tex.set_editor_property("srgb", True)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
 
+    tex.set_editor_property("never_stream", True)
+    unreal.EditorAssetLibrary.save_asset(asset_path)
+    return tex
+
+
+def import_eye_texture() -> unreal.Texture2D:
+    """Import the painted eye texture (sampled from UV channel 1) into TEX_PKG."""
+    if not EYE_PAINTED_PNG_PATH.exists():
+        raise FileNotFoundError(f"Missing eye texture {EYE_PAINTED_PNG_PATH}; required for Eyes slot on player bodies")
+    asset_path = f"{TEX_PKG}/T_FM27_EyePainted_D"
+    task = unreal.AssetImportTask()
+    task.filename = str(EYE_PAINTED_PNG_PATH)
+    task.destination_path = TEX_PKG
+    task.destination_name = "T_FM27_EyePainted_D"
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    tex = unreal.EditorAssetLibrary.load_asset(asset_path)
+    if tex is None:
+        raise RuntimeError(f"Failed importing eye texture {asset_path} from {EYE_PAINTED_PNG_PATH}")
+    tex.set_editor_property("srgb", True)
+    tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
     tex.set_editor_property("never_stream", True)
     unreal.EditorAssetLibrary.save_asset(asset_path)
     return tex
@@ -740,6 +765,48 @@ def build_boots_material() -> unreal.Material:
     return mat
 
 
+def build_eye_material(tex: unreal.Texture2D) -> unreal.Material:
+    """Painted eye material: eye texture sampled from UV channel 1 (EyeUV)."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_EyePainted"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -600, 0)
+    tc.set_editor_property("coordinate_index", EYE_UV_INDEX)
+    ts = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -350, 0)
+    ts.set_editor_property("texture", tex)
+    mel.connect_material_expressions(tc, "", ts, "UVs")
+    mel.connect_material_property(ts, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    r = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -350, 200)
+    r.set_editor_property("r", 0.15)
+    mel.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    sp = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -350, 320)
+    sp.set_editor_property("r", 0.5)
+    mel.connect_material_property(sp, "", unreal.MaterialProperty.MP_SPECULAR)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_lash_material() -> unreal.Material:
+    """Dark lash-line material for the Stage B3 player eyelid mesh slot."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_LashLine"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    c = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -350, 0)
+    c.set_editor_property("constant", unreal.LinearColor(0.04, 0.03, 0.025, 1.0))
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    r = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -350, 200)
+    r.set_editor_property("r", 0.6)
+    mel.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
 def build_realfaces_skin_material() -> unreal.Material:
     """Subsurface skin material for glTFRuntime RealFaces heads matching M_Gate3_Skin."""
     mel = unreal.MaterialEditingLibrary
@@ -882,14 +949,29 @@ def build_fallback_hair_material() -> unreal.Material:
     return mat
 
 
+def check_eye_uv_channels(mesh, asset_path: str) -> bool:
+    """Eye UV check placeholder: no UE Python API for UV channel count was confirmed, so this only logs.
+
+    Expected: the Eyes slot samples EyeUV on channel 1 (EYE_UV_INDEX). Returns False when unverified.
+    """
+    unreal.log_warning(
+        f"{asset_path}: UV channel count not checked (no confirmed UE Python API); expects EyeUV on channel {EYE_UV_INDEX}"
+    )
+    return False
+
+
 def import_rigged_player_mesh(
     asset_path: str,
     fbx_path: Path,
     m_skin: unreal.Material,
     m_kit: unreal.Material,
     m_boots: unreal.Material,
+    extra_slots: dict[str, unreal.Material] | None = None,
 ):
-    """Import or load a Stage B3 MetaHuman headless footballer mesh bound to SK_Mannequin."""
+    """Import or load a Stage B3 MetaHuman headless footballer mesh bound to SK_Mannequin.
+
+    extra_slots maps lowercase slot names (eyes, lashline) to materials; slots absent from a mesh are ignored.
+    """
     if fbx_path.exists():
         skel = unreal.EditorAssetLibrary.load_asset(MANNY_SKEL_PATH)
         if skel is not None:
@@ -919,25 +1001,45 @@ def import_rigged_player_mesh(
     player_mesh = unreal.EditorAssetLibrary.load_asset(asset_path)
     if player_mesh is not None:
         mats = list(player_mesh.materials)
-        slot_map = {"skin": m_skin, "kitcloth": m_kit, "boots": m_boots}
+        # Keys are matched against the lowercased, stripped slot name (exact match, not substring).
+        # "head" uses the skin material; the plugin swaps in the per-player skin MID at runtime.
+        slot_map = {"skin": m_skin, "kitcloth": m_kit, "boots": m_boots, "head": m_skin}
+        if extra_slots:
+            slot_map.update(extra_slots)
+        slot_names = [str(sm.material_slot_name) for sm in mats]
+        if any(name.strip().lower() == "eyes" for name in slot_names):
+            uv_channels_ok = check_eye_uv_channels(player_mesh, asset_path)
+            unreal.log(f"{asset_path}: eye UV channel count not verified (see warning above)")
         for sm in mats:
             key = str(sm.material_slot_name).strip().lower()
             if key in slot_map:
                 sm.material_interface = slot_map[key]
-        player_mesh.materials = mats
-        unreal.EditorAssetLibrary.save_asset(asset_path)
+        # Plain attribute writes do not mark the package dirty; set_editor_property does,
+        # and only_if_is_dirty=False forces the save either way.
+        player_mesh.set_editor_property("materials", mats)
+        unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
+        saved_mats = list(player_mesh.get_editor_property("materials"))
+        mapping = ", ".join(
+            f"{str(sm.material_slot_name)} -> {sm.material_interface.get_name() if sm.material_interface else 'None'}"
+            for sm in saved_mats
+        )
+        unreal.log(f"{asset_path} slot mapping: {mapping}")
         return player_mesh
     return unreal.EditorAssetLibrary.load_asset(MANNY_MESH_PATH)
 
 
-def ensure_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material):
+def ensure_player_mesh(
+    m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material, extra_slots: dict | None = None
+):
     """Import or load Stage B3 male MetaHuman footballer mesh bound to SK_Mannequin."""
-    return import_rigged_player_mesh(PLAYER_MESH_PATH, PLAYER_FBX_PATH, m_skin, m_kit, m_boots)
+    return import_rigged_player_mesh(PLAYER_MESH_PATH, PLAYER_FBX_PATH, m_skin, m_kit, m_boots, extra_slots)
 
 
-def ensure_female_player_mesh(m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material):
+def ensure_female_player_mesh(
+    m_skin: unreal.Material, m_kit: unreal.Material, m_boots: unreal.Material, extra_slots: dict | None = None
+):
     """Import or load Stage B3 female MetaHuman footballer mesh bound to SK_Mannequin."""
-    return import_rigged_player_mesh(PLAYER_FEMALE_MESH_PATH, PLAYER_FEMALE_FBX_PATH, m_skin, m_kit, m_boots)
+    return import_rigged_player_mesh(PLAYER_FEMALE_MESH_PATH, PLAYER_FEMALE_FBX_PATH, m_skin, m_kit, m_boots, extra_slots)
 
 
 def ensure_body_type_meshes(
@@ -945,9 +1047,13 @@ def ensure_body_type_meshes(
     m_skin: unreal.Material,
     m_kit: unreal.Material,
     m_boots: unreal.Material,
+    extra_slots: dict | None = None,
 ) -> list:
     """Import or load the 5 MetaHuman body-type skeletal meshes for one gender."""
-    return [import_rigged_player_mesh(asset_path, fbx_path, m_skin, m_kit, m_boots) for asset_path, fbx_path in specs]
+    return [
+        import_rigged_player_mesh(asset_path, fbx_path, m_skin, m_kit, m_boots, extra_slots)
+        for asset_path, fbx_path in specs
+    ]
 
 
 def ensure_fallback_hair_meshes(m_hair: unreal.Material) -> list[unreal.StaticMesh]:
@@ -1631,16 +1737,19 @@ def main() -> None:
     m_kit_cloth = build_kit_cloth_material(tex)
     m_skin = build_skin_material()
     m_boots = build_boots_material()
+    m_eyes = build_eye_material(import_eye_texture())
+    m_lash = build_lash_material()
+    player_extra_slots = {"eyes": m_eyes, "lashline": m_lash}
     m_num = build_shirt_number_material(tex)
     m_rf_skin = build_realfaces_skin_material()
     m_rf_hair = build_realfaces_hair_material()
     m_fb_hair = build_fallback_hair_material()
     mats = build_simple_materials(tex)
 
-    player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots)
-    female_player_mesh = ensure_female_player_mesh(m_skin, m_kit_cloth, m_boots)
-    male_bt_meshes = ensure_body_type_meshes(PLAYER_MALE_BT_SPECS, m_skin, m_kit_cloth, m_boots)
-    female_bt_meshes = ensure_body_type_meshes(PLAYER_FEMALE_BT_SPECS, m_skin, m_kit_cloth, m_boots)
+    player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
+    female_player_mesh = ensure_female_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
+    male_bt_meshes = ensure_body_type_meshes(PLAYER_MALE_BT_SPECS, m_skin, m_kit_cloth, m_boots, player_extra_slots)
+    female_bt_meshes = ensure_body_type_meshes(PLAYER_FEMALE_BT_SPECS, m_skin, m_kit_cloth, m_boots, player_extra_slots)
     fallback_head = ensure_fallback_head_mesh(m_skin)
     fallback_hair_meshes = ensure_fallback_hair_meshes(m_fb_hair)
     sphere_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Sphere")

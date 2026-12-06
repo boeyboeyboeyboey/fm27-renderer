@@ -861,6 +861,32 @@ UTexture2D* AFM27LiveBridgeActor::ResolveKitTextureForTeam(int32 TeamId, int8 Ki
 	return nullptr;
 }
 
+// Returns the material index whose slot name equals Name (case-insensitive, exact), or INDEX_NONE.
+static int32 FindBodySlotExact(const UFM27PoseableMeshComponent* PoseComp, const TCHAR* Name)
+{
+	if (!PoseComp)
+	{
+		return INDEX_NONE;
+	}
+	if (USkeletalMesh* SkMesh = Cast<USkeletalMesh>(PoseComp->GetSkinnedAsset()))
+	{
+		const TArray<FSkeletalMaterial>& Mats = SkMesh->GetMaterials();
+		for (int32 SlotIdx = 0; SlotIdx < Mats.Num(); ++SlotIdx)
+		{
+			if (Mats[SlotIdx].MaterialSlotName.ToString().Equals(Name, ESearchCase::IgnoreCase))
+			{
+				return SlotIdx;
+			}
+		}
+	}
+	return INDEX_NONE;
+}
+
+static bool BodyHasHeadSlot(const UFM27PoseableMeshComponent* PoseComp)
+{
+	return FindBodySlotExact(PoseComp, TEXT("Head")) != INDEX_NONE;
+}
+
 void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const
 {
 	if (!PoseComp)
@@ -898,11 +924,65 @@ void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMe
 		{
 			PoseComp->SetMaterial(BootsSlot, PlayerBootsMid);
 		}
+		const int32 HeadSlot = FindBodySlotExact(PoseComp, TEXT("Head"));
+		if (HeadSlot != INDEX_NONE && EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
+		{
+			PoseComp->SetMaterial(HeadSlot, EntitySkinMats[EntityIdx]);
+		}
 	}
 	else if (KitShortsMats.IsValidIndex(KitIdx) && KitShortsMats[KitIdx] && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
 	{
 		PoseComp->SetMaterial(0, KitShortsMats[KitIdx]);
 		PoseComp->SetMaterial(1, KitShirtMats[KitIdx]);
+	}
+	UpdateBodyHeadSections(EntityIdx);
+}
+
+void AFM27LiveBridgeActor::UpdateBodyHeadSections(int32 EntityIdx) const
+{
+	if (!EntityPoseComps.IsValidIndex(EntityIdx) || !EntityPoseComps[EntityIdx])
+	{
+		return;
+	}
+	UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[EntityIdx];
+	const int32 HeadSlot = FindBodySlotExact(PoseComp, TEXT("Head"));
+	const int32 Slots[3] = {
+		HeadSlot,
+		FindBodySlotExact(PoseComp, TEXT("Eyes")),
+		FindBodySlotExact(PoseComp, TEXT("LashLine"))
+	};
+	if (Slots[0] == INDEX_NONE && Slots[1] == INDEX_NONE && Slots[2] == INDEX_NONE)
+	{
+		return;
+	}
+
+	// RealFace mounted: the body's own head sections are hidden. Otherwise they are shown.
+	const bool bRealFace = EntityMountedRealFaceId[EntityIdx] > 0;
+	const USkinnedAsset* SkinnedAsset = PoseComp->GetSkinnedAsset();
+	const int32 NumLODs = SkinnedAsset ? SkinnedAsset->GetLODNum() : 0;
+	for (int32 Slot : Slots)
+	{
+		if (Slot == INDEX_NONE)
+		{
+			continue;
+		}
+		for (int32 LodIdx = 0; LodIdx < NumLODs; ++LodIdx)
+		{
+			// SectionIndex -1 skips the LODMaterialMap remap, so MaterialID selects every section using that material.
+			PoseComp->ShowMaterialSection(Slot, -1, !bRealFace, LodIdx);
+		}
+	}
+
+	if (HeadSlot != INDEX_NONE)
+	{
+		if (EntityFallbackHeadComps.IsValidIndex(EntityIdx) && EntityFallbackHeadComps[EntityIdx])
+		{
+			EntityFallbackHeadComps[EntityIdx]->SetVisibility(false, false);
+		}
+		if (EntityFallbackHairComps.IsValidIndex(EntityIdx) && EntityFallbackHairComps[EntityIdx])
+		{
+			EntityFallbackHairComps[EntityIdx]->SetVisibility(false, false);
+		}
 	}
 }
 
@@ -1054,6 +1134,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 		{
 			FallbackHairComp->SetVisibility(false, false);
 		}
+		UpdateBodyHeadSections(EntityIdx);
 		return;
 	}
 
@@ -1062,7 +1143,8 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 	{
 		RealFaceComp->SetVisibility(false, false);
 	}
-	const bool bShowFallbackHead = bUsingThreeSlotHumanMesh && (FallbackHeadMeshAsset != nullptr);
+	const bool bBodyHasOwnHead = EntityPoseComps.IsValidIndex(EntityIdx) && BodyHasHeadSlot(EntityPoseComps[EntityIdx]);
+	const bool bShowFallbackHead = bUsingThreeSlotHumanMesh && (FallbackHeadMeshAsset != nullptr) && !bBodyHasOwnHead;
 	if (FallbackHeadComp)
 	{
 		FallbackHeadComp->SetVisibility(bShowFallbackHead, false);
@@ -1092,6 +1174,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 			FallbackHairComp->SetVisibility(false, false);
 		}
 	}
+	UpdateBodyHeadSections(EntityIdx);
 }
 
 void AFM27LiveBridgeActor::EnsureSceneActorsBound()
@@ -1568,7 +1651,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			}
 			FallbackHeadComp->SetCastShadow(true);
 			FallbackHeadComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			FallbackHeadComp->SetVisibility(bShowFallbackHead, false);
+			// PoseComp already has its body mesh assigned at this point (SetSkinnedAssetAndUpdate above).
+			FallbackHeadComp->SetVisibility(bShowFallbackHead && !BodyHasHeadSlot(PoseComp), false);
 			if (EntitySkinMats.IsValidIndex(i) && EntitySkinMats[i])
 			{
 				FallbackHeadComp->SetMaterial(0, EntitySkinMats[i]);
@@ -1584,7 +1668,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			}
 			FallbackHairComp->SetCastShadow(true);
 			FallbackHairComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			FallbackHairComp->SetVisibility(DefaultHairMesh != nullptr, false);
+			FallbackHairComp->SetVisibility(DefaultHairMesh != nullptr && !BodyHasHeadSlot(PoseComp), false);
 			if (EntityHairMats.IsValidIndex(i) && EntityHairMats[i])
 			{
 				FallbackHairComp->SetMaterial(0, EntityHairMats[i]);
@@ -1654,7 +1738,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 				{
 					EntityFallbackHeadComps[i]->SetMaterial(0, EntitySkinMats[i]);
 				}
-				EntityFallbackHeadComps[i]->SetVisibility(bShowFallbackHead && EntityMountedRealFaceId[i] <= 0, false);
+				EntityFallbackHeadComps[i]->SetVisibility(bShowFallbackHead && EntityMountedRealFaceId[i] <= 0 && !BodyHasHeadSlot(EntityPoseComps[i]), false);
 			}
 			if (EntityFallbackHairComps.IsValidIndex(i) && EntityFallbackHairComps[i])
 			{

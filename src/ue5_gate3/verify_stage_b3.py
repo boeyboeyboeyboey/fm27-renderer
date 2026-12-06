@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -14,6 +15,7 @@ import zlib
 ROOT = Path(r"E:\Projects\fm27-renderer")
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
 QA_DIR = ROOT / "recordings" / "ue5" / "qa_stage_b3"
+BODY_HEAD_SECTIONS = ("Head", "Eyes", "LashLine")
 
 
 def look_at_rotator(cam_pos: tuple[float, float, float], target: tuple[float, float, float]) -> unreal.Rotator:
@@ -21,6 +23,31 @@ def look_at_rotator(cam_pos: tuple[float, float, float], target: tuple[float, fl
     yaw = math.degrees(math.atan2(dy, dx))
     pitch = math.degrees(math.atan2(dz, math.hypot(dx, dy)))
     return unreal.Rotator(0.0, pitch, yaw)
+
+
+def facing_xy(owner: unreal.Actor) -> tuple[float, float]:
+    """Horizontal unit facing of a player: back shirt number's inverse up vector, else actor forward."""
+    sm_comps = owner.get_components_by_class(unreal.StaticMeshComponent)
+    num_comp = next((c for c in sm_comps if c.get_name() == "BackShirtNumber"), None)
+    if num_comp is not None:
+        back_vec = num_comp.get_up_vector()
+        fx, fy = -float(back_vec.x), -float(back_vec.y)
+    else:
+        fwd = owner.get_actor_forward_vector()
+        fx, fy = float(fwd.x), float(fwd.y)
+    norm = math.hypot(fx, fy)
+    return (fx / norm, fy / norm) if norm > 1e-4 else (1.0, 0.0)
+
+
+def head_face_dir_xy(pc: unreal.FM27PoseableMeshComponent) -> "tuple[float, float] | None":
+    """Horizontal unit face direction from the head socket's +Y (UE right vector), or None if pitched too far."""
+    head_xf = pc.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD)
+    right = head_xf.rotation.rotator().get_right_vector()
+    hx, hy = float(right.x), float(right.y)
+    norm = math.hypot(hx, hy)
+    if norm < 0.3:
+        return None
+    return (hx / norm, hy / norm)
 
 
 def compute_png_stats(pixels: list[unreal.Color]) -> dict[str, float]:
@@ -115,14 +142,23 @@ def main() -> None:
     if len(pose_comps) != 22:
         raise RuntimeError(f"Expected 22 visible pose components, found {len(pose_comps)}")
 
+    # UNVERIFIED: is_material_section_shown is not checked against a UE stub (stub file not present in repo).
+    section_api = hasattr(pose_comps[0], "is_material_section_shown")
+    if not section_api:
+        unreal.log_warning("is_material_section_shown not exposed; Head/Eyes/LashLine section check skipped")
+
     realfaces_mounted_count = 0
     fallback_hair_visible_count = 0
+    fallback_nohead_count = 0
+    body_head_count = 0
+    any_body_head = False
     female_entities_count = 0
     realfaces_comps: list[unreal.FM27PoseableMeshComponent] = []
-    fallback_hair_comps: list[unreal.FM27PoseableMeshComponent] = []
+    body_head_nonrf_comps: list[unreal.FM27PoseableMeshComponent] = []
     female_comps: list[unreal.FM27PoseableMeshComponent] = []
     neck_dists: list[float] = []
     distinct_body_meshes: set[str] = set()
+    failures: list[str] = []
 
     for pc in pose_comps:
         owner = pc.get_owner()
@@ -132,47 +168,102 @@ def main() -> None:
         if sk_asset is not None:
             distinct_body_meshes.add(str(sk_asset.get_name()))
         sk_path = sk_asset.get_path_name() if sk_asset else ""
-        if "SKM_FM27_Player_Female" in sk_path:
+        is_female = "SKM_FM27_Player_Female" in sk_path
+        if is_female:
             female_entities_count += 1
             female_comps.append(pc)
+
+        slots = [str(n) for n in pc.get_material_slot_names()]
+        body_has_head = "Head" in slots
+        if body_has_head:
+            any_body_head = True
 
         sm_comps = owner.get_components_by_class(unreal.StaticMeshComponent)
         rf_comp = next((c for c in sm_comps if c.get_name() == "RealFaceHead"), None)
         fb_head = next((c for c in sm_comps if c.get_name() == "FallbackHead"), None)
         fb_hair = next((c for c in sm_comps if c.get_name() == "FallbackHair"), None)
+        # Logging only (kit smear diagnosis): per-slot material and base material for every entity.
+        _rf_vis = rf_comp.is_visible() if (rf_comp is not None and hasattr(rf_comp, "is_visible")) else None
+        _sk_name = sk_asset.get_name() if sk_asset is not None else None
+        unreal.log(f"[MatDiag] {label} female={is_female} realface_visible={_rf_vis} skmesh={_sk_name}")
+        for _si, _sn in enumerate(slots):
+            _m = pc.get_material(_si) if hasattr(pc, "get_material") else None
+            _mname = _m.get_name() if _m is not None else None
+            _mcls = _m.get_class().get_name() if (_m is not None and hasattr(_m, "get_class")) else None
+            _base = None
+            if _m is not None and hasattr(_m, "get_base_material"):
+                _bm = _m.get_base_material()
+                _base = _bm.get_name() if _bm is not None else None
+            unreal.log(f"[MatDiag]   slot {_si} {_sn} -> {_mname} class={_mcls} base={_base}")
+            if _m is not None and "KitCloth" in str(_sn):
+                # Logging only: KitCloth MID parameter values (kit smear diagnosis).
+                def _mid_param(_names, _pname):
+                    for _fn in _names:
+                        if hasattr(_m, _fn):
+                            return getattr(_m, _fn)(_pname)
+                    return "n/a"
+                try:
+                    _use_kit = _mid_param(["get_scalar_parameter_value", "k2_get_scalar_parameter_value"], "UseKitTexture")
+                    _kit_tex = _mid_param(["get_texture_parameter_value", "k2_get_texture_parameter_value"], "KitTexture")
+                    _kit_tex_name = _kit_tex.get_name() if (_kit_tex is not None and hasattr(_kit_tex, "get_name")) else _kit_tex
+                    _base_col = _mid_param(["get_vector_parameter_value", "k2_get_vector_parameter_value"], "BaseColor")
+                    unreal.log(f"[MatDiag]     KitCloth params UseKitTexture={_use_kit} KitTexture={_kit_tex_name} BaseColor={_base_col}")
+                except Exception as _e:
+                    unreal.log_warning(f"[MatDiag]     KitCloth param read failed on {label}: {_e}")
         if rf_comp is None or fb_head is None or fb_hair is None:
             raise RuntimeError(f"Missing head/hair components on {label}")
 
         rf_vis = bool(rf_comp.is_visible())
         fh_vis = bool(fb_head.is_visible())
         fhair_vis = bool(fb_hair.is_visible())
+        skip_neck = False
         if rf_vis:
             if fh_vis or fhair_vis:
                 raise RuntimeError(f"Both RealFaceHead and FallbackHead/Hair visible on {label}")
             realfaces_mounted_count += 1
             realfaces_comps.append(pc)
+            if body_has_head and section_api:
+                for sec in BODY_HEAD_SECTIONS:
+                    if sec not in slots:
+                        raise RuntimeError(f"Body on {label} has Head slot but no {sec} slot")
+                    if pc.is_material_section_shown(slots.index(sec), 0):
+                        raise RuntimeError(f"{sec} section still shown on LOD 0 with RealFace on {label}")
             head_loc = rf_comp.get_world_location()
+        elif body_has_head:
+            if fh_vis or fhair_vis:
+                raise RuntimeError(f"double head on {label}")
+            if section_api and not pc.is_material_section_shown(slots.index("Head"), 0):
+                raise RuntimeError(f"no head on {label}: body Head section hidden without a RealFace")
+            body_head_count += 1
+            if not is_female:
+                body_head_nonrf_comps.append(pc)
+            skip_neck = True
         else:
             if not fh_vis:
                 raise RuntimeError(f"Neither RealFaceHead nor FallbackHead visible on {label}")
+            fallback_nohead_count += 1
             if fhair_vis:
                 fallback_hair_visible_count += 1
-                fallback_hair_comps.append(pc)
             head_loc = fb_head.get_world_location()
 
-        neck01_xf = pc.get_socket_transform("neck_01", unreal.RelativeTransformSpace.RTS_WORLD)
-        dx = float(head_loc.x) - float(neck01_xf.translation.x)
-        dy = float(head_loc.y) - float(neck01_xf.translation.y)
-        dz = float(head_loc.z) - float(neck01_xf.translation.z)
-        dist = math.sqrt(dx * dx + dy * dy + dz * dz) / max(0.5, sc)
-        neck_dists.append(dist)
-        if not (0.0 <= dist <= 18.0):  # min lowered 2.0 -> 0.0 (user, 2026-12-05): origin spacing, not seating
-            raise RuntimeError(f"Neck-to-head distance out of range on {label}: {dist:.2f} cm")
+        if not skip_neck:
+            neck01_xf = pc.get_socket_transform("neck_01", unreal.RelativeTransformSpace.RTS_WORLD)
+            dx = float(head_loc.x) - float(neck01_xf.translation.x)
+            dy = float(head_loc.y) - float(neck01_xf.translation.y)
+            dz = float(head_loc.z) - float(neck01_xf.translation.z)
+            dist = math.sqrt(dx * dx + dy * dy + dz * dz) / max(0.5, sc)
+            neck_dists.append(dist)
+            if not (0.0 <= dist <= 18.0):  # min lowered 2.0 -> 0.0 (user, 2026-12-05): origin spacing, not seating
+                raise RuntimeError(f"Neck-to-head distance out of range on {label}: {dist:.2f} cm")
 
     if realfaces_mounted_count < 1:
         raise RuntimeError(f"Expected >= 1 RealFaces mounted entity, got {realfaces_mounted_count}")
-    if fallback_hair_visible_count < 1:
-        raise RuntimeError(f"Expected >= 1 FallbackHair visible entity, got {fallback_hair_visible_count}")
+    if fallback_nohead_count >= 1 and fallback_hair_visible_count < 1:
+        raise RuntimeError(
+            f"Expected >= 1 FallbackHair visible entity among no-Head-slot fallbacks, got {fallback_hair_visible_count}"
+        )
+    if any_body_head and body_head_count < 1:
+        raise RuntimeError(f"Body has Head slot but no body-head fallback entity counted, got {body_head_count}")
     if female_entities_count < 1:
         raise RuntimeError(f"Expected >= 1 female entity, got {female_entities_count}")
     if len(distinct_body_meshes) < 3:
@@ -209,19 +300,9 @@ def main() -> None:
         unreal.log(f"Captured {filename} stats={image_metrics[filename]}")
 
     def snap_player_closeup(filename: str, pc: unreal.FM27PoseableMeshComponent, full_body: bool = False) -> None:
-        owner = pc.get_owner()
         head_xf = pc.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD)
         hx, hy, hz = float(head_xf.translation.x), float(head_xf.translation.y), float(head_xf.translation.z)
-        sm_comps = owner.get_components_by_class(unreal.StaticMeshComponent)
-        num_comp = next((c for c in sm_comps if c.get_name() == "BackShirtNumber"), None)
-        if num_comp is not None:
-            back_vec = num_comp.get_up_vector()
-            fx, fy = -float(back_vec.x), -float(back_vec.y)
-        else:
-            fwd = owner.get_actor_forward_vector()
-            fx, fy = float(fwd.x), float(fwd.y)
-        norm = math.hypot(fx, fy)
-        fx, fy = (fx / norm, fy / norm) if norm > 1e-4 else (1.0, 0.0)
+        fx, fy = facing_xy(pc.get_owner())
         rx, ry = -fy, fx
         diag_x = fx * 0.85 + rx * 0.52
         diag_y = fy * 0.85 + ry * 0.52
@@ -234,6 +315,53 @@ def main() -> None:
             target = (hx, hy, hz - 10.0)
             fov = 36.0
         snap_at(filename, cam_pos, look_at_rotator((float(cam_pos.x), float(cam_pos.y), float(cam_pos.z)), target), fov)
+
+    def snap_body_head_closeup(filename: str, pc: unreal.FM27PoseableMeshComponent, distance: float, fov: float) -> None:
+        # Eyes sit ~7 cm above the head socket (rest-pose head bone z 162.6 cm).
+        head_xf = pc.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD)
+        hx, hy, hz = float(head_xf.translation.x), float(head_xf.translation.y), float(head_xf.translation.z)
+        tz = hz + 7.0
+        face = head_face_dir_xy(pc)
+        if face is None:
+            unreal.log_warning("Head pitched too far for face direction; using body facing for close-up")
+            face = facing_xy(pc.get_owner())
+        fx, fy = face
+        cam_pos = unreal.Vector(hx + fx * distance, hy + fy * distance, tz)
+        snap_at(filename, cam_pos, look_at_rotator((float(cam_pos.x), float(cam_pos.y), tz), (hx, hy, tz)), fov)
+
+    def pick_best_lit(candidates: list[unreal.FM27PoseableMeshComponent]) -> tuple[unreal.FM27PoseableMeshComponent, float]:
+        suns = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.DirectionalLight)
+        if not suns:
+            unreal.log_warning("No DirectionalLight found; using first body-head candidate, lighting unchecked")
+            return candidates[0], float("nan")
+        if len(suns) > 1:
+            unreal.log_warning(f"{len(suns)} DirectionalLights found; using {suns[0].get_actor_label()}")
+        sun_fwd = suns[0].get_actor_forward_vector()
+        sx, sy = -float(sun_fwd.x), -float(sun_fwd.y)
+        norm = math.hypot(sx, sy)
+        if norm < 1e-4:
+            unreal.log_warning("Sun is near-vertical; no horizontal direction, using first body-head candidate")
+            return candidates[0], float("nan")
+        sx, sy = sx / norm, sy / norm
+        best_pc, best_dot, best_head = None, -2.0, None
+        for pc in candidates:
+            head_dir = head_face_dir_xy(pc)
+            if head_dir is None:
+                unreal.log_warning(f"Head pitched too far for face direction, skipping {pc.get_owner().get_actor_label()}")
+                continue
+            dot = head_dir[0] * sx + head_dir[1] * sy
+            if dot > best_dot:
+                best_pc, best_dot, best_head = pc, dot, head_dir
+        if best_pc is None:
+            unreal.log_warning("No body-head candidate has a usable face direction; using first candidate, lighting unchecked")
+            return candidates[0], float("nan")
+        bfx, bfy = facing_xy(best_pc.get_owner())
+        angle_deg = math.degrees(math.acos(max(-1.0, min(1.0, best_head[0] * bfx + best_head[1] * bfy))))
+        unreal.log(
+            f"Fallback pick: {best_pc.get_owner().get_actor_label()}, sun dot (head) = {best_dot:.3f}, "
+            f"head-vs-body angle = {angle_deg:.1f} deg"
+        )
+        return best_pc, best_dot
 
     emirates_dir = ROOT / "stadiums" / "5114336"
     if emirates_dir.exists():
@@ -280,9 +408,17 @@ def main() -> None:
         rf_target = realfaces_comps[1] if len(realfaces_comps) > 1 else realfaces_comps[0]
         snap_player_closeup("b3_04_player_closeup_realfaces.png", rf_target, full_body=False)
 
-        # 5. Unmapped male player close-up (FallbackHead + FallbackHair + full sculpted kit & boots)
-        male_fallback = next((c for c in fallback_hair_comps if c not in female_comps), fallback_hair_comps[0])
-        snap_player_closeup("b3_05_player_closeup_fallback_hair.png", male_fallback, full_body=True)
+        # 5. Unmapped male player close-ups (own body Head section, sun-facing choice), wide and tight
+        if body_head_nonrf_comps:
+            best_pc, best_dot = pick_best_lit(body_head_nonrf_comps)
+            best_label = best_pc.get_owner().get_actor_label()
+            unreal.log(f"Fallback close-up player: {best_label}, dot toward sun = {best_dot:.3f}")
+            if best_dot < 0.3:
+                unreal.log_warning(f"Fallback close-up face may be partly in shadow: dot {best_dot:.3f} < 0.3 on {best_label}")
+            snap_body_head_closeup("b3_05_player_closeup_fallback.png", best_pc, 115.0, 36.0)
+            snap_body_head_closeup("b3_05b_player_face_fallback.png", best_pc, 60.0, 30.0)
+        else:
+            failures.append("No non-female, no-RealFace body-head player for the fallback close-up")
 
         # 6. Female MetaHuman player close-up (switched via IsMale/GenderIndex)
         snap_player_closeup("b3_06_player_closeup_female.png", female_comps[0], full_body=True)
@@ -293,9 +429,10 @@ def main() -> None:
         cap.destroy_actor()
         unreal.RenderingLibrary.release_render_target2d(rt)
 
+    # Metric gates: collect, don't stop the run. Thresholds unchanged.
     for fname, st in image_metrics.items():
         if st["clipped_frac"] > 0.0:
-            raise RuntimeError(f"Clipped highlights in {fname}: {st}")
+            failures.append(f"Clipped highlights in {fname}: {st}")
         if fname == "b3_04_player_closeup_realfaces.png":
             zero_limit = 0.075
         elif fname == "b3_02_goal_closeup_day.png":
@@ -303,9 +440,18 @@ def main() -> None:
         else:
             zero_limit = 0.025
         if "night" not in fname and st["zero_frac"] > zero_limit:
-            raise RuntimeError(f"Crushed blacks > {zero_limit} in daylight shot {fname}: {st}")
+            failures.append(f"Crushed blacks > {zero_limit} in daylight shot {fname}: {st}")
     if compute_ms >= 3.0:
-        raise RuntimeError(f"Tick compute exceeded 3.0 ms budget: {compute_ms:.3f} ms")
+        failures.append(f"Tick compute exceeded 3.0 ms budget: {compute_ms:.3f} ms")
+
+    # Repeated-frame check: byte-identical PNGs mean a shot did not render.
+    seen_digests: dict[str, str] = {}
+    for fname in image_metrics:
+        digest = hashlib.sha256((QA_DIR / fname).read_bytes()).hexdigest()
+        if digest in seen_digests:
+            failures.append(f"Repeated frame: {fname} is byte-identical to {seen_digests[digest]}")
+        else:
+            seen_digests[digest] = fname
 
     report = {
         "frames_received": frames_rx,
@@ -314,12 +460,16 @@ def main() -> None:
         "last_tick_compute_ms": compute_ms,
         "realfaces_mounted_count": realfaces_mounted_count,
         "fallback_hair_visible_count": fallback_hair_visible_count,
+        "body_head_count": body_head_count,
         "female_entities_count": female_entities_count,
         "distinct_body_meshes": sorted(distinct_body_meshes),
         "neck01_to_head_norm_dist_range_cm": [round(min(neck_dists), 2), round(max(neck_dists), 2)],
         "image_metrics": image_metrics,
+        "failures": failures,
     }
     (QA_DIR / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if failures:
+        raise RuntimeError("Stage B3 VERIFY FAILED:\n" + "\n".join(failures))
     unreal.log(f"Stage B3 VERIFY COMPLETE: {json.dumps(report)}")
 
 
