@@ -35,7 +35,12 @@ def parse_rfh_chunks(raw: bytes) -> dict[str, bytes]:
     return chunks
 
 
-def decode_rfh_mesh(comp_bytes: bytes, y_base: float, tuck_neck: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def decode_rfh_mesh(
+    comp_bytes: bytes,
+    y_base: float,
+    tuck_neck: bool = False,
+    extend_skirt_m: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     dec = zlib.decompress(comp_bytes)
     vc, ic = struct.unpack_from("<II", dec, 0)
     if vc == 0 or ic == 0 or (ic % 3) != 0:
@@ -60,21 +65,24 @@ def decode_rfh_mesh(comp_bytes: bytes, y_base: float, tuck_neck: bool = False) -
     pos_g[:, 1] -= y_base
 
     if tuck_neck:
-        # Tuck wide PES lower-neck/trapezius skirt (y < 0.145 m) inside r <= 0.046 m around the true neck axis
+        # Taper the lower PES neck/chest shelf (y < 0.110 m) smoothly backward and inward into the
+        # chest cavity so it dives cleanly behind the crew-neck jersey collar without poking out.
         neck_y = pos_g[:, 1]
-        ref = (neck_y >= 0.115) & (neck_y <= 0.145)
+        ref = (neck_y >= 0.105) & (neck_y <= 0.135)
         cx = float(pos_g[ref, 0].mean()) if np.any(ref) else 0.0
         cz = float(pos_g[ref, 2].mean()) if np.any(ref) else 0.0
-        dx = pos_g[:, 0] - cx
-        dz = pos_g[:, 2] - cz
-        rad = np.hypot(dx, dz)
-        over = (neck_y < 0.145) & (rad > 0.046)
-        if np.any(over):
-            blend = np.clip((0.145 - neck_y[over]) / 0.040, 0.0, 1.0)
-            target_r = rad[over] * (1.0 - blend) + 0.046 * blend
-            scale = target_r / np.maximum(rad[over], 1e-6)
-            pos_g[over, 0] = cx + dx[over] * scale
-            pos_g[over, 2] = cz + dz[over] * scale
+        low = neck_y < 0.110
+        if np.any(low):
+            u = np.clip((0.110 - neck_y[low]) / 0.085, 0.0, 1.0)
+            t = u * u * (3.0 - 2.0 * u)
+            cz_target = cz - 0.030 * t
+            dx = pos_g[low, 0] - cx
+            dz = pos_g[low, 2] - cz
+            rad = np.hypot(dx, dz)
+            target_r = np.minimum(rad, rad * (1.0 - t) + 0.026 * t)
+            scale = target_r / np.maximum(rad, 1e-6)
+            pos_g[low, 0] = cx + dx * scale
+            pos_g[low, 2] = cz_target + dz * scale
 
     uv_g = uv_u
     uv_g[:, 1] = 1.0 - uv_g[:, 1]
@@ -91,9 +99,44 @@ def decode_rfh_mesh(comp_bytes: bytes, y_base: float, tuck_neck: bool = False) -
     fn = np.cross(e1, e2)
     vn = nrm_g[idx_u[:, 0]] + nrm_g[idx_u[:, 1]] + nrm_g[idx_u[:, 2]]
     if float((np.sum(fn * vn, axis=1) > 0.0).mean()) < 0.5:
-        idx_g = idx_u[:, [0, 2, 1]].reshape(-1)
+        tris = idx_u[:, [0, 2, 1]]
     else:
-        idx_g = idx_u.reshape(-1)
+        tris = idx_u
+
+    if extend_skirt_m > 0.0:
+        # Extrude the open lower neck rim downward into the collar so the DQS shader seam stays hidden.
+        edge_counts: dict[tuple[int, int], int] = {}
+        for a, b, c in tris.tolist():
+            for u, v in ((a, b), (b, c), (c, a)):
+                edge_counts[(u, v)] = edge_counts.get((u, v), 0) + 1
+        rim_edges = [
+            (u, v) for (u, v), cnt in edge_counts.items()
+            if cnt == 1 and edge_counts.get((v, u), 0) == 0
+            and pos_g[u, 1] < 0.03 and pos_g[v, 1] < 0.03
+        ]
+        if rim_edges:
+            rim_verts = sorted({idx_v for e in rim_edges for idx_v in e})
+            cx = float(pos_g[rim_verts, 0].mean())
+            cz = float(pos_g[rim_verts, 2].mean())
+            new_pos = pos_g[rim_verts].copy()
+            new_pos[:, 0] = cx + (new_pos[:, 0] - cx) * 0.95
+            new_pos[:, 2] = cz + (new_pos[:, 2] - cz) * 0.95
+            new_pos[:, 1] -= extend_skirt_m
+            new_nrm = nrm_g[rim_verts].copy()
+            new_uv = uv_g[rim_verts].copy()
+            vert_map = {old_i: vc + k for k, old_i in enumerate(rim_verts)}
+            skirt_tris = []
+            for u, v in rim_edges:
+                u2 = vert_map[u]
+                v2 = vert_map[v]
+                skirt_tris.append((v, u, u2))
+                skirt_tris.append((v, u2, v2))
+            pos_g = np.vstack([pos_g, new_pos])
+            nrm_g = np.vstack([nrm_g, new_nrm])
+            uv_g = np.vstack([uv_g, new_uv])
+            tris = np.vstack([tris, np.asarray(skirt_tris, dtype=np.uint32)])
+
+    idx_g = tris.reshape(-1)
     return pos_g.astype("<f4"), nrm_g.astype("<f4"), uv_g.astype("<f4"), idx_g.astype("<u4")
 
 
@@ -175,8 +218,8 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
         buffer_views.append(bv)
         return bv_idx
 
-    def add_mesh_primitive(mesh_bytes: bytes, mat_idx: int, tuck_neck: bool = False) -> None:
-        pos, nrm, uv, idx = decode_rfh_mesh(mesh_bytes, y_base, tuck_neck=tuck_neck)
+    def add_mesh_primitive(mesh_bytes: bytes, mat_idx: int, tuck_neck: bool = False, extend_skirt_m: float = 0.0) -> None:
+        pos, nrm, uv, idx = decode_rfh_mesh(mesh_bytes, y_base, tuck_neck=tuck_neck, extend_skirt_m=extend_skirt_m)
         vc = int(pos.shape[0])
         ic = int(idx.shape[0])
         bv_pos = append_bin(pos.tobytes(), 34962)
@@ -227,7 +270,7 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
             },
         }
     )
-    add_mesh_primitive(chunks["FMSH"], mat_face, tuck_neck=True)
+    add_mesh_primitive(chunks["FMSH"], mat_face, tuck_neck=True, extend_skirt_m=0.0)
 
     # Optional hair mesh & texture
     if "HMSH" in chunks and "HCOL" in chunks and "HALP" in chunks:

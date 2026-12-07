@@ -972,6 +972,11 @@ void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMe
 		{
 			PoseComp->SetMaterial(HeadSlot, EntitySkinMats[EntityIdx]);
 		}
+		const int32 NeckSlot = FindBodySlotExact(PoseComp, TEXT("Neck"));
+		if (NeckSlot != INDEX_NONE && EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
+		{
+			PoseComp->SetMaterial(NeckSlot, EntitySkinMats[EntityIdx]);
+		}
 	}
 	else if (KitShortsMats.IsValidIndex(KitIdx) && KitShortsMats[KitIdx] && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
 	{
@@ -989,12 +994,13 @@ void AFM27LiveBridgeActor::UpdateBodyHeadSections(int32 EntityIdx) const
 	}
 	UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[EntityIdx];
 	const int32 HeadSlot = FindBodySlotExact(PoseComp, TEXT("Head"));
-	const int32 Slots[3] = {
+	const int32 Slots[4] = {
 		HeadSlot,
 		FindBodySlotExact(PoseComp, TEXT("Eyes")),
-		FindBodySlotExact(PoseComp, TEXT("LashLine"))
+		FindBodySlotExact(PoseComp, TEXT("LashLine")),
+		FindBodySlotExact(PoseComp, TEXT("Neck"))
 	};
-	if (Slots[0] == INDEX_NONE && Slots[1] == INDEX_NONE && Slots[2] == INDEX_NONE)
+	if (Slots[0] == INDEX_NONE && Slots[1] == INDEX_NONE && Slots[2] == INDEX_NONE && Slots[3] == INDEX_NONE)
 	{
 		return;
 	}
@@ -1732,6 +1738,32 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	FemaleBackNumTransform = bFemaleRigReady ? ComputeSpine03BackNumberTransform(FemalePlayerMeshAsset) : MaleBackNumTransform;
 	MaleHeadAnchorTransform = ComputeHeadAnchorTransform(PlayerMeshAsset, TEXT("head"));
 	FemaleHeadAnchorTransform = bFemaleRigReady ? ComputeHeadAnchorTransform(FemalePlayerMeshAsset, TEXT("head")) : MaleHeadAnchorTransform;
+	auto BuildRefCS = [](const USkeletalMesh* SkMesh, TArray<FTransform>& OutCS)
+	{
+		OutCS.Reset();
+		if (!SkMesh)
+		{
+			return;
+		}
+		const FReferenceSkeleton& RefSkel = SkMesh->GetRefSkeleton();
+		const int32 NumBones = RefSkel.GetNum();
+		const TArray<FTransform>& RefPose = RefSkel.GetRefBonePose();
+		OutCS.SetNum(NumBones);
+		for (int32 b = 0; b < NumBones; ++b)
+		{
+			const int32 ParentIdx = RefSkel.GetParentIndex(b);
+			OutCS[b] = (ParentIdx >= 0) ? (RefPose[b] * OutCS[ParentIdx]) : RefPose[b];
+		}
+	};
+	BuildRefCS(PlayerMeshAsset, MaleRefCS);
+	if (bFemaleRigReady)
+	{
+		BuildRefCS(FemalePlayerMeshAsset, FemaleRefCS);
+	}
+	else
+	{
+		FemaleRefCS = MaleRefCS;
+	}
 	const bool bShowFallbackHead = bUsingThreeSlotHumanMesh && (FallbackHeadMeshAsset != nullptr);
 	UStaticMesh* DefaultHairMesh = (bUsingThreeSlotHumanMesh && FallbackHairMeshes.IsValidIndex(0)) ? FallbackHairMeshes[0].Get() : nullptr;
 
@@ -3819,6 +3851,11 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		Act->SetActorLocationAndRotation(RootPosCm, RootRot, false);
 		Act->SetActorScale3D(FVector(UeScale, UeScale, UeScale));
 		PoseComp->ApplyMappedLocalTransforms(ActiveRetargeter.GetMannyBoneIndices(), LocalTransforms, FM27_MANNY_BODY_BONE_COUNT, true);
+		if (i < UE_ARRAY_COUNT(EntityMountedRealFaceId) && EntityMountedRealFaceId[i] > 0)
+		{
+			const TArray<FTransform>& RefCS = (EntityIsFemale[i] && bFemaleRigReady) ? FemaleRefCS : MaleRefCS;
+			UpdateRealFaceNeckDQS(static_cast<int32>(i), PoseComp, ActiveRetargeter, RefCS);
+		}
 		++NewVisibleCount;
 	}
 
@@ -3828,6 +3865,64 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	{
 		FMemory::Memcpy(LastAppliedSlot.Get(), &Slot, sizeof(FFM27FrameSlot));
 		bHasLastSlot = true;
+	}
+}
+
+void AFM27LiveBridgeActor::UpdateRealFaceNeckDQS(
+	int32 EntityIdx,
+	UFM27PoseableMeshComponent* PoseComp,
+	const FFM27Retargeter& ActiveRetargeter,
+	const TArray<FTransform>& RefCS) const
+{
+	if (!PoseComp || !EntityRealFaceComps.IsValidIndex(EntityIdx) || !EntityRealFaceComps[EntityIdx])
+	{
+		return;
+	}
+	UMaterialInstanceDynamic* SkinMid = Cast<UMaterialInstanceDynamic>(EntityRealFaceComps[EntityIdx]->GetMaterial(0));
+	if (!SkinMid)
+	{
+		return;
+	}
+	const int32* MannyIdx = ActiveRetargeter.GetMannyBoneIndices();
+	const int32 Spine05Idx = MannyIdx[6];
+	const int32 Neck01Idx = MannyIdx[7];
+	const int32 Neck02Idx = MannyIdx[8];
+	const int32 HeadIdx = MannyIdx[9];
+	const TArray<FTransform>& LiveCS = PoseComp->GetComponentSpaceTransforms();
+	if (Spine05Idx < 0 || Neck01Idx < 0 || Neck02Idx < 0 || HeadIdx < 0
+		|| !LiveCS.IsValidIndex(Spine05Idx) || !LiveCS.IsValidIndex(Neck01Idx)
+		|| !LiveCS.IsValidIndex(Neck02Idx) || !LiveCS.IsValidIndex(HeadIdx)
+		|| !RefCS.IsValidIndex(Spine05Idx) || !RefCS.IsValidIndex(Neck01Idx)
+		|| !RefCS.IsValidIndex(Neck02Idx) || !RefCS.IsValidIndex(HeadIdx))
+	{
+		return;
+	}
+
+	const FTransform MRef(FQuat::Identity, FVector(0.0, -0.5, 148.0 + RealFaceHeadOffsetZCm));
+	const FTransform MRefInv = MRef.Inverse();
+	const FTransform SHead = RefCS[HeadIdx].Inverse() * LiveCS[HeadIdx];
+	const FTransform SHeadInv = SHead.Inverse();
+
+	const int32 BoneIndices[3] = { Spine05Idx, Neck01Idx, Neck02Idx };
+	static const FName RNames[3] = { TEXT("NeckDQ0R"), TEXT("NeckDQ1R"), TEXT("NeckDQ2R") };
+	static const FName DNames[3] = { TEXT("NeckDQ0D"), TEXT("NeckDQ1D"), TEXT("NeckDQ2D") };
+
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const int32 bIdx = BoneIndices[k];
+		const FTransform SB = RefCS[bIdx].Inverse() * LiveCS[bIdx];
+		// UE FTransform A*B applies A first, then B: MRef -> SB -> SHeadInv -> MRefInv.
+		const FTransform DB = MRef * SB * SHeadInv * MRefInv;
+		FQuat Q = DB.GetRotation().GetNormalized();
+		if (Q.W < 0.0)
+		{
+			Q = -Q;
+		}
+		const FVector T = DB.GetTranslation();
+		const FQuat TQuat(T.X, T.Y, T.Z, 0.0);
+		const FQuat Qd = (TQuat * Q) * 0.5;
+		SkinMid->SetVectorParameterValue(RNames[k], FLinearColor(static_cast<float>(Q.X), static_cast<float>(Q.Y), static_cast<float>(Q.Z), static_cast<float>(Q.W)));
+		SkinMid->SetVectorParameterValue(DNames[k], FLinearColor(static_cast<float>(Qd.X), static_cast<float>(Qd.Y), static_cast<float>(Qd.Z), static_cast<float>(Qd.W)));
 	}
 }
 

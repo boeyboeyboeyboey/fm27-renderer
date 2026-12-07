@@ -318,6 +318,7 @@ private:
 	void UpdateBodyHeadSections(int32 EntityIdx) const;
 	UStaticMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex);
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
+	void UpdateRealFaceNeckDQS(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, const FFM27Retargeter& ActiveRetargeter, const TArray<FTransform>& RefCS) const;
 
 	FFM27SharedMemoryReader Reader;
 	FFM27Retargeter         Retargeter;
@@ -325,6 +326,8 @@ private:
 	bool                    bFemaleRigReady = false;
 	FTransform              MaleHeadAnchorTransform = FTransform::Identity;
 	FTransform              FemaleHeadAnchorTransform = FTransform::Identity;
+	TArray<FTransform>      MaleRefCS;
+	TArray<FTransform>      FemaleRefCS;
 	FTransform              MaleBackNumTransform = FTransform::Identity;
 	FTransform              FemaleBackNumTransform = FTransform::Identity;
 

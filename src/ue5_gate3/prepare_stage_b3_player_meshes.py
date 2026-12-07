@@ -2834,6 +2834,16 @@ def build_player_variant(
     mat_boots = ensure_material("Boots", (0.08, 0.08, 0.10, 1.0))
 
     assign_single_material(human_obj, mat_skin)
+    if keep_head:
+        mat_neck = ensure_material("Neck", (0.76, 0.56, 0.45, 1.0))
+        human_obj.data.materials.append(mat_neck)
+        neck_slot_idx = len(human_obj.data.materials) - 1
+        neck_faces = 0
+        for poly in human_obj.data.polygons:
+            if poly.center.z >= 1.44 and abs(poly.center.x) < 0.12:
+                poly.material_index = neck_slot_idx
+                neck_faces += 1
+        print(f"[neck] Split {neck_faces} faces into Neck slot on {tag}")
     assign_single_material(jersey_obj, mat_kit)
     assign_single_material(shorts_obj, mat_kit)
     assign_single_material(socks_obj, mat_kit)
@@ -2878,9 +2888,9 @@ def build_player_variant(
         # Slot order: ['Skin', 'KitCloth', 'Boots', 'Head'], plus 'Eyes' and 'Eyelashes' when --eyes-from is given.
         me = player_mesh_obj.data
         old_mats = list(me.materials)
-        slot_rank = {"Skin": 0, "KitCloth": 1, "Boots": 2, "Head": 3, "Eyes": 4, "Eyelashes": 5}
+        slot_rank = {"Skin": 0, "KitCloth": 1, "Boots": 2, "Head": 3, "Eyes": 4, "Eyelashes": 5, "Neck": 6}
         if eye_style == "painted" and lashes == "line":
-            slot_rank = {"Skin": 0, "KitCloth": 1, "Boots": 2, "Head": 3, "Eyes": 4, "LashLine": 5}
+            slot_rank = {"Skin": 0, "KitCloth": 1, "Boots": 2, "Head": 3, "Eyes": 4, "LashLine": 5, "Neck": 6}
         order = sorted(range(len(old_mats)), key=lambda i: (slot_rank.get(old_mats[i].name, 9), i))
         remap = {old_i: new_i for new_i, old_i in enumerate(order)}
         new_index = [remap.get(p.material_index, 0) for p in me.polygons]

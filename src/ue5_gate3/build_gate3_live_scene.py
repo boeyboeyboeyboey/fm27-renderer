@@ -1073,11 +1073,70 @@ def build_realfaces_skin_material() -> unreal.Material:
     mel.connect_material_expressions(mul_col, "", mul_sss, "A")
     mel.connect_material_expressions(c_sss, "", mul_sss, "B")
 
+    wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1100, 460)
+    wp.set_editor_property("world_position_shader_offsets", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+    to_local = mel.create_material_expression(mat, unreal.MaterialExpressionTransformPosition, -860, 460)
+    to_local.set_editor_property("transform_source_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
+    to_local.set_editor_property("transform_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+    mel.connect_material_expressions(wp, "", to_local, "")
+
+    dq_defaults = [
+        ("NeckDQ0R", unreal.LinearColor(0.0, 0.0, 0.0, 1.0)),
+        ("NeckDQ0D", unreal.LinearColor(0.0, 0.0, 0.0, 0.0)),
+        ("NeckDQ1R", unreal.LinearColor(0.0, 0.0, 0.0, 1.0)),
+        ("NeckDQ1D", unreal.LinearColor(0.0, 0.0, 0.0, 0.0)),
+        ("NeckDQ2R", unreal.LinearColor(0.0, 0.0, 0.0, 1.0)),
+        ("NeckDQ2D", unreal.LinearColor(0.0, 0.0, 0.0, 0.0)),
+    ]
+    dq_params = []
+    for idx_p, (pname, pval) in enumerate(dq_defaults):
+        vp = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -860, 560 + idx_p * 110)
+        vp.set_editor_property("parameter_name", pname)
+        vp.set_editor_property("default_value", pval)
+        dq_params.append(vp)
+
+    dqs_node = make_custom_node(
+        mat,
+        -420,
+        560,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["LocalPos", "DQ0R", "DQ0D", "DQ1R", "DQ1D", "DQ2R", "DQ2D"],
+        """
+        float z = LocalPos.z;
+        float s1 = smoothstep(2.0, 7.5, z);
+        float s2 = smoothstep(7.5, 12.5, z);
+        float s3 = smoothstep(12.5, 16.5, z);
+        float w0 = 1.0 - s1;
+        float w1 = s1 * (1.0 - s2);
+        float w2 = s2 * (1.0 - s3);
+        float w3 = s3;
+        float4 qr = w0 * DQ0R + w1 * DQ1R + w2 * DQ2R + w3 * float4(0.0, 0.0, 0.0, 1.0);
+        float4 qd = w0 * DQ0D + w1 * DQ1D + w2 * DQ2D;
+        float invLen = rsqrt(max(dot(qr, qr), 1e-8));
+        qr *= invLen;
+        qd *= invLen;
+        float3 t = 2.0 * (qr.w * qd.xyz - qd.w * qr.xyz + cross(qr.xyz, qd.xyz));
+        float3 p = LocalPos;
+        float3 rotP = p + 2.0 * cross(qr.xyz, cross(qr.xyz, p) + qr.w * p);
+        return (rotP + t) - p;
+        """,
+        "RealFaceNeckDQS",
+    )
+    mel.connect_material_expressions(to_local, "", dqs_node, "LocalPos")
+    for vp, in_name in zip(dq_params, ["DQ0R", "DQ0D", "DQ1R", "DQ1D", "DQ2R", "DQ2D"]):
+        mel.connect_material_expressions(vp, "", dqs_node, in_name)
+
+    to_world = mel.create_material_expression(mat, unreal.MaterialExpressionTransform, -140, 560)
+    to_world.set_editor_property("transform_source_type", unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL)
+    to_world.set_editor_property("transform_type", unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    mel.connect_material_expressions(dqs_node, "", to_world, "")
+
     mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.connect_material_property(to_world, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     mat.set_editor_property("used_with_static_lighting", True)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
@@ -1215,7 +1274,7 @@ def import_rigged_player_mesh(
         mats = list(player_mesh.materials)
         # Keys are matched against the lowercased, stripped slot name (exact match, not substring).
         # "head" uses the skin material; the plugin swaps in the per-player skin MID at runtime.
-        slot_map = {"skin": m_skin, "kitcloth": m_kit, "boots": m_boots, "head": m_skin}
+        slot_map = {"skin": m_skin, "kitcloth": m_kit, "boots": m_boots, "head": m_skin, "neck": m_skin}
         if extra_slots:
             slot_map.update(extra_slots)
         slot_names = [str(sm.material_slot_name) for sm in mats]
