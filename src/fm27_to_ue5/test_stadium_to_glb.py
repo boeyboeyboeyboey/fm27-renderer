@@ -1,7 +1,7 @@
 """Tests for stadium tangent reconstruction and verified URP Lit albedo bindings."""
 
 import math
-from hashlib import sha256
+from hashlib import sha1, sha256
 from io import BytesIO
 import struct
 from types import SimpleNamespace
@@ -11,8 +11,8 @@ from unittest.mock import MagicMock, patch
 from PIL import Image
 
 from stadium_to_glb import (
-    CHANNEL_SPLIT, StadiumGLB, _level_pitch_quaternion,
-    _should_drop_playable_field_triangle, bounds, centered_pitch_corners,
+    CHANNEL_SPLIT, SHARED_TEMPLATE_TEXTURES, StadiumGLB, _level_pitch_quaternion,
+    _should_drop_playable_field_triangle, bounds, centered_pitch_corners, most_common_colour,
     convert, duplicate_turf_materials, exported_tangents, pack_pitch_roles,
     parent_local_vertical_offset, world_positions,
 )
@@ -415,6 +415,129 @@ class URPLitMaterialTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(ValueError, "unsupported URP Lit surface|invalid alpha cutoff"):
                     StadiumGLB().material(pointer)
+
+
+class SharedTemplateTextureTests(unittest.TestCase):
+    """The generic rule for shared template textures (SHARED_TEMPLATE_TEXTURES), on synthetic bundles."""
+
+    BLUE, RED = (8, 72, 120), (200, 30, 30)
+
+    def setUp(self):
+        self.objects = {}
+        self.assets = SimpleNamespace(objects=self.objects)
+        template = Image.new("RGBA", (4, 4), self.BLUE + (255,))
+        for x in range(4):
+            template.putpixel((x, 0), self.RED + (255,))
+        self.template = self.texture("au_seat", template, 7)
+        self.templates = {sha1(template.tobytes()).hexdigest(): ((4, 4), "fixture template")}
+        patcher = patch.dict(SHARED_TEMPLATE_TEXTURES, self.templates, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def texture(self, name, image, path_id):
+        texture = SimpleNamespace(m_Name=name, m_Width=image.width, m_Height=image.height, image=image,
+                                  m_TextureSettings=SimpleNamespace(m_FilterMode=1, m_WrapU=0, m_WrapV=0))
+        reader = SimpleNamespace(path_id=path_id, assets_file=self.assets, type=SimpleNamespace(name="Texture2D"),
+                                 read=lambda: texture, peek_name=lambda: name)
+        self.objects[path_id] = reader
+        return SimpleNamespace(deref=lambda: reader, path_id=path_id)
+
+    def bind(self, pointer, slot="_BaseMap"):
+        """Add a material in the bundle that binds the texture in the given slot."""
+        material = SimpleNamespace(m_SavedProperties=SimpleNamespace(m_TexEnvs=[(slot, binding(pointer))]))
+        path_id = 1000 + len(self.objects)
+        self.objects[path_id] = SimpleNamespace(path_id=path_id, type=SimpleNamespace(name="Material"),
+                                                read=lambda: material, peek_name=lambda: "material")
+        return pointer
+
+    def plain(self, name, colour, path_id, noise=0, alpha=255, slot="_BaseMap"):
+        image = Image.new("RGBA", (4, 4), colour + (alpha,))
+        if noise:
+            image.putpixel((0, 0), tuple(value + noise for value in colour) + (alpha,))
+        pointer = self.texture(name, image, path_id)
+        return self.bind(pointer, slot) if slot else pointer
+
+    def export(self, *pointers):
+        glb = StadiumGLB()
+        # Keep every material alive: the material cache keys on id(assets_file).
+        materials = [material_pointer([("_BaseMap", binding(pointer))]) for pointer in pointers]
+        for material in materials:
+            glb.material(material)
+        images = []
+        for image in glb.gltf["images"]:
+            view = glb.gltf["bufferViews"][image["bufferView"]]
+            png = bytes(glb.data[view["byteOffset"]:view["byteOffset"] + view["byteLength"]])
+            images.append((image["name"], set(Image.open(BytesIO(png)).convert("RGB").getdata())))
+        warnings = [warning for entry in glb.material_report for warning in entry["warnings"]
+                    if warning["kind"] == "shared_template_texture"]
+        return images, warnings
+
+    def test_other_textures_are_untouched(self):
+        seat = self.plain("seat_blue", (20, 40, 200), 9)
+        images, warnings = self.export(seat)
+        self.assertEqual([name for name, _ in images], ["seat_blue_9"])
+        self.assertEqual(warnings, [])
+
+    def test_template_uses_the_plainest_base_colour_seat_texture_in_the_bundle(self):
+        crest = Image.new("RGBA", (4, 4), (20, 40, 200, 255))
+        crest.paste((240, 200, 40, 255), (1, 1, 3, 3))
+        self.bind(self.texture("prop_seat_crest", crest, 8))
+        self.plain("seat_slightly_worn", (20, 40, 200), 10, noise=12)
+        self.plain("concrete", (120, 120, 120), 11)
+        self.plain("seat_normal", (128, 128, 255), 13, slot="_BumpMap")
+        self.plain("seat_unused", (1, 1, 1), 14, slot=None)
+        self.plain("seat_cutout", (2, 2, 2), 15, alpha=0)
+        vinyl = self.plain("vinyl_seat_cushion", (30, 50, 150), 12)
+        images, warnings = self.export(self.template, vinyl)
+        self.assertEqual(images, [("vinyl_seat_cushion_12", {(30, 50, 150)})])
+        self.assertEqual(warnings, [{"kind": "shared_template_texture", "texture": "au_seat_7",
+                                     "template": "fixture template", "replacement": "vinyl_seat_cushion_12"}])
+
+    def test_equally_plain_seat_textures_tie_break_on_name(self):
+        self.plain("z_seat", (1, 2, 3), 9)
+        self.plain("a_seat", (4, 5, 6), 10)
+        images, _ = self.export(self.template)
+        self.assertEqual([name for name, _ in images], ["a_seat_10"])
+
+    def test_template_without_a_plain_seat_texture_uses_its_most_common_colour(self):
+        self.plain("concrete", (120, 120, 120), 9)
+        self.plain("seat_too_busy", (20, 40, 200), 10, noise=40)
+        images, warnings = self.export(self.template)
+        self.assertEqual(images, [("au_seat_7_flat_084878", {self.BLUE})])
+        self.assertEqual(warnings[0]["replacement"], "au_seat_7_flat_084878")
+
+    def test_another_template_copy_is_never_a_replacement(self):
+        copy = Image.new("RGBA", (4, 4), (5, 5, 5, 255))
+        self.bind(self.texture("seat_template_copy", copy, 9))
+        SHARED_TEMPLATE_TEXTURES[sha1(copy.tobytes()).hexdigest()] = ((4, 4), "second template")
+        images, _ = self.export(self.template)
+        self.assertEqual([name for name, _ in images], ["au_seat_7_flat_084878"])
+
+    def test_size_gate_and_unreadable_detection_leave_the_texture_alone(self):
+        self.templates[next(iter(self.templates))] = ((8, 8), "fixture template")
+        SHARED_TEMPLATE_TEXTURES.update(self.templates)
+        images, warnings = self.export(self.template)
+        self.assertEqual(([name for name, _ in images], warnings), (["au_seat_7"], []))
+        broken = SimpleNamespace(path_id=20, assets_file=self.assets, read=MagicMock(side_effect=OSError("bad")))
+        self.assertIsNone(StadiumGLB().shared_template_fix(broken))
+
+    def test_failed_replacement_keeps_the_template_and_logs_one_line(self):
+        with patch("stadium_to_glb.plain_seat_texture", side_effect=OSError("broken bundle")):
+            images, warnings = self.export(self.template)
+        self.assertEqual([name for name, _ in images], ["au_seat_7"])
+        self.assertEqual(warnings, [{"kind": "shared_template_texture", "texture": "au_seat_7",
+                                     "template": "fixture template", "replacement": None,
+                                     "skipped": "OSError: broken bundle"}])
+
+    def test_rule_only_applies_to_the_base_colour_slot(self):
+        glb = StadiumGLB()
+        glb.texture(binding(self.template), "color")
+        self.assertEqual([image["name"] for image in glb.gltf["images"]], ["au_seat_7"])
+
+    def test_most_common_colour_breaks_ties_on_the_lowest_colour(self):
+        image = Image.new("RGB", (2, 1), (9, 9, 9))
+        image.putpixel((1, 0), (1, 2, 3))
+        self.assertEqual(most_common_colour(image), (1, 2, 3))
 
 
 class StaticMeshTests(unittest.TestCase):

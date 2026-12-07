@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from fractions import Fraction
-from hashlib import sha256
+from hashlib import sha1, sha256
 from io import BytesIO
 import json
 import math
@@ -16,7 +16,7 @@ from typing import NamedTuple
 from zipfile import ZipFile
 
 import UnityPy
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageStat
 from UnityPy.helpers.MeshHelper import MeshHandler
 
 
@@ -37,6 +37,19 @@ CHANNEL_SPLIT_SHADERS = {
     "134552f531da0f5de7a7324f12f39d5a388ea80bf817dbec9cebe1bb058340ab",
     "bd7b7a3b5e4f4bcf349b58d24d26c039922043cc4aa0feffc83d26ed88c23fef",
 }
+# Shared template textures. Some BassyBoy V4.0 bundles ship the same "au_seat" seat colour map,
+# a PSG-style design that paints red and white Eiffel Tower shapes into other clubs' stands
+# (PSG's own bundle has a different au_seat). A template is recognised by the SHA-1 of its
+# decoded RGBA pixels, whatever its name or path ID, so the same rule runs on every bundle with
+# no per-stadium data. Wherever a template is a base colour texture, the converter uses the
+# bundle's own plain seat texture instead (see plain_seat_texture). A bundle without one gets a
+# flat image of the template's most common colour. Each replacement is logged in the material
+# report. See wiki/stage-a-stadiums.md.
+SHARED_TEMPLATE_TEXTURES = {
+    "956d3f247b5f20bd20ffbfec8aa03f03c1dff369": ((512, 512), "au_seat copy with red and white Eiffel Tower shapes"),
+}
+SEAT_TEXTURE_NAME = re.compile(r"seat", re.IGNORECASE)
+PLAIN_TEXTURE_MAX_STDDEV = 8.0
 
 
 class UnresolvedUVTangent(ValueError):
@@ -471,6 +484,59 @@ def read_texture(reader):
     return texture, image.convert("RGBA")
 
 
+def most_common_colour(image):
+    """The most frequent RGB colour; ties go to the lowest (r, g, b)."""
+    rgb = image.convert("RGB")
+    return min(rgb.getcolors(rgb.width * rgb.height), key=lambda item: (-item[0], item[1]))[1]
+
+
+def base_colour_texture_ids(assets_file):
+    """Path IDs of the textures that some material in the file binds in a base colour slot."""
+    ids = set()
+    for reader in assets_file.objects.values():
+        if reader.type.name != "Material":
+            continue
+        try:
+            for slot, binding in reader.read().m_SavedProperties.m_TexEnvs:
+                if slot in BASE_SLOTS and binding.m_Texture:
+                    ids.add(binding.m_Texture.path_id)
+        except Exception:
+            continue
+    return ids
+
+
+def plain_seat_texture(template):
+    """The plainest seat texture in the template's serialized file, or None.
+
+    Candidates are Texture2D objects whose name matches SEAT_TEXTURE_NAME, that some material
+    binds as base colour, that are fully opaque and not a shared template, and whose RGB
+    standard deviation is at most PLAIN_TEXTURE_MAX_STDDEV in every channel. Ties go to the
+    lower spread, then the name, then the path ID.
+    """
+    candidates = []
+    base_colour = None
+    for reader in template.assets_file.objects.values():
+        if reader.path_id == template.path_id or reader.type.name != "Texture2D":
+            continue
+        name = reader.peek_name() or ""
+        if not SEAT_TEXTURE_NAME.search(name):
+            continue
+        if base_colour is None:
+            base_colour = base_colour_texture_ids(template.assets_file)
+        if reader.path_id not in base_colour:
+            continue
+        try:
+            _, image = read_texture(reader)
+        except Exception:
+            continue
+        if image.getchannel("A").getextrema() != (255, 255) or sha1(image.tobytes()).hexdigest() in SHARED_TEMPLATE_TEXTURES:
+            continue
+        spread = max(ImageStat.Stat(image.convert("RGB")).stddev)
+        if spread <= PLAIN_TEXTURE_MAX_STDDEV:
+            candidates.append((spread, name, reader.path_id, reader))
+    return min(candidates, key=lambda candidate: candidate[:3])[3] if candidates else None
+
+
 def is_urp_additive(floats):
     return (floats.get("_Surface", floats.get("_BUILTIN_Surface")) == 1
             and floats.get("_AlphaClip", floats.get("_BUILTIN_AlphaClip", 0)) == 0
@@ -515,6 +581,7 @@ def texture_binding_key(binding):
 
 class StadiumGLB:
     def __init__(self):
+        self.template_fixes = {}
         self.data = bytearray()
         self.gltf = {"asset": {"version": "2.0", "generator": "fm27_stadium_to_glb"}, "scene": 0}
         self.extensions = set()
@@ -579,8 +646,56 @@ class StadiumGLB:
             info["extensions"] = {"KHR_texture_transform": {"scale": scale, "offset": (offset[0], 1 - scale[1] - offset[1])}}
         return info
 
-    def texture(self, binding, role, *, uv=None, strength=1.0):
+    def shared_template_fix(self, reader):
+        """Check a base colour texture against SHARED_TEMPLATE_TEXTURES once per texture.
+
+        Returns None for any other texture. For a template it returns {"replacement": ...,
+        "log": ...}, where the replacement is ("texture", reader), ("flat", texture index), or
+        None when no replacement could be built and the template is kept.
+        """
+        key = (id(reader.assets_file), reader.path_id)
+        if key not in self.template_fixes:
+            self.template_fixes[key] = self._shared_template_fix(reader)
+        return self.template_fixes[key]
+
+    def _shared_template_fix(self, reader):
+        # Detection and replacement never fail a conversion: the normal texture path still
+        # reports unreadable textures, and a failed replacement keeps the template and logs why.
+        try:
+            texture = reader.read()
+            if (texture.m_Width, texture.m_Height) not in {size for size, _ in SHARED_TEMPLATE_TEXTURES.values()}:
+                return None
+            digest = sha1(texture.image.convert("RGBA").tobytes()).hexdigest()
+        except Exception:
+            return None
+        if digest not in SHARED_TEMPLATE_TEXTURES:
+            return None
+        log = {"kind": "shared_template_texture", "texture": f"{texture.m_Name}_{reader.path_id}",
+               "template": SHARED_TEMPLATE_TEXTURES[digest][1]}
+        try:
+            seat = plain_seat_texture(reader)
+            if seat is not None:
+                replacement = ("texture", seat)
+                log["replacement"] = f"{seat.peek_name()}_{seat.path_id}"
+            else:
+                rgb = most_common_colour(texture.image)
+                name = f"{texture.m_Name}_{reader.path_id}_flat_{''.join(f'{value:02x}' for value in rgb)}"
+                image = Image.new("RGB", (4, 4), rgb)
+                replacement = ("flat", self.embed_texture(image, texture.m_TextureSettings, name))
+                log["replacement"] = name
+        except Exception as error:
+            replacement = None
+            log.update(replacement=None, skipped=f"{type(error).__name__}: {error}")
+        return {"replacement": replacement, "log": log}
+
+    def texture(self, binding, role, *, uv=None, strength=1.0, base_color=False):
         reader = binding.m_Texture.deref()
+        fix = self.shared_template_fix(reader) if base_color else None
+        if fix is not None and fix["replacement"] is not None:
+            kind, value = fix["replacement"]
+            if kind == "flat":
+                return self.texture_info(value, uv if uv is not None else binding), (255, 255)
+            reader = value
         cache_key = (id(reader.assets_file), reader.path_id, role, strength)
         if cache_key not in self.images:
             texture, image = read_texture(reader)
@@ -698,7 +813,11 @@ class StadiumGLB:
                        roughnessFactor=1.0 - floats.get("_Smoothness", floats.get("_Glossiness", 0.5)))
         alpha = (255, 255)
         if base is not None:
-            pbr["baseColorTexture"], alpha = self.texture(base, "color")
+            pbr["baseColorTexture"], alpha = self.texture(base, "color", base_color=True)
+            base_reader = base.m_Texture.deref()
+            fix = self.template_fixes.get((id(base_reader.assets_file), base_reader.path_id))
+            if fix is not None:
+                warnings.append(fix["log"])
             for name in set(BASE_SLOTS) & textures.keys():
                 if texture_binding_key(textures[name]) == texture_binding_key(base):
                     consumed.add(name)
