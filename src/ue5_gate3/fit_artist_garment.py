@@ -1515,6 +1515,327 @@ def fit_shorts(glb_path, out_dir, variant="male_bt2", tag="shorts", hem_z=0.66, 
     return M
 
 
+def _tag_free_tee_panels(outer_obj, trim_obj):
+    """Assign material indices (0=front, 1=back, 2=sleeve_l, 3=sleeve_r, 4=collar) from artist UVs & 3D geometry."""
+    panel_names = ("front", "back", "sleeve_l", "sleeve_r", "collar")
+    for obj in (outer_obj, trim_obj):
+        obj.data.materials.clear()
+        for pname in panel_names:
+            obj.data.materials.append(bpy.data.materials.get(pname) or bpy.data.materials.new(pname))
+
+    # Tag outer_obj: sleeves by artist UV islands, torso front/back by 3D Y (<0 is front in Blender)
+    uv_outer = outer_obj.data.uv_layers[0].data
+    for p in outer_obj.data.polygons:
+        us = [uv_outer[li].uv[0] for li in p.loop_indices]
+        vs = [uv_outer[li].uv[1] for li in p.loop_indices]
+        um = sum(us) / len(us)
+        vm = sum(vs) / len(vs)
+        c = p.center
+        if um > 0.65 and (vm < 0.30 or vm > 0.70):
+            p.material_index = 2  # sleeve_l
+        elif um < 0.25 and (vm < 0.30 or vm > 0.70):
+            p.material_index = 3  # sleeve_r
+        elif c.y < 0.0:
+            p.material_index = 0  # front
+        else:
+            p.material_index = 1  # back
+
+    # Tag trim_obj (collar & cuff ribs) using local bounds
+    for p in trim_obj.data.polygons:
+        c = p.center
+        if c.z > 1.50:
+            p.material_index = 4  # collar
+        elif c.x > 0.12:
+            p.material_index = 2  # sleeve_l cuff
+        elif c.x < -0.12:
+            p.material_index = 3  # sleeve_r cuff
+        else:
+            p.material_index = 4
+
+
+def _map_free_tee_sortitoutsi_uvs(obj, tris_arr, neck_xy):
+    """Map each preserved artist panel symmetrically from 3D coordinates onto the Sortitoutsi 1024x1024 kit atlas."""
+    verts = np.array([v.co[:] for v in obj.data.vertices], dtype=float)
+    n_polys = len(obj.data.polygons)
+    cx = float(neck_xy[0])
+
+    torso_verts = verts[[vi for p in obj.data.polygons if p.material_index in (0, 1) for vi in p.vertices]]
+    front_hw = max(float(np.percentile(np.abs(torso_verts[:, 0] - cx), 99)) if len(torso_verts) else 0.21, 0.19)
+    z_hem = float(verts[:, 2].min())
+    z_top = float(np.percentile(verts[:, 2], 99.5))
+    z_span = max(z_top - z_hem, 0.20)
+
+    sleeve_stats: dict[int, tuple[float, float, float, float]] = {}
+    for pid in (2, 3):
+        sv = verts[[vi for p in obj.data.polygons if p.material_index == pid for vi in p.vertices]]
+        if len(sv):
+            ax = np.abs(sv[:, 0])
+            sleeve_stats[pid] = (
+                float(np.percentile(ax, 5)),
+                float(np.percentile(ax, 99)),
+                float(sv[:, 1].mean()),
+                float(sv[:, 2].mean()),
+            )
+        else:
+            sleeve_stats[pid] = (0.17, 0.28, 0.0, 1.40)
+
+    collar_zs = [verts[vi, 2] for p in obj.data.polygons if p.material_index == 4 for vi in p.vertices]
+    cz_min = float(min(collar_zs)) if collar_zs else 1.45
+    cz_max = float(max(collar_zs)) if collar_zs else 1.50
+    cz_span = max(cz_max - cz_min, 1e-4)
+
+    out_uv = np.zeros((n_polys, 3, 2), dtype=float)
+
+    def px_to_uv(px_x: float, px_y: float) -> tuple[float, float]:
+        return px_x / 1024.0, 1.0 - px_y / 1024.0
+
+    for pi, p in enumerate(obj.data.polygons):
+        pid = p.material_index
+        for ci, vi in enumerate(p.vertices):
+            vx, vy, vz = float(verts[vi, 0]), float(verts[vi, 1]), float(verts[vi, 2])
+            if pid == 0:  # front (-Y): centered at 512 px, +/-158 px across chest
+                px_x = 512.0 + float(np.clip((vx - cx) / front_hw, -1.0, 1.0)) * 158.0
+                px_y = 996.0 - float(np.clip((vz - z_hem) / z_span, 0.0, 1.0)) * (996.0 - 605.0)
+                out_uv[pi, ci] = px_to_uv(px_x, px_y)
+            elif pid == 1:  # back (+Y): centered at 512 px
+                px_x = 512.0 - float(np.clip((vx - cx) / front_hw, -1.0, 1.0)) * 158.0
+                px_y = 140.0 + float(np.clip((vz - z_hem) / z_span, 0.0, 1.0)) * (538.0 - 140.0)
+                out_uv[pi, ci] = px_to_uv(px_x, px_y)
+            elif pid in (2, 3):  # sleeves: shoulder -> cuff along x, stripes on top of shoulder (ang=0)
+                x_sh, x_cuff, cy_s, cz_s = sleeve_stats[pid]
+                t_arm = float(np.clip((abs(vx) - x_sh) / max(x_cuff - x_sh, 0.05), 0.0, 1.0))
+                ang = math.atan2(vy - cy_s, vz - cz_s)
+                px_y = 565.0 + (ang / math.pi) * 145.0
+                if pid == 2:  # left (+X): 582 (shoulder) -> 770 (cuff)
+                    px_x = 582.0 + t_arm * (770.0 - 582.0)
+                else:  # right (-X): 442 (shoulder) -> 234 (cuff)
+                    px_x = 442.0 - t_arm * (442.0 - 234.0)
+                out_uv[pi, ci] = px_to_uv(px_x, px_y)
+            else:  # collar ring around (512, 595), radius 43..53 px
+                dx = vx - neck_xy[0]
+                dy = vy - neck_xy[1]
+                ang = math.atan2(-dy, dx)
+                t_c = float(np.clip((vz - cz_min) / cz_span, 0.0, 1.0))
+                rad = 53.0 - t_c * 10.0
+                px_x = 512.0 + rad * math.cos(ang)
+                px_y = 595.0 + rad * math.sin(ang)
+                out_uv[pi, ci] = px_to_uv(px_x, px_y)
+    return out_uv
+
+
+def fit_artist_jersey_geometry(
+    body,
+    glb_path,
+    neck_xy,
+    neck_z,
+    joints=None,
+    shorts_obj=None,
+    hem_z=0.885,
+    ease_m=0.014,
+    min_gap=0.005,
+    outer_tris=10000,
+    trim_tris=2000,
+):
+    """Fit `free_tee_design.glb` onto `body` in bind A-pose (swinging sleeves to match upper arms) and clear `shorts_obj`."""
+    mesh_ids_before = {c: set(getattr(bpy.data, c)) for c in ("meshes", "materials", "images")}
+    bind_co, body_tris0 = mesh_arrays(body, evaluated=True)
+    body_tris = ensure_outward_normals(bind_co, body_tris0)
+    Wb, names = body_group_weights(body)
+    masks = region_masks(Wb, names)
+
+    hand_forearm = masks.get("hand", np.zeros(len(bind_co), dtype=bool))
+    for i, nm in enumerate(names):
+        if "lowerarm" in nm or "hand" in nm:
+            hand_forearm = hand_forearm | (Wb[:, i] > 0.25)
+    skin_tris = body_tris[~hand_forearm[body_tris].any(1)]
+
+    parts = import_garment_glb(glb_path, keep=("Object_2", "Object_5"))
+    if "Object_2" not in parts or "Object_5" not in parts:
+        raise RuntimeError(f"Expected Object_2 and Object_5 in {glb_path}, got {list(parts.keys())}")
+    outer_obj = parts["Object_2"]
+    trim_obj = parts["Object_5"]
+    _tag_free_tee_panels(outer_obj, trim_obj)
+
+    weld_vertices(outer_obj, 0.0003)
+    decimate_to(outer_obj, outer_tris, delimit=("UV", "MATERIAL"))
+    decimate_to(trim_obj, trim_tris, delimit=("UV", "MATERIAL"))
+    for o in (outer_obj, trim_obj):
+        co_o, tr_o = mesh_arrays(o)
+        if outward_sign(co_o, tr_o, (0.0, 0.0)) < 0:
+            flip_normals(o)
+
+    n_outer = len(outer_obj.data.vertices)
+    bpy.ops.object.select_all(action="DESELECT")
+    outer_obj.select_set(True)
+    trim_obj.select_set(True)
+    bpy.context.view_layer.objects.active = outer_obj
+    bpy.ops.object.join()
+    jer = outer_obj
+
+    G, jtris = mesh_arrays(jer)
+    jtris = jtris.copy()
+
+    torso_mask = (~masks["arm"]) & (~hand_forearm) & (bind_co[:, 2] >= hem_z - 0.08)
+
+    arm_verts = G[:n_outer][np.abs(G[:n_outer, 0]) > 0.19]
+    armhole_z_raw = float(arm_verts[:, 2].min()) if len(arm_verts) else 1.32
+    sleeve_top_z = float(arm_verts[:, 2].max()) if len(arm_verts) else 1.56
+    upper_mask = np.zeros(len(bind_co), dtype=bool)
+    for i, nm in enumerate(names):
+        if "upperarm" in nm:
+            upper_mask = upper_mask | (Wb[:, i] > 0.35)
+    elbow_z = float(bind_co[upper_mask, 2].min()) if upper_mask.any() else 1.24
+
+    params = {
+        "collar_dz": 0.0,
+        "armhole_z_raw": armhole_z_raw,
+        "hem_z": hem_z,
+        "sleeve_top_z": sleeve_top_z,
+        "sleeve_end_z": max(elbow_z + 0.03, 1.25),
+        "sleeve_blend_x0": 0.16,
+        "sleeve_blend_x1": 0.22,
+        "ease_m": ease_m,
+        "profile_sigma_bins": 2.0,
+    }
+    P1, _ = place_and_warp(G, n_outer, bind_co, torso_mask, neck_xy, neck_z, params)
+
+    if joints and "upperarm_l" in joints and "upperarm_r" in joints:
+        sh_x = 0.5 * (abs(float(joints["upperarm_l"][0])) + abs(float(joints["upperarm_r"][0])))
+        sh_z = 0.5 * (float(joints["upperarm_l"][2]) + float(joints["upperarm_r"][2]))
+    else:
+        sh_x, sh_z = 0.185, 1.43
+
+    # Raise boxy streetwear armhole up to athletic armpit height before A-pose sleeve rotation (moves shell + trims together)
+    z_pit = sh_z - 0.11
+    abs_x_p1 = np.abs(P1[:, 0])
+    w_ah = (
+        smoothstep((abs_x_p1 - (sh_x - 0.045)) / 0.045)
+        * smoothstep((P1[:, 2] - 1.18) / 0.06)
+        * (1.0 - smoothstep((P1[:, 2] - (sh_z - 0.02)) / 0.05))
+    )
+    if (w_ah > 0.01).any():
+        P1[:, 2] += np.maximum(0.0, z_pit - P1[:, 2]) * w_ah * 0.90
+
+    # Swing sleeves around each shoulder pivot to match the body's A-pose upperarm angle
+    if joints and all(k in joints for k in ("upperarm_l", "lowerarm_l", "upperarm_r", "lowerarm_r")):
+        axes = measure_sleeve_axes(P1[:n_outer], x_min=0.17, z_max=1.55)
+        for side, sg in (("l", 1.0), ("r", -1.0)):
+            sh = np.array(joints[f"upperarm_{side}"], dtype=float)
+            el = np.array(joints[f"lowerarm_{side}"], dtype=float)
+            arm_vec = el - sh
+            arm_vec /= max(float(np.linalg.norm(arm_vec)), 1e-6)
+            a_slv = math.radians(axes[side]["angle_from_vertical_deg"])
+            slv_vec = np.array([sg * math.sin(a_slv), arm_vec[1], -math.cos(a_slv)], dtype=float)
+            slv_vec /= max(float(np.linalg.norm(slv_vec)), 1e-6)
+            q = Vector(slv_vec).rotation_difference(Vector(arm_vec))
+            R = np.array(q.to_matrix(), dtype=float)
+            # Blend rotation smoothly across the raised armhole/upper-arm (never the torso hem!)
+            side_x = P1[:, 0] * sg
+            w_rot = smoothstep((side_x - (sh_x - 0.04)) / 0.05) * smoothstep((P1[:, 2] - 1.24) / 0.06)
+            rel = P1 - sh
+            rot_p = sh + (rel @ R.T)
+            P1 = P1 * (1.0 - w_rot[:, None]) + rot_p * w_rot[:, None]
+
+    shell_tris = jtris[np.all(jtris < n_outer, axis=1)]
+    e_outer = set()
+    for a, b, c in shell_tris.tolist():
+        for u, v in ((a, b), (b, c), (c, a)):
+            e_outer.add((u, v) if u < v else (v, u))
+    ea_o, eb_o = (np.array(sorted(e_outer), dtype=np.int32).T if e_outer else (np.zeros(0, dtype=np.int32), np.zeros(0, dtype=np.int32)))
+
+    # Clear both bind-pose body skin AND fitted shorts waistband so nothing clips
+    if shorts_obj is not None:
+        sh_co, sh_tris = mesh_arrays(shorts_obj)
+        comb_co = np.vstack([bind_co, sh_co.copy()])
+        comb_tris = np.vstack([skin_tris, sh_tris.copy() + len(bind_co)])
+        bind_guard = SurfaceQuery(comb_co, comb_tris)
+    else:
+        bind_guard = SurfaceQuery(bind_co, skin_tris)
+
+    log = []
+    D_outer = push_out_field(P1, n_outer, ea_o, eb_o, bind_guard, min_gap, iters=60, smooth_iters=4, lam=0.5, log=log, hard_iters=25)
+    D_all = extend_to_trims(P1, n_outer, shell_tris, D_outer)
+    Pf = P1 + D_all
+    Pf = level_hem(Pf, (neck_xy[0], neck_xy[1]), hem_z, band=0.10)
+
+    # Tailor oversized street-tee shoulder cap, armpit, and sleeves to an athletic fit (6 mm shoulder/armpit -> 9 mm cuff)
+    skin_only = SurfaceQuery(bind_co, skin_tris)
+    for _ in range(2):
+        q_slv, n_slv, sd_slv, _ = skin_only.query(Pf[:n_outer])
+        abs_x = np.abs(Pf[:n_outer, 0])
+        z_v = Pf[:n_outer, 2]
+        w_cap = smoothstep((abs_x - (sh_x - 0.065)) / 0.05) * smoothstep((z_v - (sh_z - 0.18)) / 0.07)
+        w_arm = smoothstep((abs_x - (sh_x - 0.01)) / 0.035) * smoothstep((z_v - 1.16) / 0.06)
+        w_slv = np.maximum(w_cap, w_arm)
+        t_cuff = np.clip((abs_x - sh_x) / 0.11, 0.0, 1.0)
+        max_gap_slv = 0.006 + 0.003 * t_cuff
+        need_pull = (sd_slv > max_gap_slv) & (w_slv > 0.01)
+        delta = np.zeros_like(Pf[:n_outer])
+        if need_pull.any():
+            target = q_slv[need_pull] + max_gap_slv[need_pull, None] * n_slv[need_pull]
+            delta[need_pull] = (target - Pf[:n_outer][need_pull]) * w_slv[need_pull, None]
+        D_pull = laplace_smooth(0.85 * delta, ea_o, eb_o, 2, 0.30)
+        D_pull_all = extend_to_trims(Pf, n_outer, shell_tris, D_pull)
+        Pf = Pf + D_pull_all
+        _, n_slv2, sd_slv2, _ = skin_only.query(Pf[:n_outer])
+        viol_slv = (w_slv > 0.05) & (sd_slv2 < min_gap)
+        if viol_slv.any():
+            Pf[:n_outer][viol_slv] += (min_gap - sd_slv2[viol_slv])[:, None] * n_slv2[viol_slv]
+    _, n_trim, sd_trim, _ = skin_only.query(Pf[n_outer:])
+    viol_trim = sd_trim < 0.0035
+    if viol_trim.any():
+        Pf[n_outer:][viol_trim] += (0.0035 - sd_trim[viol_trim])[:, None] * n_trim[viol_trim]
+
+    _, n_f, sd_f, _ = bind_guard.query(Pf[:n_outer])
+    req_gap = np.where(Pf[:n_outer, 2] < 0.98, 0.014, min_gap)
+    viol = sd_f < req_gap
+    if viol.any():
+        n_push = n_f.copy()
+        n_push[Pf[:n_outer, 2] < 0.98, 2] = 0.0
+        Pf[:n_outer][viol] += (req_gap[viol] - sd_f[viol])[:, None] * n_push[viol]
+    if shorts_obj is not None:
+        # Guarantee zero shorts waistband poke-through by checking distance to shorts surface directly
+        sh_co_q, sh_tr_q = mesh_arrays(shorts_obj)
+        sh_q = SurfaceQuery(sh_co_q.copy(), sh_tr_q.copy())
+        q_s, _, _, _ = sh_q.query(Pf[:n_outer])
+        rad_dir = Pf[:n_outer].copy()
+        rad_dir[:, 2] = 0.0
+        rad_nrm = np.linalg.norm(rad_dir, axis=1, keepdims=True)
+        rad_dir = rad_dir / np.maximum(rad_nrm, 1e-6)
+        inward = np.einsum("ij,ij->i", Pf[:n_outer] - q_s, rad_dir) < 0.007
+        need_sh = (Pf[:n_outer, 2] < 0.98) & inward
+        if need_sh.any():
+            push_amt = 0.007 - np.einsum("ij,ij->i", Pf[:n_outer][need_sh] - q_s[need_sh], rad_dir[need_sh])
+            Pf[:n_outer][need_sh] += push_amt[:, None] * rad_dir[need_sh]
+    Pf = level_hem(Pf, (neck_xy[0], neck_xy[1]), hem_z, band=0.06)
+    Pf[:, 2] = np.maximum(Pf[:, 2], hem_z)
+
+    set_vertices(jer, Pf)
+    jer.data.polygons.foreach_set("use_smooth", [True] * len(jer.data.polygons))
+    jer.data.update()
+
+    loop_uvs = _map_free_tee_sortitoutsi_uvs(jer, jtris, neck_xy)
+    verts_out = np.array([v.co[:] for v in jer.data.vertices], dtype=float)
+    tris_out = np.array([list(p.vertices) for p in jer.data.polygons], dtype=int)
+    _, _, sd_all, _ = bind_guard.query(verts_out[:n_outer])
+    metrics = {
+        "tris_total": int(len(tris_out)),
+        "verts_total": int(len(verts_out)),
+        "min_gap_mm": round(float(sd_all.min() * 1000.0), 2),
+        "p5_gap_mm": round(float(np.percentile(sd_all, 5) * 1000.0), 2),
+        "hem_z_min": round(float(verts_out[:, 2].min()), 4),
+    }
+
+    mesh = jer.data
+    bpy.data.objects.remove(jer, do_unlink=True)
+    bpy.data.meshes.remove(mesh)
+    for c in ("meshes", "materials", "images"):
+        for b in list(getattr(bpy.data, c)):
+            if b not in mesh_ids_before[c] and b.users == 0:
+                getattr(bpy.data, c).remove(b)
+    return verts_out, tris_out, loop_uvs, metrics
+
+
 def _main_shorts(argv):
     import argparse
     ap = argparse.ArgumentParser()

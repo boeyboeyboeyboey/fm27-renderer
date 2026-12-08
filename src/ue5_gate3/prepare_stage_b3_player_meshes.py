@@ -37,6 +37,7 @@ OUT_REPORT_JSON = ASSETS_DIR / "stage_b3_mesh_report.json"
 ATLAS_SIZE = 1024.0
 ALL_VARIANTS = tuple(f"{g}_bt{bt}" for g in ("male", "female") for bt in range(5))
 ARTIST_SHORTS_GLB = REPO_ROOT / "downloads" / "khaki_short-sleeved_shorts_sports_suit.glb"  # third-party, glTF importer only
+ARTIST_JERSEY_GLB = REPO_ROOT / "downloads" / "free_tee_design.glb"  # third-party, glTF importer only
 ARTIST_SHORTS_R3 = dict(hem_z=0.62, crotch_z=0.66, ease_loose=0.020)  # r3 fit; looseness 0.038 -> 0.020 (user, 2026-12-05: skirt look on female bodies)
 SHORTS_Z_BOT_GENERATED = 0.618
 
@@ -315,6 +316,7 @@ def bisect_clean_plane(
 # ---------------------------------------------------------------------------
 
 HEM_Z_M = 0.925
+HEM_Z_FEMALE_M = 0.940
 SLEEVE_LEN_M = 0.165
 SLEEVE_CLIP_RADIUS_M = 0.09
 JERSEY_GAP_M = 0.009
@@ -617,13 +619,19 @@ def neckline_height(neck: dict, theta: float) -> float:
     return table_lookup(neck["collar_table"][1], theta)
 
 
-def kit_clip_functions(joints: dict[str, mathutils.Vector], neck: dict | None, slack: float = 0.0, sleeves: bool = True) -> list:
+def kit_clip_functions(
+    joints: dict[str, mathutils.Vector],
+    neck: dict | None,
+    slack: float = 0.0,
+    sleeves: bool = True,
+    hem_z: float = HEM_Z_M,
+) -> list:
     """Implicit regions (value > 0 means outside the jersey) for the hem and both sleeve ends, plus the neckline if
     neck carries cut_height. Every function is linear along the cut direction so the cut is an exact plane (slack > 0
     gives a rough, longer pre-clip). Sleeve and hem are planes, not distance fields.
     """
 
-    fns = [(CUT_HEM, lambda p: (HEM_Z_M - slack) - p.z)]
+    fns = [(CUT_HEM, lambda p: (hem_z - slack) - p.z)]
     for side, tag in ((("l", CUT_SLEEVE), ("r", CUT_SLEEVE_R)) if sleeves else ()):
         sh = joints[f"upperarm_{side}"].copy()
         d = (joints[f"lowerarm_{side}"] - sh).normalized()
@@ -1054,6 +1062,7 @@ def project_jersey_uvs(
     jersey_obj: bpy.types.Object,
     joints: dict[str, mathutils.Vector],
     neck: dict,
+    hem_z: float = HEM_Z_M,
 ) -> None:
     bm = bmesh.new()
     bm.from_mesh(jersey_obj.data)
@@ -1108,7 +1117,7 @@ def project_jersey_uvs(
         n_sleeve = len(zs)
         zmin = min(zs) if zs else float("nan")
         zmax = max(zs) if zs else float("nan")
-        n_low = sum(1 for z in zs if z <= HEM_Z_M + 0.02)
+        n_low = sum(1 for z in zs if z <= hem_z + 0.02)
         seam_mid = []
         for e in bm.edges:
             if len(e.link_faces) != 2:
@@ -1131,7 +1140,7 @@ def project_jersey_uvs(
         if n_sleeve == 0:
             raise RuntimeError(f"jersey UV sanity: no {side} sleeve faces found")
         if n_low > 0:
-            raise RuntimeError(f"jersey UV sanity: {n_low} {side} sleeve faces at or below hem+0.02 (z <= {HEM_Z_M + 0.02:.3f})")
+            raise RuntimeError(f"jersey UV sanity: {n_low} {side} sleeve faces at or below hem+0.02 (z <= {hem_z + 0.02:.3f})")
         sh_s = joints[f"upperarm_{side}"]
         d_s = (joints[f"lowerarm_{side}"] - sh_s).normalized()
         axis_max = max((c - sh_s).dot(d_s) for _, c, _, sd in info if sd == side)
@@ -1144,7 +1153,7 @@ def project_jersey_uvs(
     # Torso extent from the actual torso verts (no fixed value, no clamp).
     torso_faces = [f for f, _, is_collar, sd in info if not is_collar and sd is None]
     torso_half_w = max(abs(loop.vert.co.x) for f in torso_faces for loop in f.loops) + 0.005
-    z_hem = HEM_Z_M
+    z_hem = hem_z
 
     # Sleeve frame per side: angle 0 on the arm's top/outer line (world up made perpendicular to the arm), +90 deg at
     # the front, +-180 deg on the inner line (the seam). The full turn spans rows 420-710.
@@ -1254,6 +1263,7 @@ def build_jersey_mesh(
     joints: dict[str, mathutils.Vector],
     neck: dict,
     skin_ref_obj: bpy.types.Object,
+    hem_z: float = HEM_Z_M,
 ) -> bpy.types.Object:
     """Fitted offset shell of the real torso + short-sleeve surface with a crew neckline and rolled collar band."""
     arm_groups = {
@@ -1263,7 +1273,7 @@ def build_jersey_mesh(
 
     def clip_region(bm: bmesh.types.BMesh) -> None:
         # Rough pre-clip only (longer sleeve, lower hem, no neckline); the exact cuts happen on the finished shell.
-        for _, fn in kit_clip_functions(joints, None, slack=PRECLIP_SLACK_M, sleeves=False):
+        for _, fn in kit_clip_functions(joints, None, slack=PRECLIP_SLACK_M, sleeves=False, hem_z=hem_z):
             clip_by_function(bm, fn, CUT_NONE)
         for _, fn in sleeve_cut_fns(lambda: bm, joints, arm_groups, PRECLIP_SLACK_M):
             clip_by_vertex_values(bm, fn, CUT_NONE)
@@ -1272,22 +1282,41 @@ def build_jersey_mesh(
     def hem_gap(co: mathutils.Vector, nrm: mathutils.Vector) -> float:
         # Untucked jersey hangs a little proud of the shorts waistband below the hips.
         # Above z 1.30 the shoulder gap is below JERSEY_GAP_M, so this flare goes negative there (intended).
-        return JERSEY_HEM_EXTRA_M * (1.0 - smoothstep((co.z - HEM_Z_M) / 0.12)) + (jersey_gap_m(co.z) - JERSEY_GAP_M)
+        return JERSEY_HEM_EXTRA_M * (1.0 - smoothstep((co.z - hem_z) / 0.12)) + (jersey_gap_m(co.z) - JERSEY_GAP_M)
 
     def finish_shell(bm: bmesh.types.BMesh, skin_tree: mathutils.bvhtree.BVHTree) -> None:
         bm.verts.ensure_lookup_table()
         # 1. Tent the shell over the body (outward-only smoothing), armpit slot included.
         tent_shell(bm, skin_tree, joints, lambda p: jersey_gap_m(p.z) + hem_gap(p, None))
+        # Bridge lower-back glute cleft so cloth drapes smoothly across the back hem
+        back_verts = [v for v in bm.verts if v.co.y > 0.04 and v.co.z < 1.08]
+        if back_verts:
+            center_cleft = [v for v in back_verts if abs(v.co.x) < 0.055]
+            if center_cleft:
+                for _ in range(12):
+                    bmesh.ops.smooth_vert(bm, verts=center_cleft, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+            for z0 in [0.86 + 0.015 * i for i in range(15)]:
+                band = [v for v in back_verts if z0 <= v.co.z < z0 + 0.015]
+                peaks = [v.co.y for v in band if 0.045 <= abs(v.co.x) <= 0.11]
+                if not peaks:
+                    continue
+                y_peak = sorted(peaks)[int(0.95 * (len(peaks) - 1))]
+                for v in band:
+                    if abs(v.co.x) < 0.095 and v.co.y < y_peak:
+                        w = 1.0 - smoothstep((abs(v.co.x) - 0.055) / 0.040)
+                        v.co.y += (y_peak - v.co.y) * w
+            for _ in range(12):
+                bmesh.ops.smooth_vert(bm, verts=back_verts, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=False)
         bm.normal_update()
         # 2. Neckline curve measured on the tented shell, then exact cuts: sleeve and hem planes, neck prism.
         set_neckline_params(neck, mathutils.bvhtree.BVHTree.FromBMesh(bm), skin_tree)
-        for tag, fn in kit_clip_functions(joints, neck, sleeves=False):
+        for tag, fn in kit_clip_functions(joints, neck, sleeves=False, hem_z=hem_z):
             clip_by_function(bm, fn, tag)
         for tag, fn in sleeve_cut_fns(lambda: bm, joints, arm_groups):
             clip_by_vertex_values(bm, fn, tag)
         keep_largest_component(bm)
         # 3. Relax every cut edge along the surface; sleeve and hem edges stay on their planes.
-        planes = {CUT_HEM: ((0.0, 0.0, HEM_Z_M), mathutils.Vector((0.0, 0.0, 1.0)))}
+        planes = {CUT_HEM: ((0.0, 0.0, hem_z), mathutils.Vector((0.0, 0.0, 1.0)))}
         for side, tag in (("l", CUT_SLEEVE), ("r", CUT_SLEEVE_R)):
             sh = joints[f"upperarm_{side}"]
             d = (joints[f"lowerarm_{side}"] - sh).normalized()
@@ -1315,7 +1344,7 @@ def build_jersey_mesh(
         after_offset_fn=finish_shell,
         clearance_ref=skin_ref_obj,
     )
-    project_jersey_uvs(jersey_obj, joints, neck)
+    project_jersey_uvs(jersey_obj, joints, neck, hem_z=hem_z)
     add_solidify_rim(jersey_obj, JERSEY_THICKNESS_M)
     return jersey_obj
 
@@ -1337,7 +1366,10 @@ def apply_shorts_uvs(obj: bpy.types.Object, z_top: float, z_bot: float) -> None:
             dx = (p.x - leg_cx) if is_left else -(p.x - leg_cx)
             dy = -p.y
             ang = math.atan2(dy, dx)
-            t_u = clamp01(0.5 + (ang / math.pi) * 0.46)
+            a_norm = ang / math.pi
+            aa = abs(a_norm)
+            s_a = min(aa, 0.65) * 1.22 + max(0.0, aa - 0.65) * ((1.0 - 0.65 * 1.22) / 0.35)
+            t_u = clamp01(0.5 + math.copysign(s_a, a_norm) * 0.46)
             # The two shorts panels are mirror images (logos at x 220 and 804), so the left leg runs right to left.
             x_px = lerp(1010.0, 698.0, t_u) if is_left else lerp(14.0, 326.0, t_u)
             loop[uv_layer].uv = px_to_uv(x_px, y_px)
@@ -1380,6 +1412,46 @@ def _shorts_metrics_summary(M: dict, tri_count: int) -> dict:
     keep = {"tris": tri_count, "poke_through": M.get("poke_through"), "waistband_gap": M.get("waistband_gap"),
             "hem": M.get("hem"), "self_intersections": M.get("self_intersections")}
     return json.loads(json.dumps(keep, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+
+
+def build_artist_jersey_mesh(
+    human_obj: bpy.types.Object,
+    shorts_obj: bpy.types.Object,
+    joints: dict[str, mathutils.Vector],
+    neck: dict,
+) -> bpy.types.Object:
+    """Artist jersey: fit `downloads/free_tee_design.glb` to human_obj with Sortitoutsi kit UVs."""
+    if not ARTIST_JERSEY_GLB.is_file():
+        raise FileNotFoundError(f"artist jersey GLB missing: {ARTIST_JERSEY_GLB}")
+    fit_dir = str(Path(__file__).resolve().parent)
+    if fit_dir not in sys.path:
+        sys.path.insert(0, fit_dir)
+    import fit_artist_garment
+
+    joint_pts = {k: (float(v.x), float(v.y), float(v.z)) for k, v in joints.items()}
+    verts, tris, loop_uvs, metrics = fit_artist_garment.fit_artist_jersey_geometry(
+        human_obj,
+        ARTIST_JERSEY_GLB,
+        (float(neck["cx"]), float(neck["cy"])),
+        float(joints["neck_01"].z),
+        joints=joint_pts,
+        shorts_obj=shorts_obj,
+    )
+    print(f"[artist-jersey] {metrics}")
+    me = bpy.data.meshes.new("JerseyMesh")
+    me.from_pydata([tuple(float(c) for c in v) for v in verts], [], [tuple(int(i) for i in t) for t in tris])
+    me.update()
+    uv_layer = me.uv_layers.new(name="UVMap")
+    uv_data = uv_layer.data
+    for pi, p in enumerate(me.polygons):
+        for ci, li in enumerate(p.loop_indices):
+            uv_data[li].uv = (float(loop_uvs[pi, ci, 0]), float(loop_uvs[pi, ci, 1]))
+    for m in human_obj.data.materials:
+        me.materials.append(m)
+    me.shade_smooth()
+    obj = bpy.data.objects.new("JerseyMesh", me)
+    bpy.context.collection.objects.link(obj)
+    return obj
 
 
 def build_artist_shorts_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
@@ -1573,13 +1645,15 @@ def trim_covered_skin(
     human_obj: bpy.types.Object,
     joints: dict[str, mathutils.Vector],
     neck: dict,
+    keep_upper_z: float | None = None,
+    hem_z: float = HEM_Z_M,
 ) -> int:
     """Delete skin only where jersey or shorts fully cover it, keeping SKIN_MARGIN_M of skin inside every kit edge."""
     bm_b = bmesh.new()
     bm_b.from_mesh(human_obj.data)
     bm_b.verts.ensure_lookup_table()
     bm_b.faces.ensure_lookup_table()
-    clip_fns = [fn for _, fn in kit_clip_functions(joints, neck)]
+    clip_fns = [fn for _, fn in kit_clip_functions(joints, neck, hem_z=hem_z)]
 
     inside = [all(fn(v.co) <= 0.0 for fn in clip_fns) for v in bm_b.verts]
     seed = min(
@@ -1606,6 +1680,9 @@ def trim_covered_skin(
 
     del_faces = []
     for f in bm_b.faces:
+        c = f.calc_center_median()
+        if keep_upper_z is not None and (c.z > keep_upper_z or (c.z > 1.05 and abs(c.x) > 0.14)):
+            continue
         if all(jersey_deep[v.index] or under_shorts(v.co) for v in f.verts):
             del_faces.append(f)
         elif f.calc_center_median().z < 0.405:  # lower legs and feet are replaced by socks and boots
@@ -2717,6 +2794,7 @@ def build_player_variant(
     out_fbx: Path,
     bones_meta: list[dict],
     mbones: dict[str, dict],
+    jersey_mode: str = "artist",
     shorts_mode: str = "artist",
     keep_head: bool = False,
     eyes_from: Path | None = None,
@@ -2792,12 +2870,13 @@ def build_player_variant(
     if seg_parts is not None:
         head_obj = assemble_head_pieces(seg_parts)
 
-    jersey_obj = build_jersey_mesh(human_obj, joints, neck, weight_ref_obj)
+    jersey_hem_z = HEM_Z_FEMALE_M if tag.lower().startswith("female") else HEM_Z_M
     shorts_obj = build_artist_shorts_mesh(human_obj) if shorts_mode == "artist" else build_shorts_mesh(human_obj)
+    jersey_obj = build_artist_jersey_mesh(human_obj, shorts_obj, joints, neck) if jersey_mode == "artist" else build_jersey_mesh(human_obj, joints, neck, weight_ref_obj, hem_z=jersey_hem_z)
     socks_obj = build_socks_mesh(human_obj)
     boots_obj = build_boots_mesh(human_obj)
 
-    skin_faces_removed = trim_covered_skin(human_obj, joints, neck)
+    skin_faces_removed = trim_covered_skin(human_obj, joints, neck, keep_upper_z=(1.32 if jersey_mode == "artist" else None), hem_z=jersey_hem_z)
 
     for part in (jersey_obj, shorts_obj, socks_obj, boots_obj):
         transfer_weights_and_bind(weight_ref_obj, part)
@@ -3104,6 +3183,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--variants", default="all", help="'all' or comma list like male_bt2,female_bt0")
     ap.add_argument("--out-dir", default=str(ASSETS_DIR), help="where the SKM_FM27_Player_*.fbx files are written")
     ap.add_argument("--hair", action="store_true", help="also rebuild the fallback hair caps")
+    ap.add_argument("--jersey", choices=["artist", "generated"], default="generated",
+                    help="generated: offset-shell jersey (default); artist: fitted free_tee_design.glb")
     ap.add_argument("--shorts", choices=["artist", "generated"], default="artist",
                     help="artist: round-r3 fitted shorts (default); generated: old offset-shell shorts")
     ap.add_argument("--keep-head", action="store_true",
@@ -3164,7 +3245,7 @@ def main() -> None:
         if out_fbx.exists():
             out_fbx.unlink()
         try:
-            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes)
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes)
         except Exception as exc:
             print(f"[FAIL] {variant}: {exc}")
             traceback.print_exc()

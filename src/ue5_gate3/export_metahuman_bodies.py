@@ -59,19 +59,19 @@ def main() -> None:
 
         if sub is not None:
             presets = (
-                # label, sex_dir, height_cm, shoulder_cm, chest_cm, waist_cm, hip_cm, musc_frac, fat_dir
-                ("male_bt0", -0.80, 180.0, 41.0, 91.0, 72.0, 90.0, 0.48, -0.45),
-                ("male_bt1", -0.80, 180.0, 43.0, 96.0, 75.5, 93.5, 0.62, -0.25),
-                ("male_bt2", -0.80, 180.0, 45.0, 101.0, 79.0, 97.0, 0.72, -0.05),
-                ("male_bt3", -0.80, 180.0, 48.0, 108.0, 84.0, 102.0, 0.88, 0.10),
-                ("male_bt4", -0.80, 180.0, 50.0, 115.0, 92.0, 108.0, 0.78, 0.45),
-                ("female_bt0", 0.80, 168.0, 35.5, 81.0, 61.0, 88.0, 0.42, -0.40),
-                ("female_bt1", 0.80, 168.0, 37.2, 84.0, 63.5, 92.0, 0.52, -0.20),
-                ("female_bt2", 0.80, 168.0, 39.0, 87.5, 66.5, 96.0, 0.60, 0.00),
-                ("female_bt3", 0.80, 168.0, 41.2, 92.0, 70.5, 101.0, 0.74, 0.15),
-                ("female_bt4", 0.80, 168.0, 43.0, 98.0, 77.0, 108.0, 0.64, 0.45),
+                # label, sex_dir, height_cm, musc_frac, fat_dir
+                ("male_bt0",   -0.65, 180.0, 0.45, -0.35),
+                ("male_bt1",   -0.65, 180.0, 0.52, -0.25),
+                ("male_bt2",   -0.70, 180.0, 0.58, -0.15),
+                ("male_bt3",   -0.75, 180.0, 0.75, -0.05),
+                ("male_bt4",   -0.70, 180.0, 0.60,  0.25),
+                ("female_bt0",  0.65, 168.0, 0.40, -0.30),
+                ("female_bt1",  0.65, 168.0, 0.48, -0.20),
+                ("female_bt2",  0.70, 168.0, 0.54, -0.10),
+                ("female_bt3",  0.70, 168.0, 0.66,  0.00),
+                ("female_bt4",  0.70, 168.0, 0.55,  0.25),
             )
-            for label, sex_dir, height_cm, shoulder_cm, chest_cm, waist_cm, hip_cm, musc_frac, fat_dir in presets:
+            for label, sex_dir, height_cm, musc_frac, fat_dir in presets:
                 pkg = "/Game/MHExportTmp"
                 name = f"MH_{label}"
                 asset_path = f"{pkg}/{name}.{name}"
@@ -85,7 +85,7 @@ def main() -> None:
                     )
                 if mh is not None and sub.try_add_object_to_edit(mh):
                     try:
-                        constraints = sub.get_body_constraints(mh, scale_measurement_ranges_with_height=False)
+                        constraints = sub.get_body_constraints(mh, scale_measurement_ranges_with_height=True)
                         cmap = {str(c.name).lower().replace(" ", "_"): c for c in constraints}
                         if label == "male_bt0":
                             report["constraint_ranges"] = {
@@ -108,19 +108,12 @@ def main() -> None:
                             f_mid = 0.5 * (c_fat.min_measurement + c_fat.max_measurement)
                             f_span = 0.5 * (c_fat.max_measurement - c_fat.min_measurement)
                             c_fat.target_measurement = f_mid + fat_dir * f_span
-                        for k, val in (
-                            ("height", height_cm),
-                            ("across_shoulder", shoulder_cm),
-                            ("chest", chest_cm),
-                            ("waist", waist_cm),
-                            ("hip", hip_cm),
-                        ):
-                            if k in cmap:
-                                cmap[k].is_active = True
-                                cmap[k].target_measurement = max(
-                                    float(cmap[k].min_measurement),
-                                    min(float(cmap[k].max_measurement), float(val)),
-                                )
+                        if "height" in cmap:
+                            cmap["height"].is_active = True
+                            cmap["height"].target_measurement = max(
+                                float(cmap["height"].min_measurement),
+                                min(float(cmap["height"].max_measurement), float(height_cm)),
+                            )
                         sub.set_body_constraints(mh, list(cmap.values()))
                         sub.commit_body_state(mh)
 
