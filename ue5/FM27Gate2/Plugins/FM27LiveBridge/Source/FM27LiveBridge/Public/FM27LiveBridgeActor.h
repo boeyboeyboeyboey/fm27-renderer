@@ -22,6 +22,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USceneComponent;
 class USkeletalMesh;
+class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTexture2D;
@@ -316,9 +317,8 @@ private:
 	UTexture2D* ResolveKitTextureForTeam(int32 TeamId, int8 KitType, bool bGoalkeeper);
 	void ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
 	void UpdateBodyHeadSections(int32 EntityIdx) const;
-	UStaticMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex);
+	USkeletalMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex);
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
-	void UpdateRealFaceNeckDQS(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, const FFM27Retargeter& ActiveRetargeter, const TArray<FTransform>& RefCS) const;
 
 	FFM27SharedMemoryReader Reader;
 	FFM27Retargeter         Retargeter;
@@ -352,8 +352,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> EntityFallbackHairComps;
 
+	// Skinned RealFaces heads (Stage B3 Option 2): skeletal followers of EntityPoseComps via SetLeaderPoseComponent.
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UStaticMeshComponent>> EntityRealFaceComps;
+	TArray<TObjectPtr<USkeletalMeshComponent>> EntityRealFaceComps;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityHairMats;
@@ -374,7 +375,7 @@ private:
 	TMap<FString, TObjectPtr<UTexture2D>> LoadedKitTextureCache;
 
 	UPROPERTY(Transient)
-	TMap<int32, TObjectPtr<UStaticMesh>> RealFaceStaticMeshCache;
+	TMap<int32, TObjectPtr<USkeletalMesh>> RealFaceSkeletalMeshCache;
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<UTexture>> RealFaceSkinTexCache;

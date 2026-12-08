@@ -68,6 +68,9 @@ private:
 	int32   MannyBoneIndices[FM27_MANNY_BODY_BONE_COUNT]{};
 	FVector MannyNativeLocalPos[FM27_MANNY_BODY_BONE_COUNT]{};
 	FQuat   BindOffsets[FM27_MANNY_BODY_BONE_COUNT]{};
+	// Bone-space unit directions (Manny rest) of spine_05 -> neck_01, neck_01 -> neck_02 and neck_02 -> head,
+	// for the neck lean limit in ConvertEntityFrame.
+	FVector ChestNeckDirLocal[3]{};
 	double  MannyPelvisZCm = 95.89678;
 	double  MannyEstHeightM = 1.77575;
 };

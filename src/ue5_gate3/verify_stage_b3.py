@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import struct
 import time
@@ -157,6 +158,7 @@ def main() -> None:
     body_head_nonrf_comps: list[unreal.FM27PoseableMeshComponent] = []
     female_comps: list[unreal.FM27PoseableMeshComponent] = []
     neck_dists: list[float] = []
+    rf_pose_devs: list[float] = []
     distinct_body_meshes: set[str] = set()
     failures: list[str] = []
 
@@ -179,7 +181,9 @@ def main() -> None:
             any_body_head = True
 
         sm_comps = owner.get_components_by_class(unreal.StaticMeshComponent)
-        rf_comp = next((c for c in sm_comps if c.get_name() == "RealFaceHead"), None)
+        # Stage B3 Option 2: RealFaceHead is a skinned follower (SkeletalMeshComponent) of the body's leader pose.
+        sk_comps = owner.get_components_by_class(unreal.SkeletalMeshComponent)
+        rf_comp = next((c for c in sk_comps if c.get_name() == "RealFaceHead"), None)
         fb_head = next((c for c in sm_comps if c.get_name() == "FallbackHead"), None)
         fb_hair = next((c for c in sm_comps if c.get_name() == "FallbackHair"), None)
         # Logging only (kit smear diagnosis): per-slot material and base material for every entity.
@@ -228,7 +232,20 @@ def main() -> None:
                         raise RuntimeError(f"Body on {label} has Head slot but no {sec} slot")
                     if pc.is_material_section_shown(slots.index(sec), 0):
                         raise RuntimeError(f"{sec} section still shown on LOD 0 with RealFace on {label}")
-            head_loc = rf_comp.get_world_location()
+            if rf_comp.get_skinned_asset() is None:
+                raise RuntimeError(f"RealFaceHead visible without a skinned asset on {label}")
+            # Leader-pose link: the follower's neck/head bones must sit exactly on the body's bones.
+            for bone in ("spine_05", "neck_01", "neck_02", "head"):
+                fl = rf_comp.get_socket_location(bone)
+                ld = pc.get_socket_location(bone)
+                gap = math.sqrt((fl.x - ld.x) ** 2 + (fl.y - ld.y) ** 2 + (fl.z - ld.z) ** 2)
+                if gap > 0.5:
+                    raise RuntimeError(f"RealFaceHead bone {bone} is {gap:.2f} cm off the body bone on {label} (leader pose not linked)")
+            head_loc = rf_comp.get_socket_location("head")
+            # An unlinked follower draws the reference pose, so the link check only means something when the body's
+            # head bone is away from it (SK_Mannequin reference head, component space).
+            head_cs = pc.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_COMPONENT).translation
+            rf_pose_devs.append(math.sqrt((head_cs.x - 0.0) ** 2 + (head_cs.y - 0.663) ** 2 + (head_cs.z - 162.575) ** 2))
         elif body_has_head:
             if fh_vis:
                 raise RuntimeError(f"double head on {label}")
@@ -260,6 +277,9 @@ def main() -> None:
 
     if realfaces_mounted_count < 1:
         raise RuntimeError(f"Expected >= 1 RealFaces mounted entity, got {realfaces_mounted_count}")
+    unreal.log(f"RealFaces body head-bone deviation from reference pose (cm): {[round(v, 2) for v in rf_pose_devs]}")
+    if max(rf_pose_devs) < 2.0:
+        failures.append(f"Leader-link check inconclusive: every RealFaces body is within 2 cm of the reference pose {rf_pose_devs}")
     if (fallback_nohead_count + body_head_count) >= 1 and fallback_hair_visible_count < 1:
         raise RuntimeError(
             f"Expected >= 1 FallbackHair visible entity among fallback players, got {fallback_hair_visible_count}"
@@ -424,6 +444,64 @@ def main() -> None:
 
         # 6. Female MetaHuman player close-up (switched via IsMale/GenderIndex)
         snap_player_closeup("b3_06_player_closeup_female.png", female_comps[0], full_body=True)
+
+        if os.environ.get("FM27_STAGE1_CLOSEUPS") == "1":
+            def snap_extra(filename: str, pc, dist: float, cam_dz: float, tgt_dz: float, fov: float, back: bool = False) -> None:
+                hxf = pc.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD)
+                ex, ey, ez = float(hxf.translation.x), float(hxf.translation.y), float(hxf.translation.z)
+                bfx, bfy = facing_xy(pc.get_owner())
+                brx, bry = -bfy, bfx
+                if back:
+                    dx, dy = -bfx * 0.88 + brx * 0.47, -bfy * 0.88 + bry * 0.47
+                else:
+                    dx, dy = bfx * 0.85 + brx * 0.52, bfy * 0.85 + bry * 0.52
+                cpos = unreal.Vector(ex + dx * dist, ey + dy * dist, ez + cam_dz)
+                snap_at(filename, cpos, look_at_rotator((float(cpos.x), float(cpos.y), float(cpos.z)), (ex, ey, ez + tgt_dz)), fov)
+                image_metrics.pop(filename, None)
+
+            male_pc = body_head_nonrf_comps[0] if body_head_nonrf_comps else realfaces_comps[0]
+            snap_extra("stage1_male_full_front.png", male_pc, 260.0, -75.0, -75.0, 46.0)
+            snap_extra("stage1_male_armpit_shorts.png", male_pc, 155.0, -55.0, -60.0, 38.0)
+            snap_extra("stage1_female_hem_front.png", female_comps[0], 130.0, -75.0, -75.0, 36.0)
+            snap_extra("stage1_female_hem_back.png", female_comps[0], 130.0, -72.0, -78.0, 36.0, back=True)
+
+        if os.environ.get("FM27_REALFACE_CLOSEUPS") == "1":
+            # Stage 2 Phase 2C: orbit every RealFaces player's head (face-relative yaw) plus two pitched-down views.
+            # (view, yaw deg from face toward the head's right, distance cm, camera dz cm, target dz cm, hfov)
+            rf_views = (
+                ("front", 0.0, 120.0, 0.0, 0.0, 30.0),
+                ("q34", 45.0, 120.0, 0.0, 0.0, 30.0),
+                ("side", 90.0, 120.0, 0.0, 0.0, 30.0),
+                ("back34", 135.0, 120.0, 0.0, 0.0, 30.0),
+                ("back", 180.0, 120.0, 0.0, 0.0, 30.0),
+                ("front_high", 20.0, 100.0, 55.0, -6.0, 32.0),
+                ("back_high", 180.0, 100.0, 55.0, -6.0, 32.0),
+            )
+            rf_poses = []
+            for rf_idx, rf_pc in enumerate(realfaces_comps):
+                rf_label = rf_pc.get_owner().get_actor_label()
+                rsc = float(rf_pc.get_owner().get_actor_scale3d().x)
+                # Component-space neck/shoulder bone poses at capture, for offline LBS reproduction of the neck.
+                bones = {}
+                for bone in ("spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head",
+                             "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r"):
+                    bx = rf_pc.get_socket_transform(bone, unreal.RelativeTransformSpace.RTS_COMPONENT)
+                    q = bx.rotation
+                    bones[bone] = {"t": [bx.translation.x, bx.translation.y, bx.translation.z], "q": [q.x, q.y, q.z, q.w]}
+                rf_poses.append({"idx": rf_idx, "label": rf_label, "bones": bones})
+                (QA_DIR / "rf_pose.json").write_text(json.dumps(rf_poses, indent=1), encoding="utf-8")
+                hxf = rf_pc.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_WORLD)
+                hx, hy, hz = float(hxf.translation.x), float(hxf.translation.y), float(hxf.translation.z)
+                face = head_face_dir_xy(rf_pc) or facing_xy(rf_pc.get_owner())
+                ffx, ffy = face
+                frx, fry = -ffy, ffx
+                for view, yaw, dist, cam_dz, tgt_dz, fov in rf_views:
+                    ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+                    dx, dy = ffx * ca + frx * sa, ffy * ca + fry * sa
+                    cpos = unreal.Vector(hx + dx * dist * rsc, hy + dy * dist * rsc, hz + cam_dz * rsc)
+                    fname = f"s2_rf{rf_idx}_{rf_label}_{view}.png"
+                    snap_at(fname, cpos, look_at_rotator((float(cpos.x), float(cpos.y), float(cpos.z)), (hx, hy, hz + tgt_dz * rsc)), fov)
+                    image_metrics.pop(fname, None)
     except Exception:
         unreal.log_error("Stage B3 QA capture failed:\n" + traceback.format_exc())
         raise

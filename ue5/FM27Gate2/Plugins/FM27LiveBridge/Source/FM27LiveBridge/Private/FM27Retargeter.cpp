@@ -2,6 +2,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
 
+#include <cmath>
+
 const FFM27MappedBoneDesc FFM27Retargeter::MappedBones[FM27_MANNY_BODY_BONE_COUNT] = {
 	// Core (25 direct FM27 bones + 1 synthetic spine_04 at index 5)
 	{ TEXT("root"),       -1,  0 }, // 0  <- FM27 0  Character_Root
@@ -194,6 +196,13 @@ bool FFM27Retargeter::InitializeFromSkeletalMesh(USkeletalMesh* MannyMesh)
 		MannyNativeLocalPos[b] = RefPose[Idx].GetLocation();
 	}
 
+	for (int32 k = 0; k < 3; ++k) // spine_05, neck_01, neck_02 -> their child
+	{
+		const int32 B = MannyBoneIndices[6 + k];
+		const int32 C = MannyBoneIndices[7 + k];
+		ChestNeckDirLocal[k] = MannyCsRot[B].Inverse().RotateVector((MannyCsPos[C] - MannyCsPos[B]).GetSafeNormal());
+	}
+
 	MannyPelvisZCm = MannyCsPos[MannyBoneIndices[1]].Z; // pelvis
 	const double HeadZCm = MannyCsPos[MannyBoneIndices[9]].Z; // head
 	MannyEstHeightM = (HeadZCm + 15.0) / 100.0;
@@ -236,11 +245,16 @@ bool FFM27Retargeter::InitializeFromSkeletalMesh(USkeletalMesh* MannyMesh)
 		AlignedRef[b] = TposeRef[b];
 	}
 
-	// Exact port of _align_fm27_ref_to_manny_rest_pose in converter.py
+	// Port of _align_fm27_ref_to_manny_rest_pose in converter.py, plus the two neck segments (live bridge only)
 	struct FSegSwing { int32 AOut; int32 BOut; FVector LocalDirU; };
 	const FSegSwing Segments[] = {
 		{  1,  2, FVector( 0, 1, 0) }, // pelvis -> spine_01
 		{  6,  7, FVector(-1, 0, 0) }, // spine_05 -> neck_01
+		// Neck bones get their own segment directions: with spine_05's swing they took on Manny's rest neck curve
+		// (neck_01 13.8 deg forward against spine_05's 10.1 deg back) on top of FM27's own neck, leaning every
+		// neck about 23 deg further forward than FM27 animates it.
+		{  7,  8, FVector(-1, 0, 0) }, // neck_01 -> neck_02
+		{  8,  9, FVector(-1, 0, 0) }, // neck_02 -> head
 		{ 10, 11, FVector(-1, 0, 0) }, // clavicle_l -> upperarm_l
 		{ 11, 12, FVector(-1, 0, 0) }, // upperarm_l -> lowerarm_l
 		{ 12, 13, FVector(-1, 0, 0) }, // lowerarm_l -> hand_l
@@ -276,8 +290,6 @@ bool FFM27Retargeter::InitializeFromSkeletalMesh(USkeletalMesh* MannyMesh)
 	AlignedRef[3] = AlignedRef[6]; // spine_02
 	AlignedRef[4] = AlignedRef[6]; // spine_03
 	AlignedRef[5] = AlignedRef[6]; // spine_04
-	AlignedRef[7] = AlignedRef[6]; // neck_01
-	AlignedRef[8] = AlignedRef[6]; // neck_02
 
 	// Left distal + twists
 	{
@@ -366,6 +378,44 @@ void FFM27Retargeter::ConvertEntityFrame(
 			CsRot[b] = HemisphereMatch(CsRot[b], InOutState.PrevCsRot[b]);
 		}
 		InOutState.PrevCsRot[b] = CsRot[b];
+	}
+
+	// Neck lean limit. FM27 carries the head well forward of the chest (neck_01 -> head 21-31 deg off vertical in
+	// the Stage 2 close-up frames), which reads as a forward-leaning neck. Tilt neck_01 and neck_02 back toward
+	// vertical with a soft clamp, lean' = L tanh(lean / L), L = max(NeckLeanSoftMaxDeg, chest lean - allowance) so a
+	// running chest still gets a neck that follows it. The head (CsRot[9]) takes HeadCarry of neck_02's correction,
+	// so the chin does not stay tucked down on a straightened neck. Faded out as the chest leans past 35-50 deg
+	// (dives, slides, falls), where a vertical neck would snap against the torso. Values tuned offline on the
+	// round 7 Stage 2 frames: neck 9.6-9.9 deg, face pitch -4.8 to +0.5 deg, head-neck bend 2-7.5 deg.
+	{
+		constexpr double NeckLeanSoftMaxDeg = 10.0;
+		constexpr double ChestLeanAllowanceDeg = 15.0;
+		constexpr double HeadCarry = 0.5;
+		constexpr double ChestLeanFadeDeg[2] = { 35.0, 50.0 };
+		const FVector ChestDir = CsRot[6].RotateVector(ChestNeckDirLocal[0]);
+		const double ChestLeanDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(ChestDir.Z, -1.0, 1.0)));
+		const double Fade = FMath::Clamp((ChestLeanDeg - ChestLeanFadeDeg[0]) / (ChestLeanFadeDeg[1] - ChestLeanFadeDeg[0]), 0.0, 1.0);
+		const double Weight = 1.0 - Fade * Fade * (3.0 - 2.0 * Fade);
+		const double Limit = FMath::DegreesToRadians(FMath::Max(NeckLeanSoftMaxDeg, ChestLeanDeg - ChestLeanAllowanceDeg));
+		for (int32 k = 0; Weight > 0.0 && k < 2; ++k)
+		{
+			FQuat& Q = CsRot[7 + k];
+			const FVector Dir = Q.RotateVector(ChestNeckDirLocal[1 + k]);
+			const double Lean = FMath::Acos(FMath::Clamp(Dir.Z, -1.0, 1.0));
+			const FVector Axis = FVector::CrossProduct(Dir, FVector::UpVector); // rotating Dir about it moves Dir up
+			const double AxisLen = Axis.Size();
+			if (AxisLen < 1e-6)
+			{
+				continue;
+			}
+			const double Target = Limit * std::tanh(Lean / Limit);
+			const FQuat Correction(Axis / AxisLen, Weight * (Lean - Target));
+			Q = (Correction * Q).GetNormalized();
+			if (k == 1)
+			{
+				CsRot[9] = (FQuat(Axis / AxisLen, HeadCarry * Weight * (Lean - Target)) * CsRot[9]).GetNormalized();
+			}
+		}
 	}
 
 	// Compute parent-local transforms (root locked to Identity matching prepare_ue5_bake / build_gate2_scene).

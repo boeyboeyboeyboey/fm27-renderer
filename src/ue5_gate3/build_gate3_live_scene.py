@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 import unreal
 
@@ -1073,71 +1074,23 @@ def build_realfaces_skin_material() -> unreal.Material:
     mel.connect_material_expressions(mul_col, "", mul_sss, "A")
     mel.connect_material_expressions(c_sss, "", mul_sss, "B")
 
-    wp = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1100, 460)
-    wp.set_editor_property("world_position_shader_offsets", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
-    to_local = mel.create_material_expression(mat, unreal.MaterialExpressionTransformPosition, -860, 460)
-    to_local.set_editor_property("transform_source_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
-    to_local.set_editor_property("transform_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
-    mel.connect_material_expressions(wp, "", to_local, "")
-
-    dq_defaults = [
-        ("NeckDQ0R", unreal.LinearColor(0.0, 0.0, 0.0, 1.0)),
-        ("NeckDQ0D", unreal.LinearColor(0.0, 0.0, 0.0, 0.0)),
-        ("NeckDQ1R", unreal.LinearColor(0.0, 0.0, 0.0, 1.0)),
-        ("NeckDQ1D", unreal.LinearColor(0.0, 0.0, 0.0, 0.0)),
-        ("NeckDQ2R", unreal.LinearColor(0.0, 0.0, 0.0, 1.0)),
-        ("NeckDQ2D", unreal.LinearColor(0.0, 0.0, 0.0, 0.0)),
-    ]
-    dq_params = []
-    for idx_p, (pname, pval) in enumerate(dq_defaults):
-        vp = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -860, 560 + idx_p * 110)
-        vp.set_editor_property("parameter_name", pname)
-        vp.set_editor_property("default_value", pval)
-        dq_params.append(vp)
-
-    dqs_node = make_custom_node(
-        mat,
-        -420,
-        560,
-        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["LocalPos", "DQ0R", "DQ0D", "DQ1R", "DQ1D", "DQ2R", "DQ2D"],
-        """
-        float z = LocalPos.z;
-        float s1 = smoothstep(2.0, 7.5, z);
-        float s2 = smoothstep(7.5, 12.5, z);
-        float s3 = smoothstep(12.5, 16.5, z);
-        float w0 = 1.0 - s1;
-        float w1 = s1 * (1.0 - s2);
-        float w2 = s2 * (1.0 - s3);
-        float w3 = s3;
-        float4 qr = w0 * DQ0R + w1 * DQ1R + w2 * DQ2R + w3 * float4(0.0, 0.0, 0.0, 1.0);
-        float4 qd = w0 * DQ0D + w1 * DQ1D + w2 * DQ2D;
-        float invLen = rsqrt(max(dot(qr, qr), 1e-8));
-        qr *= invLen;
-        qd *= invLen;
-        float3 t = 2.0 * (qr.w * qd.xyz - qd.w * qr.xyz + cross(qr.xyz, qd.xyz));
-        float3 p = LocalPos;
-        float3 rotP = p + 2.0 * cross(qr.xyz, cross(qr.xyz, p) + qr.w * p);
-        return (rotP + t) - p;
-        """,
-        "RealFaceNeckDQS",
-    )
-    mel.connect_material_expressions(to_local, "", dqs_node, "LocalPos")
-    for vp, in_name in zip(dq_params, ["DQ0R", "DQ0D", "DQ1R", "DQ1D", "DQ2R", "DQ2D"]):
-        mel.connect_material_expressions(vp, "", dqs_node, in_name)
-
-    to_world = mel.create_material_expression(mat, unreal.MaterialExpressionTransform, -140, 560)
-    to_world.set_editor_property("transform_source_type", unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL)
-    to_world.set_editor_property("transform_type", unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
-    mel.connect_material_expressions(dqs_node, "", to_world, "")
+    # Stage 2 (Option 2): heads are skinned skeletal followers of the body, so the Option 1 dual-quaternion
+    # WPO neck node is gone and the material must compile for skeletal meshes.
+    # Roughness floor: the wet-weather drive (Roughness down to 0.24) turned the smooth neck cylinder into a
+    # near-white specular stripe on the nape; 0.45 keeps a soft wet sheen without the stripe.
+    rgh_floor = mel.create_material_expression(mat, unreal.MaterialExpressionMax, -200, 100)
+    c_rgh_floor = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 30)
+    c_rgh_floor.set_editor_property("r", 0.45)
+    mel.connect_material_expressions(s_rgh, "", rgh_floor, "A")
+    mel.connect_material_expressions(c_rgh_floor, "", rgh_floor, "B")
 
     mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(rgh_floor, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    mel.connect_material_property(to_world, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     mat.set_editor_property("used_with_static_lighting", True)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
     return mat
@@ -1177,6 +1130,7 @@ def build_realfaces_hair_material() -> unreal.Material:
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mat.set_editor_property("used_with_static_lighting", True)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
     return mat
@@ -2010,6 +1964,35 @@ def build_lighting_and_postprocess(
 
 
 def main() -> None:
+    if os.environ.get("FM27_REALFACE_MATS_ONLY") == "1":
+        # Rebuild and save only the two RealFaces materials; Map_Gate3_Live.umap is not loaded or saved.
+        build_realfaces_skin_material()
+        build_realfaces_hair_material()
+        unreal.log("Stage B3 RealFaces materials-only rebuild COMPLETE (M_Gate3_RealFaceSkin, M_Gate3_RealFaceHair)!")
+        return
+
+    if os.environ.get("FM27_PLAYERS_ONLY") == "1":
+        names = {
+            "m_skin": "M_Gate3_Skin",
+            "m_kit_cloth": "M_Gate3_KitCloth",
+            "m_boots": "M_Gate3_Boots",
+            "m_eyes": "M_Gate3_EyePainted",
+            "m_lash": "M_Gate3_LashLine",
+        }
+        loaded = {k: unreal.EditorAssetLibrary.load_asset(f"{MAT_PKG}/{v}") for k, v in names.items()}
+        missing = [names[k] for k, v in loaded.items() if v is None]
+        if missing:
+            raise RuntimeError(f"Players-only import: missing materials {missing}")
+        extra = {"eyes": loaded["m_eyes"], "lashline": loaded["m_lash"]}
+        args = (loaded["m_skin"], loaded["m_kit_cloth"], loaded["m_boots"], extra)
+        ensure_player_mesh(*args)
+        ensure_female_player_mesh(*args)
+        ensure_body_type_meshes(PLAYER_MALE_BT_SPECS, *args)
+        ensure_body_type_meshes(PLAYER_FEMALE_BT_SPECS, *args)
+        unreal.EditorAssetLibrary.save_directory("/Game/Gate3/Characters")
+        unreal.log("Stage B3 players-only import COMPLETE (12 meshes)!")
+        return
+
     tex = import_all_textures()
     ies_profile = ensure_floodlight_ies_profile()
     m_turf = build_broadcast_turf_material(tex)
