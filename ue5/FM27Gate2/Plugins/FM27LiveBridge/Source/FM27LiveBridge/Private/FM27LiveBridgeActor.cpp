@@ -561,6 +561,7 @@ AFM27LiveBridgeActor::AFM27LiveBridgeActor()
 		EntityLastKitPair[i] = -1;
 		EntityIsFemale[i] = false;
 		EntityMountedRealFaceId[i] = -1;
+		EntityNeckBandShown[i] = -1;
 	}
 	for (int32 k = 0; k < 4; ++k)
 	{
@@ -619,6 +620,7 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	EntityRealFaceComps.Empty();
 	EntityHairMats.Empty();
 	EntitySkinMats.Empty();
+	EntityNeckMats.Empty();
 	bRigInitialized = false;
 }
 
@@ -931,6 +933,65 @@ static bool BodyHasHeadSlot(const UFM27PoseableMeshComponent* PoseComp)
 	return FindBodySlotExact(PoseComp, TEXT("Head")) != INDEX_NONE;
 }
 
+// RealFace hair slot: the slot named "..._Hair", else slot 1 for old two-slot GLBs (face, hair). INDEX_NONE if no hair.
+static int32 FindRealFaceHairSlot(const USkeletalMesh* Mesh)
+{
+	if (!Mesh)
+	{
+		return INDEX_NONE;
+	}
+	const TArray<FSkeletalMaterial>& Mats = Mesh->GetMaterials();
+	for (int32 SlotIdx = 0; SlotIdx < Mats.Num(); ++SlotIdx)
+	{
+		if (Mats[SlotIdx].MaterialSlotName.ToString().EndsWith(TEXT("_Hair"), ESearchCase::IgnoreCase))
+		{
+			return SlotIdx;
+		}
+	}
+	if (Mats.Num() == 2 && !Mats[1].MaterialSlotName.ToString().Contains(TEXT("FaceSkinNeckBT")))
+	{
+		return 1;
+	}
+	return INDEX_NONE;
+}
+
+// RealFace lowest-neck band slot for one male body type (0..4), or INDEX_NONE.
+static int32 FindRealFaceNeckBandSlot(const USkeletalMesh* Mesh, int32 BodyType)
+{
+	if (!Mesh)
+	{
+		return INDEX_NONE;
+	}
+	const FString Suffix = FString::Printf(TEXT("_FaceSkinNeckBT%d"), BodyType);
+	const TArray<FSkeletalMaterial>& Mats = Mesh->GetMaterials();
+	for (int32 SlotIdx = 0; SlotIdx < Mats.Num(); ++SlotIdx)
+	{
+		if (Mats[SlotIdx].MaterialSlotName.ToString().EndsWith(Suffix, ESearchCase::IgnoreCase))
+		{
+			return SlotIdx;
+		}
+	}
+	return INDEX_NONE;
+}
+
+// Number of RealFace neck band slots (0 for older GLBs).
+static int32 CountRealFaceNeckBandSlots(const USkeletalMesh* Mesh)
+{
+	if (!Mesh)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (const FSkeletalMaterial& Mat : Mesh->GetMaterials())
+	{
+		if (Mat.MaterialSlotName.ToString().Contains(TEXT("_FaceSkinNeckBT"), ESearchCase::IgnoreCase))
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
 void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const
 {
 	if (!PoseComp)
@@ -973,11 +1034,9 @@ void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMe
 		{
 			PoseComp->SetMaterial(HeadSlot, EntitySkinMats[EntityIdx]);
 		}
-		const int32 NeckSlot = FindBodySlotExact(PoseComp, TEXT("Neck"));
-		if (NeckSlot != INDEX_NONE && EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
-		{
-			PoseComp->SetMaterial(NeckSlot, EntitySkinMats[EntityIdx]);
-		}
+		// Neck slot: the RealFace neck MID when one is mounted, else the body skin (see ApplyBodyNeckMaterial).
+		// UpdateBodyHeadSections runs right after this and calls the same helper, so the order is safe.
+		ApplyBodyNeckMaterial(EntityIdx);
 	}
 	else if (KitShortsMats.IsValidIndex(KitIdx) && KitShortsMats[KitIdx] && KitShirtMats.IsValidIndex(KitIdx) && KitShirtMats[KitIdx])
 	{
@@ -987,6 +1046,33 @@ void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMe
 	UpdateBodyHeadSections(EntityIdx);
 }
 
+// Body Neck slot material. A mounted RealFace with its own neck texture gets its neck MID; anything else gets the
+// per-player body skin MID. Called from the body-material pass (replaces the old direct neck assignment) and from
+// UpdateBodyHeadSections, so the slot is correct after every mount, unmount or body rebuild.
+void AFM27LiveBridgeActor::ApplyBodyNeckMaterial(int32 EntityIdx) const
+{
+	if (!EntityPoseComps.IsValidIndex(EntityIdx) || !EntityPoseComps[EntityIdx])
+	{
+		return;
+	}
+	UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[EntityIdx];
+	const int32 NeckSlot = FindBodySlotExact(PoseComp, TEXT("Neck"));
+	if (NeckSlot == INDEX_NONE)
+	{
+		return;
+	}
+	const int32 MountedId = EntityMountedRealFaceId[EntityIdx];
+	UMaterialInstanceDynamic* NeckMid = EntityNeckMats.IsValidIndex(EntityIdx) ? EntityNeckMats[EntityIdx].Get() : nullptr;
+	if (MountedId > 0 && NeckMid && EntityNeckMatUniqueId[EntityIdx] == MountedId)
+	{
+		PoseComp->SetMaterial(NeckSlot, NeckMid);
+	}
+	else if (EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
+	{
+		PoseComp->SetMaterial(NeckSlot, EntitySkinMats[EntityIdx]);
+	}
+}
+
 void AFM27LiveBridgeActor::UpdateBodyHeadSections(int32 EntityIdx) const
 {
 	if (!EntityPoseComps.IsValidIndex(EntityIdx) || !EntityPoseComps[EntityIdx])
@@ -994,12 +1080,17 @@ void AFM27LiveBridgeActor::UpdateBodyHeadSections(int32 EntityIdx) const
 		return;
 	}
 	UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[EntityIdx];
+	// Sets the Neck slot material from the current mount, so every caller ends with the right neck MID.
+	ApplyBodyNeckMaterial(EntityIdx);
+	// The RealFace's own neck bands do not depend on the body's head slots, so they are set before any early return.
+	UpdateRealFaceNeckBands(EntityIdx);
 	const int32 HeadSlot = FindBodySlotExact(PoseComp, TEXT("Head"));
+	const int32 NeckSlot = FindBodySlotExact(PoseComp, TEXT("Neck"));
 	const int32 Slots[4] = {
 		HeadSlot,
 		FindBodySlotExact(PoseComp, TEXT("Eyes")),
 		FindBodySlotExact(PoseComp, TEXT("LashLine")),
-		FindBodySlotExact(PoseComp, TEXT("Neck"))
+		NeckSlot
 	};
 	if (Slots[0] == INDEX_NONE && Slots[1] == INDEX_NONE && Slots[2] == INDEX_NONE && Slots[3] == INDEX_NONE)
 	{
@@ -1007,7 +1098,10 @@ void AFM27LiveBridgeActor::UpdateBodyHeadSections(int32 EntityIdx) const
 	}
 
 	// RealFace mounted: the body's own head sections are hidden. Otherwise they are shown.
+	// The body Neck is the exception: it stays shown under a RealFace that has its own neck texture.
 	const bool bRealFace = EntityMountedRealFaceId[EntityIdx] > 0;
+	const bool bRealFaceNeck = bRealFace && EntityNeckMatUniqueId[EntityIdx] == EntityMountedRealFaceId[EntityIdx];
+	const bool bNeckShown = !bRealFace || bRealFaceNeck;
 	const USkinnedAsset* SkinnedAsset = PoseComp->GetSkinnedAsset();
 	const int32 NumLODs = SkinnedAsset ? SkinnedAsset->GetLODNum() : 0;
 	for (int32 Slot : Slots)
@@ -1016,10 +1110,11 @@ void AFM27LiveBridgeActor::UpdateBodyHeadSections(int32 EntityIdx) const
 		{
 			continue;
 		}
+		const bool bShow = (Slot == NeckSlot) ? bNeckShown : !bRealFace;
 		for (int32 LodIdx = 0; LodIdx < NumLODs; ++LodIdx)
 		{
 			// SectionIndex -1 skips the LODMaterialMap remap, so MaterialID selects every section using that material.
-			PoseComp->ShowMaterialSection(Slot, -1, !bRealFace, LodIdx);
+			PoseComp->ShowMaterialSection(Slot, -1, bShow, LodIdx);
 		}
 	}
 
@@ -1032,10 +1127,59 @@ void AFM27LiveBridgeActor::UpdateBodyHeadSections(int32 EntityIdx) const
 	}
 }
 
-USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex)
+// Shows only the RealFace neck band slot that matches the player's body (female uses BT2). Older GLBs have no bands: no-op.
+void AFM27LiveBridgeActor::UpdateRealFaceNeckBands(int32 EntityIdx) const
+{
+	if (EntityIdx < 0 || EntityIdx >= FM27_MAX_ENTITIES || EntityMountedRealFaceId[EntityIdx] <= 0)
+	{
+		return;
+	}
+	USkeletalMeshComponent* RealFaceComp = EntityRealFaceComps.IsValidIndex(EntityIdx) ? EntityRealFaceComps[EntityIdx] : nullptr;
+	USkeletalMesh* RealFaceMesh = RealFaceComp ? Cast<USkeletalMesh>(RealFaceComp->GetSkinnedAsset()) : nullptr;
+	const int32 Count = CountRealFaceNeckBandSlots(RealFaceMesh);
+	if (!RealFaceMesh || Count <= 0)
+	{
+		return;
+	}
+
+	int32 BandSlots[5];
+	for (int32 k = 0; k < 5; ++k)
+	{
+		BandSlots[k] = FindRealFaceNeckBandSlot(RealFaceMesh, k);
+	}
+	int32 Wanted = EntityIsFemale[EntityIdx] ? 2 : FMath::Clamp(EntityBodyType[EntityIdx], 0, 4);
+	if (BandSlots[Wanted] == INDEX_NONE)
+	{
+		Wanted = 2;
+	}
+
+	const USkinnedAsset* SkinnedAsset = RealFaceComp->GetSkinnedAsset();
+	const int32 NumLODs = SkinnedAsset ? SkinnedAsset->GetLODNum() : 0;
+	for (int32 k = 0; k < 5; ++k)
+	{
+		if (BandSlots[k] == INDEX_NONE)
+		{
+			continue;
+		}
+		for (int32 LodIdx = 0; LodIdx < NumLODs; ++LodIdx)
+		{
+			// SectionIndex -1 skips the LODMaterialMap remap, matching UpdateBodyHeadSections.
+			RealFaceComp->ShowMaterialSection(BandSlots[k], -1, k == Wanted, LodIdx);
+		}
+	}
+
+	if (EntityNeckBandShown[EntityIdx] != Wanted)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[RealFace] %d entity %d neck band BT%d of %d"), EntityMountedRealFaceId[EntityIdx], EntityIdx, Wanted, Count);
+		EntityNeckBandShown[EntityIdx] = Wanted;
+	}
+}
+
+USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex)
 {
 	OutSkinTex = nullptr;
 	OutHairTex = nullptr;
+	OutNeckTex = nullptr;
 	if (UniqueId <= 0)
 	{
 		return nullptr;
@@ -1049,6 +1193,10 @@ USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UText
 		if (TObjectPtr<UTexture>* HairFound = RealFaceHairTexCache.Find(UniqueId))
 		{
 			OutHairTex = HairFound->Get();
+		}
+		if (TObjectPtr<UTexture>* NeckFound = RealFaceNeckTexCache.Find(UniqueId))
+		{
+			OutNeckTex = NeckFound->Get();
 		}
 		return Found->Get();
 	}
@@ -1111,9 +1259,30 @@ USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UText
 	{
 		FaceMats[0].MaterialInterface->GetTextureParameterValue(FMaterialParameterInfo(TEXT("baseColorTexture")), OutSkinTex);
 	}
-	if (FaceMats.IsValidIndex(1) && FaceMats[1].MaterialInterface)
+	const int32 HairSlot = FindRealFaceHairSlot(FaceMesh);
+	if (HairSlot != INDEX_NONE && FaceMats.IsValidIndex(HairSlot) && FaceMats[HairSlot].MaterialInterface)
 	{
-		FaceMats[1].MaterialInterface->GetTextureParameterValue(FMaterialParameterInfo(TEXT("baseColorTexture")), OutHairTex);
+		FaceMats[HairSlot].MaterialInterface->GetTextureParameterValue(FMaterialParameterInfo(TEXT("baseColorTexture")), OutHairTex);
+	}
+
+	// Neck convention (converter): the LAST image is the neck base colour, baked in the body's UV0 space.
+	// Images are [face, hair (if a hair slot exists), neck], so the neck exists iff there is an image after the base ones.
+	const int32 NumBaseImages = (HairSlot != INDEX_NONE) ? 2 : 1;
+	int32 NeckImageIndex = INDEX_NONE;
+	if (Asset->GetNumImages() > NumBaseImages)
+	{
+		NeckImageIndex = Asset->GetNumImages() - 1;
+		FglTFRuntimeImagesConfig NeckImagesConfig;
+		NeckImagesConfig.bSRGB = true;
+		OutNeckTex = Asset->LoadImage(NeckImageIndex, NeckImagesConfig);
+	}
+	if (OutNeckTex)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[RealFace] %d neck texture loaded (image %d, neck bands %d)"), UniqueId, NeckImageIndex, CountRealFaceNeckBandSlots(FaceMesh));
+	}
+	else
+	{
+		UE_LOG(LogTemp, Display, TEXT("[RealFace] %d no neck texture (GLB images %d, face materials %d)"), UniqueId, Asset->GetNumImages(), FaceMats.Num());
 	}
 
 	// One-time sanity log: the head's (overwritten) reference skeleton must match the body skeleton,
@@ -1153,6 +1322,7 @@ USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UText
 	RealFaceSkeletalMeshCache.Add(UniqueId, FaceMesh);
 	RealFaceSkinTexCache.Add(UniqueId, OutSkinTex);
 	RealFaceHairTexCache.Add(UniqueId, OutHairTex);
+	RealFaceNeckTexCache.Add(UniqueId, OutNeckTex);
 	return FaceMesh;
 }
 
@@ -1173,7 +1343,8 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 
 	UTexture* SkinTex = nullptr;
 	UTexture* HairTex = nullptr;
-	USkeletalMesh* RealFaceMesh = (bUsingThreeSlotHumanMesh && LeaderComp) ? LoadOrGetRealFaceMesh(Desc.UniqueId, SkinTex, HairTex) : nullptr;
+	UTexture* NeckTex = nullptr;
+	USkeletalMesh* RealFaceMesh = (bUsingThreeSlotHumanMesh && LeaderComp) ? LoadOrGetRealFaceMesh(Desc.UniqueId, SkinTex, HairTex, NeckTex) : nullptr;
 
 	if (RealFaceMesh && RealFaceComp)
 	{
@@ -1181,6 +1352,12 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 		{
 			RealFaceComp->EmptyOverrideMaterials();
 			RealFaceComp->SetSkinnedAssetAndUpdate(RealFaceMesh, true);
+			// Hidden sections live in the component's LODInfo, which survives a mesh swap with the same LOD count:
+			// show every slot of the new head first (a previous head's hidden band index may be this head's hair).
+			for (int32 LodIdx = 0; LodIdx < RealFaceMesh->GetLODNum(); ++LodIdx)
+			{
+				RealFaceComp->ShowAllMaterialSections(LodIdx);
+			}
 			if (RealFaceSkinBaseMaterial && SkinTex)
 			{
 				UMaterialInstanceDynamic* SkinMid = UMaterialInstanceDynamic::Create(RealFaceSkinBaseMaterial, RealFaceComp);
@@ -1195,7 +1372,20 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 			{
 				RealFaceComp->SetMaterial(0, RealFaceMesh->GetMaterials()[0].MaterialInterface);
 			}
-			if (RealFaceMesh->GetMaterials().Num() >= 2)
+			// Neck bands use the face material; UpdateRealFaceNeckBands picks the visible one.
+			if (UMaterialInterface* FaceSlotMat = RealFaceComp->GetMaterial(0))
+			{
+				for (int32 BandBodyType = 0; BandBodyType < 5; ++BandBodyType)
+				{
+					const int32 BandSlot = FindRealFaceNeckBandSlot(RealFaceMesh, BandBodyType);
+					if (BandSlot != INDEX_NONE)
+					{
+						RealFaceComp->SetMaterial(BandSlot, FaceSlotMat);
+					}
+				}
+			}
+			const int32 HairSlot = FindRealFaceHairSlot(RealFaceMesh);
+			if (HairSlot != INDEX_NONE)
 			{
 				if (RealFaceHairBaseMaterial && HairTex)
 				{
@@ -1203,12 +1393,12 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 					if (HairMid)
 					{
 						HairMid->SetTextureParameterValue(TEXT("HairTexture"), HairTex);
-						RealFaceComp->SetMaterial(1, HairMid);
+						RealFaceComp->SetMaterial(HairSlot, HairMid);
 					}
 				}
-				else if (RealFaceMesh->GetMaterials()[1].MaterialInterface)
+				else if (RealFaceMesh->GetMaterials()[HairSlot].MaterialInterface)
 				{
-					RealFaceComp->SetMaterial(1, RealFaceMesh->GetMaterials()[1].MaterialInterface);
+					RealFaceComp->SetMaterial(HairSlot, RealFaceMesh->GetMaterials()[HairSlot].MaterialInterface);
 				}
 			}
 #if WITH_EDITOR
@@ -1222,6 +1412,43 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 			}
 #endif
 			EntityMountedRealFaceId[EntityIdx] = Desc.UniqueId;
+			EntityNeckBandShown[EntityIdx] = -1;
+		}
+		// Neck: a RealFace with a neck texture gets one skin MID (per entity), which ApplyBodyNeckMaterial puts on the
+		// body's Neck slot. Without a neck texture the id is cleared so the body skin is used again.
+		if (NeckTex && RealFaceSkinBaseMaterial && EntityNeckMats.IsValidIndex(EntityIdx))
+		{
+			if (!EntityNeckMats[EntityIdx])
+			{
+				EntityNeckMats[EntityIdx] = UMaterialInstanceDynamic::Create(RealFaceSkinBaseMaterial, this);
+			}
+			if (UMaterialInstanceDynamic* NeckMid = EntityNeckMats[EntityIdx])
+			{
+				NeckMid->SetTextureParameterValue(TEXT("FaceTexture"), NeckTex);
+				// Copy SkinTint and Roughness from the face MID so the neck matches the face. Skipped if the face has no such parameter.
+				if (UMaterialInstanceDynamic* FaceMid = Cast<UMaterialInstanceDynamic>(RealFaceComp->GetMaterial(0)))
+				{
+					FLinearColor SkinTint;
+					if (FaceMid->GetVectorParameterValue(FMaterialParameterInfo(TEXT("SkinTint")), SkinTint))
+					{
+						NeckMid->SetVectorParameterValue(TEXT("SkinTint"), SkinTint);
+					}
+					float FaceRoughness = 0.0f;
+					if (FaceMid->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Roughness")), FaceRoughness))
+					{
+						NeckMid->SetScalarParameterValue(TEXT("Roughness"), FaceRoughness);
+					}
+				}
+				EntityNeckMatUniqueId[EntityIdx] = Desc.UniqueId;
+			}
+			else
+			{
+				EntityNeckMatUniqueId[EntityIdx] = 0;
+			}
+		}
+		else
+		{
+			EntityNeckMatUniqueId[EntityIdx] = 0;
 		}
 		// Re-link every call: a head swap or a body-type swap on the leader both invalidate the bone map.
 		RealFaceComp->SetLeaderPoseComponent(LeaderComp, true);
@@ -1239,6 +1466,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 	}
 
 	EntityMountedRealFaceId[EntityIdx] = -1;
+	EntityNeckBandShown[EntityIdx] = -1;
 	if (RealFaceComp)
 	{
 		RealFaceComp->SetVisibility(false, false);
@@ -1735,6 +1963,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 	EntitySkinMats.SetNum(FM27_MAX_ENTITIES);
 	EntityHairMats.SetNum(FM27_MAX_ENTITIES);
+	EntityNeckMats.SetNum(FM27_MAX_ENTITIES);
 	for (uint32 i = 0; i < FM27_MAX_ENTITIES; ++i)
 	{
 		EntitySkinMats[i] = SkinBaseMaterial ? UMaterialInstanceDynamic::Create(SkinBaseMaterial, this) : nullptr;
@@ -1955,6 +2184,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			EntityIsFemale[i] = false;
 			EntityBodyType[i] = 2;
 			EntityMountedRealFaceId[i] = -1;
+			EntityNeckBandShown[i] = -1;
 			UpdateBodyHeadSections(static_cast<int32>(i));
 		}
 	}
@@ -1967,6 +2197,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			EntityIsFemale[i] = false;
 			EntityBodyType[i] = 2;
 			EntityMountedRealFaceId[i] = -1;
+			EntityNeckBandShown[i] = -1;
 			const bool bIsFem = EntityIsFemale[i] && bFemaleRigReady;
 			if (EntityPoseComps[i])
 			{
@@ -2082,6 +2313,7 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		EntityLastUniqueIds[i] = -1;
 		EntityLastKitPair[i] = -1;
 		EntityMountedRealFaceId[i] = -1;
+		EntityNeckBandShown[i] = -1;
 	}
 	if (BallActor)
 	{
@@ -2679,6 +2911,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 				RFMid->SetScalarParameterValue(TEXT("Roughness"), SkinWetRgh);
 			}
 		}
+	}
+	// RealFace neck MIDs on the body Neck slot follow the same wetness, so face and neck keep one sheen.
+	for (UMaterialInstanceDynamic* NeckMid : EntityNeckMats)
+	{
+		if (IsValid(NeckMid)) { NeckMid->SetScalarParameterValue(TEXT("Roughness"), SkinWetRgh); }
 	}
 	if (IsValid(PlayerBootsMid))
 	{

@@ -232,6 +232,16 @@ def main() -> None:
                         raise RuntimeError(f"Body on {label} has Head slot but no {sec} slot")
                     if pc.is_material_section_shown(slots.index(sec), 0):
                         raise RuntimeError(f"{sec} section still shown on LOD 0 with RealFace on {label}")
+            # Diagnostic only (not a failure): the body Neck stays shown under a RealFace that has a neck texture.
+            if "Neck" in slots and section_api:
+                try:
+                    neck_idx = slots.index("Neck")
+                    neck_shown = bool(pc.is_material_section_shown(neck_idx, 0))
+                    neck_mat = pc.get_material(neck_idx)
+                    neck_mat_name = neck_mat.get_name() if neck_mat else "None"
+                    unreal.log(f"[NeckDiag] {label} neck_shown={neck_shown} neck_mat={neck_mat_name}")
+                except Exception as exc:
+                    unreal.log_warning(f"[NeckDiag] {label} failed: {exc}")
             if rf_comp.get_skinned_asset() is None:
                 raise RuntimeError(f"RealFaceHead visible without a skinned asset on {label}")
             # Leader-pose link: the follower's neck/head bones must sit exactly on the body's bones.

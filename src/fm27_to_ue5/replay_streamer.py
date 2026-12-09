@@ -130,6 +130,7 @@ def build_meta_block(
     meta_seq: int = 2,
     override_unique_ids: dict[int, int] | None = None,
     female_slots: set[int] | None = None,
+    body_type_overrides: dict[int, int] | None = None,
     weather_override: str = "auto",
     wetness_override: float | None = None,
     fog_override: float | None = None,
@@ -279,6 +280,8 @@ def build_meta_block(
                     app.body_type = 5
             else:
                 app.body_type = (i % 5) + 1
+            if body_type_overrides and i in body_type_overrides:
+                app.body_type = max(1, min(5, int(body_type_overrides[i])))
             app.age = int(ent.get("Age", 24))
             app.hair_length = int(ent.get("HairLength", 3 if not is_male else ((i % 3) + 1)))
             app.hair_index = int(ent.get("HairIndex", i % 12))
@@ -419,6 +422,7 @@ def stream_clip(
     loops: int = 0,
     override_unique_ids: dict[int, int] | None = None,
     female_slots: set[int] | None = None,
+    body_type_overrides: dict[int, int] | None = None,
     weather_override: str = "auto",
     wetness_override: float | None = None,
     fog_override: float | None = None,
@@ -458,6 +462,7 @@ def stream_clip(
             meta_seq=2,
             override_unique_ids=override_unique_ids,
             female_slots=female_slots,
+            body_type_overrides=body_type_overrides,
             weather_override=weather_override,
             wetness_override=wetness_override,
             fog_override=fog_override,
@@ -538,6 +543,11 @@ def main() -> int:
         help="Optional comma-separated entity slot indices to mark female (e.g. 12,13)",
     )
     parser.add_argument(
+        "--body-type-overrides",
+        default="",
+        help="Optional comma-separated idx=body_type overrides, body_type 1..5 (e.g. 12=5 puts entity 12 on body BT4)",
+    )
+    parser.add_argument(
         "--weather",
         choices=("auto", "clear", "overcast", "rain", "heavy_rain", "snow"),
         default="auto",
@@ -558,6 +568,11 @@ def main() -> int:
     if args.female_slots.strip():
         for s in args.female_slots.split(","):
             fem_slots.add(int(s.strip()))
+    bt_overrides: dict[int, int] = {}
+    if args.body_type_overrides.strip():
+        for pair in args.body_type_overrides.split(","):
+            k, v = pair.strip().split("=")
+            bt_overrides[int(k)] = int(v)
 
     sent = stream_clip(
         Path(args.clip),
@@ -567,6 +582,7 @@ def main() -> int:
         loops=args.loops,
         override_unique_ids=uid_overrides or None,
         female_slots=fem_slots or None,
+        body_type_overrides=bt_overrides or None,
         weather_override=args.weather,
         wetness_override=args.wetness,
         fog_override=args.fog,

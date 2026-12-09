@@ -317,8 +317,10 @@ private:
 	UTexture2D* ResolveKitTextureForTeam(int32 TeamId, int8 KitType, bool bGoalkeeper);
 	void ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
 	void UpdateBodyHeadSections(int32 EntityIdx) const;
-	USkeletalMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex);
+	void UpdateRealFaceNeckBands(int32 EntityIdx) const;
+	USkeletalMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex);
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
+	void ApplyBodyNeckMaterial(int32 EntityIdx) const;
 
 	FFM27SharedMemoryReader Reader;
 	FFM27Retargeter         Retargeter;
@@ -359,6 +361,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityHairMats;
 
+	// Per-entity skin MID for the body's Neck slot when a RealFace with a neck texture is mounted.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityNeckMats;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> KitShortsMats; // 0=HomeOut, 1=HomeGK, 2=AwayOut, 3=AwayGK, 4=Official
 
@@ -382,6 +388,10 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<UTexture>> RealFaceHairTexCache;
+
+	// Neck base colour baked into the RealFace GLB as its last image (see LoadOrGetRealFaceMesh). Null when absent.
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UTexture>> RealFaceNeckTexCache;
 
 	TSet<int32> MissingRealFaceIds;
 
@@ -458,6 +468,8 @@ private:
 	bool                 EntityIsFemale[FM27_MAX_ENTITIES]{};
 	int32                EntityBodyType[FM27_MAX_ENTITIES]{};
 	int32                EntityMountedRealFaceId[FM27_MAX_ENTITIES]{};
+	mutable int32        EntityNeckBandShown[FM27_MAX_ENTITIES]{}; // last RealFace neck band shown (-1 = none); dedupes the log
+	int32                EntityNeckMatUniqueId[FM27_MAX_ENTITIES]{}; // RealFace UniqueId whose neck MID is in EntityNeckMats (0 = none)
 	FLinearColor         TeamNumberColors[4]{};
 	FLinearColor         TeamShirtColors[4]{};
 
