@@ -294,6 +294,107 @@ namespace
 		return FTransform(RelRot, RelLoc, FVector::OneVector);
 	}
 
+	// Native radius of SM_FM27_RealFaceEye in cm. Eye scale is the side-file radius divided by this.
+	constexpr float RealFaceEyeNativeRadiusCm = 1.3684f;
+
+	// Same bone frame as ComputeHeadAnchorTransform, for an arbitrary component-space point with a uniform scale.
+	bool ComputeBoneRelativePointTransform(USkeletalMesh* Mesh, FName AttachBoneName, const FVector& CentreCsCm, float UniformScale, FTransform& OutTransform)
+	{
+		OutTransform = FTransform::Identity;
+		if (!Mesh)
+		{
+			return false;
+		}
+		const FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
+		const int32 NumBones = RefSkel.GetNum();
+		const int32 BoneIdx = RefSkel.FindBoneIndex(AttachBoneName);
+		if (BoneIdx == INDEX_NONE)
+		{
+			return false;
+		}
+
+		const TArray<FTransform>& RefPose = RefSkel.GetRefBonePose();
+		TArray<FVector> CsPos;
+		TArray<FQuat> CsRot;
+		CsPos.SetNum(NumBones);
+		CsRot.SetNum(NumBones);
+		for (int32 i = 0; i < NumBones; ++i)
+		{
+			const int32 P = RefSkel.GetParentIndex(i);
+			const FVector LP = RefPose[i].GetLocation();
+			const FQuat LR = RefPose[i].GetRotation().GetNormalized();
+			if (P < 0)
+			{
+				CsPos[i] = LP;
+				CsRot[i] = LR;
+			}
+			else
+			{
+				CsRot[i] = (CsRot[P] * LR).GetNormalized();
+				CsPos[i] = CsPos[P] + CsRot[P].RotateVector(LP);
+			}
+		}
+
+		const FQuat BoneRot = CsRot[BoneIdx];
+		const FVector RelLoc = BoneRot.UnrotateVector(CentreCsCm - CsPos[BoneIdx]);
+		const FQuat RelRot = BoneRot.Inverse().GetNormalized();
+		OutTransform = FTransform(RelRot, RelLoc, FVector(UniformScale));
+		return true;
+	}
+
+	// Reads the RealFace eyes side file. Returns false on any missing or malformed field.
+	bool ParseRealFaceEyeSideFile(const FString& Path, float& OutRadiusCm, TArray<FVector>& OutCentresCm)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *Path))
+		{
+			return false;
+		}
+		TSharedPtr<FJsonObject> Root;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+		if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+		{
+			return false;
+		}
+		double Radius = 0.0;
+		if (!Root->TryGetNumberField(TEXT("radius_cm"), Radius) || Radius <= 0.0)
+		{
+			return false;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Eyes = nullptr;
+		if (!Root->TryGetArrayField(TEXT("eyes"), Eyes) || !Eyes)
+		{
+			return false;
+		}
+		OutCentresCm.Reset();
+		for (int32 e = 0; e < Eyes->Num() && OutCentresCm.Num() < 2; ++e)
+		{
+			const TSharedPtr<FJsonObject>* EyeObj = nullptr;
+			if (!(*Eyes)[e].IsValid() || !(*Eyes)[e]->TryGetObject(EyeObj) || !EyeObj || !EyeObj->IsValid())
+			{
+				return false;
+			}
+			const TArray<TSharedPtr<FJsonValue>>* Centre = nullptr;
+			if (!(*EyeObj)->TryGetArrayField(TEXT("centre_cm"), Centre) || !Centre || Centre->Num() != 3)
+			{
+				return false;
+			}
+			FVector C = FVector::ZeroVector;
+			for (int32 k = 0; k < 3; ++k)
+			{
+				double V = 0.0;
+				if (!(*Centre)[k].IsValid() || !(*Centre)[k]->TryGetNumber(V))
+				{
+					return false;
+				}
+				C[k] = V;
+			}
+			OutCentresCm.Add(C);
+		}
+		OutRadiusCm = static_cast<float>(Radius);
+		return true;
+	}
+
 	int32 ResolveBodyTypeIndex(uint8 BodyType, float HeightMetres, float WeightKg)
 	{
 		if (BodyType >= 1 && BodyType <= 5)
@@ -618,6 +719,8 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	EntityFallbackHeadComps.Empty();
 	EntityFallbackHairComps.Empty();
 	EntityRealFaceComps.Empty();
+	EntityRealFaceEye0Comps.Empty();
+	EntityRealFaceEye1Comps.Empty();
 	EntityHairMats.Empty();
 	EntitySkinMats.Empty();
 	EntityNeckMats.Empty();
@@ -1175,6 +1278,85 @@ void AFM27LiveBridgeActor::UpdateRealFaceNeckBands(int32 EntityIdx) const
 	}
 }
 
+AFM27LiveBridgeActor::FRealFaceEyeSide& AFM27LiveBridgeActor::GetRealFaceEyeSide(int32 UniqueId)
+{
+	if (FRealFaceEyeSide* Found = RealFaceEyeSideCache.Find(UniqueId))
+	{
+		return *Found;
+	}
+	FRealFaceEyeSide Side;
+	const FString Path = FPaths::Combine(ResolveEffectiveFacesDir(), FString::Printf(TEXT("%d.eyes.json"), UniqueId));
+	float RadiusCm = 0.0f;
+	if (FPaths::FileExists(Path) && ParseRealFaceEyeSideFile(Path, RadiusCm, Side.CentresCm))
+	{
+		Side.bValid = true;
+		Side.RadiusCm = RadiusCm;
+	}
+	else
+	{
+		Side.CentresCm.Reset();
+		UE_LOG(LogTemp, Display, TEXT("[RealFace] %d no valid eyes side file, no eyes (%s)"), UniqueId, *Path);
+	}
+	return RealFaceEyeSideCache.Add(UniqueId, Side);
+}
+
+// Shows the two RealFace eyes for the mounted head. bNewMount re-places them (new id or new mesh); otherwise only visibility is checked.
+void AFM27LiveBridgeActor::UpdateRealFaceEyes(int32 EntityIdx, bool bNewMount)
+{
+	if (EntityIdx < 0 || EntityIdx >= FM27_MAX_ENTITIES
+		|| !EntityRealFaceEye0Comps.IsValidIndex(EntityIdx) || !EntityRealFaceEye1Comps.IsValidIndex(EntityIdx))
+	{
+		return;
+	}
+	UStaticMeshComponent* EyeComps[2] = { EntityRealFaceEye0Comps[EntityIdx], EntityRealFaceEye1Comps[EntityIdx] };
+	const int32 MountedId = EntityMountedRealFaceId[EntityIdx];
+	USkeletalMeshComponent* RealFaceComp = EntityRealFaceComps.IsValidIndex(EntityIdx) ? EntityRealFaceComps[EntityIdx] : nullptr;
+	USkeletalMesh* FaceMesh = RealFaceComp ? Cast<USkeletalMesh>(RealFaceComp->GetSkinnedAsset()) : nullptr;
+
+	if (!RealFaceEyeMeshAsset && !bRealFaceEyeMeshLoadFailed)
+	{
+		RealFaceEyeMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Characters/SM_FM27_RealFaceEye.SM_FM27_RealFaceEye"));
+		if (!RealFaceEyeMeshAsset)
+		{
+			bRealFaceEyeMeshLoadFailed = true;
+			UE_LOG(LogTemp, Error, TEXT("[RealFace] SM_FM27_RealFaceEye failed to load; RealFace eyes disabled"));
+		}
+	}
+
+	const bool bFaceShown = MountedId > 0 && FaceMesh && RealFaceComp->GetVisibleFlag();
+	FRealFaceEyeSide* Side = bFaceShown ? &GetRealFaceEyeSide(MountedId) : nullptr;
+	int32 NumEyes = (Side && Side->bValid && RealFaceEyeMeshAsset) ? FMath::Min(2, Side->CentresCm.Num()) : 0;
+
+	if (NumEyes > 0 && bNewMount)
+	{
+		const float UniformScale = Side->RadiusCm / RealFaceEyeNativeRadiusCm;
+		for (int32 i = 0; i < NumEyes; ++i)
+		{
+			FTransform EyeXf;
+			if (!ComputeBoneRelativePointTransform(FaceMesh, TEXT("head"), Side->CentresCm[i], UniformScale, EyeXf))
+			{
+				NumEyes = 0;
+				break;
+			}
+			EyeComps[i]->SetStaticMesh(RealFaceEyeMeshAsset);
+			EyeComps[i]->SetRelativeTransform(EyeXf);
+		}
+		if (NumEyes > 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[RealFace] %d eyes %d from side file, radius %.3f cm"), MountedId, NumEyes, static_cast<double>(Side->RadiusCm));
+		}
+	}
+
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const bool bWantVisible = i < NumEyes;
+		if (EyeComps[i] && EyeComps[i]->GetVisibleFlag() != bWantVisible)
+		{
+			EyeComps[i]->SetVisibility(bWantVisible, false);
+		}
+	}
+}
+
 USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex)
 {
 	OutSkinTex = nullptr;
@@ -1348,7 +1530,8 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 
 	if (RealFaceMesh && RealFaceComp)
 	{
-		if (EntityMountedRealFaceId[EntityIdx] != Desc.UniqueId || RealFaceComp->GetSkeletalMeshAsset() != RealFaceMesh)
+		const bool bNewMount = EntityMountedRealFaceId[EntityIdx] != Desc.UniqueId || RealFaceComp->GetSkeletalMeshAsset() != RealFaceMesh;
+		if (bNewMount)
 		{
 			RealFaceComp->EmptyOverrideMaterials();
 			RealFaceComp->SetSkinnedAssetAndUpdate(RealFaceMesh, true);
@@ -1453,6 +1636,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 		// Re-link every call: a head swap or a body-type swap on the leader both invalidate the bone map.
 		RealFaceComp->SetLeaderPoseComponent(LeaderComp, true);
 		RealFaceComp->SetVisibility(true, false);
+		UpdateRealFaceEyes(EntityIdx, bNewMount);
 		if (FallbackHeadComp)
 		{
 			FallbackHeadComp->SetVisibility(false, false);
@@ -1471,6 +1655,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 	{
 		RealFaceComp->SetVisibility(false, false);
 	}
+	UpdateRealFaceEyes(EntityIdx, false);
 	const bool bBodyHasOwnHead = EntityPoseComps.IsValidIndex(EntityIdx) && BodyHasHeadSlot(EntityPoseComps[EntityIdx]);
 	const bool bShowFallbackHead = bUsingThreeSlotHumanMesh && (FallbackHeadMeshAsset != nullptr) && !bBodyHasOwnHead;
 	if (FallbackHeadComp)
@@ -2169,6 +2354,20 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			RealFaceComp->SetVisibility(false, false);
 			RealFaceComp->RegisterComponent();
 
+			// RealFace eyeballs: placed by UpdateRealFaceEyes, hidden until a RealFace with a side file is mounted.
+			UStaticMeshComponent* RealFaceEye0 = NewObject<UStaticMeshComponent>(Act, TEXT("RealFaceEye0"));
+			RealFaceEye0->SetupAttachment(PoseComp, TEXT("head"));
+			RealFaceEye0->SetCastShadow(false);
+			RealFaceEye0->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			RealFaceEye0->SetVisibility(false, false);
+			RealFaceEye0->RegisterComponent();
+			UStaticMeshComponent* RealFaceEye1 = NewObject<UStaticMeshComponent>(Act, TEXT("RealFaceEye1"));
+			RealFaceEye1->SetupAttachment(PoseComp, TEXT("head"));
+			RealFaceEye1->SetCastShadow(false);
+			RealFaceEye1->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			RealFaceEye1->SetVisibility(false, false);
+			RealFaceEye1->RegisterComponent();
+
 			Act->SetActorHiddenInGame(true);
 			EntityActors.Add(Act);
 			EntityPoseComps.Add(PoseComp);
@@ -2178,6 +2377,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			EntityFallbackHeadComps.Add(FallbackHeadComp);
 			EntityFallbackHairComps.Add(FallbackHairComp);
 			EntityRealFaceComps.Add(RealFaceComp);
+			EntityRealFaceEye0Comps.Add(RealFaceEye0);
+			EntityRealFaceEye1Comps.Add(RealFaceEye1);
 			EntityPoseStates[i].Reset();
 			EntityLastUniqueIds[i] = -1;
 			EntityLastKitPair[i] = -1;
@@ -2314,6 +2515,7 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		EntityLastKitPair[i] = -1;
 		EntityMountedRealFaceId[i] = -1;
 		EntityNeckBandShown[i] = -1;
+		UpdateRealFaceEyes(i, false);
 	}
 	if (BallActor)
 	{

@@ -45,6 +45,8 @@ MAT_PKG = "/Game/Gate3/Materials"
 LIGHT_PKG = "/Game/Gate3/Lighting"
 IES_FLOODLIGHT_PATH = ROOT / "downloads" / "stage_b_assets" / "IES_StadiumFloodlight.ies"
 EYE_PAINTED_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_EyePainted_D.png"
+# RealFaces eyeball texture (make_realface_eye_texture.py): larger raised iris, shaded warmer sclera.
+REALFACE_EYE_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_RealFaceEye_D.png"
 FALLBACK_HAIR_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_FallbackHair_D.png"
 EYE_UV_INDEX = 1  # player FBX UV layers: UVMap(0), EyeUV(1)
 
@@ -195,22 +197,22 @@ def import_texture(src_path: Path, ue_name: str, kind: str = "color") -> unreal.
     return tex
 
 
-def import_eye_texture() -> unreal.Texture2D:
-    """Import the painted eye texture (sampled from UV channel 1) into TEX_PKG."""
-    if not EYE_PAINTED_PNG_PATH.exists():
-        raise FileNotFoundError(f"Missing eye texture {EYE_PAINTED_PNG_PATH}; required for Eyes slot on player bodies")
-    asset_path = f"{TEX_PKG}/T_FM27_EyePainted_D"
+def import_eye_texture(png_path: Path = EYE_PAINTED_PNG_PATH, name: str = "T_FM27_EyePainted_D") -> unreal.Texture2D:
+    """Import a painted eye texture (sampled from UV channel 1) into TEX_PKG."""
+    if not png_path.exists():
+        raise FileNotFoundError(f"Missing eye texture {png_path}; required for the eye material {name}")
+    asset_path = f"{TEX_PKG}/{name}"
     task = unreal.AssetImportTask()
-    task.filename = str(EYE_PAINTED_PNG_PATH)
+    task.filename = str(png_path)
     task.destination_path = TEX_PKG
-    task.destination_name = "T_FM27_EyePainted_D"
+    task.destination_name = name
     task.replace_existing = True
     task.automated = True
     task.save = True
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     tex = unreal.EditorAssetLibrary.load_asset(asset_path)
     if tex is None:
-        raise RuntimeError(f"Failed importing eye texture {asset_path} from {EYE_PAINTED_PNG_PATH}")
+        raise RuntimeError(f"Failed importing eye texture {asset_path} from {png_path}")
     tex.set_editor_property("srgb", True)
     tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
     tex.set_editor_property("never_stream", True)
@@ -999,10 +1001,11 @@ def build_boots_material() -> unreal.Material:
     return mat
 
 
-def build_eye_material(tex: unreal.Texture2D) -> unreal.Material:
+def build_eye_material(tex: unreal.Texture2D, name: str = "M_Gate3_EyePainted", roughness: float = 0.15,
+                       specular: float = 0.5) -> unreal.Material:
     """Painted eye material: eye texture sampled from UV channel 1 (EyeUV)."""
     mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_EyePainted"
+    path = f"{MAT_PKG}/{name}"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -600, 0)
@@ -1012,10 +1015,10 @@ def build_eye_material(tex: unreal.Texture2D) -> unreal.Material:
     mel.connect_material_expressions(tc, "", ts, "UVs")
     mel.connect_material_property(ts, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
     r = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -350, 200)
-    r.set_editor_property("r", 0.15)
+    r.set_editor_property("r", roughness)
     mel.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
     sp = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -350, 320)
-    sp.set_editor_property("r", 0.5)
+    sp.set_editor_property("r", specular)
     mel.connect_material_property(sp, "", unreal.MaterialProperty.MP_SPECULAR)
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)
@@ -1353,6 +1356,52 @@ def ensure_fallback_head_mesh(m_skin: unreal.Material):
     )
     unreal.EditorAssetLibrary.save_asset(FALLBACK_HEAD_PATH)
     return head_mesh
+
+
+def build_realface_eye_material() -> unreal.Material:
+    """M_Gate3_RealFaceEye: T_FM27_RealFaceEye_D, rougher and less specular than the body eyes so the
+    whole-ball surface does not mirror the sky (there is no separate cornea)."""
+    tex = import_eye_texture(REALFACE_EYE_PNG_PATH, "T_FM27_RealFaceEye_D")
+    return build_eye_material(tex, "M_Gate3_RealFaceEye", roughness=0.3, specular=0.35)
+
+
+def ensure_realface_eye_mesh(m_eyes: unreal.Material):
+    """Import SM_FM27_RealFaceEye (static eyeball from src/ue5_gate3/make_realface_eye_mesh.py) and assign the
+    painted eye material to its slot."""
+    eye_fbx = ROOT / "downloads" / "stage_b_assets" / "SM_FM27_RealFaceEye.fbx"
+    eye_path = "/Game/Gate3/Characters/SM_FM27_RealFaceEye"
+    if not eye_fbx.exists():
+        raise FileNotFoundError(f"Missing {eye_fbx}; run src/ue5_gate3/make_realface_eye_mesh.py first")
+    dest_pkg, asset_name = eye_path.rsplit("/", 1)
+    task = unreal.AssetImportTask()
+    task.filename = str(eye_fbx)
+    task.destination_path = dest_pkg
+    task.destination_name = asset_name
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    opts = unreal.FbxImportUI()
+    opts.import_mesh = True
+    opts.import_as_skeletal = False
+    opts.import_animations = False
+    opts.import_materials = False
+    opts.import_textures = False
+    task.options = opts
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    eye_mesh = unreal.EditorAssetLibrary.load_asset(eye_path)
+    if eye_mesh is None:
+        raise RuntimeError(f"Failed importing RealFace eye at {eye_path}")
+    # set_material persists the slot; assigning a modified static_materials copy left WorldGridMaterial (9 Dec 2026).
+    eye_mesh.set_material(0, m_eyes)
+    sm_mats = list(eye_mesh.static_materials)
+    b = eye_mesh.get_bounds()
+    unreal.log(
+        f"SM_FM27_RealFaceEye imported bounds origin=({b.origin.x:.2f}, {b.origin.y:.2f}, {b.origin.z:.2f}) "
+        f"extent=({b.box_extent.x:.2f}, {b.box_extent.y:.2f}, {b.box_extent.z:.2f}) slots={len(sm_mats)}"
+    )
+    unreal.EditorAssetLibrary.save_asset(eye_path)
+    return eye_mesh
 
 
 def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
@@ -1993,6 +2042,12 @@ def main() -> None:
         unreal.log("Stage B3 players-only import COMPLETE (12 meshes)!")
         return
 
+    if os.environ.get("FM27_REALFACE_EYE_ONLY") == "1":
+        # Import only SM_FM27_RealFaceEye with its own texture and material; the map is not loaded or saved.
+        ensure_realface_eye_mesh(build_realface_eye_material())
+        unreal.log("Stage 2 RealFace eye-only import COMPLETE (SM_FM27_RealFaceEye)!")
+        return
+
     tex = import_all_textures()
     ies_profile = ensure_floodlight_ies_profile()
     m_turf = build_broadcast_turf_material(tex)
@@ -2018,6 +2073,7 @@ def main() -> None:
     female_bt_meshes = ensure_body_type_meshes(PLAYER_FEMALE_BT_SPECS, m_skin, m_kit_cloth, m_boots, player_extra_slots)
     fallback_head = ensure_fallback_head_mesh(m_skin)
     fallback_hair_meshes = ensure_fallback_hair_meshes(m_fb_hair)
+    realface_eye = ensure_realface_eye_mesh(build_realface_eye_material())
     sphere_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Sphere")
     plane_mesh = unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/Plane")
     if player_mesh is None or sphere_mesh is None or plane_mesh is None:

@@ -149,6 +149,7 @@ def main() -> None:
         unreal.log_warning("is_material_section_shown not exposed; Head/Eyes/LashLine section check skipped")
 
     realfaces_mounted_count = 0
+    realface_eyes_visible = 0
     fallback_hair_visible_count = 0
     fallback_nohead_count = 0
     body_head_count = 0
@@ -256,6 +257,20 @@ def main() -> None:
             # head bone is away from it (SK_Mannequin reference head, component space).
             head_cs = pc.get_socket_transform("head", unreal.RelativeTransformSpace.RTS_COMPONENT).translation
             rf_pose_devs.append(math.sqrt((head_cs.x - 0.0) ** 2 + (head_cs.y - 0.663) ** 2 + (head_cs.z - 162.575) ** 2))
+            # Report only (no gate): RealFace eyeballs from the per-head side file (RealFaceEye0/1 static meshes).
+            eye_comps = [c for c in sm_comps if c.get_name() in ("RealFaceEye0", "RealFaceEye1")]
+            eyes_vis = [c for c in eye_comps if c.is_visible() and c.get_editor_property("static_mesh") is not None]
+            eye_face = head_face_dir_xy(pc)
+            for c in eyes_vis:
+                el = c.get_world_location()
+                fwd = ((el.x - head_loc.x) * eye_face[0] + (el.y - head_loc.y) * eye_face[1]) if eye_face else float("nan")
+                unreal.log(f"[EyeDiag] {label} {c.get_name()} offset_from_head_cm=({el.x - head_loc.x:.2f}, "
+                           f"{el.y - head_loc.y:.2f}, {el.z - head_loc.z:.2f}) forward_cm={fwd:.2f} "
+                           f"scale={c.get_world_scale().x:.3f} mat={c.get_material(0).get_name() if c.get_material(0) else None}")
+            if len(eyes_vis) == 2:
+                realface_eyes_visible += 1
+            else:
+                unreal.log_warning(f"[EyeDiag] {label} RealFace mounted with {len(eyes_vis)} of 2 eyes visible")
         elif body_has_head:
             if fh_vis:
                 raise RuntimeError(f"double head on {label}")
@@ -486,6 +501,9 @@ def main() -> None:
                 ("back", 180.0, 120.0, 0.0, 0.0, 30.0),
                 ("front_high", 20.0, 100.0, 55.0, -6.0, 32.0),
                 ("back_high", 180.0, 100.0, 55.0, -6.0, 32.0),
+                # Eye close-ups: the eyes sit about 5 cm above the head bone (RealFaces GLB bind pose).
+                ("eyes", 0.0, 45.0, 5.0, 5.0, 24.0),
+                ("eyes_q34", 35.0, 45.0, 5.0, 5.0, 24.0),
             )
             rf_poses = []
             for rf_idx, rf_pc in enumerate(realfaces_comps):
@@ -549,6 +567,7 @@ def main() -> None:
         "on_pitch_players": on_pitch_players,
         "last_tick_compute_ms": compute_ms,
         "realfaces_mounted_count": realfaces_mounted_count,
+        "realface_eyes_visible_count": realface_eyes_visible,
         "fallback_hair_visible_count": fallback_hair_visible_count,
         "body_head_count": body_head_count,
         "female_entities_count": female_entities_count,

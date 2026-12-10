@@ -318,6 +318,14 @@ private:
 	void ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMeshComponent* PoseComp, int32 KitIdx) const;
 	void UpdateBodyHeadSections(int32 EntityIdx) const;
 	void UpdateRealFaceNeckBands(int32 EntityIdx) const;
+	struct FRealFaceEyeSide
+	{
+		bool bValid = false;
+		float RadiusCm = 0.0f;
+		TArray<FVector> CentresCm; // UE cm, SK_Mannequin bind-pose component space, file order
+	};
+	FRealFaceEyeSide& GetRealFaceEyeSide(int32 UniqueId);
+	void UpdateRealFaceEyes(int32 EntityIdx, bool bNewMount);
 	USkeletalMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex);
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
 	void ApplyBodyNeckMaterial(int32 EntityIdx) const;
@@ -357,6 +365,21 @@ private:
 	// Skinned RealFaces heads (Stage B3 Option 2): skeletal followers of EntityPoseComps via SetLeaderPoseComponent.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USkeletalMeshComponent>> EntityRealFaceComps;
+
+	// RealFace eyeballs: two per entity, attached to PoseComp socket "head". Shown only while a RealFace is mounted.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EntityRealFaceEye0Comps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EntityRealFaceEye1Comps;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> RealFaceEyeMeshAsset;
+
+	bool bRealFaceEyeMeshLoadFailed = false;
+
+	// Parsed <UniqueId>.eyes.json per RealFace. bValid false means missing or invalid; tried and logged once.
+	TMap<int32, FRealFaceEyeSide> RealFaceEyeSideCache;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityHairMats;
