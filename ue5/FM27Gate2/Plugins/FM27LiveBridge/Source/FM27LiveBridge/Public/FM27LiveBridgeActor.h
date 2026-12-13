@@ -22,6 +22,7 @@ class UFM27RealFaceLoadTask;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UMaterialParameterCollection;
 class USceneComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -111,6 +112,85 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
 	TObjectPtr<UMaterialInterface> TurfMistBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> StadiumPbrMaskedMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> StadiumPbrTwoSidedMaskedMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialParameterCollection> StadiumMpcAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdSpectatorMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdSpectatorBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdFlagMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdFlagBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdGiantBannerMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdGiantBannerBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdConfettiMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdConfettiBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdFlareCoreBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdFlareSmokeBaseMaterial;
+
+	/** Enable automatic 25k-60k GPU-instanced 3D VAT crowds extracted from stadium seat tiers. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	bool bEnable3DCrowds = true;
+
+	/** Enable shadow-preserving broadcast-camera South roof cutaway via MPC_Gate3_Stadium. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	bool bEnableRoofCutaway = true;
+
+	/** FM27 SI.Match.CrowdMood (0..68) for Home sections. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0", ClampMax = "68"))
+	int32 HomeCrowdMood = 0;
+
+	/** FM27 SI.Match.CrowdMood (0..68) for Away sections. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0", ClampMax = "68"))
+	int32 AwayCrowdMood = 0;
+
+	/** FM27 HomeTargetAttendance (0..1) controlling early departures during late blowouts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HomeTargetAttendance = 0.96f;
+
+	/** Away attendance fraction (0..1). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AwayTargetAttendance = 0.94f;
+
+	/** Share of Home spectators wearing club kit/scarf vs dark casual outerwear. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HomeFansKitPercentage = 0.48f;
+
+	/** Share of Away spectators wearing away kit/scarf vs casual outerwear. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AwayFansKitPercentage = 0.56f;
+
+	/** FM27 SI.Match.CrowdTendencyFlags bitmask: Flares=1, Confetti=2, Flags=4, GiantFlags=8, Banners=32. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	int32 CrowdTendencyFlagsMask = 4;
+
+	/** Wind direction in UE world yaw degrees (0=+X East, 90=+Y North) for flare smoke and confetti drift. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float WindDirectionDeg = 28.0f;
 
 	/** Enable real 3D instanced grass blade clumps around active play / close-ups. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
@@ -302,6 +382,36 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "FM27|Turf")
 	int32 GetActiveTurfDebrisCount() const { return TurfDebrisParticles.Num() + TurfMistParticles.Num(); }
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdMoods(int32 InHomeMood, int32 InAwayMood);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdAttendance(float InHomeAttendance01, float InAwayAttendance01);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdTendencyFlags(int32 FlagsMask);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdTeamColors(const FLinearColor& HomePrimary, const FLinearColor& HomeSecondary, const FLinearColor& AwayPrimary, const FLinearColor& AwaySecondary);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetWindDirectionDeg(float InYawDeg, float InStrength01 = 0.45f);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void TriggerCrowdConfettiBurst(int32 Count = 900);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void AdvanceAtmosphereForTest(float TotalSeconds = 4.0f, int32 Steps = 24);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	void SetRoofCutawayOverride(bool bEnabled, float CutYCm = -3350.0f, float MinZCm = 1150.0f);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Crowd")
+	int32 GetSpawnedCrowdCount() const { return SpawnedCrowdTotalCount; }
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Crowd")
+	FString GetSpawnedCrowdStats() const;
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	bool TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg);
@@ -705,6 +815,105 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> WeatherSprayMid;
+
+	// --- Phase 3A: Automatic 3D VAT crowds, supporter flags/banners/confetti/flares, and roof cutaway ---
+	struct FCrowdFlareEmitter
+	{
+		FVector PosCm = FVector::ZeroVector;
+		FLinearColor Color = FLinearColor(0.95f, 0.12f, 0.08f, 1.0f);
+		float Phase = 0.0f;
+		float EmitAccum = 0.0f;
+	};
+
+	struct FCrowdSmokePuff
+	{
+		FVector PosCm = FVector::ZeroVector;
+		FVector VelCm = FVector::ZeroVector;
+		FLinearColor Color = FLinearColor(0.92f, 0.22f, 0.14f, 1.0f);
+		float Age = 0.0f;
+		float MaxAge = 6.5f;
+		float StartScale = 1.6f;
+		float EndScale = 7.5f;
+		float PeakOpacity = 0.58f;
+		float YawDeg = 0.0f;
+	};
+
+	struct FCrowdConfettiPiece
+	{
+		FVector PosCm = FVector::ZeroVector;
+		FVector VelCm = FVector::ZeroVector;
+		FLinearColor Color = FLinearColor::White;
+		float Age = 0.0f;
+		float MaxAge = 7.5f;
+		float Phase = 0.0f;
+		float TumbleRate = 4.0f;
+	};
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdSpectatorISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrowdSpectatorMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlagISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrowdFlagMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdGiantBannerISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrowdGiantBannerMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdConfettiISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlareCoreISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlareSmokeISM;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<APointLight>> CrowdFlareLights;
+
+	TArray<FCrowdFlareEmitter> CrowdFlareEmitters;
+	TArray<FCrowdSmokePuff> CrowdSmokePuffs;
+	TArray<FCrowdConfettiPiece> CrowdConfettiPieces;
+	TArray<FVector> CachedFlagAnchorPos;
+	TArray<float> CachedFlagAnchorYaw;
+	TArray<uint8> CachedFlagAnchorIsAway;
+	TArray<FTransform> CachedBannerAnchorXforms;
+	TArray<FVector> CachedFlareAnchorPos;
+	bool bCrowdSmokeHadInstances = false;
+	bool bCrowdConfettiHadInstances = false;
+
+	FLinearColor CrowdHomePrimary = FLinearColor(0.76f, 0.06f, 0.08f, 1.0f);
+	FLinearColor CrowdHomeSecondary = FLinearColor(0.95f, 0.95f, 0.96f, 1.0f);
+	FLinearColor CrowdAwayPrimary = FLinearColor(0.08f, 0.28f, 0.72f, 1.0f);
+	FLinearColor CrowdAwaySecondary = FLinearColor(0.96f, 0.88f, 0.18f, 1.0f);
+	float CrowdAnimTime = 0.0f;
+	float RoofCutawayYCm = -3350.0f;
+	float RoofCutawayMinZCm = 1150.0f;
+	float RoofHighCutawayYCm = -950.0f;
+	float RoofHighCutawayMinZCm = 4350.0f;
+	float ManualWindStrengthOverride = -1.0f;
+	int32 SpawnedCrowdTotalCount = 0;
+	int32 SpawnedCrowdHomeCount = 0;
+	int32 SpawnedCrowdAwayCount = 0;
+	int32 SpawnedCrowdFlagCount = 0;
+	int32 SpawnedCrowdBannerCount = 0;
+	bool bCrowdUsedCSectionMeshes = false;
+
+	void InitializeCrowdComponents();
+	void RebuildStadiumCrowds(AActor* TargetStadiumActor);
+	void ClearStadiumCrowds();
+	void RebuildCrowdTendencyProps();
+	void UpdateCrowdShaderParams();
+	void UpdateCrowdAtmosphere(float DeltaTime);
+	void UpdateStadiumRoofCutawayMpc(bool bAllowCutaway);
 
 	TArray<FFM27EntityPoseState> EntityPoseStates;
 	int32                EntityLastUniqueIds[FM27_MAX_ENTITIES]{};
