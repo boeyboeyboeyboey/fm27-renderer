@@ -111,19 +111,45 @@ def main() -> None:
     if len(hair_meshes) != 3:
         raise RuntimeError(f"Expected 3 FallbackHairMeshes, got {len(hair_meshes)}")
 
+    if os.environ.get("FM27_SYNC_REALFACES") == "1":  # A/B timing: the old synchronous head loads
+        bridge.set_editor_property("async_real_face_loads", False)
+    unreal.log(f"RealFaces async loads: {bridge.get_editor_property('async_real_face_loads')}")
+
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
 
     deadline = time.perf_counter() + 20.0
     dt = 1.0 / 60.0
-    while time.perf_counter() < deadline:
+    poll_ms = []  # game-thread time of each poll (head loads land here), for the load-hitch numbers below
+
+    def timed_poll():
+        t = time.perf_counter()
         bridge.poll_and_apply_now(dt)
+        poll_ms.append((time.perf_counter() - t) * 1000.0)
+
+    while time.perf_counter() < deadline:
+        timed_poll()
         if bridge.is_bridge_connected() and bridge.get_frames_received() >= 45:
             break
         time.sleep(0.012)
 
     if not bridge.is_bridge_connected():
         raise RuntimeError("Bridge failed to connect to Local\\FM27_LiveBridge_v2")
+
+    # RealFaces heads load asynchronously; wait until every queued head is loaded and mounted before counting or shooting them.
+    rf_wait_t0 = time.perf_counter()
+    rf_wait_deadline = rf_wait_t0 + 60.0
+    while int(bridge.get_pending_real_face_load_count()) > 0 and time.perf_counter() < rf_wait_deadline:
+        timed_poll()
+        time.sleep(0.012)
+    rf_pending_left = int(bridge.get_pending_real_face_load_count())
+    unreal.log(f"RealFaces async load wait: {time.perf_counter() - rf_wait_t0:.2f} s, pending left {rf_pending_left}")
+    slow = sorted(poll_ms, reverse=True)
+    unreal.log(f"Poll times through connect and head loading: {len(poll_ms)} polls, max {slow[0]:.1f} ms, "
+               f"next {', '.join(f'{v:.0f}' for v in slow[1:6])} ms; over 50 ms: {sum(v > 50 for v in poll_ms)}, "
+               f"over 100 ms: {sum(v > 100 for v in poll_ms)}, over 250 ms: {sum(v > 250 for v in poll_ms)}")
+    if rf_pending_left > 0:
+        unreal.log_warning(f"RealFaces async loads still pending after 60 s: {rf_pending_left}")
 
     frames_rx = int(bridge.get_frames_received())
     tear_fails = int(bridge.get_tear_failures())

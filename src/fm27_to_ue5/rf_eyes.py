@@ -56,10 +56,11 @@ APEX_BELOW = 0.001    # apex target: 1 mm behind the outer lid surface
 SKIN_BELOW = 0.003    # outer lid skin = samples within 3 mm below the lid surface
 RING_PX = 15          # lid-surface ring: up to 6 mm outside the opening ...
 RING_MAXDEPTH = 0.005 # ... excluding pixels > 5 mm behind the closing reference
-CLOSED_D90_MM = 9.0   # r5: closed only if the head-mean opening p90 depth is below this (mm): no real slit
+CLOSED_D90_MM = 9.0   # r5 only (r6 has no closed rule): closed if the head-mean opening p90 depth was below this (mm)
                       # (the r4 14.5 mm + texture rule flagged slits whose texture paints no eye; a ball
                       # behind a closed lid is hidden by the lid anyway). 18107092 (nose-bridge blob) is 8.2.
-MIN_EYE_SEP = 0.018   # r5: an opening centre closer than 1.8 cm to the face midline is not an eye (nose bridge)
+MIN_EYE_SEP = 0.018   # an opening centre closer than 1.8 cm to the face midline is not an eye (nose bridge); r6 drops
+                      # such candidates before pairing. r5 full pack: real eyes are 2.08-4.28 cm off the midline.
 CLOSED_TEX_CONTRAST = 18.0  # r4 texture cue; r5 no longer uses it (plain-skin textures paint no eye), kept for the report
 SPUR_FACTOR = 1.5     # r5: columns taller than this x the outer-part column height are nose-side spurs; 0 = off
 SPUR_EDGE = 1.25      # ... and the cut is moved outward while the column height is above this x that reference
@@ -70,6 +71,13 @@ POKE_MARGIN = 0.0005  # 0.05 cm
 EYE_X_MIN, EYE_X_MAX = 0.010, 0.060
 NOSE_BAND = (0.010, 0.065)    # raster band: 1.0..6.5 cm above the nose tip
 EYE_ABOVE_NOSE = (0.016, 0.050)  # opening centre 1.6..5.0 cm above nose tip (seen: 2.2..4.0)
+# r7 fallback, only for heads where the search above finds no candidate on either side (139 r5 'flat caps' + 7):
+# their deep pocket is 1.3-1.8 cm wide (the outer lid opening is a shallow painted surface), some sit up to 5.8 cm
+# above the nose tip, and on flat-profile heads the frontmost midline point is the lips, not the nose
+FB_W_MIN = 0.012      # fallback minimum opening width (strict: 1.8 cm)
+FB_BAND_HI = 0.058    # fallback: opening centre up to 5.8 cm above the nose tip (strict: 5.0)
+FB_IPD = (0.046, 0.085)  # fallback pair sanity: eye spacing (r6 full pack, two-eye heads: 4.66-8.42 cm)
+FB_DY_MAX = 0.005     # fallback pair sanity: left/right height difference
 
 
 # ---------------------------------------------------------------- GLB reading
@@ -245,6 +253,102 @@ def trim_spur(rows, cols, outer_is_low):
     return comp
 
 
+def trim_outer_spur(r, rows, cols, side, xm):
+    """r8: cut an outer (temple-side) lobe off a pit mask before inner trim_spur.
+    On shallow-socket heads the temple depression can bridge the outer corner,
+    shifting cx outward, dragging lid_z backward, and exempting lower-outer skin
+    from the poke check. Walks outward from the deepest valid column in the real-eye
+    band (2.2-4.2 cm from midline, filtering pinholes > 1.25 * dscale) and cuts on
+    either a sudden height jump (> SPUR_FACTOR * eye_h) or an outer-corner pinch
+    followed by a second lobe."""
+    if SPUR_FACTOR <= 0:
+        return rows, cols
+    outer_is_low = (side == "x_neg")
+    c0, c1 = int(cols.min()), int(cols.max())
+    n = c1 - c0 + 1
+    if n < 15:
+        return rows, cols
+    e = np.bincount(cols - c0, minlength=n).astype(float)
+    dmax = np.zeros(n)
+    dep = r.depth[rows, cols]
+    dep = np.where(np.isfinite(r.zb[rows, cols]) & (dep <= r.dscale * 1.25), dep, 0.0)
+    np.maximum.at(dmax, cols - c0, dep)
+    col_x = r.x0 + (np.arange(c0, c1 + 1) + 0.5) * RES
+    if outer_is_low:
+        e = e[::-1]
+        dmax = dmax[::-1]
+        col_x = col_x[::-1]
+    es = np.convolve(np.pad(e, 1, mode="edge"), np.ones(3) / 3.0, mode="valid")
+    ds = np.convolve(np.pad(dmax, 1, mode="edge"), np.ones(3) / 3.0, mode="valid")
+
+    dist = np.abs(col_x - xm)
+    valid = (dist >= 0.022) & (dist <= 0.042) & (es > 0)
+    if not valid.any():
+        valid = (dist >= MIN_EYE_SEP) & (es > 0)
+    if not valid.any():
+        return rows, cols
+    anchor = int(np.argmax(np.where(valid, ds, -1.0)))
+
+    lo_a, hi_a = max(0, anchor - 6), min(n, anchor + 7)
+    eye_h = float(np.median(es[lo_a:hi_a]))
+    if eye_h <= 0:
+        return rows, cols
+
+    cut_outer = n
+    peak_h = eye_h
+    min_h = es[anchor]
+    min_i = anchor
+    for i in range(anchor + 1, n):
+        hi = es[i]
+        if hi > peak_h and i <= anchor + 15:
+            peak_h = hi
+            min_h = hi
+            min_i = i
+        if hi < min_h:
+            min_h = hi
+            min_i = i
+        if i >= anchor + 5 and hi > SPUR_FACTOR * eye_h:
+            cut = i
+            while cut > anchor + 3 and es[cut - 1] > SPUR_EDGE * eye_h:
+                cut -= 1
+            cut_outer = cut
+            break
+        if min_h <= 0.65 * peak_h and min_h <= 16.0 and hi >= max(1.6 * min_h, min_h + 7.5):
+            cut_outer = min_i + 1
+            break
+
+    if cut_outer < n:
+        ic = (c1 - cols) if outer_is_low else (cols - c0)
+        keep = ic < cut_outer
+        if keep.sum() >= 60:
+            r_, c_ = rows[keep], cols[keep]
+            comp = max(components_xy(r_, c_), key=lambda t: len(t[0]))
+            if (comp[1].max() - comp[1].min()) * RES >= 0.010:
+                rb, cb = trim_spur(comp[0], comp[1], outer_is_low)
+                if len(rb) == len(comp[0]):
+                    # Double-lobe fallback: if trim_spur returned uncut (a wide nose-bridge lobe
+                    # can poison its outer-60% p75 once the outer lobe is removed), walk inward
+                    # from the same eye anchor using eye_h.
+                    cut_in = -1
+                    for i in range(anchor - 5, -1, -1):
+                        if es[i] > SPUR_FACTOR * eye_h:
+                            cut_in = i
+                            while cut_in < anchor - 3 and es[cut_in + 1] > SPUR_EDGE * eye_h:
+                                cut_in += 1
+                            break
+                    if cut_in >= 0:
+                        ic_c = (c1 - comp[1]) if outer_is_low else (comp[1] - c0)
+                        keep_in = ic_c > cut_in
+                        if keep_in.sum() >= 60:
+                            comp_in = max(components_xy(comp[0][keep_in], comp[1][keep_in]), key=lambda t: len(t[0]))
+                            if ((comp_in[1].max() - comp_in[1].min()) * RES >= 0.010
+                                    and abs(float(px_to_xy(r, comp_in[1], comp_in[0])[0].mean()) - xm) >= MIN_EYE_SEP):
+                                return comp_in
+                if len(cb) and abs(float(px_to_xy(r, cb, rb)[0].mean()) - xm) >= MIN_EYE_SEP:
+                    return comp
+    return rows, cols
+
+
 def components_xy(rows, cols):
     r0, c0 = rows.min(), cols.min()
     m = np.zeros((rows.max() - r0 + 1, cols.max() - c0 + 1), bool)
@@ -307,8 +411,25 @@ def nose_tip_y(pos):
     return float(pos[k, 1])
 
 
-def make_raster(pos, tris, uv):
-    ny = nose_tip_y(pos)
+def nose_tip_y_protrusion(pos):
+    """r7 fallback nose tip: the midline point that sticks out furthest beyond the cheeks (2.5-3.5 cm out),
+    in the same band as nose_tip_y. On flat-profile heads the frontmost point is the lips or brow, not the nose."""
+    ymin = pos[:, 1].min()
+    best = None
+    for y in np.arange(ymin + 0.02, ymin + 0.11, 0.0025):
+        band = np.abs(pos[:, 1] - y) < 0.00125
+        mid = band & (np.abs(pos[:, 0]) < 0.012)
+        ch = band & (np.abs(pos[:, 0]) > 0.025) & (np.abs(pos[:, 0]) < 0.035)
+        if not mid.any() or ch.sum() < 2:
+            continue
+        p = pos[mid, 2].max() - np.median(pos[ch, 2])
+        if best is None or p > best[0]:
+            best = (p, float(y))
+    return best[1] if best else nose_tip_y(pos)
+
+
+def make_raster(pos, tris, uv, ny=None):
+    ny = nose_tip_y(pos) if ny is None else ny
     r = Raster()
     r.ny = ny
     r.x0, r.x1, r.y0, r.y1 = -WIN_X, WIN_X, ny + NOSE_BAND[0], ny + NOSE_BAND[1]
@@ -321,7 +442,7 @@ def px_to_xy(r, cols, rows):
     return r.x0 + (cols + 0.5) * RES, r.y1 - (rows + 0.5) * RES
 
 
-def find_openings(r):
+def find_openings(r, w_min=0.018, band_hi=None):
     """Return list of candidate dicts for each side, plus the pit mask."""
     zb = r.zb
     hit = np.isfinite(zb)
@@ -334,7 +455,10 @@ def find_openings(r):
     # of 20-40 mm slits, so scale the thresholds to the deepest pits in the zone
     zone_y = (r.y1 - (np.arange(H) + 0.5) * RES) - r.ny
     zone_x = r.x0 + (np.arange(W) + 0.5) * RES
-    zone = ((zone_y >= EYE_ABOVE_NOSE[0]) & (zone_y <= EYE_ABOVE_NOSE[1]))[:, None] &            ((np.abs(zone_x) >= EYE_X_MIN) & (np.abs(zone_x) <= EYE_X_MAX))[None, :]
+    band_hi = EYE_ABOVE_NOSE[1] if band_hi is None else band_hi
+    zone = ((zone_y >= EYE_ABOVE_NOSE[0]) & (zone_y <= band_hi))[:, None] &            ((np.abs(zone_x) >= EYE_X_MIN) & (np.abs(zone_x) <= EYE_X_MAX))[None, :]
+    if not zone.any():  # eye zone outside the raster (only with a moved nose tip): no candidates
+        return {"x_neg": [], "x_pos": []}
     dscale = float(np.percentile(depth[zone], 99.5))
     core_d = min(max(0.5 * dscale, CORE_MIN), CORE_DEPTH)
     ext_d = max(EXT_FRAC * core_d, EXT_MIN)
@@ -360,9 +484,9 @@ def find_openings(r):
         cx, cy = xs.mean(), ys.mean()
         if not (EYE_X_MIN <= abs(cx) <= EYE_X_MAX):
             continue
-        if not (EYE_ABOVE_NOSE[0] <= cy - r.ny <= EYE_ABOVE_NOSE[1]):
+        if not (EYE_ABOVE_NOSE[0] <= cy - r.ny <= band_hi):
             continue
-        if not (0.018 <= w <= 0.060 and 0.004 <= h <= 0.030 and w / h >= 1.3):
+        if not (w_min <= w <= 0.060 and 0.004 <= h <= 0.030 and w / h >= 1.3):
             continue
         area = n * RES * RES
         side = "x_neg" if cx < 0 else "x_pos"
@@ -592,26 +716,74 @@ def r4(v):
     return round(float(v) + 0.0, 4)
 
 
-def analyse(path, radius_m, closed_d90, want_texture=False, prev=None):
+def _candidates(r, w_min=0.018, band_hi=None):
+    """find_openings plus the r6 midline rule. Returns (cands, s_mid, xm, n_near)."""
+    cands = find_openings(r, w_min, band_hi)
+    s_mid = midline_s(r)
+    xm = r.x0 + (s_mid / 2.0 + 0.5) * RES
+    # r6: a pit centred within MIN_EYE_SEP of the face midline is not an eye (nose bridge, inner-corner groove
+    # or under-eye hollow merged with the slit): drop it before pairing, so the real slit wins or the other
+    # eye is mirrored. r5 applied this per head after building and flagged the whole head closed.
+    n_near = 0
+    for side in cands:
+        kept = []
+        for c in cands[side]:
+            cx = c["cx"]
+            if abs(cx - xm) < MIN_EYE_SEP:  # judge by the spur-trimmed mask the eye would be built from
+                rr_, cc_ = trim_outer_spur(r, c["rows"], c["cols"], side, xm)
+                rr_, cc_ = trim_spur(rr_, cc_, side == "x_neg")
+                cx = float(px_to_xy(r, cc_, rr_)[0].mean()) if len(cc_) else xm
+            if abs(cx - xm) >= MIN_EYE_SEP:
+                kept.append(c)
+        n_near += len(cands[side]) - len(kept)
+        cands[side] = kept
+    return cands, s_mid, xm, n_near
+
+
+def analyse(path, radius_m, closed_d90=None, want_texture=False, prev=None):
+    """closed_d90 is ignored since r6 (no closed rule); kept so older callers still run."""
     t0 = time.time()
     pos, tris, uv, tex = load_glb(path, want_texture)
     r = make_raster(pos, tris, uv)
     r.texa = np.asarray(tex) if tex is not None else None
-    cands = find_openings(r)
+    cands, s_mid, xm, n_near = _candidates(r)
+    fallback = ""
+    if not cands["x_neg"] and not cands["x_pos"]:
+        # r7 fallback (FB_* constants): F1 relaxes the width and height limits; F2 also re-finds the nose tip.
+        # Prefer a stage that finds both sides, then one that finds either side.
+        f1 = _candidates(r, FB_W_MIN, FB_BAND_HI)
+        r2 = make_raster(pos, tris, uv, ny=nose_tip_y_protrusion(pos))
+        r2.texa = r.texa
+        f2 = _candidates(r2, FB_W_MIN, FB_BAND_HI)
+        both = lambda f: bool(f[0]["x_neg"]) and bool(f[0]["x_pos"])
+        anyc = lambda f: bool(f[0]["x_neg"]) or bool(f[0]["x_pos"])
+        pick = next(((n, rr, f) for n, rr, f, test in (("F1", r, f1, both), ("F2", r2, f2, both), ("F1", r, f1, anyc), ("F2", r2, f2, anyc))
+                     if test(f)), None)
+        if pick:  # r already holds that stage's find_openings state (pit, depth, ref): f1 ran on r after the strict pass
+            fallback, r = pick[0], pick[1]
+            cands, s_mid, xm, n_near = pick[2]
     best = pick_pair(cands)
     for side in best:
         cd = best[side]
         if cd is not None:
-            rr_, cc_ = trim_spur(cd["rows"], cd["cols"], side == "x_neg")
+            rr_, cc_ = trim_outer_spur(r, cd["rows"], cd["cols"], side, xm)
+            rr_, cc_ = trim_spur(rr_, cc_, side == "x_neg")
             if len(rr_) != len(cd["rows"]):
                 xs_, ys_ = px_to_xy(r, cc_, rr_)
                 best[side] = dict(rows=rr_, cols=cc_, area=len(rr_) * RES * RES, cx=float(xs_.mean()),
                                   cy=float(ys_.mean()), w=float(xs_.max() - xs_.min()),
                                   h=float(ys_.max() - ys_.min()), spur_cut=len(cd["rows"]) - len(rr_))
-    s_mid = midline_s(r)
     res = dict(uid=os.path.splitext(os.path.basename(path))[0], raster=r, tex=tex, eyes={},
                closed={}, notes=[], n_cands={k: len(v) for k, v in cands.items()},
-               xm=r.x0 + (s_mid / 2.0 + 0.5) * RES, radius_m=radius_m)
+               xm=xm, radius_m=radius_m, fallback=fallback)
+    if fallback:
+        res["notes"].append(f"fallback search {fallback}")
+        L, R = best["x_neg"], best["x_pos"]
+        if L is not None and R is not None and not (FB_IPD[0] <= R["cx"] - L["cx"] <= FB_IPD[1] and abs(R["cy"] - L["cy"]) <= FB_DY_MAX):
+            res["notes"].append(f"fallback pair rejected: spacing {(R['cx'] - L['cx']) * 100:.2f} cm, dy {abs(R['cy'] - L['cy']) * 100:.2f} cm")
+            best = {"x_neg": None, "x_pos": None}
+    if n_near:
+        res["notes"].append(f"{n_near} candidate(s) within {MIN_EYE_SEP * 100:.1f} cm of the midline dropped")
     built = {}
     for side in ("x_neg", "x_pos"):
         if best[side] is not None:
@@ -628,18 +800,22 @@ def analyse(path, radius_m, closed_d90, want_texture=False, prev=None):
         e["mirrored"] = True
         built[side] = e
         res["notes"].append(f"{side}: mirrored from {other} (d90={e['d90'] * 1000:.1f} mm)")
-    # closed-lid faces: shallow openings (p90 depth) AND little colour contrast
-    # between the opening and the surrounding lid in the face texture (no painted
-    # eye). Decided per head (both lids), from the mean over the built eyes.
+    # r6: no closed rule. Every resolved head gets eyeballs: the r5 rule (head-mean p90 opening depth
+    # < 9 mm = closed) flagged 34 full-pack heads whose slits are shallow but open (painted irises on
+    # 79011215, 91144903), and a ball behind a really closed lid is hidden by the lid. res["closed"] stays
+    # empty. Safety net: an eye still within MIN_EYE_SEP of the midline after trimming or mirroring
+    # drops the head's eyes.
     if built:
         md = np.mean([e["d90"] for e in built.values()])
         mt = np.mean([e["tex_contrast"] for e in built.values()])
         res["head_d90_mm"], res["head_tex_contrast"] = md * 1000, mt
         sep = min(abs(e["fit"]["cx"] - res["xm"]) for e in built.values())
-        is_closed = md < closed_d90 or sep < MIN_EYE_SEP
+        if sep < MIN_EYE_SEP:
+            res["notes"].append(f"eye within {MIN_EYE_SEP * 100:.1f} cm of the midline after fitting: no eyes")
+            built = {}
         for side, e in built.items():
             e["moved_prev"] = (e["cz"] - prev[side]) if prev and side in prev else None
-            (res["closed"] if is_closed else res["eyes"])[side] = e
+            res["eyes"][side] = e
     res["secs"] = time.time() - t0
     res["pos"] = pos
     return res
@@ -697,7 +873,7 @@ def side_file(res, radius_m):
             "closed": bool(res["closed"]),
             "closed_sides": sorted(res["closed"].keys()),
             "midline_x_cm": r4(res["xm"] * 100.0),
-            "eyes": eyes}
+            "eyes": eyes, **({"search_fallback": res["fallback"]} if res.get("fallback") else {})}
 
 
 # ---------------------------------------------------------------- sheet
@@ -823,7 +999,7 @@ def main(argv=None):
     ap.add_argument("--ids", default="")
     ap.add_argument("--radius-cm", type=float, default=1.2)
     ap.add_argument("--closed-d90-mm", type=float, default=CLOSED_D90_MM,
-                    help="opening is 'closed' if its 90th-percentile depth is below this")
+                    help="ignored since r6 (no closed rule)")
     ap.add_argument("--report", default="")
     ap.add_argument("--sheet", default="")
     ap.add_argument("--sheet-ids", default="")
@@ -893,7 +1069,7 @@ def main(argv=None):
 def write_report(path, rows, radius):
     out = []
     n = len(rows)
-    out.append(f"heads={n} radius_cm={radius * 100:.2f} closed if head d90<{CLOSED_D90_MM}mm or eye within {MIN_EYE_SEP * 100:.1f}cm of the midline")
+    out.append(f"heads={n} radius_cm={radius * 100:.2f} r8: r6/r7 + outer temple-lobe trim; candidates within {MIN_EYE_SEP * 100:.1f}cm of the midline dropped")
     ok = [(u, r) for u, r in rows if len(r["eyes"]) + len(r["closed"]) == 2]
     out.append(f"heads with both sides resolved (open, closed or mirrored): {len(ok)}/{n}")
     for u, r in rows:

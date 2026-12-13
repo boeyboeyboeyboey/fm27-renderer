@@ -1,6 +1,7 @@
 #include "FM27LiveBridgeActor.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
+#include "FM27RealFaceLoadTask.h"
 
 #include "Animation/Skeleton.h"
 #include "CineCameraActor.h"
@@ -34,6 +35,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "Materials/Material.h"
@@ -696,6 +699,27 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		TestGltfPreviewActor->Destroy();
 		TestGltfPreviewActor = nullptr;
 	}
+	// Tasks not yet started are dropped. Running ones are abandoned (their callbacks become no-ops); an abandoned task leaves its
+	// asset rooted because a worker may still be using its parser.
+	RealFaceLoadQueue.Empty();
+	for (UFM27RealFaceLoadTask* Running : RealFaceLoadsInFlight)
+	{
+		if (Running)
+		{
+			Running->Abandon();
+		}
+	}
+	RealFaceLoadsInFlight.Empty();
+	for (UglTFRuntimeAsset* Done : RealFaceAssetsToUnroot)
+	{
+		if (Done)
+		{
+			Done->RemoveFromRoot();
+		}
+	}
+	RealFaceAssetsToUnroot.Empty();
+	bRealFaceReapplyPending = false;
+	bRealFaceBatchActive = false;
 	DestroyCustomStadium();
 	SetNativePitchDepthBias(false);
 	DestroySpawnedPlayers();
@@ -1357,84 +1381,45 @@ void AFM27LiveBridgeActor::UpdateRealFaceEyes(int32 EntityIdx, bool bNewMount)
 	}
 }
 
-USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex)
+namespace
 {
-	OutSkinTex = nullptr;
-	OutHairTex = nullptr;
-	OutNeckTex = nullptr;
-	if (UniqueId <= 0)
-	{
-		return nullptr;
-	}
-	if (TObjectPtr<USkeletalMesh>* Found = RealFaceSkeletalMeshCache.Find(UniqueId))
-	{
-		if (TObjectPtr<UTexture>* SkinFound = RealFaceSkinTexCache.Find(UniqueId))
-		{
-			OutSkinTex = SkinFound->Get();
-		}
-		if (TObjectPtr<UTexture>* HairFound = RealFaceHairTexCache.Find(UniqueId))
-		{
-			OutHairTex = HairFound->Get();
-		}
-		if (TObjectPtr<UTexture>* NeckFound = RealFaceNeckTexCache.Find(UniqueId))
-		{
-			OutNeckTex = NeckFound->Get();
-		}
-		return Found->Get();
-	}
-	if (MissingRealFaceIds.Contains(UniqueId))
-	{
-		return nullptr;
-	}
-
-	const FString FacesDir = ResolveEffectiveFacesDir();
-	const FString GlbPath = FPaths::Combine(FacesDir, FString::Printf(TEXT("%d.glb"), UniqueId));
-	if (!FPaths::FileExists(GlbPath))
-	{
-		MissingRealFaceIds.Add(UniqueId);
-		return nullptr;
-	}
-
-	FglTFRuntimeConfig LoaderConfig;
+void FillRealFaceLoaderConfig(FglTFRuntimeConfig& LoaderConfig)
+{
 	LoaderConfig.TransformBaseType = EglTFRuntimeTransformBaseType::YForward;
 	LoaderConfig.SceneScale = 100.0f;
 	LoaderConfig.bAllowExternalFiles = true;
-	UglTFRuntimeAsset* Asset = UglTFRuntimeFunctionLibrary::glTFLoadAssetFromFilename(GlbPath, false, LoaderConfig);
-	if (!Asset)
-	{
-		MissingRealFaceIds.Add(UniqueId);
-		return nullptr;
-	}
+}
 
-	// Option 2 skinned head: the GLB carries a 7-joint skin (spine_04, spine_05, neck_01, neck_02, head and both
-	// clavicles, with the body's own neck weights) bound in SK_Mannequin's reference pose. bOverwriteRefSkeleton swaps in the body skeleton's full reference
-	// skeleton, so the head follows the body's leader pose bone-for-bone with no runtime neck maths.
-	USkeleton* BodySkeleton = PlayerMeshAsset ? PlayerMeshAsset->GetSkeleton() : nullptr;
-	if (!BodySkeleton && FemalePlayerMeshAsset)
-	{
-		BodySkeleton = FemalePlayerMeshAsset->GetSkeleton();
-	}
-	if (!BodySkeleton)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("FM27LiveBridge: no body skeleton for RealFaces head %d."), UniqueId);
-		return nullptr;
-	}
-
-	FglTFRuntimeSkeletalMeshConfig MeshConfig;
-	MeshConfig.Outer = this;
+// Option 2 skinned head: the GLB carries a 7-joint skin (spine_04, spine_05, neck_01, neck_02, head and both
+// clavicles, with the body's own neck weights) bound in SK_Mannequin's reference pose. bOverwriteRefSkeleton swaps in the body skeleton's full reference
+// skeleton, so the head follows the body's leader pose bone-for-bone with no runtime neck maths.
+void FillRealFaceMeshConfig(FglTFRuntimeSkeletalMeshConfig& MeshConfig, UObject* Outer, USkeleton* BodySkeleton)
+{
+	MeshConfig.Outer = Outer;
 	MeshConfig.Skeleton = BodySkeleton;
 	MeshConfig.bOverwriteRefSkeleton = true;
 	MeshConfig.bMergeAllBonesToBoneTree = false;
 	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
 	MeshConfig.MaterialsConfig.SpecularFactor = 0.36f;
+}
+}
 
-	USkeletalMesh* FaceMesh = Asset->LoadSkeletalMesh(0, 0, MeshConfig);
-	if (!FaceMesh)
+USkeleton* AFM27LiveBridgeActor::ResolveRealFaceBodySkeleton() const
+{
+	USkeleton* BodySkeleton = PlayerMeshAsset ? PlayerMeshAsset->GetSkeleton() : nullptr;
+	if (!BodySkeleton && FemalePlayerMeshAsset)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("FM27LiveBridge: RealFaces head %d failed to load as a skeletal mesh (%s)."), UniqueId, *GlbPath);
-		MissingRealFaceIds.Add(UniqueId);
-		return nullptr;
+		BodySkeleton = FemalePlayerMeshAsset->GetSkeleton();
 	}
+	return BodySkeleton;
+}
+
+void AFM27LiveBridgeActor::CompleteRealFaceLoad(int32 UniqueId, UglTFRuntimeAsset* Asset, USkeletalMesh* FaceMesh, USkeleton* BodySkeleton,
+	UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex)
+{
+	OutSkinTex = nullptr;
+	OutHairTex = nullptr;
+	OutNeckTex = nullptr;
 
 	const TArray<FSkeletalMaterial>& FaceMats = FaceMesh->GetMaterials();
 	if (FaceMats.IsValidIndex(0) && FaceMats[0].MaterialInterface)
@@ -1505,6 +1490,322 @@ USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UText
 	RealFaceSkinTexCache.Add(UniqueId, OutSkinTex);
 	RealFaceHairTexCache.Add(UniqueId, OutHairTex);
 	RealFaceNeckTexCache.Add(UniqueId, OutNeckTex);
+}
+
+int32 AFM27LiveBridgeActor::GetPendingRealFaceLoadCount() const
+{
+	return RealFaceLoadQueue.Num() + RealFaceLoadsInFlight.Num() + (bRealFaceReapplyPending ? 1 : 0);
+}
+
+void AFM27LiveBridgeActor::QueueRealFaceLoad(int32 UniqueId, const FString& GlbPath)
+{
+	for (const TObjectPtr<UFM27RealFaceLoadTask>& Existing : RealFaceLoadQueue)
+	{
+		if (Existing && Existing->UniqueId == UniqueId)
+		{
+			return;
+		}
+	}
+	for (const TObjectPtr<UFM27RealFaceLoadTask>& Existing : RealFaceLoadsInFlight)
+	{
+		if (Existing && Existing->UniqueId == UniqueId)
+		{
+			return;
+		}
+	}
+	if (!ResolveRealFaceBodySkeleton())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FM27LiveBridge: no body skeleton for RealFaces head %d."), UniqueId);
+		return;
+	}
+	UFM27RealFaceLoadTask* Task = NewObject<UFM27RealFaceLoadTask>(GetTransientPackage());
+	Task->Owner = this;
+	Task->UniqueId = UniqueId;
+	Task->GlbPath = GlbPath;
+	RealFaceLoadQueue.Add(Task);
+	if (!bRealFaceBatchActive)
+	{
+		bRealFaceBatchActive = true;
+		RealFaceBatchStartSec = FPlatformTime::Seconds();
+		RealFaceBatchLongestFrameMs = 0.0;
+		RealFaceBatchFrames = 0;
+		RealFaceBatchHeads = 0;
+	}
+}
+
+void AFM27LiveBridgeActor::PumpRealFaceLoads()
+{
+	const double Now = FPlatformTime::Seconds();
+	if (bRealFaceBatchActive && RealFaceLastPumpSec > 0.0)
+	{
+		RealFaceBatchLongestFrameMs = FMath::Max(RealFaceBatchLongestFrameMs, (Now - RealFaceLastPumpSec) * 1000.0);
+		++RealFaceBatchFrames;
+	}
+	RealFaceLastPumpSec = Now;
+
+	for (UglTFRuntimeAsset* Done : RealFaceAssetsToUnroot)
+	{
+		if (Done)
+		{
+			Done->RemoveFromRoot();
+		}
+	}
+	RealFaceAssetsToUnroot.Reset();
+
+	if (!bRealFaceBatchActive && RealFaceLoadQueue.Num() == 0 && RealFaceLoadsInFlight.Num() == 0 && !bRealFaceReapplyPending)
+	{
+		return;
+	}
+
+	// The glTFRuntime callbacks are game-thread tasks. A normal engine tick runs them before Tick. Callers that poll in their
+	// own loop (the editor Python scripts) never return to the engine, so run them here, but only when not nested in a task.
+	if (!bIsInsideActorTick && RealFaceLoadsInFlight.Num() > 0 && !FTaskGraphInterface::Get().IsThreadProcessingTasks(ENamedThreads::GameThread))
+	{
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	}
+
+	if (RealFaceLoadQueue.Num() == 0 && RealFaceLoadsInFlight.Num() == 0 && !bRealFaceReapplyPending)
+	{
+		// The frame that mounted the last head has been counted above (this pump is the next one).
+		bRealFaceBatchActive = false;
+		UE_LOG(LogTemp, Display, TEXT("[RealFace] async loads done: %d heads in %.2f s, longest frame %.1f ms over %d frames"),
+			RealFaceBatchHeads, Now - RealFaceBatchStartSec, RealFaceBatchLongestFrameMs, RealFaceBatchFrames);
+		return;
+	}
+
+	// Watchdog: a load that never calls back must not hold a slot (or GetPendingRealFaceLoadCount) forever.
+	constexpr double RealFaceLoadTimeoutSec = 30.0;
+	for (int32 k = RealFaceLoadsInFlight.Num() - 1; k >= 0; --k)
+	{
+		UFM27RealFaceLoadTask* Stuck = RealFaceLoadsInFlight[k];
+		if (!Stuck)
+		{
+			RealFaceLoadsInFlight.RemoveAt(k);
+		}
+		else if (Now - Stuck->StageStartSec > RealFaceLoadTimeoutSec)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[RealFace] %d load timed out after %.0f s, using the fallback head (%s)"), Stuck->UniqueId, RealFaceLoadTimeoutSec, *Stuck->GlbPath);
+			MissingRealFaceIds.Add(Stuck->UniqueId);
+			RealFaceLoadsInFlight.RemoveAt(k);
+			++RealFaceBatchHeads;
+			Stuck->Abandon();
+		}
+	}
+
+	const int32 MaxConcurrent = FMath::Max(1, MaxConcurrentRealFaceLoads);
+	while (RealFaceLoadQueue.Num() > 0 && RealFaceLoadsInFlight.Num() < MaxConcurrent)
+	{
+		UFM27RealFaceLoadTask* Task = RealFaceLoadQueue[0];
+		RealFaceLoadQueue.RemoveAt(0);
+		if (!Task)
+		{
+			continue;
+		}
+		RealFaceLoadsInFlight.Add(Task);
+		Task->MarkInFlight();
+		Task->RequestSec = FPlatformTime::Seconds();
+		Task->StageStartSec = Task->RequestSec;
+		FglTFRuntimeConfig LoaderConfig;
+		FillRealFaceLoaderConfig(LoaderConfig);
+		// Not glTFLoadAssetFromFilenameAsync: it holds an unrooted asset pointer during the parse. The asset is created here and
+		// rooted through the task; the worker captures only values and a weak task pointer.
+		Task->SetAsset(NewObject<UglTFRuntimeAsset>());
+		Async(EAsyncExecution::Thread, [Filename = Task->GlbPath, LoaderConfig, WeakTask = TWeakObjectPtr<UFM27RealFaceLoadTask>(Task)]()
+		{
+			TSharedPtr<FglTFRuntimeParser> Parser = FglTFRuntimeParser::FromFilename(Filename, LoaderConfig);
+			AsyncTask(ENamedThreads::GameThread, [Parser, WeakTask]()
+			{
+				if (UFM27RealFaceLoadTask* LiveTask = WeakTask.Get())
+				{
+					LiveTask->OnParsed(Parser);
+				}
+			});
+		});
+	}
+
+	// Mount heads that finished loading, for entities whose current uid is that head and that do not show it yet.
+	// A bounded number per pump keeps a burst of finished heads from landing in one frame.
+	if (bRealFaceReapplyPending)
+	{
+		bRealFaceReapplyPending = false;
+		if (Reader.HasValidMeta())
+		{
+			constexpr int32 MaxMountsPerPump = 2;
+			const FFM27MatchMetaBlock& Meta = Reader.GetCachedMeta();
+			int32 Mounted = 0;
+			for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+			{
+				if (i >= static_cast<int32>(Meta.EntityDescriptorCount) || !bUsingThreeSlotHumanMesh
+					|| !EntityPoseComps.IsValidIndex(i) || !EntityPoseComps[i]
+					|| !EntityRealFaceComps.IsValidIndex(i) || !EntityRealFaceComps[i])
+				{
+					continue;
+				}
+				const int32 WantId = EntityLastUniqueIds[i];
+				if (WantId <= 0 || EntityMountedRealFaceId[i] == WantId || Meta.Entities[i].UniqueId != WantId
+					|| !RealFaceSkeletalMeshCache.Contains(WantId))
+				{
+					continue;
+				}
+				if (Mounted >= MaxMountsPerPump)
+				{
+					bRealFaceReapplyPending = true;
+					break;
+				}
+				ApplyEntityHeadAndHair(i, Meta.Entities[i], Meta.EntityAppearances[i], EntityIsFemale[i]);
+				++Mounted;
+			}
+		}
+	}
+}
+
+void AFM27LiveBridgeActor::FinishRealFaceLoadTask(UFM27RealFaceLoadTask* Task)
+{
+	RealFaceLoadsInFlight.Remove(Task);
+	++RealFaceBatchHeads;
+	if (UglTFRuntimeAsset* StillRooted = Task->Release())
+	{
+		RealFaceAssetsToUnroot.Add(StillRooted);
+	}
+}
+
+void AFM27LiveBridgeActor::HandleRealFaceParsed(UFM27RealFaceLoadTask* Task, TSharedPtr<FglTFRuntimeParser> Parser)
+{
+	UglTFRuntimeAsset* Asset = Task->Asset;
+	if (Asset && Parser.IsValid() && Asset->SetParser(Parser.ToSharedRef()))
+	{
+		HandleRealFaceAssetLoaded(Task, Asset);
+	}
+	else
+	{
+		HandleRealFaceAssetLoaded(Task, nullptr);
+	}
+}
+
+void AFM27LiveBridgeActor::HandleRealFaceAssetLoaded(UFM27RealFaceLoadTask* Task, UglTFRuntimeAsset* Asset)
+{
+	Task->AssetSec = FPlatformTime::Seconds();
+	Task->StageStartSec = Task->AssetSec;
+	USkeleton* BodySkeleton = ResolveRealFaceBodySkeleton();
+	if (!Asset || !BodySkeleton)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FM27LiveBridge: RealFaces head %d failed to parse (%s)."), Task->UniqueId, *Task->GlbPath);
+		MissingRealFaceIds.Add(Task->UniqueId);
+		FinishRealFaceLoadTask(Task);
+		return;
+	}
+	Task->SetAsset(Asset);
+	FglTFRuntimeSkeletalMeshConfig MeshConfig;
+	FillRealFaceMeshConfig(MeshConfig, this, BodySkeleton);
+	FglTFRuntimeSkeletalMeshAsync OnMesh;
+	OnMesh.BindUFunction(Task, GET_FUNCTION_NAME_CHECKED(UFM27RealFaceLoadTask, OnMeshLoaded));
+	Asset->LoadSkeletalMeshAsync(0, 0, OnMesh, MeshConfig);
+}
+
+void AFM27LiveBridgeActor::HandleRealFaceMeshLoaded(UFM27RealFaceLoadTask* Task, USkeletalMesh* Mesh)
+{
+	const double T0 = FPlatformTime::Seconds();
+	Task->MeshSec = T0;
+	const int32 UniqueId = Task->UniqueId;
+	USkeleton* BodySkeleton = ResolveRealFaceBodySkeleton();
+	if (!Mesh || !Task->Asset || !BodySkeleton)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FM27LiveBridge: RealFaces head %d failed to load as a skeletal mesh (%s)."), UniqueId, *Task->GlbPath);
+		MissingRealFaceIds.Add(UniqueId);
+		FinishRealFaceLoadTask(Task);
+		return;
+	}
+
+	UTexture* SkinTex = nullptr;
+	UTexture* HairTex = nullptr;
+	UTexture* NeckTex = nullptr;
+	CompleteRealFaceLoad(UniqueId, Task->Asset, Mesh, BodySkeleton, SkinTex, HairTex, NeckTex);
+	const double T1 = FPlatformTime::Seconds();
+	UE_LOG(LogTemp, Display, TEXT("[RealFace] %d async load ms: parse %.1f, skeletal mesh %.1f, game-thread tail (textures, neck, caches) %.1f, total %.1f"),
+		UniqueId, (Task->AssetSec - Task->RequestSec) * 1000.0, (Task->MeshSec - Task->AssetSec) * 1000.0, (T1 - T0) * 1000.0, (T1 - Task->RequestSec) * 1000.0);
+	FinishRealFaceLoadTask(Task);
+	bRealFaceReapplyPending = true;
+}
+
+USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex)
+{
+	OutSkinTex = nullptr;
+	OutHairTex = nullptr;
+	OutNeckTex = nullptr;
+	if (UniqueId <= 0)
+	{
+		return nullptr;
+	}
+	if (TObjectPtr<USkeletalMesh>* Found = RealFaceSkeletalMeshCache.Find(UniqueId))
+	{
+		if (TObjectPtr<UTexture>* SkinFound = RealFaceSkinTexCache.Find(UniqueId))
+		{
+			OutSkinTex = SkinFound->Get();
+		}
+		if (TObjectPtr<UTexture>* HairFound = RealFaceHairTexCache.Find(UniqueId))
+		{
+			OutHairTex = HairFound->Get();
+		}
+		if (TObjectPtr<UTexture>* NeckFound = RealFaceNeckTexCache.Find(UniqueId))
+		{
+			OutNeckTex = NeckFound->Get();
+		}
+		return Found->Get();
+	}
+	if (MissingRealFaceIds.Contains(UniqueId))
+	{
+		return nullptr;
+	}
+
+	const FString FacesDir = ResolveEffectiveFacesDir();
+	const FString GlbPath = FPaths::Combine(FacesDir, FString::Printf(TEXT("%d.glb"), UniqueId));
+	if (!FPaths::FileExists(GlbPath))
+	{
+		MissingRealFaceIds.Add(UniqueId);
+		return nullptr;
+	}
+
+	if (bAsyncRealFaceLoads)
+	{
+		// Queued; PumpRealFaceLoads loads it and mounts it later. The caller shows the fallback head meanwhile.
+		QueueRealFaceLoad(UniqueId, GlbPath);
+		return nullptr;
+	}
+
+	FglTFRuntimeConfig LoaderConfig;
+	FillRealFaceLoaderConfig(LoaderConfig);
+	const double LoadT0 = FPlatformTime::Seconds();
+	UglTFRuntimeAsset* Asset = UglTFRuntimeFunctionLibrary::glTFLoadAssetFromFilename(GlbPath, false, LoaderConfig);
+	const double LoadT1 = FPlatformTime::Seconds();
+	if (!Asset)
+	{
+		MissingRealFaceIds.Add(UniqueId);
+		return nullptr;
+	}
+
+	USkeleton* BodySkeleton = ResolveRealFaceBodySkeleton();
+	if (!BodySkeleton)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FM27LiveBridge: no body skeleton for RealFaces head %d."), UniqueId);
+		return nullptr;
+	}
+
+	FglTFRuntimeSkeletalMeshConfig MeshConfig;
+	FillRealFaceMeshConfig(MeshConfig, this, BodySkeleton);
+
+	USkeletalMesh* FaceMesh = Asset->LoadSkeletalMesh(0, 0, MeshConfig);
+	const double LoadT2 = FPlatformTime::Seconds();
+	if (!FaceMesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FM27LiveBridge: RealFaces head %d failed to load as a skeletal mesh (%s)."), UniqueId, *GlbPath);
+		MissingRealFaceIds.Add(UniqueId);
+		return nullptr;
+	}
+
+	CompleteRealFaceLoad(UniqueId, Asset, FaceMesh, BodySkeleton, OutSkinTex, OutHairTex, OutNeckTex);
+	const double LoadT3 = FPlatformTime::Seconds();
+	UE_LOG(LogTemp, Display, TEXT("[RealFace] %d load ms: parse %.1f, skeletal mesh %.1f, neck texture %.1f, total %.1f"),
+		UniqueId, (LoadT1 - LoadT0) * 1000.0, (LoadT2 - LoadT1) * 1000.0, (LoadT3 - LoadT2) * 1000.0, (LoadT3 - LoadT0) * 1000.0);
 	return FaceMesh;
 }
 
@@ -4433,6 +4734,11 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 		return false;
 	}
 
+	if (!bIsInsideActorTick)
+	{
+		PumpRealFaceLoads(); // direct callers (editor scripts); Tick pumps before its connection throttle
+	}
+
 	const double StartSec = FPlatformTime::Seconds();
 
 	if (!Reader.IsConnected())
@@ -4497,7 +4803,9 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 
 	if (bMetaChanged && Reader.HasValidMeta())
 	{
+		const double MetaT0 = FPlatformTime::Seconds();
 		ApplyKitMetadata(Reader.GetCachedMeta());
+		UE_LOG(LogTemp, Display, TEXT("[RealFace] ApplyKitMetadata took %.1f ms on the game thread"), (FPlatformTime::Seconds() - MetaT0) * 1000.0);
 	}
 
 	if (bNewFrame && Reader.HasValidMeta())
@@ -4544,6 +4852,10 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	{
 		return;
 	}
+
+	bIsInsideActorTick = true;
+	PumpRealFaceLoads();
+	bIsInsideActorTick = false;
 
 	const double NowSec = FPlatformTime::Seconds();
 	if (!Reader.IsConnected())

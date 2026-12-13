@@ -17,6 +17,7 @@ class ASphereReflectionCapture;
 class ASpotLight;
 class AStaticMeshActor;
 class UFM27PoseableMeshComponent;
+class UFM27RealFaceLoadTask;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -26,6 +27,9 @@ class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTexture2D;
+class USkeleton;
+class UglTFRuntimeAsset;
+class FglTFRuntimeParser;
 
 UCLASS(Blueprintable)
 class FM27LIVEBRIDGE_API AFM27LiveBridgeActor : public AActor
@@ -140,6 +144,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
 	FString FacesDirectory;
+
+	/** true: RealFaces heads load on worker threads and mount when ready (the fallback head shows meanwhile). false: blocking load on the game thread (A/B timing). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
+	bool bAsyncRealFaceLoads = true;
+
+	/** Maximum number of RealFaces GLBs parsed and built at the same time when bAsyncRealFaceLoads is on. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces", meta = (ClampMin = "1", ClampMax = "8"))
+	int32 MaxConcurrentRealFaceLoads = 2;
+
+	/** RealFaces heads queued or loading, plus 1 while a finished head still waits to be mounted. 0 means every requested head is loaded and mounted. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Faces")
+	int32 GetPendingRealFaceLoadCount() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	FString SharedMemoryMapName = TEXT("Local\\FM27_LiveBridge_v2");
@@ -327,6 +343,17 @@ private:
 	FRealFaceEyeSide& GetRealFaceEyeSide(int32 UniqueId);
 	void UpdateRealFaceEyes(int32 EntityIdx, bool bNewMount);
 	USkeletalMesh* LoadOrGetRealFaceMesh(int32 UniqueId, UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex);
+	/** Shared tail of the sync and async loads: reads the skin, hair and neck textures, runs the one-time ref check, fills the four caches. */
+	void CompleteRealFaceLoad(int32 UniqueId, UglTFRuntimeAsset* Asset, USkeletalMesh* FaceMesh, USkeleton* BodySkeleton,
+		UTexture*& OutSkinTex, UTexture*& OutHairTex, UTexture*& OutNeckTex);
+	USkeleton* ResolveRealFaceBodySkeleton() const;
+	void QueueRealFaceLoad(int32 UniqueId, const FString& GlbPath);
+	void PumpRealFaceLoads();
+	void HandleRealFaceParsed(UFM27RealFaceLoadTask* Task, TSharedPtr<FglTFRuntimeParser> Parser);
+	void HandleRealFaceAssetLoaded(UFM27RealFaceLoadTask* Task, UglTFRuntimeAsset* Asset);
+	void HandleRealFaceMeshLoaded(UFM27RealFaceLoadTask* Task, USkeletalMesh* Mesh);
+	void FinishRealFaceLoadTask(UFM27RealFaceLoadTask* Task);
+	friend class UFM27RealFaceLoadTask;
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
 	void ApplyBodyNeckMaterial(int32 EntityIdx) const;
 
@@ -417,6 +444,25 @@ private:
 	TMap<int32, TObjectPtr<UTexture>> RealFaceNeckTexCache;
 
 	TSet<int32> MissingRealFaceIds;
+
+	// Async RealFaces loads: FIFO of tasks waiting for a slot, and tasks whose glTFRuntime calls are running.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UFM27RealFaceLoadTask>> RealFaceLoadQueue;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UFM27RealFaceLoadTask>> RealFaceLoadsInFlight;
+
+	// Assets of finished loads, still rooted. Un-rooted on the next pump so the parser's last reference never drops on a glTFRuntime worker.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UglTFRuntimeAsset>> RealFaceAssetsToUnroot;
+
+	bool   bRealFaceReapplyPending = false;
+	bool   bRealFaceBatchActive = false;
+	double RealFaceBatchStartSec = 0.0;
+	double RealFaceLastPumpSec = 0.0;
+	double RealFaceBatchLongestFrameMs = 0.0;
+	int32  RealFaceBatchFrames = 0;
+	int32  RealFaceBatchHeads = 0;
 
 	TMap<FString, FString> KitConfigToRelativePath;
 	int32 PlayerSkinSlotIdx = -1;
