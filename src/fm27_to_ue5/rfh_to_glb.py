@@ -2458,7 +2458,10 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
     # Per-body bands: soften the nape detail just over the body Neck top line so the face texture fades into the smooth baked
     # neck under it (PES nape textures often end in streaks or padding there; see nape_soften.py). The bake below samples this.
     if NECK_MODE == "body_neck_bt" and "face" in pre_cut:
-        import nape_soften
+        try:
+            from . import nape_soften
+        except ImportError:
+            import nape_soften
 
         p_s, uv_s, t_s = pre_cut["face"]
         top_s = np.mean([t[0] for t in _body_neck_bt_tables()], axis=0)
@@ -2518,7 +2521,10 @@ def convert_rfh_bytes_to_glb(raw: bytes) -> bytes:
     # cut, so the neck under the cut line can still be sampled) and the final face JPEG. It is the last image, with a texture
     # entry but no material (images = [face, hair?, neck]); the UE bridge builds the neck material from it.
     if NECK_MODE in ("body_neck", "body_neck_bt") and "face" in pre_cut:
-        import neck_bake
+        try:
+            from . import neck_bake
+        except ImportError:
+            import neck_bake
 
         pos0, uv0, tris0 = pre_cut["face"]
         top_line = (
