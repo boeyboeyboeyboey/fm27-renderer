@@ -13,6 +13,7 @@ class APointLight;
 class APostProcessVolume;
 class ASkyLight;
 class USkyAtmosphereComponent;
+class UVolumetricCloudComponent;
 class ASphereReflectionCapture;
 class ASpotLight;
 class AStaticMeshActor;
@@ -96,6 +97,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bUseFM27LiveCamera = false;
 
+	/** true: Mode 0 uses TV Gantry framing (52 mm telephoto from South gantry with shadow-preserving near-roof hide). false: legacy 35 mm wide view with stadium.json camera offsets. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Camera")
+	bool bUseTvGantryCamera = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bShowOfficials = false;
 
@@ -174,6 +179,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
 	void ResetBroadcastCamera();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
+	void SetUseTvGantryCamera(bool bEnable);
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
 	void ApplyFreeCameraInput(float ForwardAxis, float RightAxis, float UpAxis, float YawDeltaDeg, float PitchDeltaDeg, float ZoomDeltaMm, bool bFastBoost, float DeltaTime);
@@ -498,6 +506,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USkyAtmosphereComponent> SkyAtmosphereComp;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UVolumetricCloudComponent> VolumetricCloudComp;
+
+	TSet<TWeakObjectPtr<UStaticMeshComponent>> HiddenNearSideStadiumComps;
+	void UpdateNearSideStadiumObstruction(const FVector& CamPos, const FRotator& CamRot, const FVector& LookPt, float FocalMm, bool bAllowHide);
+	void RestoreHiddenNearSideStadiumComps();
+
 	bool bSkyAtmoDefaultsCached = false;
 	float SkyAtmoDefaultRayleighScale = 0.0331f;
 	FLinearColor SkyAtmoDefaultRayleighColor = FLinearColor(0.175287f, 0.409607f, 1.0f, 1.0f);
@@ -578,7 +593,8 @@ private:
 	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night
 	int32   EffectiveWeatherMode = 1;  // 1=Clear, 2=Overcast, 3=Rain, 4=HeavyRain, 5=Snow
 	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly
-	float   BroadcastFocalMm = 35.0f;
+	bool    bPrevUseTvGantryCamera = true;
+	float   BroadcastFocalMm = 50.0f;
 	float   BroadcastHeightOffsetCm = 0.0f;
 	float   BroadcastDistOffsetCm = 0.0f;
 	FVector2D StadiumBroadcastCameraOffsetCm = FVector2D::ZeroVector; // distance away from pitch, height

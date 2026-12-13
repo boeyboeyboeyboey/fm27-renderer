@@ -16,6 +16,7 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/VolumetricCloudComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/DirectionalLight.h"
@@ -753,11 +754,132 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 
 void AFM27LiveBridgeActor::DestroyCustomStadium()
 {
+	RestoreHiddenNearSideStadiumComps();
 	if (IsValid(CustomStadiumActor))
 	{
 		CustomStadiumActor->Destroy();
 	}
 	CustomStadiumActor = nullptr;
+}
+
+void AFM27LiveBridgeActor::RestoreHiddenNearSideStadiumComps()
+{
+	for (const TWeakObjectPtr<UStaticMeshComponent>& WeakSmc : HiddenNearSideStadiumComps)
+	{
+		if (UStaticMeshComponent* Smc = WeakSmc.Get())
+		{
+			Smc->SetHiddenInGame(false, false);
+			Smc->bCastHiddenShadow = false;
+			Smc->MarkRenderStateDirty();
+		}
+	}
+	HiddenNearSideStadiumComps.Empty();
+}
+
+void AFM27LiveBridgeActor::UpdateNearSideStadiumObstruction(
+	const FVector& CamPos,
+	const FRotator& CamRot,
+	const FVector& LookPt,
+	float FocalMm,
+	bool bAllowHide)
+{
+	if (!bAllowHide || !IsValid(CustomStadiumActor))
+	{
+		if (HiddenNearSideStadiumComps.Num() > 0)
+		{
+			RestoreHiddenNearSideStadiumComps();
+		}
+		return;
+	}
+
+	TArray<UStaticMeshComponent*> StadiumComps;
+	CustomStadiumActor->GetComponents<UStaticMeshComponent>(StadiumComps);
+
+	// Build 9 camera frustum rays (center + 4 corners + 4 edge midpoints) stopping short of the far stand.
+	const float SafeFocal = FMath::Max(12.0f, FocalMm);
+	const float TanHalfH = 18.0f / SafeFocal;      // 36.0 mm sensor width / 2
+	const float TanHalfV = 10.125f / SafeFocal;    // 20.25 mm sensor height / 2
+	const FRotationMatrix CamMat(CamRot);
+	const FVector Fwd = CamMat.GetScaledAxis(EAxis::X);
+	const FVector Right = CamMat.GetScaledAxis(EAxis::Y);
+	const FVector Up = CamMat.GetScaledAxis(EAxis::Z);
+	const double RayLen = FMath::Clamp(FVector::Dist(CamPos, LookPt) * 0.90, 2500.0, 9000.0);
+
+	static constexpr double RayOffsets[9][2] = {
+		{ 0.0,  0.0 },
+		{-1.0, -1.0 }, { 0.0, -1.0 }, { 1.0, -1.0 },
+		{-1.0,  0.0 },                { 1.0,  0.0 },
+		{-1.0,  1.0 }, { 0.0,  1.0 }, { 1.0,  1.0 }
+	};
+	FVector RayEnds[9];
+	for (int32 r = 0; r < 9; ++r)
+	{
+		const FVector Dir = (Fwd + Right * (RayOffsets[r][0] * TanHalfH) + Up * (RayOffsets[r][1] * TanHalfV)).GetSafeNormal();
+		RayEnds[r] = CamPos + Dir * RayLen;
+	}
+	const FBox CamSafetyBox = FBox::BuildAABB(CamPos, FVector(450.0, 450.0, 350.0));
+
+	TSet<TWeakObjectPtr<UStaticMeshComponent>> NextHidden;
+	for (UStaticMeshComponent* Smc : StadiumComps)
+	{
+		if (!IsValid(Smc) || !Smc->GetStaticMesh())
+		{
+			continue;
+		}
+		const FBox WorldBox = Smc->Bounds.GetBox();
+		const bool bStrictlySouth = (WorldBox.Max.Y < -2800.0);
+		// Allow South+East/West fascia girders (Min.Y < -3500, Max.Y < 4000) only when hit on the South side,
+		// while never hiding full-stadium roof rings or North stands (Max.Y >= 4000).
+		const bool bSouthSpanning = (!bStrictlySouth && WorldBox.Min.Y < -3500.0 && WorldBox.Max.Y < 4000.0);
+		if (!bStrictlySouth && !bSouthSpanning)
+		{
+			continue;
+		}
+
+		const FBox ExpandedBox = WorldBox.ExpandBy(FVector(120.0, 120.0, 120.0));
+		bool bBlocks = ExpandedBox.Intersect(CamSafetyBox);
+		if (!bBlocks)
+		{
+			for (int32 r = 0; r < 9; ++r)
+			{
+				FVector HitLoc = FVector::ZeroVector;
+				FVector HitNorm = FVector::ZeroVector;
+				float HitTime = 1.0f;
+				if (FMath::LineExtentBoxIntersection(ExpandedBox, CamPos, RayEnds[r], FVector::ZeroVector, HitLoc, HitNorm, HitTime))
+				{
+					if (bStrictlySouth || (HitLoc.Y < -3200.0 && HitTime < 0.45f))
+					{
+						bBlocks = true;
+						break;
+					}
+				}
+			}
+		}
+		if (bBlocks)
+		{
+			NextHidden.Add(Smc);
+			if (!HiddenNearSideStadiumComps.Contains(Smc))
+			{
+				Smc->SetHiddenInGame(true, false);
+				Smc->bCastHiddenShadow = true;
+				Smc->MarkRenderStateDirty();
+			}
+		}
+	}
+
+	for (const TWeakObjectPtr<UStaticMeshComponent>& WeakPrev : HiddenNearSideStadiumComps)
+	{
+		if (!NextHidden.Contains(WeakPrev))
+		{
+			if (UStaticMeshComponent* Smc = WeakPrev.Get())
+			{
+				Smc->SetHiddenInGame(false, false);
+				Smc->bCastHiddenShadow = false;
+				Smc->MarkRenderStateDirty();
+			}
+		}
+	}
+	HiddenNearSideStadiumComps = MoveTemp(NextHidden);
 }
 
 void AFM27LiveBridgeActor::SetNativePitchDepthBias(bool bEnable, const FVector2D& HalfExtentsCm)
@@ -2065,6 +2187,10 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			SkyAtmosphereComp = Act->FindComponentByClass<USkyAtmosphereComponent>();
 			bSkyAtmoDefaultsCached = false; // a new binding caches its own level defaults
 		}
+		else if (!VolumetricCloudComp && (Label == TEXT("Env_VolumetricCloud") || Act->FindComponentByClass<UVolumetricCloudComponent>()))
+		{
+			VolumetricCloudComp = Act->FindComponentByClass<UVolumetricCloudComponent>();
+		}
 		else if (!PostProcessActor && (Label == TEXT("PostProcess_BroadcastTV") || Act->IsA<APostProcessVolume>()))
 		{
 			PostProcessActor = Cast<APostProcessVolume>(Act);
@@ -2130,6 +2256,10 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	{
 		SkyAtmosphereComp->SetVisibility(true);
 	}
+	if (VolumetricCloudComp)
+	{
+		VolumetricCloudComp->SetVisibility(true);
+	}
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Act = *It;
@@ -2156,6 +2286,13 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			if (SkyAtmosphereComp && OtherAtmo != SkyAtmosphereComp.Get())
 			{
 				OtherAtmo->SetVisibility(false);
+			}
+		}
+		else if (UVolumetricCloudComponent* OtherCloud = Act->FindComponentByClass<UVolumetricCloudComponent>())
+		{
+			if (VolumetricCloudComp && OtherCloud != VolumetricCloudComp.Get())
+			{
+				OtherCloud->SetVisibility(false);
 			}
 		}
 	}
@@ -2329,6 +2466,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		WeatherParticleBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_WeatherParticle.M_Gate3_WeatherParticle"));
 	}
 
+	EnsureSceneActorsBound();
+
 	auto PrepareBaseMaterial = [](UMaterialInterface* MatIface, bool bSkeletal, bool bInstanced = false)
 	{
 		if (UMaterial* BaseMat = MatIface ? MatIface->GetMaterial() : nullptr)
@@ -2354,6 +2493,51 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	PrepareBaseMaterial(RealFaceHairBaseMaterial, true);
 	PrepareBaseMaterial(FallbackHairBaseMaterial, false);
 	PrepareBaseMaterial(WeatherParticleBaseMaterial, false, true);
+	PrepareBaseMaterial(PitchSurfaceMid, false);
+	for (UMaterialInstanceDynamic* NetMid : GoalNetMids)
+	{
+		PrepareBaseMaterial(NetMid, false);
+	}
+	auto WarmActorTreeMaterials = [&PrepareBaseMaterial](AActor* RootAct)
+	{
+		if (!IsValid(RootAct))
+		{
+			return;
+		}
+		TArray<AActor*> Actors;
+		Actors.Add(RootAct);
+		RootAct->GetAttachedActors(Actors, false, true);
+		TSet<UMaterial*> Seen;
+		for (AActor* A : Actors)
+		{
+			if (!IsValid(A))
+			{
+				continue;
+			}
+			TArray<UMeshComponent*> Comps;
+			A->GetComponents<UMeshComponent>(Comps);
+			for (UMeshComponent* MC : Comps)
+			{
+				if (!IsValid(MC))
+				{
+					continue;
+				}
+				const int32 NumMats = MC->GetNumMaterials();
+				for (int32 i = 0; i < NumMats; ++i)
+				{
+					UMaterialInterface* MI = MC->GetMaterial(i);
+					UMaterial* BaseMat = MI ? MI->GetMaterial() : nullptr;
+					if (BaseMat && !Seen.Contains(BaseMat))
+					{
+						Seen.Add(BaseMat);
+						PrepareBaseMaterial(BaseMat, false);
+					}
+				}
+			}
+		}
+	};
+	WarmActorTreeMaterials(GoalsRoot);
+	WarmActorTreeMaterials(DefaultStadiumRoot);
 
 #if WITH_EDITOR
 	FAssetCompilingManager::Get().FinishAllCompilation();
@@ -2375,8 +2559,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		return false;
 	}
 	bFemaleRigReady = (FemalePlayerMeshAsset != nullptr) && FemaleRetargeter.InitializeFromSkeletalMesh(FemalePlayerMeshAsset);
-
-	EnsureSceneActorsBound();
 	static constexpr int32 MaxPrecipInstances = 4200;
 	static constexpr int32 MaxSprayInstances = 280;
 	if (!WeatherPrecipISM && WeatherParticleMeshAsset)
@@ -2889,64 +3071,67 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	EffectiveWeatherMode = WMode;
 
 	// C++ FRotator is (Pitch, Yaw, Roll). Negative Pitch aims downward onto the pitch.
-	FRotator KeyRot(-58.0, 28.0, 0.0);
-	float KeyIntensity = 90000.0f;
+	// Phase 1 Broadcast Overhaul: Hardware Ray-Traced Lumen GI + Reflections + VSM + MegaLights.
+	FRotator KeyRot(-46.0, 32.0, 0.0);
+	float KeyIntensity = 95000.0f;
 	float KeyTemp = 5750.0f;
-	float KeySourceAngle = 1.8f;
+	float KeySourceAngle = 0.85f;
 	bool bUseSunAtmosphere = true;
 	bool bKeyCastShadows = true;
-	float SkyIntensity = 1.35f;
-	FLinearColor SkyTint(0.91f, 0.94f, 1.0f, 1.0f);
-	FLinearColor LowerHemiColor(0.16f, 0.20f, 0.14f, 1.0f);
-	float FogDensity = 0.000022f;
-	float FogStartDist = 5500.0f;
-	FLinearColor FogInscatter(0.55f, 0.68f, 0.85f, 1.0f);
+	float SkyIntensity = 1.75f;
+	FLinearColor SkyTint(0.92f, 0.95f, 1.0f, 1.0f);
+	FLinearColor LowerHemiColor(0.14f, 0.19f, 0.12f, 1.0f);
+	// UE divides ExponentialHeightFog FogDensity by 1000 (SceneCore.cpp:404); values below are in real UE units.
+	float FogDensity = 0.0020f;
+	float FogStartDist = 4500.0f;
+	FLinearColor FogInscatter(0.58f, 0.70f, 0.86f, 1.0f);
 	float AutoExposureBias = -13.6f;
 	float FloodIntensityCd = 0.0f;
 	bool bFloodCastShadows = false;
 	FLinearColor FloodColor(0.96f, 0.98f, 1.0f, 1.0f);
-	float FloodSpecScale = 0.45f;
+	float FloodSpecScale = 0.55f;
 	float StandCanopyCd = 0.0f;
-	float TurfDesat = 0.14f;
+	float TurfDesat = 0.06f;
 	float TurfBright = 1.0f;
 
-	if (Mode == 2) // Golden Hour
+	if (Mode == 2) // Golden Hour (late afternoon sun + warm evening stadium floodlights)
 	{
-		KeyRot = FRotator(-38.0, 14.0, 0.0);
-		KeyIntensity = 52000.0f;
-		KeyTemp = 4150.0f;
-		SkyIntensity = 2.65f;
-		SkyTint = FLinearColor(1.0f, 0.84f, 0.68f, 1.0f);
-		LowerHemiColor = FLinearColor(0.20f, 0.16f, 0.11f, 1.0f);
-		FogDensity = 0.000030f;
-		FogStartDist = 5500.0f;
+		KeyRot = FRotator(-24.0, 26.0, 0.0);
+		KeyIntensity = 62000.0f;
+		KeyTemp = 4050.0f;
+		KeySourceAngle = 1.15f;
+		SkyIntensity = 2.15f;
+		SkyTint = FLinearColor(1.0f, 0.87f, 0.74f, 1.0f);
+		LowerHemiColor = FLinearColor(0.18f, 0.15f, 0.11f, 1.0f);
+		FogDensity = 0.0045f;
+		FogStartDist = 4000.0f;
 		FogInscatter = FLinearColor(0.84f, 0.66f, 0.48f, 1.0f);
-		AutoExposureBias = -12.8f;
-		FloodIntensityCd = 0.0f;
-		bFloodCastShadows = false;
-		StandCanopyCd = 0.0f;
-		TurfDesat = 0.12f;
+		AutoExposureBias = -12.4f;
+		FloodIntensityCd = 1800000.0f;
+		bFloodCastShadows = true;
+		StandCanopyCd = 320000.0f;
+		TurfDesat = 0.06f;
 	}
-	else if (Mode == 3) // Night Floodlights (4-corner IES spotlights + shadowless stand canopy fill)
+	else if (Mode == 3) // Night Floodlights (4-corner MegaLights IES spotlights + canopy fill)
 	{
 		KeyRot = FRotator(-75.0, 25.0, 0.0);
 		KeyIntensity = 0.0f;
 		KeyTemp = 6200.0f;
 		bUseSunAtmosphere = false;
 		bKeyCastShadows = false;
-		SkyIntensity = 0.55f;
-		SkyTint = FLinearColor(0.18f, 0.24f, 0.36f, 1.0f);
-		LowerHemiColor = FLinearColor(0.06f, 0.08f, 0.11f, 1.0f);
-		FogDensity = 0.000024f;
-		FogStartDist = 5500.0f;
-		FogInscatter = FLinearColor(0.10f, 0.14f, 0.20f, 1.0f);
-		AutoExposureBias = -7.8f;
-		FloodIntensityCd = 2200000.0f;
+		SkyIntensity = 0.40f;
+		SkyTint = FLinearColor(0.15f, 0.21f, 0.34f, 1.0f);
+		LowerHemiColor = FLinearColor(0.05f, 0.07f, 0.09f, 1.0f);
+		FogDensity = 0.0025f;
+		FogStartDist = 4200.0f;
+		FogInscatter = FLinearColor(0.10f, 0.14f, 0.21f, 1.0f);
+		AutoExposureBias = -8.25f;
+		FloodIntensityCd = 2800000.0f;
 		bFloodCastShadows = true;
 		FloodColor = FLinearColor(0.96f, 0.98f, 1.0f, 1.0f);
-		FloodSpecScale = 0.45f;
-		StandCanopyCd = 450000.0f;
-		TurfDesat = 0.16f;
+		FloodSpecScale = 0.72f;
+		StandCanopyCd = 340000.0f;
+		TurfDesat = 0.06f;
 	}
 
 	float EffectiveWetness = (WeatherPreset == 0) ? CachedWetness : 0.0f;
@@ -2954,14 +3139,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float RainIntensity = 0.0f;
 	float SnowIntensity = 0.0f;
 	float RainRipples = 0.0f;
-	float VolExtinction = (Mode == 3) ? 0.25f : 0.0f;
-	float VolDist = (Mode == 3) ? 0.65f : 0.40f;
-	float FloodVolScatter = (Mode == 3) ? 1.8f : 0.0f;
-	float ColorContrastVal = (Mode == 2) ? 1.08f : 1.06f;
-	float ColorSaturationVal = (Mode == 2) ? 1.04f : 0.96f;
-	FLinearColor ColorGainVal = (Mode == 2) ? FLinearColor(1.04f, 0.99f, 0.92f, 1.0f) : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-	float BloomIntensityVal = (Mode == 3) ? 0.24f : ((Mode == 2) ? 0.22f : 0.15f);
-	float BloomThresholdVal = (Mode == 3) ? 1.9f : ((Mode == 2) ? 2.0f : 2.5f);
+	float VolExtinction = (Mode == 3) ? 0.14f : ((Mode == 2) ? 0.10f : 0.0f);
+	float VolDist = (Mode == 3) ? 0.65f : 0.45f;
+	float FloodVolScatter = (Mode == 3) ? 1.0f : ((Mode == 2) ? 0.8f : 0.0f);
+	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : 1.04f);
+	float ColorSaturationVal = (Mode == 2) ? 1.03f : 0.98f;
+	FLinearColor ColorGainVal = (Mode == 2) ? FLinearColor(1.03f, 0.99f, 0.93f, 1.0f) : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
+	float BloomIntensityVal = (Mode == 3) ? 0.24f : ((Mode == 2) ? 0.22f : 0.16f);
+	float BloomThresholdVal = (Mode == 3) ? 1.8f : ((Mode == 2) ? 2.0f : 2.4f);
 	FLinearColor PrecipTint(0.86f, 0.91f, 0.98f, 1.0f);
 
 	if (WMode == 2) // Overcast
@@ -2970,36 +3155,37 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		KeyIntensity *= (Mode == 2) ? 0.20f : 0.22f;
 		KeyTemp = (Mode == 2) ? 4400.0f : 6350.0f;
 		KeySourceAngle = 14.0f;
-		SkyIntensity *= (Mode == 2) ? 1.55f : 2.80f;
+		SkyIntensity *= (Mode == 2) ? 1.45f : 1.85f;
 		SkyTint = (Mode == 3)
 			? FLinearColor(0.18f, 0.23f, 0.32f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.92f, 0.72f, 0.58f, 1.0f) : FLinearColor(0.78f, 0.83f, 0.90f, 1.0f));
-		FogDensity = FMath::Max(FogDensity, 0.000048f);
-		FogStartDist = 2600.0f;
+		FogDensity = FMath::Max(FogDensity, (Mode == 3) ? 0.0045f : 0.014f);
+		FogStartDist = 2200.0f;
 		FogInscatter = (Mode == 3)
 			? FLinearColor(0.13f, 0.16f, 0.22f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.74f, 0.56f, 0.50f, 1.0f) : FLinearColor(0.55f, 0.60f, 0.67f, 1.0f));
 		AutoExposureBias += (Mode == 3) ? 0.10f : ((Mode == 2) ? 1.45f : 1.75f);
-		TurfDesat = 0.20f;
+		TurfDesat = 0.14f;
 		EffectiveWetness = (WeatherPreset == 0) ? CachedWetness : 0.15f;
 		if (Mode == 2)
 		{
-			FloodIntensityCd = 6500000.0f;
-			FloodSpecScale = 0.45f;
-			StandCanopyCd = 1200000.0f;
-			VolExtinction = 0.45f;
-			FloodVolScatter = 3.2f;
+			FloodIntensityCd = 5500000.0f;
+			bFloodCastShadows = true;
+			FloodSpecScale = 0.52f;
+			StandCanopyCd = 900000.0f;
+			VolExtinction = 0.22f;
+			FloodVolScatter = 1.6f;
 			ColorGainVal = FLinearColor(1.02f, 0.96f, 0.95f, 1.0f);
-			BloomIntensityVal = 0.28f;
+			BloomIntensityVal = 0.26f;
 			BloomThresholdVal = 1.9f;
 		}
 		else
 		{
-			VolExtinction = (Mode == 3) ? 0.65f : 0.15f;
-			FloodVolScatter = (Mode == 3) ? 2.4f : 0.0f;
+			VolExtinction = (Mode == 3) ? 0.25f : 0.12f;
+			FloodVolScatter = (Mode == 3) ? 1.4f : 0.0f;
 			ColorGainVal = FLinearColor(0.96f, 0.98f, 1.02f, 1.0f);
 		}
-		ColorContrastVal = 1.08f;
+		ColorContrastVal = 1.06f;
 		ColorSaturationVal = (Mode == 2) ? 1.00f : 0.94f;
 	}
 	else if (WMode == 3) // Rain
@@ -3008,41 +3194,41 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		KeyIntensity *= (Mode == 2) ? 0.14f : 0.20f;
 		KeyTemp = (Mode == 2) ? 4800.0f : 6500.0f;
 		KeySourceAngle = 16.0f;
-		SkyIntensity *= (Mode == 2) ? 1.45f : 3.00f;
+		SkyIntensity *= (Mode == 2) ? 1.35f : 1.95f;
 		SkyTint = (Mode == 3)
 			? FLinearColor(0.15f, 0.21f, 0.32f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.74f, 0.62f, 0.66f, 1.0f) : FLinearColor(0.70f, 0.78f, 0.88f, 1.0f));
-		FogDensity = FMath::Max(FogDensity, 0.000062f);
-		FogStartDist = 1800.0f;
+		FogDensity = FMath::Max(FogDensity, (Mode == 3) ? 0.0055f : 0.014f);
+		FogStartDist = 2000.0f;
 		FogInscatter = (Mode == 3)
-			? FLinearColor(0.12f, 0.16f, 0.24f, 1.0f)
+			? FLinearColor(0.10f, 0.14f, 0.22f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.62f, 0.50f, 0.52f, 1.0f) : FLinearColor(0.46f, 0.54f, 0.64f, 1.0f));
-		AutoExposureBias += (Mode == 3) ? 0.05f : ((Mode == 2) ? 2.15f : 2.15f);
+		AutoExposureBias += (Mode == 3) ? 0.05f : ((Mode == 2) ? 2.05f : 2.10f);
 		if (Mode == 2)
 		{
-			FloodIntensityCd = 8500000.0f;
+			FloodIntensityCd = 7000000.0f;
 			bFloodCastShadows = true;
-			FloodSpecScale = 0.65f;
-			StandCanopyCd = 1400000.0f;
+			FloodSpecScale = 0.68f;
+			StandCanopyCd = 1100000.0f;
 		}
 		else
 		{
-			FloodIntensityCd *= 1.15f;
-			FloodSpecScale = 0.62f;
+			FloodIntensityCd *= 1.10f;
+			FloodSpecScale = 0.74f;
 			StandCanopyCd = (Mode == 3) ? 260000.0f : 0.0f;
 		}
-		TurfDesat = 0.16f;
+		TurfDesat = 0.10f;
 		TurfBright = 0.98f;
 		EffectiveWetness = (WeatherPreset == 0) ? FMath::Max(CachedWetness, 0.60f) : 0.72f;
 		RainIntensity = (WeatherPreset == 0) ? FMath::Clamp(CachedPrecipIntensity, 0.35f, 0.85f) : 0.68f;
 		RainRipples = 0.68f;
-		VolExtinction = (Mode == 3) ? 1.65f : ((Mode == 2) ? 1.10f : 0.40f);
-		FloodVolScatter = (Mode == 3) ? 10.0f : ((Mode == 2) ? 7.5f : 0.0f);
-		ColorContrastVal = 1.10f;
-		ColorSaturationVal = 1.06f;
+		VolExtinction = (Mode == 3) ? 0.35f : ((Mode == 2) ? 0.40f : 0.20f);
+		FloodVolScatter = (Mode == 3) ? 2.0f : ((Mode == 2) ? 2.2f : 0.0f);
+		ColorContrastVal = 1.08f;
+		ColorSaturationVal = 1.04f;
 		ColorGainVal = (Mode == 2) ? FLinearColor(1.01f, 0.96f, 0.98f, 1.0f) : FLinearColor(0.95f, 0.98f, 1.04f, 1.0f);
-		BloomIntensityVal = (Mode == 3) ? 0.40f : ((Mode == 2) ? 0.36f : 0.20f);
-		BloomThresholdVal = (Mode == 3) ? 1.5f : ((Mode == 2) ? 1.7f : 2.2f);
+		BloomIntensityVal = (Mode == 3) ? 0.34f : ((Mode == 2) ? 0.32f : 0.20f);
+		BloomThresholdVal = (Mode == 3) ? 1.6f : ((Mode == 2) ? 1.7f : 2.2f);
 		PrecipTint = (Mode == 3)
 			? FLinearColor(0.90f, 0.94f, 1.0f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.95f, 0.90f, 0.92f, 1.0f) : FLinearColor(0.84f, 0.90f, 0.96f, 1.0f));
@@ -3053,41 +3239,41 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		KeyIntensity *= (Mode == 2) ? 0.10f : 0.14f;
 		KeyTemp = (Mode == 2) ? 5000.0f : 6700.0f;
 		KeySourceAngle = 18.0f;
-		SkyIntensity *= (Mode == 2) ? 2.00f : 2.80f;
+		SkyIntensity *= (Mode == 2) ? 1.65f : 1.90f;
 		SkyTint = (Mode == 3)
 			? FLinearColor(0.12f, 0.18f, 0.29f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.52f, 0.50f, 0.60f, 1.0f) : FLinearColor(0.60f, 0.69f, 0.82f, 1.0f));
-		FogDensity = FMath::Max(FogDensity, 0.000095f);
-		FogStartDist = 1200.0f;
+		FogDensity = FMath::Max(FogDensity, (Mode == 3) ? 0.0085f : 0.022f);
+		FogStartDist = 1600.0f;
 		FogInscatter = (Mode == 3)
-			? FLinearColor(0.11f, 0.15f, 0.23f, 1.0f)
+			? FLinearColor(0.09f, 0.13f, 0.20f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.46f, 0.42f, 0.48f, 1.0f) : FLinearColor(0.42f, 0.50f, 0.60f, 1.0f));
-		AutoExposureBias += (Mode == 3) ? 0.12f : ((Mode == 2) ? 2.45f : 2.30f);
+		AutoExposureBias += (Mode == 3) ? 0.08f : ((Mode == 2) ? 2.35f : 2.25f);
 		if (Mode == 2)
 		{
-			FloodIntensityCd = 10500000.0f;
+			FloodIntensityCd = 8500000.0f;
 			bFloodCastShadows = true;
-			FloodSpecScale = 0.72f;
-			StandCanopyCd = 1400000.0f;
+			FloodSpecScale = 0.74f;
+			StandCanopyCd = 1100000.0f;
 		}
 		else
 		{
-			FloodIntensityCd *= 1.25f;
-			FloodSpecScale = 0.72f;
+			FloodIntensityCd *= 1.15f;
+			FloodSpecScale = 0.78f;
 			StandCanopyCd = (Mode == 3) ? 240000.0f : 0.0f;
 		}
-		TurfDesat = 0.18f;
+		TurfDesat = 0.12f;
 		TurfBright = 0.94f;
 		EffectiveWetness = 1.0f;
 		RainIntensity = 1.0f;
 		RainRipples = 1.0f;
-		VolExtinction = (Mode == 3) ? 2.40f : ((Mode == 2) ? 1.65f : 0.65f);
-		FloodVolScatter = (Mode == 3) ? 14.5f : ((Mode == 2) ? 11.0f : 0.0f);
-		ColorContrastVal = 1.13f;
-		ColorSaturationVal = 1.08f;
+		VolExtinction = (Mode == 3) ? 0.55f : ((Mode == 2) ? 0.55f : 0.30f);
+		FloodVolScatter = (Mode == 3) ? 2.8f : ((Mode == 2) ? 3.0f : 0.0f);
+		ColorContrastVal = 1.10f;
+		ColorSaturationVal = 1.06f;
 		ColorGainVal = (Mode == 2) ? FLinearColor(1.00f, 0.96f, 0.99f, 1.0f) : FLinearColor(0.94f, 0.97f, 1.05f, 1.0f);
-		BloomIntensityVal = (Mode == 3) ? 0.48f : ((Mode == 2) ? 0.42f : 0.24f);
-		BloomThresholdVal = (Mode == 3) ? 1.4f : ((Mode == 2) ? 1.6f : 2.1f);
+		BloomIntensityVal = (Mode == 3) ? 0.38f : ((Mode == 2) ? 0.36f : 0.24f);
+		BloomThresholdVal = (Mode == 3) ? 1.5f : ((Mode == 2) ? 1.6f : 2.1f);
 		PrecipTint = (Mode == 3)
 			? FLinearColor(0.93f, 0.96f, 1.0f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.96f, 0.91f, 0.94f, 1.0f) : FLinearColor(0.86f, 0.92f, 0.98f, 1.0f));
@@ -3098,89 +3284,65 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		KeyIntensity *= (Mode == 2) ? 0.18f : 0.20f;
 		KeyTemp = (Mode == 2) ? 5200.0f : 6600.0f;
 		KeySourceAngle = 18.0f;
-		SkyIntensity *= (Mode == 2) ? 2.40f : 2.85f;
+		SkyIntensity *= (Mode == 2) ? 1.95f : 1.90f;
 		SkyTint = (Mode == 3)
 			? FLinearColor(0.22f, 0.28f, 0.38f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.86f, 0.78f, 0.80f, 1.0f) : FLinearColor(0.84f, 0.90f, 0.98f, 1.0f));
-		FogDensity = FMath::Max(FogDensity, 0.000078f);
-		FogStartDist = 1500.0f;
+		FogDensity = FMath::Max(FogDensity, (Mode == 3) ? 0.008f : 0.016f);
+		FogStartDist = 1600.0f;
 		FogInscatter = (Mode == 3)
-			? FLinearColor(0.16f, 0.20f, 0.27f, 1.0f)
+			? FLinearColor(0.14f, 0.18f, 0.25f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.72f, 0.64f, 0.68f, 1.0f) : FLinearColor(0.68f, 0.75f, 0.85f, 1.0f));
 		AutoExposureBias += (Mode == 3) ? -0.20f : ((Mode == 2) ? 0.55f : 0.42f);
 		if (Mode == 2)
 		{
 			FloodIntensityCd = 5500000.0f;
+			bFloodCastShadows = true;
 			StandCanopyCd = 900000.0f;
 		}
 		else
 		{
-			StandCanopyCd = (Mode == 3) ? 280000.0f : 0.0f;
+			StandCanopyCd = (Mode == 3) ? 260000.0f : 0.0f;
 		}
-		TurfDesat = 0.20f;
+		TurfDesat = 0.16f;
 		TurfBright = 0.98f;
 		EffectiveWetness = 0.20f;
 		SnowCoverage = 0.62f;
 		SnowIntensity = (WeatherPreset == 0) ? FMath::Clamp(CachedPrecipIntensity, 0.45f, 1.0f) : 0.88f;
-		VolExtinction = (Mode == 3) ? 1.65f : ((Mode == 2) ? 1.15f : 0.55f);
-		FloodVolScatter = (Mode == 3) ? 10.5f : ((Mode == 2) ? 6.5f : 0.0f);
-		ColorContrastVal = 1.08f;
+		VolExtinction = (Mode == 3) ? 0.45f : ((Mode == 2) ? 0.45f : 0.25f);
+		FloodVolScatter = (Mode == 3) ? 2.2f : ((Mode == 2) ? 2.0f : 0.0f);
+		ColorContrastVal = 1.06f;
 		ColorSaturationVal = 0.94f;
 		ColorGainVal = (Mode == 2) ? FLinearColor(1.01f, 0.98f, 0.98f, 1.0f) : FLinearColor(0.97f, 0.99f, 1.03f, 1.0f);
-		BloomIntensityVal = (Mode == 3) ? 0.36f : ((Mode == 2) ? 0.32f : 0.26f);
+		BloomIntensityVal = (Mode == 3) ? 0.34f : ((Mode == 2) ? 0.32f : 0.26f);
 		BloomThresholdVal = (Mode == 3) ? 1.6f : ((Mode == 2) ? 1.8f : 2.1f);
 		PrecipTint = FLinearColor(0.95f, 0.97f, 1.0f, 1.0f);
 	}
 
 	if (WeatherPreset == 0 && CachedFogDensity > 0.01f)
 	{
-		FogDensity = FMath::Max(FogDensity, 0.000022f + CachedFogDensity * 0.00014f);
+		FogDensity = FMath::Max(FogDensity, 0.0020f + CachedFogDensity * 0.025f);
 	}
 
-	// Stand fill. Day and Golden: clear weather only (overcast/rain/snow keep their approved look).
-	// Night: every weather, because the stands were black in all of them. Roof shadows and
-	// the point-light falloff left seats near black: lift the sky fill, use a solid
-	// pitch-bounce colour for the lower hemisphere, soften SSAO and add local exposure.
+	// With HWRT Lumen GI enabled, sunlit turf naturally bounces green/warm fill into shaded stands
+	// and players, so Day/Golden Clear no longer need the artificial solid-lower-hemisphere boost.
 	const bool bClearWeather = (WMode == 1);
 	bool bSolidLowerHemi = false;
-	float AOIntensityVal = (WMode >= 2 && Mode != 3) ? 0.78f : 0.55f;
-	float LocalExpShadow = 1.0f;
-	float LocalExpHighlight = 1.0f;
-	float StandCanopyRadius = 8500.0f;
-	if (bClearWeather && Mode == 1)
+	float AOIntensityVal = (WMode >= 2 && Mode != 3) ? 0.35f : 0.24f;
+	float LocalExpShadow = (Mode == 1 && bClearWeather) ? 0.62f : 0.70f;
+	float LocalExpHighlight = 0.86f;
+	float StandCanopyRadius = 11000.0f;
+	if (Mode == 3)
 	{
 		bSolidLowerHemi = true;
-		SkyIntensity *= 1.80f;
-		LowerHemiColor = FLinearColor(2500.0f, 2800.0f, 2300.0f, 1.0f); // near-neutral, slight green bias
+		LowerHemiColor = FLinearColor(20.0f, 24.0f, 20.0f, 1.0f);
 		AOIntensityVal = 0.28f;
-		LocalExpShadow = 0.55f;
-		LocalExpHighlight = 0.85f;
-		TurfBright *= 0.96f; // keep the approved pitch brightness against the extra fill
-	}
-	else if (bClearWeather && Mode == 2)
-	{
-		bSolidLowerHemi = true;
-		SkyIntensity *= 1.35f;
-		LowerHemiColor = FLinearColor(1300.0f, 1450.0f, 900.0f, 1.0f);
-		AOIntensityVal = 0.30f;
-		LocalExpShadow = 0.60f;
-		LocalExpHighlight = 0.85f;
-		TurfBright *= 0.72f;
-	}
-	else if (Mode == 3)
-	{
-		bSolidLowerHemi = true;
-		SkyIntensity *= 1.50f;
-		LowerHemiColor = FLinearColor(60.0f, 75.0f, 60.0f, 1.0f);
-		AOIntensityVal = 0.35f;
-		LocalExpShadow = 0.70f;
-		LocalExpHighlight = 1.0f;
-		// Rain/snow nights already cut the canopy fill to limit glare in the fog, so lift those more.
-		StandCanopyCd *= (WMode >= 3) ? 1.60f : 1.20f;
-		StandCanopyRadius = 9500.0f;
+		LocalExpShadow = 0.74f;
+		LocalExpHighlight = 0.92f;
+		StandCanopyCd *= (WMode >= 3) ? 1.35f : 1.05f;
 		if (bClearWeather)
 		{
-			TurfBright *= 0.75f;
+			TurfBright *= 0.82f;
 		}
 	}
 
@@ -3237,12 +3399,12 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			DLC->bUseTemperature = true;
 			DLC->SetTemperature(KeyTemp);
 			DLC->LightSourceAngle = KeySourceAngle;
-			DLC->SetDynamicShadowDistanceMovableLight(12000.0f);
+			DLC->SetDynamicShadowDistanceMovableLight(15000.0f);
 			DLC->SetDynamicShadowCascades(4);
 			DLC->SetCascadeDistributionExponent(2.8f);
 			DLC->SetShadowBias(0.22f);
 			DLC->SetShadowSlopeBias(0.32f);
-			DLC->ContactShadowLength = 0.035f;
+			DLC->ContactShadowLength = 0.025f;
 			DLC->MarkRenderStateDirty();
 		}
 	}
@@ -3286,12 +3448,32 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	}
 	if (PostProcessActor)
 	{
+		PostProcessActor->Settings.bOverride_DynamicGlobalIlluminationMethod = true;
+		PostProcessActor->Settings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
+		PostProcessActor->Settings.bOverride_ReflectionMethod = true;
+		PostProcessActor->Settings.ReflectionMethod = EReflectionMethod::Lumen;
+		PostProcessActor->Settings.bOverride_LumenSceneLightingQuality = true;
+		PostProcessActor->Settings.LumenSceneLightingQuality = 2.0f;
+		PostProcessActor->Settings.bOverride_LumenFinalGatherQuality = true;
+		PostProcessActor->Settings.LumenFinalGatherQuality = 2.0f;
+		PostProcessActor->Settings.bOverride_LumenReflectionQuality = true;
+		PostProcessActor->Settings.LumenReflectionQuality = 2.0f;
+		PostProcessActor->Settings.bOverride_LumenRayLightingMode = true;
+		PostProcessActor->Settings.LumenRayLightingMode = ELumenRayLightingModeOverride::HitLighting;
+		PostProcessActor->Settings.bOverride_bMegaLights = true;
+		PostProcessActor->Settings.bMegaLights = true;
 		PostProcessActor->Settings.bOverride_AutoExposureMethod = true;
 		PostProcessActor->Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
 		PostProcessActor->Settings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 		PostProcessActor->Settings.AutoExposureApplyPhysicalCameraExposure = false;
 		PostProcessActor->Settings.bOverride_AutoExposureBias = true;
 		PostProcessActor->Settings.AutoExposureBias = AutoExposureBias;
+		PostProcessActor->Settings.bOverride_FilmSlope = true;
+		PostProcessActor->Settings.FilmSlope = 0.86f;
+		PostProcessActor->Settings.bOverride_FilmToe = true;
+		PostProcessActor->Settings.FilmToe = 0.52f;
+		PostProcessActor->Settings.bOverride_FilmShoulder = true;
+		PostProcessActor->Settings.FilmShoulder = 0.34f;
 		PostProcessActor->Settings.bOverride_ColorSaturation = true;
 		PostProcessActor->Settings.ColorSaturation = FVector4(ColorSaturationVal, ColorSaturationVal, ColorSaturationVal, 1.0f);
 		PostProcessActor->Settings.bOverride_ColorContrast = true;
@@ -3304,6 +3486,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.BloomThreshold = BloomThresholdVal;
 		PostProcessActor->Settings.bOverride_AmbientOcclusionIntensity = true;
 		PostProcessActor->Settings.AmbientOcclusionIntensity = AOIntensityVal;
+		PostProcessActor->Settings.bOverride_MotionBlurAmount = true;
+		PostProcessActor->Settings.MotionBlurAmount = 0.20f;
+		PostProcessActor->Settings.bOverride_MotionBlurMax = true;
+		PostProcessActor->Settings.MotionBlurMax = 1.5f;
 		PostProcessActor->Settings.bOverride_LocalExposureMethod = true;
 		PostProcessActor->Settings.LocalExposureMethod = ELocalExposureMethod::Bilateral;
 		PostProcessActor->Settings.bOverride_LocalExposureHighlightContrastScale = true;
@@ -3341,9 +3527,12 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			const FRotator AimRot = (MidfieldTarget - SL->GetActorLocation()).Rotation();
 			SL->SetActorRotation(AimRot);
 			SLC->SetIntensityUnits(ELightUnits::Candelas);
-			SLC->SetInnerConeAngle(18.0f);
-			SLC->SetOuterConeAngle(54.0f);
+			SLC->SetInnerConeAngle(20.0f);
+			SLC->SetOuterConeAngle(58.0f);
 			SLC->SetAttenuationRadius(18500.0f);
+			SLC->SetSourceRadius(250.0f);
+			SLC->bAllowMegaLights = true;
+			SLC->MegaLightsShadowMethod = EMegaLightsShadowMethod::RayTracing;
 			if (FloodIes)
 			{
 				SLC->SetIESTexture(FloodIes);
@@ -3353,7 +3542,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			SLC->ShadowResolutionScale = 1.0f;
 			SLC->SetShadowBias(0.08f);
 			SLC->SetShadowSlopeBias(0.16f);
-			SLC->ContactShadowLength = 0.03f;
+			SLC->ContactShadowLength = 0.025f;
 			SLC->SetLightColor(FloodColor);
 			SLC->SetSpecularScale(FloodSpecScale);
 			SLC->SetVolumetricScatteringIntensity(FloodVolScatter);
@@ -3371,8 +3560,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		{
 			PLC->SetIntensityUnits(ELightUnits::Candelas);
 			PLC->SetAttenuationRadius(StandCanopyRadius);
+			PLC->SetSourceRadius(150.0f);
+			PLC->bAllowMegaLights = true;
 			PLC->SetCastShadows(false);
-			PLC->SetSpecularScale(0.18f);
+			PLC->SetSpecularScale(0.20f);
 			PLC->SetLightColor(FLinearColor(0.95f, 0.97f, 1.0f, 1.0f));
 			PLC->SetIntensity(StandCanopyCd);
 			PLC->MarkRenderStateDirty();
@@ -3889,6 +4080,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	SetActorTreeHidden(GoalsRoot, bHideDefaultGoals);
 	ActiveStadiumLabel = Label;
 	SetStadiumBroadcastCameraOffset(BroadcastCameraOffsetCm);
+	RefreshCurrentCamera();
 	UpdateStadiumLightingCaptures();
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s, calibrated mats: %d"),
 		*Label, *GlbPath, bReverseTangents ? TEXT("yes") : TEXT("no"), CalibratedMats);
@@ -4404,6 +4596,7 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		}
 		LastPrecipCamLoc = FreeCamLoc;
 		LastPrecipCamFwd = FreeCamRot.Vector().GetSafeNormal();
+		RestoreHiddenNearSideStadiumComps();
 		return;
 	}
 
@@ -4422,10 +4615,17 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		}
 		LastPrecipCamLoc = CamLoc;
 		LastPrecipCamFwd = CamQuat.GetAxisX().GetSafeNormal();
+		RestoreHiddenNearSideStadiumComps();
 		return;
 	}
 
-	// Mode 0: Wide Broadcast TV Camera with user zoom/height/distance offsets
+	// Mode 0: Broadcast TV Camera (TV Gantry default or legacy wide view)
+	// Also used as fallback when CameraMode == 1 has no valid FM27 live camera frame.
+	if (bPrevUseTvGantryCamera != bUseTvGantryCamera)
+	{
+		bPrevUseTvGantryCamera = bUseTvGantryCamera;
+		BroadcastFocalMm = bUseTvGantryCamera ? 50.0f : 35.0f;
+	}
 	const FVector TargetGoal(BallPosCm.X, BallPosCm.Y, 100.0);
 	if (!bHasSmoothTarget || FVector::Dist(TargetGoal, SmoothTargetCm) > 800.0)
 	{
@@ -4439,17 +4639,24 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		SmoothTargetCm = SmoothTargetCm + Alpha * (TargetGoal - SmoothTargetCm);
 	}
 
-	const FVector2D StadiumOffset = CameraMode == 0 ? StadiumBroadcastCameraOffsetCm : FVector2D::ZeroVector;
+	const FVector2D StadiumOffset = (!bUseTvGantryCamera) ? StadiumBroadcastCameraOffsetCm : FVector2D::ZeroVector;
+	const double BaseDistY = bUseTvGantryCamera ? -5850.0 : -5400.0;
+	const double BaseHeightZ = bUseTvGantryCamera ? 2250.0 : 2450.0;
 	const double DistanceOffsetCm = FMath::Clamp<double>(StadiumOffset.X + BroadcastDistOffsetCm,
 		MinBroadcastDistanceOffsetCm, MaxBroadcastDistanceOffsetCm);
+	const double YFollow = bUseTvGantryCamera
+		? FMath::Clamp(SmoothTargetCm.Y * 0.15, -350.0, 500.0)
+		: FMath::Clamp(SmoothTargetCm.Y * 0.25, -700.0, 700.0);
 	const FVector CamPos(
 		FMath::Clamp(SmoothTargetCm.X * 0.78, -3600.0, 3600.0),
-		-5400.0 + FMath::Clamp(SmoothTargetCm.Y * 0.25, -700.0, 700.0) - DistanceOffsetCm,
-		FMath::Clamp(2450.0 + StadiumOffset.Y + BroadcastHeightOffsetCm, 600.0, 5200.0));
+		BaseDistY + YFollow - DistanceOffsetCm,
+		FMath::Clamp(BaseHeightZ + StadiumOffset.Y + BroadcastHeightOffsetCm, 600.0, 5200.0));
 	const FVector LookPt(
 		FMath::Clamp(SmoothTargetCm.X * 0.92, -4600.0, 4600.0),
-		FMath::Clamp(SmoothTargetCm.Y * 0.75, -2600.0, 2600.0),
-		100.0);
+		bUseTvGantryCamera
+			? FMath::Clamp(SmoothTargetCm.Y * 0.72 + 450.0, -2000.0, 2800.0)
+			: FMath::Clamp(SmoothTargetCm.Y * 0.75, -2600.0, 2600.0),
+		bUseTvGantryCamera ? 140.0 : 100.0);
 
 	const FRotator CamRot = (LookPt - CamPos).Rotation();
 	BroadcastCamera->SetActorLocationAndRotation(CamPos, CamRot, false);
@@ -4459,6 +4666,7 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	}
 	LastPrecipCamLoc = CamPos;
 	LastPrecipCamFwd = CamRot.Vector().GetSafeNormal();
+	UpdateNearSideStadiumObstruction(CamPos, CamRot, LookPt, BroadcastFocalMm, bUseTvGantryCamera);
 }
 
 void AFM27LiveBridgeActor::SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm)
@@ -4490,7 +4698,7 @@ void AFM27LiveBridgeActor::RefreshCurrentCamera()
 void AFM27LiveBridgeActor::AdjustBroadcastCamera(float DeltaFocalMm, float DeltaHeightCm, float DeltaDistCm)
 {
 	BroadcastFocalMm = FMath::Clamp(BroadcastFocalMm + DeltaFocalMm, 16.0f, 110.0f);
-	const FVector2D StadiumOffset = CameraMode == 0 ? StadiumBroadcastCameraOffsetCm : FVector2D::ZeroVector;
+	const FVector2D StadiumOffset = (CameraMode == 0 && !bUseTvGantryCamera) ? StadiumBroadcastCameraOffsetCm : FVector2D::ZeroVector;
 	BroadcastHeightOffsetCm = AdjustBroadcastOffset(BroadcastHeightOffsetCm, DeltaHeightCm, StadiumOffset.Y,
 		MinBroadcastHeightOffsetCm, MaxBroadcastHeightOffsetCm);
 	BroadcastDistOffsetCm = AdjustBroadcastOffset(BroadcastDistOffsetCm, DeltaDistCm, StadiumOffset.X,
@@ -4500,10 +4708,21 @@ void AFM27LiveBridgeActor::AdjustBroadcastCamera(float DeltaFocalMm, float Delta
 
 void AFM27LiveBridgeActor::ResetBroadcastCamera()
 {
-	BroadcastFocalMm = 35.0f;
+	bPrevUseTvGantryCamera = bUseTvGantryCamera;
+	BroadcastFocalMm = bUseTvGantryCamera ? 50.0f : 35.0f;
 	BroadcastHeightOffsetCm = 0.0f;
 	BroadcastDistOffsetCm = 0.0f;
 	RefreshCurrentCamera();
+}
+
+void AFM27LiveBridgeActor::SetUseTvGantryCamera(bool bEnable)
+{
+	if (bUseTvGantryCamera == bEnable)
+	{
+		return;
+	}
+	bUseTvGantryCamera = bEnable;
+	ResetBroadcastCamera();
 }
 
 void AFM27LiveBridgeActor::ApplyFreeCameraInput(

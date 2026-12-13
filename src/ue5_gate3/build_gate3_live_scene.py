@@ -104,9 +104,14 @@ def import_goal_net_mesh() -> unreal.StaticMesh:
     if mesh is None:
         raise RuntimeError(f"Failed importing {asset_path} from {obj_path}")
     try:
+        sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
         ns = mesh.get_editor_property("nanite_settings")
         ns.enabled = False
-        mesh.set_editor_property("nanite_settings", ns)
+        if sm_sub is not None and hasattr(sm_sub, "set_nanite_settings"):
+            sm_sub.set_nanite_settings(mesh, ns, apply_changes=True)
+        else:
+            mesh.set_editor_property("nanite_settings", ns)
+            mesh.post_edit_change()
     except Exception:
         pass
     bounds = mesh.get_bounds()
@@ -138,9 +143,14 @@ def import_generated_static_mesh(obj_filename: str, asset_name: str) -> unreal.S
     if mesh is None:
         raise RuntimeError(f"Failed importing {asset_path} from {obj_path}")
     try:
+        sm_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
         ns = mesh.get_editor_property("nanite_settings")
         ns.enabled = False
-        mesh.set_editor_property("nanite_settings", ns)
+        if sm_sub is not None and hasattr(sm_sub, "set_nanite_settings"):
+            sm_sub.set_nanite_settings(mesh, ns, apply_changes=True)
+        else:
+            mesh.set_editor_property("nanite_settings", ns)
+            mesh.post_edit_change()
     except Exception:
         pass
     unreal.EditorAssetLibrary.save_asset(asset_path, only_if_is_dirty=False)
@@ -514,7 +524,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float lum = max(dot(baseGrass, float3(0.299, 0.587, 0.114)), 0.08);
         float lumGain = clamp(lum / 0.14, 0.70, 1.30);
         float3 hueTint = clamp(baseGrass / lum, 0.78, 1.24);
-        baseGrass = float3(0.056, 0.106, 0.031) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
+        baseGrass = float3(0.044, 0.118, 0.028) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
         baseGrass *= lerp(0.92, 1.06, WearRGB.g);
 
         // View-dependent mowing stripes (5.5m bands along X, optional checker via Pattern)
@@ -1902,23 +1912,23 @@ def build_lighting_and_postprocess(
     actor_sub: unreal.EditorActorSubsystem,
     ies_profile: unreal.TextureLightProfile,
 ) -> None:
-    sun = actor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 3500), unreal.Rotator(0, -58, 28))
+    sun = actor_sub.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 3500), unreal.Rotator(0, -46, 32))
     sun.set_actor_label("Light_StadiumKey")
     sc = sun.light_component
     sc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
     sc.set_editor_property("atmosphere_sun_light", True)
     sc.set_editor_property("atmosphere_sun_light_index", 0)
-    sc.set_editor_property("intensity", 90000.0)
+    sc.set_editor_property("intensity", 95000.0)
     sc.set_editor_property("use_temperature", True)
     sc.set_editor_property("temperature", 5750.0)
-    sc.set_editor_property("light_source_angle", 1.8)
+    sc.set_editor_property("light_source_angle", 0.85)
     sc.set_editor_property("cast_shadows", True)
-    sc.set_editor_property("dynamic_shadow_distance_movable_light", 12000.0)
+    sc.set_editor_property("dynamic_shadow_distance_movable_light", 15000.0)
     sc.set_editor_property("dynamic_shadow_cascades", 4)
     sc.set_editor_property("cascade_distribution_exponent", 2.8)
     sc.set_editor_property("shadow_bias", 0.22)
     sc.set_editor_property("shadow_slope_bias", 0.32)
-    sc.set_editor_property("contact_shadow_length", 0.035)
+    sc.set_editor_property("contact_shadow_length", 0.025)
 
     sky = actor_sub.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 2500), unreal.Rotator(0, 0, 0))
     sky.set_actor_label("Light_StadiumSkyFill")
@@ -1928,38 +1938,55 @@ def build_lighting_and_postprocess(
     slc.set_editor_property("lower_hemisphere_is_black", False)
     slc.set_editor_property("real_time_capture", False)
     slc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
-    slc.set_editor_property("intensity", 1.0)
+    slc.set_editor_property("intensity", 1.75)
     slc.set_editor_property("light_color", unreal.Color(232, 240, 255, 255))
 
     atmo = actor_sub.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
     atmo.set_actor_label("Env_SkyAtmosphere")
 
+    cloud_cls = getattr(unreal, "VolumetricCloud", None)
+    if cloud_cls is not None:
+        cloud = actor_sub.spawn_actor_from_class(cloud_cls, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+        cloud.set_actor_label("Env_VolumetricCloud")
+        cc = cloud.get_component_by_class(unreal.VolumetricCloudComponent)
+        if cc is not None:
+            cloud_mat = unreal.EditorAssetLibrary.load_asset(
+                "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"
+            )
+            if cloud_mat is not None:
+                cc.set_editor_property("material", cloud_mat)
+            cc.set_editor_property("layer_bottom_altitude", 3.5)
+            cc.set_editor_property("layer_height", 5.0)
+            cc.set_editor_property("tracing_max_distance", 50.0)
+
     fog = actor_sub.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
     fog.set_actor_label("Env_HeightFog")
-    fog.component.set_editor_property("fog_density", 0.000022)
-    fog.component.set_editor_property("start_distance", 5500.0)
+    fog.component.set_editor_property("fog_density", 0.0020)
+    fog.component.set_editor_property("start_distance", 4500.0)
 
     target_midfield = unreal.Vector(0.0, 0.0, 0.0)
     for idx, (fx, fy) in enumerate(((-5000.0, -3500.0), (5000.0, -3500.0), (-5000.0, 3500.0), (5000.0, 3500.0))):
-        loc = unreal.Vector(fx, fy, 2400.0)
+        loc = unreal.Vector(fx, fy, 2950.0)
         aim_rot = unreal.MathLibrary.find_look_at_rotation(loc, target_midfield)
         fl = actor_sub.spawn_actor_from_class(unreal.SpotLight, loc, aim_rot)
         fl.set_actor_label(f"Light_FloodTower_{idx}")
         flc = fl.spot_light_component
         flc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
         flc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        flc.set_editor_property("inner_cone_angle", 24.0)
-        flc.set_editor_property("outer_cone_angle", 68.0)
+        flc.set_editor_property("inner_cone_angle", 20.0)
+        flc.set_editor_property("outer_cone_angle", 58.0)
         flc.set_editor_property("attenuation_radius", 18500.0)
+        flc.set_editor_property("source_radius", 250.0)
         flc.set_editor_property("ies_texture", ies_profile)
         flc.set_editor_property("use_ies_brightness", False)
-        flc.set_editor_property("specular_scale", 0.45)
+        flc.set_editor_property("specular_scale", 0.55)
         flc.set_editor_property("intensity", 0.0)
         flc.set_editor_property("cast_shadows", False)
+        flc.set_editor_property("allow_mega_lights", True)
         flc.set_editor_property("shadow_resolution_scale", 1.0)
         flc.set_editor_property("shadow_bias", 0.08)
         flc.set_editor_property("shadow_slope_bias", 0.16)
-        flc.set_editor_property("contact_shadow_length", 0.03)
+        flc.set_editor_property("contact_shadow_length", 0.025)
         flc.set_editor_property("light_color", unreal.Color(246, 250, 255, 255))
 
     for idx, (cx, cy) in enumerate(((0.0, -5200.0), (0.0, 5200.0), (-6800.0, 0.0), (6800.0, 0.0))):
@@ -1968,11 +1995,13 @@ def build_lighting_and_postprocess(
         clc = cl.point_light_component
         clc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
         clc.set_editor_property("intensity_units", unreal.LightUnits.CANDELAS)
-        clc.set_editor_property("attenuation_radius", 8500.0)
-        clc.set_editor_property("specular_scale", 0.18)
+        clc.set_editor_property("attenuation_radius", 11000.0)
+        clc.set_editor_property("source_radius", 150.0)
+        clc.set_editor_property("specular_scale", 0.20)
         clc.set_editor_property("light_color", unreal.Color(244, 248, 255, 255))
         clc.set_editor_property("intensity", 0.0)
         clc.set_editor_property("cast_shadows", False)
+        clc.set_editor_property("allow_mega_lights", True)
 
     refl = actor_sub.spawn_actor_from_class(unreal.SphereReflectionCapture, unreal.Vector(0.0, 0.0, 1200.0), unreal.Rotator(0.0, 0.0, 0.0))
     refl.set_actor_label("Env_PitchReflectionCapture")
@@ -1983,6 +2012,21 @@ def build_lighting_and_postprocess(
     ppv.set_actor_label("PostProcess_BroadcastTV")
     ppv.set_editor_property("unbound", True)
     s = ppv.get_editor_property("settings")
+    s.set_editor_property("override_dynamic_global_illumination_method", True)
+    s.set_editor_property("dynamic_global_illumination_method", unreal.DynamicGlobalIlluminationMethod.LUMEN)
+    s.set_editor_property("override_reflection_method", True)
+    s.set_editor_property("reflection_method", unreal.ReflectionMethod.LUMEN)
+    s.set_editor_property("override_lumen_scene_lighting_quality", True)
+    s.set_editor_property("lumen_scene_lighting_quality", 2.0)
+    s.set_editor_property("override_lumen_final_gather_quality", True)
+    s.set_editor_property("lumen_final_gather_quality", 2.0)
+    s.set_editor_property("override_lumen_reflection_quality", True)
+    s.set_editor_property("lumen_reflection_quality", 2.0)
+    if hasattr(unreal, "LumenRayLightingModeOverride"):
+        s.set_editor_property("override_lumen_ray_lighting_mode", True)
+        s.set_editor_property("lumen_ray_lighting_mode", unreal.LumenRayLightingModeOverride.HIT_LIGHTING)
+    s.set_editor_property("override_b_mega_lights", True)
+    s.set_editor_property("mega_lights", True)
     s.set_editor_property("override_auto_exposure_method", True)
     s.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
     s.set_editor_property("override_auto_exposure_apply_physical_camera_exposure", True)
@@ -1990,25 +2034,29 @@ def build_lighting_and_postprocess(
     s.set_editor_property("override_auto_exposure_bias", True)
     s.set_editor_property("auto_exposure_bias", -13.6)
     s.set_editor_property("override_film_slope", True)
-    s.set_editor_property("film_slope", 0.88)
+    s.set_editor_property("film_slope", 0.86)
     s.set_editor_property("override_film_toe", True)
-    s.set_editor_property("film_toe", 0.55)
+    s.set_editor_property("film_toe", 0.52)
     s.set_editor_property("override_film_shoulder", True)
-    s.set_editor_property("film_shoulder", 0.26)
+    s.set_editor_property("film_shoulder", 0.34)
     s.set_editor_property("override_color_saturation", True)
-    s.set_editor_property("color_saturation", unreal.Vector4(0.95, 0.95, 0.95, 1.0))
+    s.set_editor_property("color_saturation", unreal.Vector4(0.98, 0.98, 0.98, 1.0))
     s.set_editor_property("override_color_contrast", True)
-    s.set_editor_property("color_contrast", unreal.Vector4(1.06, 1.06, 1.06, 1.0))
+    s.set_editor_property("color_contrast", unreal.Vector4(1.04, 1.04, 1.04, 1.0))
     s.set_editor_property("override_bloom_intensity", True)
-    s.set_editor_property("bloom_intensity", 0.15)
+    s.set_editor_property("bloom_intensity", 0.16)
     s.set_editor_property("override_bloom_threshold", True)
-    s.set_editor_property("bloom_threshold", 2.5)
+    s.set_editor_property("bloom_threshold", 2.4)
     s.set_editor_property("override_vignette_intensity", True)
     s.set_editor_property("vignette_intensity", 0.08)
     s.set_editor_property("override_ambient_occlusion_intensity", True)
-    s.set_editor_property("ambient_occlusion_intensity", 0.55)
+    s.set_editor_property("ambient_occlusion_intensity", 0.25)
     s.set_editor_property("override_ambient_occlusion_radius", True)
     s.set_editor_property("ambient_occlusion_radius", 65.0)
+    s.set_editor_property("override_motion_blur_amount", True)
+    s.set_editor_property("motion_blur_amount", 0.20)
+    s.set_editor_property("override_motion_blur_max", True)
+    s.set_editor_property("motion_blur_max", 1.5)
     ppv.set_editor_property("settings", s)
 
 
@@ -2084,8 +2132,18 @@ def main() -> None:
     if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH):
         if not level_sub.load_level(MAP_PATH):
             raise RuntimeError(f"Failed loading existing level {MAP_PATH}")
+        destroy_info_types = tuple(
+            cls for cls in (
+                unreal.PostProcessVolume,
+                unreal.SkyLight,
+                unreal.SkyAtmosphere,
+                unreal.ExponentialHeightFog,
+                getattr(unreal, "VolumetricCloud", None),
+            )
+            if cls is not None
+        )
         for existing in list(actor_sub.get_all_level_actors()):
-            if isinstance(existing, unreal.PostProcessVolume) or not isinstance(
+            if isinstance(existing, destroy_info_types) or not isinstance(
                 existing, (unreal.WorldSettings, unreal.Brush, unreal.Info)
             ):
                 actor_sub.destroy_actor(existing)
@@ -2124,7 +2182,7 @@ def main() -> None:
     ball_actor.set_actor_scale3d(unreal.Vector(0.22, 0.22, 0.22))
 
     cam_actor = actor_sub.spawn_actor_from_class(
-        unreal.CineCameraActor, unreal.Vector(0.0, -5400.0, 2450.0), unreal.Rotator(0.0, -24.0, 90.0)
+        unreal.CineCameraActor, unreal.Vector(0.0, -5850.0, 2250.0), unreal.Rotator(0.0, -19.5, 90.0)
     )
     cam_actor.set_actor_label("BroadcastCamera")
     cam_comp = cam_actor.get_cine_camera_component()
@@ -2133,7 +2191,7 @@ def main() -> None:
     fb.set_editor_property("sensor_height", 20.25)
     cam_comp.set_editor_property("filmback", fb)
     cam_comp.set_editor_property("constrain_aspect_ratio", False)
-    cam_comp.set_editor_property("current_focal_length", 35.0)
+    cam_comp.set_editor_property("current_focal_length", 50.0)
 
     bridge = actor_sub.spawn_actor_from_class(
         unreal.FM27LiveBridgeActor, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0)
