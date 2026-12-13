@@ -7341,6 +7341,8 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 	};
 	TArray<FSeatTri> SeatTris;
 	double TotalAreaCm2 = 0.0;
+	TArray<FSeatTri> VerticalRibbonTris;
+	double VerticalRibbonAreaCm2 = 0.0;
 
 	for (const FSeatSourceMesh& Src : Sources)
 	{
@@ -7408,9 +7410,29 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 			{
 				N = -N;
 			}
-			// Reject steep walls/risers; in fallback mode also reject flat concourses & non-pitch-facing faces.
+			// Reject steep walls/risers; capture vertical PES C_* crowd ribbon quads as fallback (e.g. 450553, 70061165).
 			if (N.Z < 0.55)
 			{
+				if (Src.bIsCSection && N.Z < 0.25)
+				{
+					const double MinZ = FMath::Min3(W0.Z, W1.Z, W2.Z);
+					const double SpanCm = FMath::Max3((W1 - W0).Size2D(), (W2 - W1).Size2D(), (W0 - W2).Size2D());
+					if (SpanCm >= 25.0)
+					{
+						const float RibbonAreaCm2 = static_cast<float>(SpanCm * 42.5);
+						VerticalRibbonAreaCm2 += static_cast<double>(RibbonAreaCm2);
+						FSeatTri RTri;
+						RTri.V0 = FVector(W0.X, W0.Y, MinZ);
+						RTri.V1 = FVector(W1.X, W1.Y, MinZ);
+						RTri.V2 = FVector(W2.X, W2.Y, MinZ);
+						RTri.Normal = FVector::UpVector;
+						RTri.AreaCm2 = RibbonAreaCm2;
+						RTri.CumArea = static_cast<float>(VerticalRibbonAreaCm2);
+						RTri.bIsAway = Src.bIsAway;
+						RTri.Intensity = Src.Intensity;
+						VerticalRibbonTris.Add(RTri);
+					}
+				}
 				continue;
 			}
 			if (!Src.bIsCSection)
@@ -7440,6 +7462,12 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 			Tri.Intensity = Src.Intensity;
 			SeatTris.Add(Tri);
 		}
+	}
+
+	if ((SeatTris.Num() == 0 || TotalAreaCm2 < 10000.0) && VerticalRibbonTris.Num() > 0 && VerticalRibbonAreaCm2 >= 10000.0)
+	{
+		SeatTris = MoveTemp(VerticalRibbonTris);
+		TotalAreaCm2 = VerticalRibbonAreaCm2;
 	}
 
 	if (SeatTris.Num() == 0 || TotalAreaCm2 < 10000.0)
