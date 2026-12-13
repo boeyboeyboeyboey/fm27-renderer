@@ -10,6 +10,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/RectLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -23,6 +24,7 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/RectLight.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkyLight.h"
 #include "Engine/SphereReflectionCapture.h"
@@ -817,6 +819,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	LiveWearPixels.Empty();
 	bTurfClumpsPopulated = false;
 	ClearStadiumCrowds();
+	DestroyReactiveStadiumSystems();
 	UpdateStadiumRoofCutawayMpc(false);
 	DestroySpawnedPlayers();
 	Super::EndPlay(EndPlayReason);
@@ -2424,6 +2427,94 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	if (BallActor && BallActor->GetRootComponent())
 	{
 		BallActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+		if (!IsValid(BallMid))
+		{
+			if (AStaticMeshActor* BallSma = Cast<AStaticMeshActor>(BallActor))
+			{
+				if (UStaticMeshComponent* BallSmc = BallSma->GetStaticMeshComponent())
+				{
+					if (UMaterialInterface* BaseBallMat = BallSmc->GetMaterial(0))
+					{
+						BallMid = UMaterialInstanceDynamic::Create(BaseBallMat, this);
+						if (BallMid)
+						{
+							BallSmc->SetMaterial(0, BallMid);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Bind Goal Posts / Crossbars & 4 Corner Flags for Phase 3B BallContact physics
+	if (IsValid(GoalsRoot) && GoalPostMids.Num() == 0)
+	{
+		TArray<AActor*> GoalChildren;
+		GoalsRoot->GetAttachedActors(GoalChildren, false, true);
+		auto CornerTagToIdx = [](const FString& L) -> int32
+		{
+			if (L.EndsWith(TEXT("_SW"))) return 0;
+			if (L.EndsWith(TEXT("_NW"))) return 1;
+			if (L.EndsWith(TEXT("_SE"))) return 2;
+			if (L.EndsWith(TEXT("_NE"))) return 3;
+			return -1;
+		};
+		for (AActor* Child : GoalChildren)
+		{
+			AStaticMeshActor* Sma = Cast<AStaticMeshActor>(Child);
+			if (!Sma || !Sma->GetStaticMeshComponent())
+			{
+				continue;
+			}
+			FString Label;
+#if WITH_EDITOR
+			Label = Sma->GetActorLabel();
+#else
+			Label = Sma->GetName();
+#endif
+			UStaticMeshComponent* Smc = Sma->GetStaticMeshComponent();
+			if (Label.StartsWith(TEXT("Goal_Post")) || Label.StartsWith(TEXT("Goal_Crossbar")))
+			{
+				if (UMaterialInterface* BaseMat = Smc->GetMaterial(0))
+				{
+					if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, this))
+					{
+						Smc->SetMaterial(0, Mid);
+						GoalPostMids.Add(Mid);
+					}
+				}
+			}
+			else if (Label.StartsWith(TEXT("CornerFlag_Pole_")))
+			{
+				const int32 Idx = CornerTagToIdx(Label);
+				if (Idx >= 0 && Idx < 4)
+				{
+					if (UMaterialInterface* BaseMat = Smc->GetMaterial(0))
+					{
+						if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, this))
+						{
+							Smc->SetMaterial(0, Mid);
+							CornerFlagPoleMids[Idx] = Mid;
+						}
+					}
+				}
+			}
+			else if (Label.StartsWith(TEXT("CornerFlag_Cloth_")))
+			{
+				const int32 Idx = CornerTagToIdx(Label);
+				if (Idx >= 0 && Idx < 4)
+				{
+					if (UMaterialInterface* BaseMat = Smc->GetMaterial(0))
+					{
+						if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, this))
+						{
+							Smc->SetMaterial(0, Mid);
+							CornerFlagClothMids[Idx] = Mid;
+						}
+					}
+				}
+			}
+		}
 	}
 
 	if (!BroadcastCamera)
@@ -2694,6 +2785,18 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		CrowdFlareSmokeBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_CrowdFlareSmoke.M_Gate3_CrowdFlareSmoke"));
 	}
+	if (!LedPerimeterMeshAsset)
+	{
+		LedPerimeterMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Meshes/SM_LEDPerimeterPanel.SM_LEDPerimeterPanel"));
+	}
+	if (!LedPerimeterBaseMaterial)
+	{
+		LedPerimeterBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_LEDPerimeter.M_Gate3_LEDPerimeter"));
+	}
+	if (!JumbotronBaseMaterial)
+	{
+		JumbotronBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Jumbotron.M_Gate3_Jumbotron"));
+	}
 
 	EnsureSceneActorsBound();
 
@@ -2735,6 +2838,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	PrepareBaseMaterial(CrowdConfettiBaseMaterial, false, true);
 	PrepareBaseMaterial(CrowdFlareCoreBaseMaterial, false, true);
 	PrepareBaseMaterial(CrowdFlareSmokeBaseMaterial, false, true);
+	PrepareBaseMaterial(LedPerimeterBaseMaterial, false);
+	PrepareBaseMaterial(JumbotronBaseMaterial, false);
 	for (UMaterialInstanceDynamic* NetMid : GoalNetMids)
 	{
 		PrepareBaseMaterial(NetMid, false);
@@ -2804,10 +2909,16 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	InitializeTurfClumps();
 	InitializeTurfDebris();
 	InitializeCrowdComponents();
+	InitializeReactiveStadiumSystems();
+	ApplyBallWinterState();
 	ApplyPitchSurfaceAndCondition();
 	if (bEnable3DCrowds && !IsValid(CustomStadiumActor) && IsValid(DefaultStadiumRoot))
 	{
 		RebuildStadiumCrowds(DefaultStadiumRoot);
+	}
+	if (!IsValid(CustomStadiumActor) && IsValid(DefaultStadiumRoot))
+	{
+		SyncStadiumAdboardsAndScreens(DefaultStadiumRoot);
 	}
 	static constexpr int32 MaxPrecipInstances = 4200;
 	static constexpr int32 MaxSprayInstances = 280;
@@ -3254,6 +3365,7 @@ void AFM27LiveBridgeActor::HideAllEntities()
 	{
 		BallActor->SetActorHiddenInGame(true);
 	}
+	bHasPrevBallPos = false;
 	VisibleEntityCount = 0;
 }
 
@@ -3344,6 +3456,44 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float TurfDesat = 0.06f;
 	float TurfBright = 1.0f;
 
+	if (bUsePhysicalSunPosition)
+	{
+		const float LocalHour = (TimeOfDay >= 0.0f && TimeOfDay <= 1.5f) ? (TimeOfDay * 24.0f) : FMath::Clamp(TimeOfDay, 0.0f, 24.0f);
+		FRotator PhysRot = KeyRot;
+		float ElevDeg = 45.0f;
+		float AzDeg = 180.0f;
+		if (ComputePhysicalSolarState(LocalHour, PhysRot, ElevDeg, AzDeg))
+		{
+			LastComputedSunRot = PhysRot;
+			LastComputedSunElevationDeg = ElevDeg;
+			LastComputedSunAzimuthDeg = AzDeg;
+			if (LightingPreset <= 0 || LightingPreset > 3)
+			{
+				if (ElevDeg < -2.0f)
+				{
+					Mode = 3;
+					EffectiveLightingMode = 3;
+				}
+				else if (ElevDeg < 14.0f)
+				{
+					Mode = 2;
+					EffectiveLightingMode = 2;
+				}
+				else
+				{
+					Mode = 1;
+					EffectiveLightingMode = 1;
+				}
+			}
+		}
+	}
+	else
+	{
+		LastComputedSunRot = KeyRot;
+		LastComputedSunElevationDeg = static_cast<float>(-KeyRot.Pitch);
+		LastComputedSunAzimuthDeg = 180.0f;
+	}
+
 	if (Mode == 2) // Golden Hour (late afternoon sun + warm evening stadium floodlights)
 	{
 		KeyRot = FRotator(-24.0, 26.0, 0.0);
@@ -3382,6 +3532,16 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FloodSpecScale = 0.72f;
 		StandCanopyCd = 340000.0f;
 		TurfDesat = 0.06f;
+	}
+
+	// Override sun direction & atmospheric color temperature with physical NOAA solar solver when active.
+	if (bUsePhysicalSunPosition && Mode != 3)
+	{
+		KeyRot = LastComputedSunRot;
+		const float ElevClamped = FMath::Clamp(LastComputedSunElevationDeg, 2.0f, 80.0f);
+		const float LowT = FMath::Clamp((ElevClamped - 3.0f) / 22.0f, 0.0f, 1.0f);
+		KeyTemp = FMath::Lerp(3450.0f, 5850.0f, LowT);
+		KeyIntensity = FMath::Lerp(48000.0f, 98000.0f, FMath::Pow(LowT, 0.7f));
 	}
 
 	float EffectiveWetness = (WeatherPreset == 0) ? CachedWetness : 0.0f;
@@ -3618,6 +3778,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FogDensity = FMath::Max(FogDensity, 0.02f * FMath::Clamp(DayOvercastFog, 0.0f, 8.0f));
 		FogStartDist = 1500.0f;
 	}
+	LastAutoExposureBias = AutoExposureBias;
 
 	if (SkyAtmosphereComp)
 	{
@@ -4363,6 +4524,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	{
 		ClearStadiumCrowds();
 	}
+	SyncStadiumAdboardsAndScreens(CustomStadiumActor);
 	RefreshCurrentCamera();
 	UpdateStadiumLightingCaptures();
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s, calibrated mats: %d, crowds: %d"),
@@ -4395,6 +4557,7 @@ void AFM27LiveBridgeActor::RestoreDefaultStadium()
 	{
 		ClearStadiumCrowds();
 	}
+	SyncStadiumAdboardsAndScreens(DefaultStadiumRoot);
 	UpdateStadiumLightingCaptures();
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }
@@ -5152,6 +5315,37 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				const int32 BallBurstCount = FMath::Clamp(FMath::RoundToInt(10.0f * ImpactPower), 6, 18);
 				EmitReactiveDebrisBurst(ImpactPos, HorizDir.GetSafeNormal(), 0, BallBurstCount, ImpactPower, false, false);
 			}
+			// Kinematic fallback for Phase 3B BallContact pitch-furniture physics (v2 replays before v3 GetBallContacts)
+			const float BallSpd = static_cast<float>(BallVelCmPerSec.Size());
+			if (BallSpd > 380.0f && (FrameNowSec - LastAutoContactSec) > 0.35)
+			{
+				const double AbsX = FMath::Abs(LatestBallPosCm.X);
+				const double AbsY = FMath::Abs(LatestBallPosCm.Y);
+				// Crossbar / Post impact check
+				if (FMath::Abs(AbsX - 5250.0) < 30.0 && AbsY <= 385.0 && FMath::Abs(LatestBallPosCm.Z - 244.0) < 30.0)
+				{
+					LastAutoContactSec = FrameNowSec;
+					TriggerBallContactForTest(1, LatestBallPosCm, BallVelCmPerSec);
+				}
+				else if (FMath::Abs(AbsX - 5250.0) < 30.0 && FMath::Abs(AbsY - 366.0) < 30.0 && LatestBallPosCm.Z <= 255.0)
+				{
+					LastAutoContactSec = FrameNowSec;
+					TriggerBallContactForTest(2, LatestBallPosCm, BallVelCmPerSec);
+				}
+				// Corner flag impact check
+				else if (FMath::Abs(AbsX - 5250.0) < 42.0 && FMath::Abs(AbsY - 3400.0) < 42.0 && LatestBallPosCm.Z <= 168.0)
+				{
+					LastAutoContactSec = FrameNowSec;
+					TriggerBallContactForTest(6, LatestBallPosCm, BallVelCmPerSec);
+				}
+				// Perimeter adboard impact check (North/East/West only — South side has no LED panels)
+				else if ((LatestBallPosCm.Y > 3610.0 && LatestBallPosCm.Y < 3720.0 && AbsX < 5550.0 && LatestBallPosCm.Z < 110.0)
+					|| (AbsX > 5510.0 && AbsX < 5640.0 && AbsY < 3620.0 && LatestBallPosCm.Z < 110.0))
+				{
+					LastAutoContactSec = FrameNowSec;
+					TriggerBallContactForTest(5, LatestBallPosCm, BallVelCmPerSec);
+				}
+			}
 			LastBallVelZ = BallVelCmPerSec.Z;
 		}
 		PrevBallPosCm = LatestBallPosCm;
@@ -5509,6 +5703,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
 	UpdateTurfDebris(DeltaTime);
 	UpdateCrowdAtmosphere(DeltaTime);
+	UpdateReactiveStadiumSystems(DeltaTime);
 
 	if (NetImpactPower > 0.0f)
 	{
@@ -5548,6 +5743,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	if (!Reader.IsConnected())
 	{
 		UpdateCrowdAtmosphere(DeltaTime);
+		UpdateReactiveStadiumSystems(DeltaTime);
 		if (NetImpactPower > 0.0f)
 		{
 			const double Elapsed = NowSec - NetImpactTimeSec;
@@ -6357,6 +6553,7 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 	}
 
 	// 1. Spawn realistic real-world scale micro-granules / shredded grass blades in a tight low rooster-tail
+	const bool bElevatedSource = (WorldPosCm.Z > 15.0);
 	for (int32 k = 0; k < SolidCount; ++k)
 	{
 		FFM27DebrisParticle P;
@@ -6366,17 +6563,20 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 		const float R3 = NextDebrisRand01();
 		const float R4 = NextDebrisRand01();
 
-		const float AlongSpread = FMath::Lerp(-32.0f, 14.0f, R0);
+		const float AlongSpread = bElevatedSource ? ((R0 - 0.5f) * 24.0f) : FMath::Lerp(-32.0f, 14.0f, R0);
 		const float LatSpread = (R1 - 0.5f) * 20.0f;
+		const double SpawnZ = bElevatedSource ? (WorldPosCm.Z + (R2 - 0.5) * 10.0) : (1.2 + R2 * 2.5);
 		P.Pos = FVector(
 			WorldPosCm.X + Fwd2D.X * AlongSpread + Right2D.X * LatSpread,
 			WorldPosCm.Y + Fwd2D.Y * AlongSpread + Right2D.Y * LatSpread,
-			1.2 + R2 * 2.5);
+			SpawnZ);
 
-		// Tight directional forward-and-up rooster-tail (hugging 2..36 cm off the turf, not a floating sphere)
-		const float FwdSpd = FMath::Lerp(145.0f, 320.0f, R2) * SpeedScale;
+		// Tight directional forward-and-up rooster-tail (or outward-and-down cascade for elevated crossbar/post strikes)
+		const float FwdSpd = (bElevatedSource ? FMath::Lerp(35.0f, 145.0f, R2) : FMath::Lerp(145.0f, 320.0f, R2)) * SpeedScale;
 		const float LatSpd = (R3 - 0.5f) * 115.0f * SpeedScale;
-		float UpSpd = FMath::Lerp(75.0f, 195.0f, R4 * R4) * SpeedScale;
+		float UpSpd = bElevatedSource
+			? (static_cast<float>(DirCm.Z) * 120.0f + FMath::Lerp(-75.0f, 95.0f, R4)) * SpeedScale
+			: FMath::Lerp(75.0f, 195.0f, R4 * R4) * SpeedScale;
 
 		P.Rot = FRotator(R0 * 360.0, R1 * 360.0, R2 * 360.0);
 		P.AngVelDeg = FVector((R1 - 0.5f) * 760.0, (R2 - 0.5f) * 760.0, (R3 - 0.5f) * 760.0);
@@ -6414,12 +6614,15 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 		}
 		else if (ResolvedKind == 2)
 		{
-			// Rain / puddle splash: fine glistening droplets + occasional wet mud fleck (paired with soft TurfMist spray!)
-			const bool bWaterDrop = (R0 < 0.72f);
-			UpSpd = FMath::Lerp(95.0f, 235.0f, R4) * SpeedScale;
+			// Rain / puddle splash: fine glistening droplets (100% pure water drops for elevated crossbar/post shake-off)
+			const bool bWaterDrop = bElevatedSource || (R0 < 0.72f);
+			if (!bElevatedSource)
+			{
+				UpSpd = FMath::Lerp(95.0f, 235.0f, R4) * SpeedScale;
+			}
 			if (bWaterDrop)
 			{
-				const float S = FMath::Lerp(0.13f, 0.27f, R3);
+				const float S = bElevatedSource ? FMath::Lerp(0.32f, 0.58f, R3) : FMath::Lerp(0.13f, 0.27f, R3);
 				P.BaseScale = FVector(S * 1.85, S * 0.65, S * 0.65);
 				P.CustomData[0] = FMath::Lerp(0.72f, 0.88f, R4);
 				P.CustomData[1] = FMath::Lerp(0.79f, 0.92f, R4);
@@ -6521,12 +6724,13 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 			const float R3 = NextDebrisRand01();
 			const float R4 = NextDebrisRand01();
 
-			const float Along = FMath::Lerp(-55.0f, 18.0f, R0);
+			const float Along = bElevatedSource ? ((R0 - 0.5f) * 28.0f) : FMath::Lerp(-55.0f, 18.0f, R0);
 			const float Lat = (R1 - 0.5f) * 26.0f;
+			const double MistSpawnZ = bElevatedSource ? (WorldPosCm.Z + (R2 - 0.5) * 14.0) : (4.0 + R2 * 8.0);
 			M.Pos = FVector(
 				WorldPosCm.X + Fwd2D.X * Along + Right2D.X * Lat,
 				WorldPosCm.Y + Fwd2D.Y * Along + Right2D.Y * Lat,
-				4.0 + R2 * 8.0);
+				MistSpawnZ);
 			M.Rot = FRotator((R0 - 0.5f) * 24.0, R1 * 360.0, (R2 - 0.5f) * 24.0);
 			M.AngVelDeg = FVector(0.0, (R3 - 0.5f) * 65.0, 0.0);
 			M.Life = 0.0f;
@@ -6534,22 +6738,22 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 
 			if (ResolvedKind == 2)
 			{
-				// Translucent misty water spray plume (glinting off wet grass)
-				const float Dia = FMath::Lerp(14.0f, 30.0f, R3);
+				// Translucent misty water spray plume (glinting off wet grass or cascading off struck crossbar/post)
+				const float Dia = bElevatedSource ? FMath::Lerp(22.0f, 44.0f, R3) : FMath::Lerp(14.0f, 30.0f, R3);
 				M.BaseScale = FVector(Dia * 1.15, Dia * 1.15, Dia * 0.90);
-				M.ExpandRate = 0.75f;
-				M.GravityZ = -260.0f;
-				M.Drag = 2.8f;
-				M.MaxLife = FMath::Lerp(0.42f, 0.74f, R1);
-				const float Tint = FMath::Lerp(0.76f, 0.94f, R4);
+				M.ExpandRate = 0.85f;
+				M.GravityZ = bElevatedSource ? -420.0f : -260.0f;
+				M.Drag = 2.6f;
+				M.MaxLife = FMath::Lerp(0.45f, 0.82f, R1);
+				const float Tint = FMath::Lerp(0.80f, 0.96f, R4);
 				M.CustomData[0] = Tint * 0.92f;
 				M.CustomData[1] = Tint * 0.96f;
 				M.CustomData[2] = Tint;
-				M.CustomData[3] = FMath::Lerp(0.24f, 0.44f, R2);
+				M.CustomData[3] = bElevatedSource ? FMath::Lerp(0.38f, 0.62f, R2) : FMath::Lerp(0.24f, 0.44f, R2);
 				M.Vel = FVector(
-					Fwd2D.X * FMath::Lerp(110.0f, 240.0f, R2) * SpeedScale + Right2D.X * (R3 - 0.5f) * 110.0f,
-					Fwd2D.Y * FMath::Lerp(110.0f, 240.0f, R2) * SpeedScale + Right2D.Y * (R3 - 0.5f) * 110.0f,
-					FMath::Lerp(65.0f, 165.0f, R4) * SpeedScale);
+					Fwd2D.X * (bElevatedSource ? FMath::Lerp(30.0f, 120.0f, R2) : FMath::Lerp(110.0f, 240.0f, R2)) * SpeedScale + Right2D.X * (R3 - 0.5f) * 110.0f,
+					Fwd2D.Y * (bElevatedSource ? FMath::Lerp(30.0f, 120.0f, R2) : FMath::Lerp(110.0f, 240.0f, R2)) * SpeedScale + Right2D.Y * (R3 - 0.5f) * 110.0f,
+					(bElevatedSource ? FMath::Lerp(-65.0f, 55.0f, R4) : FMath::Lerp(65.0f, 165.0f, R4)) * SpeedScale);
 			}
 			else if (ResolvedKind == 4)
 			{
@@ -7994,6 +8198,8 @@ void AFM27LiveBridgeActor::AdvanceAtmosphereForTest(float TotalSeconds, int32 St
 	for (int32 i = 0; i < N; ++i)
 	{
 		UpdateCrowdAtmosphere(Dt);
+		UpdateReactiveStadiumSystems(Dt);
+		UpdateTurfDebris(Dt);
 	}
 }
 
@@ -8019,4 +8225,868 @@ FString AFM27LiveBridgeActor::GetSpawnedCrowdStats() const
 		CrowdFlareEmitters.Num(),
 		CrowdSmokePuffs.Num(),
 		CrowdConfettiPieces.Num());
+}
+
+// ============================================================================
+// Phase 3B: Match-Reactive Emissive LED Perimeter & Dynamic Jumbotrons,
+// MegaLights Colored Bounce, BallContact Pitch-Furniture Physics,
+// NOAA Physical Sun Position, and IsWinterBall Swap
+// ============================================================================
+
+namespace
+{
+	// Compact 5x7 uppercase/digit/symbol bitmap font (each row is 5 LSB bits, MSB=leftmost pixel)
+	static void GetGlyph5x7(TCHAR Ch, uint8 OutRows[7])
+	{
+		for (int32 r = 0; r < 7; ++r) { OutRows[r] = 0; }
+		const TCHAR U = FChar::ToUpper(Ch);
+		static const struct { TCHAR C; uint8 R[7]; } Table[] = {
+			{ '0', {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E} },
+			{ '1', {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E} },
+			{ '2', {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F} },
+			{ '3', {0x1F,0x02,0x04,0x06,0x01,0x11,0x0E} },
+			{ '4', {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02} },
+			{ '5', {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E} },
+			{ '6', {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E} },
+			{ '7', {0x1F,0x01,0x02,0x04,0x08,0x08,0x08} },
+			{ '8', {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E} },
+			{ '9', {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C} },
+			{ 'A', {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11} },
+			{ 'B', {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E} },
+			{ 'C', {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E} },
+			{ 'D', {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C} },
+			{ 'E', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F} },
+			{ 'F', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10} },
+			{ 'G', {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F} },
+			{ 'H', {0x11,0x11,0x11,0x1F,0x11,0x11,0x11} },
+			{ 'I', {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E} },
+			{ 'J', {0x07,0x02,0x02,0x02,0x02,0x12,0x0C} },
+			{ 'K', {0x11,0x12,0x14,0x18,0x14,0x12,0x11} },
+			{ 'L', {0x10,0x10,0x10,0x10,0x10,0x10,0x1F} },
+			{ 'M', {0x11,0x1B,0x15,0x15,0x11,0x11,0x11} },
+			{ 'N', {0x11,0x19,0x15,0x13,0x11,0x11,0x11} },
+			{ 'O', {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E} },
+			{ 'P', {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10} },
+			{ 'Q', {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D} },
+			{ 'R', {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11} },
+			{ 'S', {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E} },
+			{ 'T', {0x1F,0x04,0x04,0x04,0x04,0x04,0x04} },
+			{ 'U', {0x11,0x11,0x11,0x11,0x11,0x11,0x0E} },
+			{ 'V', {0x11,0x11,0x11,0x11,0x11,0x0A,0x04} },
+			{ 'W', {0x11,0x11,0x11,0x15,0x15,0x1B,0x11} },
+			{ 'X', {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11} },
+			{ 'Y', {0x11,0x11,0x0A,0x04,0x04,0x04,0x04} },
+			{ 'Z', {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F} },
+			{ ':', {0x00,0x04,0x04,0x00,0x04,0x04,0x00} },
+			{ '-', {0x00,0x00,0x00,0x1F,0x00,0x00,0x00} },
+			{ '!', {0x04,0x04,0x04,0x04,0x04,0x00,0x04} },
+			{ '+', {0x00,0x04,0x04,0x1F,0x04,0x04,0x00} },
+		};
+		for (const auto& Entry : Table)
+		{
+			if (Entry.C == U)
+			{
+				FMemory::Memcpy(OutRows, Entry.R, 7);
+				return;
+			}
+		}
+	}
+
+	static FColor LinearToSrgbColor8(const FLinearColor& C)
+	{
+		return C.ToFColor(true);
+	}
+}
+
+void AFM27LiveBridgeActor::InitializeReactiveStadiumSystems()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// 1. Dynamic 512x256 Jumbotron / Scoreboard texture + MID
+	static constexpr int32 JumboW = 512;
+	static constexpr int32 JumboH = 256;
+	if (!IsValid(JumbotronTex))
+	{
+		JumbotronTex = UTexture2D::CreateTransient(JumboW, JumboH, PF_B8G8R8A8);
+		if (JumbotronTex)
+		{
+			JumbotronTex->SRGB = true;
+			JumbotronTex->Filter = TF_Bilinear;
+			JumbotronTex->AddressX = TA_Clamp;
+			JumbotronTex->AddressY = TA_Clamp;
+			JumbotronTex->NeverStream = true;
+			JumbotronTex->UpdateResource();
+		}
+		JumbotronPixels.SetNumZeroed(JumboW * JumboH);
+	}
+	if (!IsValid(JumbotronMid) && JumbotronBaseMaterial)
+	{
+		JumbotronMid = UMaterialInstanceDynamic::Create(JumbotronBaseMaterial, this);
+		if (JumbotronMid && JumbotronTex)
+		{
+			JumbotronMid->SetTextureParameterValue(TEXT("ScoreboardTex"), JumbotronTex);
+		}
+	}
+	if (!IsValid(LedPerimeterMid) && LedPerimeterBaseMaterial)
+	{
+		LedPerimeterMid = UMaterialInstanceDynamic::Create(LedPerimeterBaseMaterial, this);
+	}
+
+	// 2. Spawn pitchside reactive LED perimeter panels (North, West, East — open corners for corner flags!)
+	if (bEnableReactiveLEDs && LedPerimeterActors.Num() == 0 && LedPerimeterMeshAsset && IsValid(LedPerimeterMid))
+	{
+		auto SpawnLedSeg = [&](const FVector& Loc, const FRotator& Rot, const FVector& Scale)
+		{
+			FActorSpawnParameters Sp;
+			Sp.ObjectFlags |= RF_Transient;
+			Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AStaticMeshActor* Panel = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Loc, Rot, Sp))
+			{
+				if (UStaticMeshComponent* Smc = Panel->GetStaticMeshComponent())
+				{
+					Smc->SetMobility(EComponentMobility::Movable);
+					Smc->SetStaticMesh(LedPerimeterMeshAsset);
+					Smc->SetMaterial(0, LedPerimeterMid);
+					Smc->SetCastShadow(true);
+					Smc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
+				Panel->SetActorScale3D(Scale);
+				LedPerimeterActors.Add(Panel);
+			}
+		};
+
+		// North touchline (Y = +3650 cm, facing -Y toward pitch/camera, 10 segments x 10.2 m = 102 m)
+		for (int32 i = 0; i < 10; ++i)
+		{
+			const double X = -4590.0 + static_cast<double>(i) * 1020.0;
+			SpawnLedSeg(FVector(X, 3650.0, 1.0), FRotator(0.0, 0.0, 0.0), FVector(10.16, 1.0, 1.0));
+		}
+		// West & East goal-ends (X = ±5560 cm, facing inward toward pitch, 6 segments x 10.6 m = 63.6 m)
+		for (int32 i = 0; i < 6; ++i)
+		{
+			const double Y = -2650.0 + static_cast<double>(i) * 1060.0;
+			SpawnLedSeg(FVector(-5560.0, Y, 1.0), FRotator(0.0, 90.0, 0.0), FVector(10.56, 1.0, 1.0));
+			SpawnLedSeg(FVector(5560.0, Y, 1.0), FRotator(0.0, -90.0, 0.0), FVector(10.56, 1.0, 1.0));
+		}
+	}
+
+	// 3. Spawn 7 uniform, non-overlapping MegaLights ARectLight colored bounce strips along North/West/East LEDs
+	if (bEnableReactiveLEDs && LedBounceLights.Num() == 0)
+	{
+		struct FBounceSpec { FVector Pos; FRotator Rot; float Width; };
+		static const FBounceSpec Specs[7] = {
+			{ FVector(-3900.0, 3620.0, 48.0), FRotator(-14.0, -90.0, 0.0), 1960.0f },
+			{ FVector(-1950.0, 3620.0, 48.0), FRotator(-14.0, -90.0, 0.0), 1960.0f },
+			{ FVector(    0.0, 3620.0, 48.0), FRotator(-14.0, -90.0, 0.0), 1960.0f },
+			{ FVector( 1950.0, 3620.0, 48.0), FRotator(-14.0, -90.0, 0.0), 1960.0f },
+			{ FVector( 3900.0, 3620.0, 48.0), FRotator(-14.0, -90.0, 0.0), 1960.0f },
+			{ FVector(-5530.0,    0.0, 48.0), FRotator(-14.0,   0.0, 0.0), 3200.0f },
+			{ FVector( 5530.0,    0.0, 48.0), FRotator(-14.0, 180.0, 0.0), 3200.0f },
+		};
+		for (int32 i = 0; i < 7; ++i)
+		{
+			FActorSpawnParameters Sp;
+			Sp.ObjectFlags |= RF_Transient;
+			Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (ARectLight* RL = World->SpawnActor<ARectLight>(ARectLight::StaticClass(), Specs[i].Pos, Specs[i].Rot, Sp))
+			{
+				if (URectLightComponent* Comp = Cast<URectLightComponent>(RL->GetLightComponent()))
+				{
+					Comp->SetMobility(EComponentMobility::Movable);
+					Comp->SetIntensityUnits(ELightUnits::Lumens);
+					Comp->SetIntensity(36000.0f);
+					Comp->SetSourceWidth(Specs[i].Width);
+					Comp->SetSourceHeight(80.0f);
+					Comp->SetAttenuationRadius(1120.0f);
+					Comp->SetBarnDoorAngle(72.0f);
+					Comp->SetBarnDoorLength(18.0f);
+					Comp->SetLightColor(CrowdHomePrimary);
+					Comp->SetCastShadows(false);
+					Comp->bAllowMegaLights = true;
+					Comp->MegaLightsShadowMethod = EMegaLightsShadowMethod::RayTracing;
+				}
+				LedBounceLights.Add(RL);
+			}
+		}
+	}
+
+	RenderJumbotronTexture();
+	UpdateReactiveStadiumSystems(0.016f);
+}
+
+void AFM27LiveBridgeActor::DestroyReactiveStadiumSystems()
+{
+	for (const TWeakObjectPtr<UStaticMeshComponent>& WeakSmc : HiddenGlbAdboardComps)
+	{
+		if (UStaticMeshComponent* Smc = WeakSmc.Get())
+		{
+			Smc->SetHiddenInGame(false, false);
+		}
+	}
+	HiddenGlbAdboardComps.Empty();
+
+	for (AStaticMeshActor* Act : LedPerimeterActors)
+	{
+		if (IsValid(Act))
+		{
+			Act->Destroy();
+		}
+	}
+	LedPerimeterActors.Empty();
+
+	if (IsValid(FasciaScoreboardActor))
+	{
+		FasciaScoreboardActor->Destroy();
+		FasciaScoreboardActor = nullptr;
+	}
+
+	for (ARectLight* RL : LedBounceLights)
+	{
+		if (IsValid(RL))
+		{
+			RL->Destroy();
+		}
+	}
+	LedBounceLights.Empty();
+	JumbotronTex = nullptr;
+	JumbotronPixels.Empty();
+	LedPerimeterMid = nullptr;
+	JumbotronMid = nullptr;
+	BallMid = nullptr;
+	GoalPostMids.Empty();
+	for (int32 i = 0; i < 4; ++i)
+	{
+		CornerFlagPoleMids[i] = nullptr;
+		CornerFlagClothMids[i] = nullptr;
+	}
+}
+
+void AFM27LiveBridgeActor::SyncStadiumAdboardsAndScreens(AActor* TargetStadiumActor)
+{
+	for (const TWeakObjectPtr<UStaticMeshComponent>& WeakSmc : HiddenGlbAdboardComps)
+	{
+		if (UStaticMeshComponent* Smc = WeakSmc.Get())
+		{
+			Smc->SetHiddenInGame(false, false);
+		}
+	}
+	HiddenGlbAdboardComps.Empty();
+	if (IsValid(FasciaScoreboardActor))
+	{
+		FasciaScoreboardActor->Destroy();
+		FasciaScoreboardActor = nullptr;
+	}
+	SkinnedGlbJumbotronCount = 0;
+	HiddenGlbAdboardCount = 0;
+
+	if (!bEnableReactiveLEDs)
+	{
+		for (AStaticMeshActor* Act : LedPerimeterActors)
+		{
+			if (IsValid(Act)) { Act->SetActorHiddenInGame(true); }
+		}
+		for (ARectLight* RL : LedBounceLights)
+		{
+			if (IsValid(RL))
+			{
+				if (URectLightComponent* Comp = Cast<URectLightComponent>(RL->GetLightComponent())) { Comp->SetIntensity(0.0f); }
+			}
+		}
+		return;
+	}
+	InitializeReactiveStadiumSystems();
+	for (AStaticMeshActor* Act : LedPerimeterActors)
+	{
+		if (IsValid(Act)) { Act->SetActorHiddenInGame(false); }
+	}
+
+	// Hide static pitchside adboards on DefaultStadiumRoot if active, or overlapping low-Z GLB pitchside adboards
+	if (IsValid(TargetStadiumActor))
+	{
+		TArray<AActor*> Actors;
+		Actors.Add(TargetStadiumActor);
+		TargetStadiumActor->GetAttachedActors(Actors, false, true);
+		for (AActor* A : Actors)
+		{
+			if (!IsValid(A))
+			{
+				continue;
+			}
+			FString Label;
+#if WITH_EDITOR
+			Label = A->GetActorLabel();
+#else
+			Label = A->GetName();
+#endif
+			TArray<UStaticMeshComponent*> Smcs;
+			A->GetComponents<UStaticMeshComponent>(Smcs);
+			for (UStaticMeshComponent* Smc : Smcs)
+			{
+				if (!IsValid(Smc) || !Smc->GetStaticMesh())
+				{
+					continue;
+				}
+				const FString Tag = (Smc->ComponentTags.Num() > 0) ? Smc->ComponentTags[0].ToString() : Label;
+				const FString LowerTag = Tag.ToLower();
+				const FBox Box = Smc->Bounds.GetBox();
+
+				bool bIsScreenSlot = LowerTag.Contains(TEXT("scoreboard")) || LowerTag.Contains(TEXT("jumbotron")) || LowerTag.Contains(TEXT("elbd"));
+				bool bSkinnedThisComp = false;
+				bool bIsPitchsideAdSlot = LowerTag.StartsWith(TEXT("adboard_")) || LowerTag.Contains(TEXT("ad_st")) || LowerTag.Contains(TEXT("ad_banner"));
+				const TArray<FStaticMaterial>& StaticMats = Smc->GetStaticMesh()->GetStaticMaterials();
+				for (int32 m = 0; m < StaticMats.Num(); ++m)
+				{
+					const FString ML = StaticMats[m].MaterialSlotName.ToString().ToLower();
+					if (ML.Contains(TEXT("elbd")) || ML.Contains(TEXT("scoreboard")) || ML.Contains(TEXT("jumbotron")))
+					{
+						bIsScreenSlot = true;
+						if (IsValid(JumbotronMid) && Box.Max.Z > 450.0)
+						{
+							Smc->SetMaterial(m, JumbotronMid);
+							bSkinnedThisComp = true;
+							++SkinnedGlbJumbotronCount;
+						}
+					}
+					if (ML.Contains(TEXT("sgbd")) || ML.Contains(TEXT("adboar")) || ML.StartsWith(TEXT("ads")))
+					{
+						bIsPitchsideAdSlot = true;
+					}
+				}
+				if (bIsScreenSlot && !bSkinnedThisComp && IsValid(JumbotronMid) && Box.Max.Z > 450.0)
+				{
+					Smc->SetMaterial(0, JumbotronMid);
+					++SkinnedGlbJumbotronCount;
+				}
+
+				// Hide only low pitchside static adboards (Z < 190 cm) near our LED ring so zero Z-fighting
+				const bool bNearPitchPerimeter = (Box.Min.Z < 150.0 && Box.Max.Z < 210.0)
+					&& (Box.Max.X > -6050.0 && Box.Min.X < 6050.0)
+					&& (Box.Max.Y > -4250.0 && Box.Min.Y < 4250.0);
+				if (bIsPitchsideAdSlot && bNearPitchPerimeter)
+				{
+					Smc->SetHiddenInGame(true, false);
+					HiddenGlbAdboardComps.Add(Smc);
+					++HiddenGlbAdboardCount;
+				}
+			}
+		}
+	}
+
+	// Mount a sleek North-stand fascia live scoreboard ribbon (visible in every TV gantry broadcast frame,
+	// giving Anfield, Leicester, Emirates, etc. a crisp live clock/score/event display even when GLB screens sit off-frame!)
+	if (UWorld* World = GetWorld(); World && LedPerimeterMeshAsset && IsValid(JumbotronMid))
+	{
+		FActorSpawnParameters Sp;
+		Sp.ObjectFlags |= RF_Transient;
+		Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		// Placed cleanly above the North lower touchline wall (Y=+3920, Z=860 cm? Wait: check clearance across stadiums:
+		// North stands start around Y=4000..4500 cm and rise to Z=1200..3200 cm, so a sleek mid-tier fascia scoreboard
+		// mounted at Y=+4020, Z=890 cm or corner scoreboard at X=+5560, Y=+3480, Z=420 cm never clips spectators!
+		// Even better: place a crisp broadcast corner LED scoreboard pylon right behind the North-East corner at (4350, 3820, 120) or North center fascia at (0, 3720, 102)!)
+		// Let's place a sleek 820 x 210 cm live stadium scoreboard right above the North-East corner tunnel (X=3400, Y=3740, Z=102 cm — sits flush atop the LED perimeter!).
+		if (AStaticMeshActor* Sb = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FVector(0.0, 3710.0, 102.0), FRotator(0.0, 0.0, 0.0), Sp))
+		{
+			if (UStaticMeshComponent* Smc = Sb->GetStaticMeshComponent())
+			{
+				Smc->SetMobility(EComponentMobility::Movable);
+				Smc->SetStaticMesh(LedPerimeterMeshAsset);
+				Smc->SetMaterial(0, JumbotronMid);
+				Smc->SetCastShadow(false);
+				Smc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+			// 7.2 m wide x 2.1 m tall sleek live broadcast scoreboard sitting cleanly above center North perimeter
+			Sb->SetActorScale3D(FVector(7.2, 1.1, 2.2));
+			FasciaScoreboardActor = Sb;
+		}
+	}
+
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("SyncStadiumAdboardsAndScreens(%s): led_panels=%d, bounce_lights=%d, skinned_glb_screens=%d, hidden_glb_ads=%d"),
+		*ActiveStadiumLabel, LedPerimeterActors.Num(), LedBounceLights.Num(), SkinnedGlbJumbotronCount, HiddenGlbAdboardCount);
+}
+
+void AFM27LiveBridgeActor::RenderJumbotronTexture()
+{
+	if (!IsValid(JumbotronTex))
+	{
+		return;
+	}
+	static constexpr int32 W = 512;
+	static constexpr int32 H = 256;
+	if (JumbotronPixels.Num() != W * H)
+	{
+		JumbotronPixels.SetNumZeroed(W * H);
+	}
+
+	auto FillRect = [&](int32 X0, int32 Y0, int32 X1, int32 Y1, const FColor& Col)
+	{
+		X0 = FMath::Clamp(X0, 0, W);
+		Y0 = FMath::Clamp(Y0, 0, H);
+		X1 = FMath::Clamp(X1, 0, W);
+		Y1 = FMath::Clamp(Y1, 0, H);
+		for (int32 y = Y0; y < Y1; ++y)
+		{
+			FColor* Row = &JumbotronPixels[y * W];
+			for (int32 x = X0; x < X1; ++x)
+			{
+				Row[x] = Col;
+			}
+		}
+	};
+	auto DrawText = [&](const FString& Str, int32 StartX, int32 StartY, int32 Scale, const FColor& Col)
+	{
+		int32 CurX = StartX;
+		for (int32 i = 0; i < Str.Len(); ++i)
+		{
+			uint8 Rows[7];
+			GetGlyph5x7(Str[i], Rows);
+			for (int32 r = 0; r < 7; ++r)
+			{
+				for (int32 c = 0; c < 5; ++c)
+				{
+					if ((Rows[r] & (1 << (4 - c))) != 0)
+					{
+						FillRect(CurX + c * Scale, StartY + r * Scale, CurX + (c + 1) * Scale, StartY + (r + 1) * Scale, Col);
+					}
+				}
+			}
+			CurX += 6 * Scale;
+		}
+	};
+
+	const FColor BgDark(10, 14, 24, 255);
+	const FColor HomeCol = LinearToSrgbColor8(CrowdHomePrimary);
+	const FColor AwayCol = LinearToSrgbColor8(CrowdAwayPrimary);
+	const FColor White(246, 248, 252, 255);
+	const FColor Gold(252, 210, 32, 255);
+	const FColor Amber(248, 178, 24, 255);
+	const FColor Crimson(235, 26, 36, 255);
+	const FColor Emerald(28, 206, 92, 255);
+
+	FillRect(0, 0, W, H, BgDark);
+
+	const FString ScoreLine = FString::Printf(TEXT("%s %d - %d %s"), *BoardHomeCode.Left(3).ToUpper(), BoardHomeScore, BoardAwayScore, *BoardAwayCode.Left(3).ToUpper());
+	const FString ClockLine = FString::Printf(TEXT("%02d:%02d"), FMath::Clamp(BoardClockMin, 0, 130), FMath::Clamp(BoardClockSec, 0, 59));
+
+	if (ActiveBoardEventMode == 0)
+	{
+		// Classic live TV stadium scoreboard: club color accents, big crisp score & match clock
+		FillRect(0, 0, W / 2, 18, HomeCol);
+		FillRect(W / 2, 0, W, 18, AwayCol);
+		FillRect(0, H - 14, W, H, FColor(22, 30, 48, 255));
+		FillRect(16, 48, 34, 152, HomeCol);
+		FillRect(W - 34, 48, W - 16, 152, AwayCol);
+
+		const int32 ScoreScale = 6;
+		const int32 ScoreW = ScoreLine.Len() * 6 * ScoreScale;
+		DrawText(ScoreLine, (W - ScoreW) / 2, 54, ScoreScale, White);
+
+		FillRect(168, 156, 344, 224, FColor(20, 32, 54, 255));
+		const int32 ClockScale = 6;
+		const int32 ClockW = ClockLine.Len() * 6 * ClockScale;
+		DrawText(ClockLine, (W - ClockW) / 2, 168, ClockScale, Gold);
+	}
+	else
+	{
+		FColor BannerBg = HomeCol;
+		FColor Accent = Gold;
+		FString Headline = TEXT("GOAL!");
+		if (ActiveBoardEventMode == 2)
+		{
+			BannerBg = FColor(44, 18, 86, 255);
+			Accent = Amber;
+			Headline = TEXT("VAR CHECK");
+		}
+		else if (ActiveBoardEventMode == 3)
+		{
+			BannerBg = FColor(56, 44, 8, 255);
+			Accent = Gold;
+			Headline = TEXT("YELLOW CARD");
+		}
+		else if (ActiveBoardEventMode == 4)
+		{
+			BannerBg = FColor(115, 10, 14, 255);
+			Accent = Crimson;
+			Headline = TEXT("RED CARD");
+		}
+		else if (ActiveBoardEventMode == 5)
+		{
+			BannerBg = FColor(12, 62, 34, 255);
+			Accent = Emerald;
+			Headline = TEXT("SUBSTITUTION");
+		}
+
+		FillRect(0, 0, W, H, BannerBg);
+		FillRect(0, 0, W, 16, Accent);
+		FillRect(0, H - 16, W, H, Accent);
+		FillRect(0, 16, 16, H - 16, Accent);
+		FillRect(W - 16, 16, W, H - 16, Accent);
+
+		const int32 HeadScale = (Headline.Len() <= 6) ? 10 : ((Headline.Len() <= 10) ? 7 : 6);
+		const int32 HeadW = Headline.Len() * 6 * HeadScale;
+		DrawText(Headline, FMath::Max(20, (W - HeadW) / 2), 44, HeadScale, White);
+
+		// Bottom score + clock bar
+		FillRect(24, 164, W - 24, 226, FColor(12, 16, 26, 255));
+		const FString SubLine = FString::Printf(TEXT("%s  %s"), *ScoreLine, *ClockLine);
+		const int32 SubScale = 4;
+		const int32 SubW = SubLine.Len() * 6 * SubScale;
+		DrawText(SubLine, FMath::Max(28, (W - SubW) / 2), 180, SubScale, Accent);
+	}
+
+	// Upload pixel buffer cleanly to GPU
+	TArray<FColor>* PixelCopy = new TArray<FColor>(JumbotronPixels);
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, W, H);
+	JumbotronTex->UpdateTextureRegions(
+		0, 1, Region, W * sizeof(FColor), sizeof(FColor),
+		reinterpret_cast<uint8*>(PixelCopy->GetData()),
+		[PixelCopy](uint8* /*SrcData*/, const FUpdateTextureRegion2D* Regions)
+		{
+			delete Regions;
+			delete PixelCopy;
+		});
+}
+
+void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
+{
+	const float Dt = FMath::Clamp(DeltaTime, 0.001f, 0.08f);
+	LedAnimTime += Dt;
+	if (LedAnimTime > 3600.0f)
+	{
+		LedAnimTime = FMath::Fmod(LedAnimTime, 3600.0f);
+	}
+	if (ActiveBoardEventMode != 0)
+	{
+		ActiveBoardEventTimer += Dt;
+	}
+	PostHitAge += Dt;
+	HoardingHitAge += Dt;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		CornerFlagHitAge[i] += Dt;
+	}
+
+	// Exposure-compensated LED & Jumbotron emissive scale so boards stay crisp and readable across
+	// Daylight (-13.6 EV), Golden Hour (-12.4 EV), Overcast, AND Night Floodlights (-8.25 EV)!
+	const float EvScale = FMath::Pow(2.0f, -LastAutoExposureBias);
+	const float LedEmissive = EvScale * ((EffectiveLightingMode == 3) ? 0.54f : ((EffectiveLightingMode == 2) ? 0.48f : 0.44f));
+	const float JumboEmissive = EvScale * ((EffectiveLightingMode == 3) ? 0.48f : ((EffectiveLightingMode == 2) ? 0.46f : 0.42f));
+
+	// 1. Update pitchside LED perimeter shader
+	if (IsValid(LedPerimeterMid))
+	{
+		LedPerimeterMid->SetScalarParameterValue(TEXT("LedTime"), LedAnimTime);
+		LedPerimeterMid->SetScalarParameterValue(TEXT("LedEventMode"), static_cast<float>(ActiveBoardEventMode));
+		LedPerimeterMid->SetScalarParameterValue(TEXT("LedEventTimer"), ActiveBoardEventTimer);
+		LedPerimeterMid->SetScalarParameterValue(TEXT("LedIntensity"), LedEmissive);
+		LedPerimeterMid->SetVectorParameterValue(TEXT("HomeColor"), CrowdHomePrimary);
+		LedPerimeterMid->SetVectorParameterValue(TEXT("HomeSecColor"), CrowdHomeSecondary);
+		LedPerimeterMid->SetVectorParameterValue(TEXT("AwayColor"), CrowdAwayPrimary);
+		LedPerimeterMid->SetVectorParameterValue(TEXT("HoardingHitPos"), FLinearColor(HoardingHitPosCm.X, HoardingHitPosCm.Y, HoardingHitPosCm.Z, 1.0f));
+		LedPerimeterMid->SetScalarParameterValue(TEXT("HoardingHitAge"), HoardingHitAge);
+	}
+	if (IsValid(JumbotronMid))
+	{
+		JumbotronMid->SetScalarParameterValue(TEXT("ScreenEmissiveScale"), JumboEmissive);
+	}
+
+	// 2. Update colored MegaLights ARectLight perimeter bounce (vivid colored wet-turf & player reflections!)
+	FLinearColor BounceColor = CrowdHomePrimary;
+	float BounceBoost = 1.0f;
+	if (ActiveBoardEventMode == 1)
+	{
+		const float Pulse = 0.65f + 0.35f * FMath::Sin(LedAnimTime * 14.0f);
+		BounceColor = FLinearColor::LerpUsingHSV(CrowdHomePrimary, FLinearColor(1.0f, 0.85f, 0.18f, 1.0f), 0.35f * Pulse);
+		BounceBoost = 2.4f;
+	}
+	else if (ActiveBoardEventMode == 2)
+	{
+		BounceColor = FLinearColor(0.95f, 0.62f, 0.12f, 1.0f);
+		BounceBoost = 1.85f;
+	}
+	else if (ActiveBoardEventMode == 3)
+	{
+		BounceColor = FLinearColor(1.0f, 0.86f, 0.08f, 1.0f);
+		BounceBoost = 1.95f;
+	}
+	else if (ActiveBoardEventMode == 4)
+	{
+		BounceColor = FLinearColor(0.98f, 0.05f, 0.08f, 1.0f);
+		BounceBoost = 2.35f;
+	}
+	else if (ActiveBoardEventMode == 5)
+	{
+		BounceColor = FLinearColor(0.10f, 0.92f, 0.36f, 1.0f);
+		BounceBoost = 1.75f;
+	}
+	else
+	{
+		const float Sweep = 0.5f + 0.5f * FMath::Sin(LedAnimTime * 0.8f);
+		BounceColor = FLinearColor::LerpUsingHSV(CrowdHomePrimary, CrowdAwayPrimary, Sweep * 0.45f);
+	}
+	const float BaseBounceLumens = (EffectiveLightingMode == 3) ? 68000.0f : ((EffectiveLightingMode == 2) ? 38000.0f : 16000.0f);
+	for (ARectLight* RL : LedBounceLights)
+	{
+		if (IsValid(RL))
+		{
+			if (URectLightComponent* Comp = Cast<URectLightComponent>(RL->GetLightComponent()))
+			{
+				Comp->SetLightColor(BounceColor);
+				Comp->SetIntensity(bEnableReactiveLEDs ? (BaseBounceLumens * BounceBoost) : 0.0f);
+			}
+		}
+	}
+
+	// 3. Goal Post / Crossbar damped 22 Hz structural vibration
+	const float PostStrength = (PostHitAge < 1.6f)
+		? (PostHitAmpCm * FMath::Exp(-3.4f * PostHitAge))
+		: 0.0f;
+	const float PostPhase = PostHitAge * 22.0f * PI * 2.0f;
+	for (UMaterialInstanceDynamic* PostMid : GoalPostMids)
+	{
+		if (IsValid(PostMid))
+		{
+			PostMid->SetVectorParameterValue(TEXT("PostHitPos"), FLinearColor(PostHitPosCm.X, PostHitPosCm.Y, PostHitPosCm.Z, 1.0f));
+			PostMid->SetVectorParameterValue(TEXT("PostHitDir"), FLinearColor(PostHitDirCm.X, PostHitDirCm.Y, PostHitDirCm.Z, 0.0f));
+			PostMid->SetScalarParameterValue(TEXT("PostHitStrength"), PostStrength);
+			PostMid->SetScalarParameterValue(TEXT("PostHitPhase"), PostPhase);
+		}
+	}
+
+	// 4. Corner Flags wind flutter + damped elastic cantilever bend/rebound
+	const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
+	const FLinearColor WindDirVec(FMath::Cos(WindRad), FMath::Sin(WindRad), 0.0f, 0.0f);
+	const float EffWind = (ManualWindStrengthOverride >= 0.0f) ? ManualWindStrengthOverride : FMath::Clamp(CachedWindStrength, 0.20f, 1.0f);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const float Age = CornerFlagHitAge[i];
+		const float BendCm = (Age < 2.4f)
+			? (CornerFlagHitAmpCm[i] * FMath::Exp(-2.2f * Age) * FMath::Cos(Age * 6.2f * PI * 2.0f))
+			: 0.0f;
+		auto PushFlagParams = [&](UMaterialInstanceDynamic* Mid)
+		{
+			if (!IsValid(Mid)) return;
+			Mid->SetScalarParameterValue(TEXT("FlagTime"), LedAnimTime + i * 1.13f);
+			Mid->SetScalarParameterValue(TEXT("WindStrength"), EffWind);
+			Mid->SetVectorParameterValue(TEXT("WindDir"), WindDirVec);
+			Mid->SetVectorParameterValue(TEXT("FlagHitDir"), FLinearColor(CornerFlagHitDir[i].X, CornerFlagHitDir[i].Y, 0.0f, 0.0f));
+			Mid->SetScalarParameterValue(TEXT("FlagHitBendCm"), BendCm);
+		};
+		PushFlagParams(CornerFlagPoleMids[i]);
+		PushFlagParams(CornerFlagClothMids[i]);
+	}
+}
+
+void AFM27LiveBridgeActor::SetMatchBoardEvent(
+	int32 EventMode,
+	int32 InHomeScore,
+	int32 InAwayScore,
+	int32 InClockMin,
+	int32 InClockSec,
+	const FString& InHomeCode,
+	const FString& InAwayCode)
+{
+	ActiveBoardEventMode = FMath::Clamp(EventMode, 0, 5);
+	ActiveBoardEventTimer = 0.0f;
+	BoardHomeScore = FMath::Max(0, InHomeScore);
+	BoardAwayScore = FMath::Max(0, InAwayScore);
+	BoardClockMin = FMath::Max(0, InClockMin);
+	BoardClockSec = FMath::Clamp(InClockSec, 0, 59);
+	BoardHomeCode = InHomeCode.IsEmpty() ? TEXT("HOM") : InHomeCode;
+	BoardAwayCode = InAwayCode.IsEmpty() ? TEXT("AWY") : InAwayCode;
+	InitializeReactiveStadiumSystems();
+	RenderJumbotronTexture();
+	UpdateReactiveStadiumSystems(0.016f);
+}
+
+void AFM27LiveBridgeActor::TriggerBallContactForTest(int32 ContactId, const FVector& WorldPosCm, const FVector& BallVelCm)
+{
+	const float Speed = static_cast<float>(BallVelCm.Size());
+	FVector ImpactDir = BallVelCm.GetSafeNormal();
+	if (ImpactDir.IsNearlyZero())
+	{
+		ImpactDir = FVector((WorldPosCm.X >= 0.0) ? 1.0 : -1.0, 0.0, 0.0);
+	}
+
+	if (ContactId == 1 || ContactId == 2) // Crossbar=1, Post=2
+	{
+		PostHitPosCm = WorldPosCm;
+		PostHitDirCm = ImpactDir;
+		PostHitAge = 0.0f;
+		PostHitAmpCm = FMath::Clamp(1.4f + Speed / 1400.0f, 1.4f, 3.2f);
+		// Shaken-off rainwater droplet mist along the struck crossbar / post when wet or raining!
+		if (bEnableTurfDebris && (LastEffectiveWetness > 0.12f || LastRainIntensity > 0.05f))
+		{
+			const double GoalX = (WorldPosCm.X >= 0.0) ? 5250.0 : -5250.0;
+			const int32 SpraySites = (ContactId == 1) ? 7 : 4;
+			for (int32 s = 0; s < SpraySites; ++s)
+			{
+				const float Frac = (SpraySites > 1) ? (static_cast<float>(s) / static_cast<float>(SpraySites - 1)) : 0.5f;
+				const FVector SitePos = (ContactId == 1)
+					? FVector(GoalX, FMath::Lerp(-320.0, 320.0, static_cast<double>(Frac)), 244.0)
+					: FVector(GoalX, (WorldPosCm.Y >= 0.0) ? 366.0 : -366.0, FMath::Lerp(60.0, 238.0, static_cast<double>(Frac)));
+				EmitReactiveDebrisBurst(SitePos, FVector(ImpactDir.X * 0.4, ImpactDir.Y * 0.4, -0.35), 2, 16, 1.15f, false, false);
+			}
+			UpdateTurfDebris(0.016f);
+		}
+		UpdateReactiveStadiumSystems(0.008f);
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("BallContact(%s) at (%.0f, %.0f, %.0f), amp=%.2f cm"),
+			(ContactId == 1) ? TEXT("Crossbar") : TEXT("Post"), WorldPosCm.X, WorldPosCm.Y, WorldPosCm.Z, PostHitAmpCm);
+	}
+	else if (ContactId == 5) // AdHoarding=5
+	{
+		HoardingHitPosCm = WorldPosCm;
+		HoardingHitAge = 0.0f;
+		UpdateReactiveStadiumSystems(0.008f);
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("BallContact(AdHoarding) LED glitch at (%.0f, %.0f, %.0f)"),
+			WorldPosCm.X, WorldPosCm.Y, WorldPosCm.Z);
+	}
+	else if (ContactId == 6) // CornerFlag=6
+	{
+		static const FVector Corners[4] = {
+			FVector(-5250.0, -3400.0, 0.0), // SW
+			FVector(-5250.0,  3400.0, 0.0), // NW
+			FVector( 5250.0, -3400.0, 0.0), // SE
+			FVector( 5250.0,  3400.0, 0.0), // NE
+		};
+		int32 BestIdx = 0;
+		double BestD2 = DBL_MAX;
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const double D2 = FVector::DistSquared2D(WorldPosCm, Corners[i]);
+			if (D2 < BestD2)
+			{
+				BestD2 = D2;
+				BestIdx = i;
+			}
+		}
+		FVector Hit2D(ImpactDir.X, ImpactDir.Y, 0.0);
+		if (Hit2D.IsNearlyZero())
+		{
+			Hit2D = FVector((BestIdx >= 2) ? 1.0 : -1.0, (BestIdx == 1 || BestIdx == 3) ? 1.0 : -1.0, 0.0).GetSafeNormal();
+		}
+		else
+		{
+			Hit2D.Normalize();
+		}
+		CornerFlagHitDir[BestIdx] = Hit2D;
+		CornerFlagHitAge[BestIdx] = 0.0f;
+		CornerFlagHitAmpCm[BestIdx] = FMath::Clamp(46.0f + Speed / 42.0f, 46.0f, 78.0f);
+		UpdateReactiveStadiumSystems(0.008f);
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("BallContact(CornerFlag #%d) bend=%.1f cm"), BestIdx, CornerFlagHitAmpCm[BestIdx]);
+	}
+}
+
+bool AFM27LiveBridgeActor::ComputePhysicalSolarState(float LocalHour, FRotator& OutKeyRot, float& OutElevDeg, float& OutAzDeg) const
+{
+	// NOAA astronomical solar position equations
+	const int32 Day = FMath::Clamp(SolarDayOfYear, 1, 366);
+	const double Gamma = (2.0 * PI / 365.0) * (static_cast<double>(Day) - 1.0 + (static_cast<double>(LocalHour) - 12.0) / 24.0);
+	const double EoT = 229.18 * (0.000075
+		+ 0.001868 * FMath::Cos(Gamma) - 0.032077 * FMath::Sin(Gamma)
+		- 0.014615 * FMath::Cos(2.0 * Gamma) - 0.040849 * FMath::Sin(2.0 * Gamma));
+	const double DeclRad = 0.006918
+		- 0.399912 * FMath::Cos(Gamma) + 0.070257 * FMath::Sin(Gamma)
+		- 0.006758 * FMath::Cos(2.0 * Gamma) + 0.000907 * FMath::Sin(2.0 * Gamma)
+		- 0.002697 * FMath::Cos(3.0 * Gamma) + 0.001480 * FMath::Sin(3.0 * Gamma);
+
+	const double TimeOffsetMin = EoT + 4.0 * static_cast<double>(StadiumLongitudeDeg) - 60.0 * static_cast<double>(SolarTimeZoneHours);
+	const double TrueSolarTimeMin = static_cast<double>(LocalHour) * 60.0 + TimeOffsetMin;
+	const double HourAngleDeg = TrueSolarTimeMin / 4.0 - 180.0;
+	const double HourAngleRad = FMath::DegreesToRadians(HourAngleDeg);
+	const double LatRad = FMath::DegreesToRadians(static_cast<double>(FMath::Clamp(StadiumLatitudeDeg, -89.0f, 89.0f)));
+
+	const double CosZenith = FMath::Clamp(
+		FMath::Sin(LatRad) * FMath::Sin(DeclRad) + FMath::Cos(LatRad) * FMath::Cos(DeclRad) * FMath::Cos(HourAngleRad),
+		-1.0, 1.0);
+	const double ZenithRad = FMath::Acos(CosZenith);
+	// Account for geometric horizon dip at stadium altitude (e.g., La Paz / altitude grounds: +0.0347 * sqrt(alt_m) deg)
+	const double AltDipDeg = 0.0347 * FMath::Sqrt(static_cast<double>(FMath::Max(0.0f, StadiumAltitudeM)));
+	const double ElevDeg = 90.0 - FMath::RadiansToDegrees(ZenithRad) + AltDipDeg;
+
+	// Azimuth clockwise from True North (0=N, 90=E, 180=S, 270=W)
+	const double SinAz = -FMath::Cos(DeclRad) * FMath::Sin(HourAngleRad) / FMath::Max(FMath::Sin(ZenithRad), 1e-6);
+	const double CosAz = (FMath::Sin(DeclRad) - FMath::Sin(LatRad) * CosZenith) / FMath::Max(FMath::Cos(LatRad) * FMath::Sin(ZenithRad), 1e-6);
+	double AzFromNorthDeg = FMath::RadiansToDegrees(FMath::Atan2(SinAz, CosAz));
+	if (AzFromNorthDeg < 0.0)
+	{
+		AzFromNorthDeg += 360.0;
+	}
+
+	// Map compass azimuth into stadium UE pitch coordinates:
+	// StadiumOrientationDeg = compass bearing of pitch +X axis (default 90 = +X points East, +Y points North).
+	// DirectionalLight shines AWAY from the sun (+180 deg opposite sun position), and UE Yaw rotates CCW from +X toward +Y.
+	const double SunRelClockwiseDeg = AzFromNorthDeg - static_cast<double>(StadiumOrientationDeg);
+	const double LightDirRelClockwiseDeg = SunRelClockwiseDeg + 180.0;
+	// Compass clockwise -> UE CCW yaw (with +Y = North when +X = East, bearing 90 -> UE +X, bearing 0 -> UE +Y => UE_Yaw = -RelClockwise)
+	const double UeYawDeg = FRotator::NormalizeAxis(-LightDirRelClockwiseDeg);
+	const double UePitchDeg = -FMath::Clamp(ElevDeg, 3.0, 85.0);
+
+	OutKeyRot = FRotator(UePitchDeg, UeYawDeg, 0.0);
+	OutElevDeg = static_cast<float>(ElevDeg);
+	OutAzDeg = static_cast<float>(AzFromNorthDeg);
+	return true;
+}
+
+void AFM27LiveBridgeActor::SetStadiumLocationAndSolarTime(
+	float InLatDeg,
+	float InLonDeg,
+	float InPitchOrientationDeg,
+	float InAltitudeM,
+	int32 InDayOfYear,
+	float InLocalHour,
+	float InTimeZoneHours,
+	bool bEnablePhysicalSun)
+{
+	StadiumLatitudeDeg = FMath::Clamp(InLatDeg, -89.0f, 89.0f);
+	StadiumLongitudeDeg = FMath::Clamp(InLonDeg, -180.0f, 180.0f);
+	StadiumOrientationDeg = InPitchOrientationDeg;
+	StadiumAltitudeM = FMath::Clamp(InAltitudeM, -100.0f, 5500.0f);
+	SolarDayOfYear = FMath::Clamp(InDayOfYear, 1, 366);
+	SolarTimeZoneHours = FMath::Clamp(InTimeZoneHours, -12.0f, 14.0f);
+	bUsePhysicalSunPosition = bEnablePhysicalSun;
+	LightingPreset = 0; // Auto so physical solar elevation chooses Day / Golden / Night
+	ApplyLightingAndWeather(
+		InLocalHour,
+		CachedWetness,
+		CachedPitchPattern,
+		CachedFogDensity,
+		CachedWindStrength,
+		CachedPrecipType,
+		CachedPrecipIntensity);
+}
+
+void AFM27LiveBridgeActor::ApplyBallWinterState()
+{
+	if (IsValid(BallMid))
+	{
+		BallMid->SetScalarParameterValue(TEXT("IsWinterBall"), bIsWinterBall ? 1.0f : 0.0f);
+	}
+}
+
+void AFM27LiveBridgeActor::SetIsWinterBall(bool bWinter)
+{
+	bIsWinterBall = bWinter;
+	ApplyBallWinterState();
+}
+
+FString AFM27LiveBridgeActor::GetPhysicalSunSummary() const
+{
+	return FString::Printf(
+		TEXT("enabled=%s lat=%.2f lon=%.2f orient=%.1f day=%d elev=%.1fdeg az=%.1fdeg keyRot=(P=%.1f,Y=%.1f)"),
+		bUsePhysicalSunPosition ? TEXT("yes") : TEXT("no"),
+		StadiumLatitudeDeg, StadiumLongitudeDeg, StadiumOrientationDeg, SolarDayOfYear,
+		LastComputedSunElevationDeg, LastComputedSunAzimuthDeg,
+		LastComputedSunRot.Pitch, LastComputedSunRot.Yaw);
+}
+
+FString AFM27LiveBridgeActor::GetReactiveStadiumStats() const
+{
+	return FString::Printf(
+		TEXT("led_panels=%d bounce_lights=%d glb_screens=%d hidden_glb_ads=%d event=%d winter_ball=%s"),
+		LedPerimeterActors.Num(), LedBounceLights.Num(), SkinnedGlbJumbotronCount, HiddenGlbAdboardCount,
+		ActiveBoardEventMode, bIsWinterBall ? TEXT("yes") : TEXT("no"));
 }

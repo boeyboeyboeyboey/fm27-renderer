@@ -278,6 +278,7 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "lines_mask": import_texture(GEN_DIR / "T_Pitch_LinesMask.png", "T_Pitch_LinesMask", "clamp_linear"),
         "wear_mask": import_texture(GEN_DIR / "T_Pitch_WearMask.png", "T_Pitch_WearMask", "clamp_linear"),
         "ball_col": import_texture(GEN_DIR / "T_MatchBall_Albedo.png", "T_MatchBall_Albedo", "color"),
+        "ball_winter_col": import_texture(GEN_DIR / "T_MatchBall_Winter_Albedo.png", "T_MatchBall_Winter_Albedo", "color"),
         "ball_nrm": import_texture(GEN_DIR / "T_MatchBall_Normal.png", "T_MatchBall_Normal", "normal"),
         "num_atlas": import_texture(GEN_DIR / "T_ShirtNumbers_Atlas.png", "T_ShirtNumbers_Atlas", "clamp_color"),
         "kit_nrm": import_texture(GEN_DIR / "T_KitFabric_Normal.png", "T_KitFabric_Normal", "normal"),
@@ -3564,23 +3565,144 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
         unreal.EditorAssetLibrary.save_asset(path)
         return m
 
-    mats["goal_post"] = make_solid("M_Gate3_GoalPost", (0.86, 0.87, 0.86), 0.28, 0.15)
-    mats["flag_red"] = make_solid("M_Gate3_CornerFlag", (0.72, 0.06, 0.06), 0.72, 0.0)
+    # Phase 3B: Goal Post / Crossbar with damped 22 Hz BallContact structural vibration WPO
+    gp_path = f"{MAT_PKG}/M_Gate3_GoalPost"
+    m_gp = ensure_clean_asset(gp_path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(m_gp)
+    c_gp_col = mel.create_material_expression(m_gp, unreal.MaterialExpressionConstant3Vector, -360, -160)
+    c_gp_col.set_editor_property("constant", unreal.LinearColor(0.86, 0.87, 0.86, 1.0))
+    c_gp_rgh = mel.create_material_expression(m_gp, unreal.MaterialExpressionConstant, -360, -20)
+    c_gp_rgh.set_editor_property("r", 0.28)
+    c_gp_met = mel.create_material_expression(m_gp, unreal.MaterialExpressionConstant, -360, 60)
+    c_gp_met.set_editor_property("r", 0.15)
+    gp_wp = mel.create_material_expression(m_gp, unreal.MaterialExpressionWorldPosition, -620, 180)
+    gp_pos = make_vector_param(m_gp, "PostHitPos", (5250.0, 0.0, 244.0, 1.0), -620, 280)
+    gp_dir = make_vector_param(m_gp, "PostHitDir", (1.0, 0.0, 0.0, 0.0), -620, 420)
+    gp_str = make_scalar_param(m_gp, "PostHitStrength", 0.0, -620, 560)
+    gp_ph = make_scalar_param(m_gp, "PostHitPhase", 0.0, -620, 640)
+    gp_wpo = make_custom_node(
+        m_gp, -220, 280, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["WorldPos", "HitPos", "HitDir", "Strength", "Phase"],
+        """
+        if (Strength <= 0.001) return float3(0, 0, 0);
+        float d = distance(WorldPos, HitPos);
+        float falloff = exp(-d * 0.0042) * saturate(WorldPos.z / 45.0);
+        return HitDir * (Strength * falloff * sin(Phase));
+        """,
+        "GoalPostImpactWPO",
+    )
+    mel.connect_material_expressions(gp_wp, "", gp_wpo, "WorldPos")
+    mel.connect_material_expressions(gp_pos, "RGB", gp_wpo, "HitPos")
+    mel.connect_material_expressions(gp_dir, "RGB", gp_wpo, "HitDir")
+    mel.connect_material_expressions(gp_str, "", gp_wpo, "Strength")
+    mel.connect_material_expressions(gp_ph, "", gp_wpo, "Phase")
+    mel.connect_material_property(c_gp_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(c_gp_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_gp_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(gp_wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    m_gp.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(m_gp)
+    unreal.EditorAssetLibrary.save_asset(gp_path)
+    mats["goal_post"] = m_gp
+
+    # Phase 3B: Flexible Corner Flag Pole + Wind/Impact Corner Flag Cloth (shared ground-socket cantilever WPO)
+    def build_corner_flag_mat(mat_name: str, is_cloth: bool) -> unreal.Material:
+        cf_path = f"{MAT_PKG}/{mat_name}"
+        m_cf = ensure_clean_asset(cf_path, unreal.Material, unreal.MaterialFactoryNew())
+        reset_material_graph(m_cf)
+        m_cf.set_editor_property("two_sided", bool(is_cloth))
+        cf_uv = mel.create_material_expression(m_cf, unreal.MaterialExpressionTextureCoordinate, -640, -80)
+        cf_time = make_scalar_param(m_cf, "FlagTime", 0.0, -640, 20)
+        cf_wind = make_scalar_param(m_cf, "WindStrength", 0.35, -640, 100)
+        cf_wdir = make_vector_param(m_cf, "WindDir", (0.85, 0.52, 0.0, 0.0), -640, 200)
+        cf_hdir = make_vector_param(m_cf, "FlagHitDir", (1.0, 0.0, 0.0, 0.0), -640, 340)
+        cf_bend = make_scalar_param(m_cf, "FlagHitBendCm", 0.0, -640, 480)
+        if is_cloth:
+            cf_col = make_custom_node(
+                m_cf, -240, -140, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                ["UV"],
+                "float checker = step(0.5, frac(UV.x * 2.0)) * step(0.5, frac((UV.y - 0.80) * 10.0)); return lerp(float3(0.84, 0.06, 0.05), float3(0.95, 0.72, 0.05), checker * 0.65);",
+                "CornerFlagClothColor",
+            )
+            mel.connect_material_expressions(cf_uv, "", cf_col, "UV")
+            cf_wpo = make_custom_node(
+                m_cf, -240, 180, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                ["UV", "FlagTime", "Wind", "WindDir", "HitDir", "BendCm"],
+                """
+                float zNorm = saturate(UV.y);
+                float bendFactor = pow(max(zNorm, 1e-4), 1.85);
+                float3 poleDisp = HitDir * (BendCm * bendFactor);
+                // Slight vertical drop during large cantilever bend so pole length looks conserved
+                poleDisp.z -= (BendCm * BendCm) * 0.0028 * bendFactor;
+                // Match CornerFlagPoleWPO micro-sway so cloth stays locked to pole at u=0 in wind
+                poleDisp += WindDir * (sin(FlagTime * 2.8) * 1.4 * saturate(Wind) * bendFactor);
+                float u = saturate(UV.x);
+                float flutterAmp = lerp(3.5, 11.5, saturate(Wind)) * pow(max(u, 1e-4), 1.25);
+                float wave = sin(FlagTime * lerp(6.0, 13.0, saturate(Wind)) - u * 5.6);
+                float3 perp = float3(-WindDir.y, WindDir.x, 0.0);
+                float3 clothDisp = WindDir * (u * 5.0 * saturate(Wind)) + perp * (wave * flutterAmp) + float3(0, 0, wave * flutterAmp * 0.25);
+                return poleDisp + clothDisp;
+                """,
+                "CornerFlagClothWPO",
+            )
+            rgh_v = 0.74
+        else:
+            cf_col = mel.create_material_expression(m_cf, unreal.MaterialExpressionConstant3Vector, -240, -140)
+            cf_col.set_editor_property("constant", unreal.LinearColor(0.92, 0.92, 0.90, 1.0))
+            cf_wpo = make_custom_node(
+                m_cf, -240, 180, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                ["UV", "FlagTime", "Wind", "WindDir", "HitDir", "BendCm"],
+                """
+                float zNorm = saturate(UV.y);
+                float bendFactor = pow(max(zNorm, 1e-4), 1.85);
+                float3 poleDisp = HitDir * (BendCm * bendFactor);
+                poleDisp.z -= (BendCm * BendCm) * 0.0028 * bendFactor;
+                // Gentle wind micro-sway at pole top
+                poleDisp += WindDir * (sin(FlagTime * 2.8) * 1.4 * saturate(Wind) * bendFactor);
+                return poleDisp;
+                """,
+                "CornerFlagPoleWPO",
+            )
+            rgh_v = 0.30
+        mel.connect_material_expressions(cf_uv, "", cf_wpo, "UV")
+        mel.connect_material_expressions(cf_time, "", cf_wpo, "FlagTime")
+        mel.connect_material_expressions(cf_wind, "", cf_wpo, "Wind")
+        mel.connect_material_expressions(cf_wdir, "RGB", cf_wpo, "WindDir")
+        mel.connect_material_expressions(cf_hdir, "RGB", cf_wpo, "HitDir")
+        mel.connect_material_expressions(cf_bend, "", cf_wpo, "BendCm")
+        cf_rgh = mel.create_material_expression(m_cf, unreal.MaterialExpressionConstant, -240, 20)
+        cf_rgh.set_editor_property("r", rgh_v)
+        mel.connect_material_property(cf_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        mel.connect_material_property(cf_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+        mel.connect_material_property(cf_wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+        m_cf.set_editor_property("used_with_static_lighting", True)
+        mel.recompile_material(m_cf)
+        unreal.EditorAssetLibrary.save_asset(cf_path)
+        return m_cf
+
+    mats["flag_red"] = build_corner_flag_mat("M_Gate3_CornerFlag", is_cloth=True)
+    mats["flag_pole"] = build_corner_flag_mat("M_Gate3_CornerFlagPole", is_cloth=False)
     mats["concrete"] = make_solid("M_Gate3_StadiumConcrete", (0.09, 0.10, 0.11), 0.88, 0.0)
     mats["steel"] = make_solid("M_Gate3_StadiumRoof", (0.035, 0.040, 0.048), 0.45, 0.65)
     mats["track"] = make_solid("M_Gate3_SurroundTrack", (0.045, 0.052, 0.058), 0.82, 0.0)
     mats["fascia"] = make_solid("M_Gate3_StadiumFascia", (0.04, 0.10, 0.22), 0.50, 0.1, emissive=120.0)
     mats["flood_emissive"] = make_solid("M_Gate3_FloodlightEmissive", (1.0, 0.98, 0.94), 0.20, 0.0, emissive=3500.0)
 
-    # Match Ball
+    # Phase 3B Match Ball with MatchBallData.IsWinterBall hi-vis swap
     ball_path = f"{MAT_PKG}/M_Gate3_MatchBall"
     m_ball = ensure_clean_asset(ball_path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(m_ball)
-    sb_col = make_tex_sample(m_ball, tex["ball_col"], -280, -100, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    sb_nrm = make_tex_sample(m_ball, tex["ball_nrm"], -280, 100, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-    cb_rgh = mel.create_material_expression(m_ball, unreal.MaterialExpressionConstant, -280, 260)
-    cb_rgh.set_editor_property("r", 0.30)
-    mel.connect_material_property(sb_col, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    sb_col = make_tex_sample(m_ball, tex["ball_col"], -420, -180, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    sb_wcol = make_tex_sample(m_ball, tex["ball_winter_col"], -420, 20, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    p_winter = make_scalar_param(m_ball, "IsWinterBall", 0.0, -420, 220)
+    ball_lerp = mel.create_material_expression(m_ball, unreal.MaterialExpressionLinearInterpolate, -140, -60)
+    mel.connect_material_expressions(sb_col, "RGB", ball_lerp, "A")
+    mel.connect_material_expressions(sb_wcol, "RGB", ball_lerp, "B")
+    mel.connect_material_expressions(p_winter, "", ball_lerp, "Alpha")
+    sb_nrm = make_tex_sample(m_ball, tex["ball_nrm"], -280, 320, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    cb_rgh = mel.create_material_expression(m_ball, unreal.MaterialExpressionConstant, -280, 500)
+    cb_rgh.set_editor_property("r", 0.28)
+    mel.connect_material_property(ball_lerp, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(sb_nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(cb_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.recompile_material(m_ball)
@@ -3756,6 +3878,159 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
     unreal.EditorAssetLibrary.save_asset(ad_path)
     mats["adboard"] = m_ad
 
+    # Phase 3B: Match-Reactive Animated Emissive LED Perimeter Ribbon + AdHoarding BallContact Glitch
+    led_path = f"{MAT_PKG}/M_Gate3_LEDPerimeter"
+    m_led = ensure_clean_asset(led_path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(m_led)
+    m_led.set_editor_property("two_sided", True)
+    led_uv = mel.create_material_expression(m_led, unreal.MaterialExpressionTextureCoordinate, -860, -240)
+    led_wp = mel.create_material_expression(m_led, unreal.MaterialExpressionWorldPosition, -860, -140)
+    led_tex = mel.create_material_expression(m_led, unreal.MaterialExpressionTextureObject, -860, -20)
+    led_tex.set_editor_property("texture", tex["adboard_col"])
+
+    p_ltime = make_scalar_param(m_led, "LedTime", 0.0, -860, 120)
+    p_lmode = make_scalar_param(m_led, "LedEventMode", 0.0, -860, 200)
+    p_ltmr = make_scalar_param(m_led, "LedEventTimer", 0.0, -860, 280)
+    p_lint = make_scalar_param(m_led, "LedIntensity", 85.0, -860, 360)
+    p_hcol = make_vector_param(m_led, "HomeColor", (0.78, 0.06, 0.08, 1.0), -860, 460)
+    p_hsec = make_vector_param(m_led, "HomeSecColor", (0.95, 0.95, 0.96, 1.0), -860, 600)
+    p_acol = make_vector_param(m_led, "AwayColor", (0.08, 0.28, 0.72, 1.0), -860, 740)
+    p_hitp = make_vector_param(m_led, "HoardingHitPos", (0.0, 3650.0, 50.0, 1.0), -860, 880)
+    p_hita = make_scalar_param(m_led, "HoardingHitAge", 10.0, -860, 1020)
+
+    led_em = make_custom_node(
+        m_led, -260, 120, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["UV", "WorldPos", "BannerTex", "LedTime", "EventMode", "EventTimer", "Intensity",
+         "HomeCol", "HomeSec", "AwayCol", "HitPos", "HitAge"],
+        """
+        // Casing / back / top cap faces have UV.y > 1.02 -> matte black housing (0 emissive)
+        if (UV.y > 1.02) {
+            return float3(0.0, 0.0, 0.0);
+        }
+        float along = (WorldPos.x + WorldPos.y) * 0.0012;
+        float2 scrollUV = float2(frac(UV.x * 1.5 - LedTime * 0.14), saturate(UV.y));
+        float3 sponsor = Texture2DSample(BannerTex, BannerTexSampler, scrollUV).rgb;
+
+        // Crisp subtle LED diode pitch micro-grid
+        float px = 0.86 + 0.14 * sin(UV.x * 260.0 * 3.14159) * sin(UV.y * 42.0 * 3.14159);
+        float3 col = sponsor;
+
+        if (EventMode < 0.5) {
+            // Normal play: smooth animated sponsor ribbon + periodic glowing club-color wave pulse
+            float wave = smoothstep(0.55, 0.95, sin(along * 4.5 - LedTime * 2.2));
+            float chev = step(0.5, frac((along * 6.0 - LedTime * 1.6) + abs(UV.y - 0.5) * 1.6));
+            float3 clubStrip = lerp(HomeCol * 0.85, lerp(HomeSec, AwayCol, 0.35), chev * 0.45);
+            col = lerp(sponsor * 0.92, clubStrip, wave * 0.42);
+        } else if (EventMode < 1.5) {
+            // 1: GOAL! Explosive high-speed sweeping team-color & gold celebration ribbon
+            float sweep = sin(along * 12.0 - LedTime * 16.0);
+            float chevron = step(0.45, frac(along * 9.0 - LedTime * 4.5 + abs(UV.y - 0.5) * 2.2));
+            float strobe = 0.72 + 0.28 * sin(LedTime * 22.0);
+            col = lerp(HomeCol * 1.25, lerp(HomeSec, float3(1.0, 0.82, 0.12), 0.65), chevron) * (0.95 + 0.35 * saturate(sweep)) * strobe;
+        } else if (EventMode < 2.5) {
+            // 2: VAR CHECK: pulsing purple-amber radar sweep
+            float scan = 0.5 + 0.5 * sin(along * 8.0 - LedTime * 8.0);
+            float bars = step(0.18, abs(UV.y - 0.5));
+            col = lerp(float3(0.24, 0.06, 0.48), float3(1.0, 0.66, 0.08), scan * (1.0 - bars * 0.55)) * 1.25;
+        } else if (EventMode < 3.5) {
+            // 3: YELLOW CARD: bright amber-gold pulse with diagonal warning stripes
+            float diag = step(0.55, frac(along * 10.0 + UV.y * 1.8 - LedTime * 3.0));
+            col = lerp(float3(0.96, 0.74, 0.02), float3(0.12, 0.10, 0.04), diag * 0.65) * (0.9 + 0.25 * sin(LedTime * 12.0));
+        } else if (EventMode < 4.5) {
+            // 4: RED CARD: dramatic crimson strobe wave
+            float pulse = 0.55 + 0.45 * sin(LedTime * 16.0 + along * 5.0);
+            float stripe = step(0.70, frac(along * 8.0 - LedTime * 4.0));
+            col = lerp(float3(0.96, 0.03, 0.05), float3(1.0, 0.92, 0.90), stripe * 0.55) * (0.85 + 0.5 * pulse);
+        } else {
+            // 5: SUBSTITUTION: crisp emerald green & white directional arrows
+            float arrow = step(0.50, frac(along * 8.0 - LedTime * 3.8 + abs(UV.y - 0.5) * 2.5));
+            col = lerp(float3(0.04, 0.76, 0.28), float3(0.95, 0.98, 0.96), arrow * 0.85);
+        }
+
+        // AdHoarding BallContact localized LED glitch / dead-pixel ripple at exact impact spot!
+        if (HitAge < 2.0) {
+            float dHit = distance(WorldPos, HitPos);
+            float decay = saturate(1.0 - HitAge / 2.0);
+            float impactMask = exp(-dHit * 0.0085) * decay;
+            // Expanding shockwave ring
+            float ringR = HitAge * 260.0;
+            float ring = exp(-pow((dHit - ringR) * 0.025, 2.0)) * decay;
+            // Broken LED block quantization & RGB scanline tear
+            float2 cell = floor(float2(WorldPos.x + WorldPos.y, WorldPos.z) * 0.14);
+            float gHash = frac(sin(dot(cell, float2(12.9898, 78.233)) + floor(HitAge * 28.0)) * 43758.5453);
+            float3 glitchCol = (gHash < 0.28) ? float3(0.02, 0.02, 0.03)
+                : ((gHash < 0.55) ? float3(0.08, 0.98, 0.95)
+                : ((gHash < 0.80) ? float3(0.98, 0.08, 0.85) : float3(1.0, 1.0, 1.0)));
+            col = lerp(col, glitchCol * 1.6, saturate(impactMask * 1.35));
+            col += float3(0.75, 0.95, 1.0) * (ring * 1.4);
+        }
+
+        return max(col * px * Intensity, 0.0);
+        """,
+        "LEDPerimeterEmissive",
+    )
+    for src, pin in [
+        (led_uv, "UV"), (led_wp, "WorldPos"), (led_tex, "BannerTex"),
+        (p_ltime, "LedTime"), (p_lmode, "EventMode"), (p_ltmr, "EventTimer"), (p_lint, "Intensity"),
+        (p_hcol, "HomeCol"), (p_hsec, "HomeSec"), (p_acol, "AwayCol"),
+        (p_hitp, "HitPos"), (p_hita, "HitAge"),
+    ]:
+        out_name = "RGB" if pin in ("HomeCol", "HomeSec", "AwayCol", "HitPos") else ""
+        mel.connect_material_expressions(src, out_name, led_em, pin)
+
+    led_bc = mel.create_material_expression(m_led, unreal.MaterialExpressionConstant3Vector, -260, -140)
+    led_bc.set_editor_property("constant", unreal.LinearColor(0.02, 0.022, 0.026, 1.0))
+    led_rgh = mel.create_material_expression(m_led, unreal.MaterialExpressionConstant, -260, 0)
+    led_rgh.set_editor_property("r", 0.36)
+    mel.connect_material_property(led_bc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(led_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(led_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    m_led.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(m_led)
+    unreal.EditorAssetLibrary.save_asset(led_path)
+    mats["led_perimeter"] = m_led
+
+    # Phase 3B: Dynamic Stadium Jumbotron / Scoreboard Screen Material
+    jb_path = f"{MAT_PKG}/M_Gate3_Jumbotron"
+    m_jb = ensure_clean_asset(jb_path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(m_jb)
+    m_jb.set_editor_property("two_sided", True)
+    jb_uv = mel.create_material_expression(m_jb, unreal.MaterialExpressionTextureCoordinate, -640, -140)
+    jb_tex = mel.create_material_expression(m_jb, unreal.MaterialExpressionTextureSampleParameter2D, -640, 20)
+    jb_tex.set_editor_property("parameter_name", "ScoreboardTex")
+    jb_tex.set_editor_property("texture", tex["adboard_col"])
+    jb_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    jb_tex.set_editor_property("sampler_source", _shared_wrap_sampler_mode())
+    jb_scale = make_scalar_param(m_jb, "ScreenEmissiveScale", 75.0, -640, 240)
+
+    jb_em = make_custom_node(
+        m_jb, -220, 40, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["UV", "TexRGB", "EmScale"],
+        """
+        if (UV.y > 1.02) {
+            return float3(0.0, 0.0, 0.0);
+        }
+        float scan = 0.90 + 0.10 * sin(UV.y * 128.0 * 3.14159);
+        return max(TexRGB * scan * EmScale, 0.0);
+        """,
+        "JumbotronEmissive",
+    )
+    mel.connect_material_expressions(jb_uv, "", jb_em, "UV")
+    mel.connect_material_expressions(jb_tex, "RGB", jb_em, "TexRGB")
+    mel.connect_material_expressions(jb_scale, "", jb_em, "EmScale")
+
+    jb_bc = mel.create_material_expression(m_jb, unreal.MaterialExpressionConstant3Vector, -220, -140)
+    jb_bc.set_editor_property("constant", unreal.LinearColor(0.015, 0.018, 0.022, 1.0))
+    jb_rgh = mel.create_material_expression(m_jb, unreal.MaterialExpressionConstant, -220, -20)
+    jb_rgh.set_editor_property("r", 0.30)
+    mel.connect_material_property(jb_bc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(jb_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(jb_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    m_jb.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(m_jb)
+    unreal.EditorAssetLibrary.save_asset(jb_path)
+    mats["jumbotron"] = m_jb
+
     return mats
 
 
@@ -3860,11 +4135,14 @@ def build_goals_and_flags(actor_sub: unreal.EditorActorSubsystem, mats: dict) ->
             n_act.static_mesh_component.set_translucent_sort_priority(5)
             n_act.static_mesh_component.set_editor_property("disallow_nanite", True)
 
-    # 4 corner flags
+    # 4 flexible subdivided corner flags (pole + cloth share exact ground-socket pivot Z=0 for unified cantilever bend!)
+    cf_pole_mesh = import_generated_static_mesh("SM_CornerFlagPole.obj", "SM_CornerFlagPole")
+    cf_cloth_mesh = import_generated_static_mesh("SM_CornerFlagCloth.obj", "SM_CornerFlagCloth")
     for sx, sy, tag in ((-1, -1, "SW"), (-1, 1, "NW"), (1, -1, "SE"), (1, 1, "NE")):
         fx, fy = sx * half_x, sy * half_y
-        spawn_mesh_actor(actor_sub, cyl_mesh, mats["goal_post"], f"CornerFlag_Pole_{tag}", (fx, fy, 78.0), (0, 0, 0), (4.5, 4.5, 156.0), goals_root, True)
-        spawn_mesh_actor(actor_sub, cube_mesh, mats["flag_red"], f"CornerFlag_Cloth_{tag}", (fx + sx * 18.0, fy, 142.0), (0, 0, 0), (36.0, 2.5, 24.0), goals_root, False)
+        flag_yaw = 180.0 if sx < 0 else 0.0
+        spawn_mesh_actor(actor_sub, cf_pole_mesh, mats["flag_pole"], f"CornerFlag_Pole_{tag}", (fx, fy, 0.0), (0, 0, flag_yaw), (100.0, 100.0, 100.0), goals_root, True)
+        spawn_mesh_actor(actor_sub, cf_cloth_mesh, mats["flag_red"], f"CornerFlag_Cloth_{tag}", (fx, fy, 0.0), (0, 0, flag_yaw), (100.0, 100.0, 100.0), goals_root, False)
 
     return goals_root
 
@@ -4157,6 +4435,7 @@ def main() -> None:
     crowd_flag_mesh = import_generated_static_mesh("SM_CrowdFlag.obj", "SM_CrowdFlag")
     crowd_banner_mesh = import_generated_static_mesh("SM_CrowdGiantBanner.obj", "SM_CrowdGiantBanner")
     crowd_confetti_mesh = import_generated_static_mesh("SM_CrowdConfetti.obj", "SM_CrowdConfetti")
+    led_perimeter_mesh = import_generated_static_mesh("SM_LEDPerimeterPanel.obj", "SM_LEDPerimeterPanel")
 
     player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
     female_player_mesh = ensure_female_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
@@ -4288,6 +4567,9 @@ def main() -> None:
     bridge.set_editor_property("crowd_confetti_base_material", m_crowd_confetti)
     bridge.set_editor_property("crowd_flare_core_base_material", m_crowd_flare_core)
     bridge.set_editor_property("crowd_flare_smoke_base_material", m_crowd_flare_smoke)
+    bridge.set_editor_property("led_perimeter_mesh_asset", led_perimeter_mesh)
+    bridge.set_editor_property("led_perimeter_base_material", mats["led_perimeter"])
+    bridge.set_editor_property("jumbotron_base_material", mats["jumbotron"])
     bridge.set_editor_property("weather_particle_mesh_asset", particle_mesh)
     bridge.set_editor_property("weather_particle_base_material", m_particle)
     bridge.set_editor_property("ball_z_offset_cm", 0.0)

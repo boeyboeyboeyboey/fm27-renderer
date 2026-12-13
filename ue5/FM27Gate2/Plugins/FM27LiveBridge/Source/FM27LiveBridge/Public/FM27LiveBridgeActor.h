@@ -11,6 +11,7 @@ class ADirectionalLight;
 class AExponentialHeightFog;
 class APointLight;
 class APostProcessVolume;
+class ARectLight;
 class ASkyLight;
 class USkyAtmosphereComponent;
 class UVolumetricCloudComponent;
@@ -151,6 +152,45 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
 	TObjectPtr<UMaterialInterface> CrowdFlareSmokeBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UStaticMesh> LedPerimeterMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> LedPerimeterBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> JumbotronBaseMaterial;
+
+	/** Enable animated match-reactive pitchside LED adboards, dynamic jumbotrons, and MegaLights bounce. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	bool bEnableReactiveLEDs = true;
+
+	/** FM27 MatchBallData.IsWinterBall: swaps to high-visibility winter match ball texture. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	bool bIsWinterBall = false;
+
+	/** Enable NOAA physical solar elevation/azimuth driven by MatchStadiumLocationSetup. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	bool bUsePhysicalSunPosition = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumLatitudeDeg = 51.5549f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumLongitudeDeg = -0.1084f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumOrientationDeg = 90.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumAltitudeM = 40.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	int32 SolarDayOfYear = 172;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float SolarTimeZoneHours = 0.0f;
 
 	/** Enable automatic 25k-60k GPU-instanced 3D VAT crowds extracted from stadium seat tiers. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
@@ -412,6 +452,41 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "FM27|Crowd")
 	FString GetSpawnedCrowdStats() const;
+
+	/** EventMode: 0=Normal, 1=Goal, 2=VAR Check, 3=Yellow Card, 4=Red Card, 5=Substitution. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	void SetMatchBoardEvent(
+		int32 EventMode,
+		int32 InHomeScore = 0,
+		int32 InAwayScore = 0,
+		int32 InClockMin = 45,
+		int32 InClockSec = 0,
+		const FString& InHomeCode = TEXT("HOM"),
+		const FString& InAwayCode = TEXT("AWY"));
+
+	/** ContactId matches SI.Match.Anim.BallContactID: 1=Crossbar, 2=Post, 5=AdHoarding, 6=CornerFlag. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Physics")
+	void TriggerBallContactForTest(int32 ContactId, const FVector& WorldPosCm, const FVector& BallVelCm);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetStadiumLocationAndSolarTime(
+		float InLatDeg,
+		float InLonDeg,
+		float InPitchOrientationDeg,
+		float InAltitudeM,
+		int32 InDayOfYear,
+		float InLocalHour,
+		float InTimeZoneHours,
+		bool bEnablePhysicalSun = true);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetIsWinterBall(bool bWinter);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Visuals")
+	FString GetPhysicalSunSummary() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
+	FString GetReactiveStadiumStats() const;
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	bool TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg);
@@ -914,6 +989,79 @@ private:
 	void UpdateCrowdShaderParams();
 	void UpdateCrowdAtmosphere(float DeltaTime);
 	void UpdateStadiumRoofCutawayMpc(bool bAllowCutaway);
+
+	// --- Phase 3B: Reactive LED perimeter/jumbotrons, BallContact furniture physics, NOAA sun, IsWinterBall ---
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BallMid;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> GoalPostMids;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CornerFlagPoleMids[4];
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CornerFlagClothMids[4];
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> LedPerimeterMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> JumbotronMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> JumbotronTex;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AStaticMeshActor>> LedPerimeterActors;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AStaticMeshActor> FasciaScoreboardActor;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ARectLight>> LedBounceLights;
+
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> HiddenGlbAdboardComps;
+	TArray<FColor> JumbotronPixels;
+	float LedAnimTime = 0.0f;
+	int32 ActiveBoardEventMode = 0;
+	float ActiveBoardEventTimer = 0.0f;
+	int32 BoardHomeScore = 0;
+	int32 BoardAwayScore = 0;
+	int32 BoardClockMin = 0;
+	int32 BoardClockSec = 0;
+	FString BoardHomeCode = TEXT("HOM");
+	FString BoardAwayCode = TEXT("AWY");
+	int32 SkinnedGlbJumbotronCount = 0;
+	int32 HiddenGlbAdboardCount = 0;
+
+	// Pitch-furniture physics state
+	FVector PostHitPosCm = FVector(5250.0, 0.0, 244.0);
+	FVector PostHitDirCm = FVector(1.0, 0.0, 0.0);
+	float PostHitAge = 10.0f;
+	float PostHitAmpCm = 0.0f;
+
+	FVector CornerFlagHitDir[4] = { FVector(1,0,0), FVector(1,0,0), FVector(1,0,0), FVector(1,0,0) };
+	float CornerFlagHitAge[4] = { 10.0f, 10.0f, 10.0f, 10.0f };
+	float CornerFlagHitAmpCm[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	FVector HoardingHitPosCm = FVector(0.0, 3650.0, 50.0);
+	float HoardingHitAge = 10.0f;
+	double LastAutoContactSec = -10.0;
+
+	// NOAA physical sun cache
+	float LastComputedSunElevationDeg = 46.0f;
+	float LastComputedSunAzimuthDeg = 180.0f;
+	FRotator LastComputedSunRot = FRotator(-46.0, 32.0, 0.0);
+	float LastAutoExposureBias = -13.6f;
+
+	void InitializeReactiveStadiumSystems();
+	void DestroyReactiveStadiumSystems();
+	void SyncStadiumAdboardsAndScreens(AActor* TargetStadiumActor);
+	void RenderJumbotronTexture();
+	void UpdateReactiveStadiumSystems(float DeltaTime);
+	void ApplyBallWinterState();
+	bool ComputePhysicalSolarState(float LocalHour, FRotator& OutKeyRot, float& OutElevDeg, float& OutAzDeg) const;
 
 	TArray<FFM27EntityPoseState> EntityPoseStates;
 	int32                EntityLastUniqueIds[FM27_MAX_ENTITIES]{};
