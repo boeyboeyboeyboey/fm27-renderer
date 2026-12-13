@@ -282,6 +282,8 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "crowd_col": import_texture(GEN_DIR / "T_StadiumCrowd_Albedo.png", "T_StadiumCrowd_Albedo", "color"),
         "crowd_rgh": import_texture(GEN_DIR / "T_StadiumCrowd_Roughness.png", "T_StadiumCrowd_Roughness", "linear"),
         "adboard_col": import_texture(GEN_DIR / "T_Adboard_Banner.png", "T_Adboard_Banner", "color"),
+        "blade_noise": import_texture(GEN_DIR / "T_Turf_BladeNoise.png", "T_Turf_BladeNoise", "linear"),
+        "live_wear_default": import_texture(GEN_DIR / "T_Turf_LiveWearDefault.png", "T_Turf_LiveWearDefault", "clamp_linear"),
     }
 
 
@@ -292,6 +294,14 @@ def make_tex_sample(mat, tex: unreal.Texture2D, x: int, y: int, sampler_type, uv
     node.set_editor_property("sampler_type", sampler_type)
     if uv_expr is not None:
         mel.connect_material_expressions(uv_expr, "", node, "UVs")
+    return node
+
+
+def make_scalar_param(mat, name: str, default_val: float, x: int, y: int):
+    mel = unreal.MaterialEditingLibrary
+    node = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x, y)
+    node.set_editor_property("parameter_name", name)
+    node.set_editor_property("default_value", float(default_val))
     return node
 
 
@@ -416,6 +426,12 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     s_soil_rgh = make_tex_sample(mat, tex["soil_rgh"], -440, -60, st_lin, uv_soil)
 
     s_wear = make_tex_sample(mat, tex["wear_mask"], -440, 140, st_lin, uv_pitch)
+    s_live_wear = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -440, 280)
+    s_live_wear.set_editor_property("parameter_name", "LiveWearTex")
+    s_live_wear.set_editor_property("texture", tex["live_wear_default"])
+    s_live_wear.set_editor_property("sampler_type", st_lin)
+    mel.connect_material_expressions(uv_pitch, "", s_live_wear, "UVs")
+    s_blade_n = make_tex_sample(mat, tex["blade_noise"], -440, 400, st_lin, uv_blade)
 
     p_wet = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -440, 520)
     p_wet.set_editor_property("parameter_name", "WetnessStrength")
@@ -461,9 +477,9 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         "Wetness",
         "Pattern",
     ]
-    col_inputs = hlsl_inputs + ["TurfDesat", "TurfBright", "SnowCov", "Masks"]
-    rgh_inputs = hlsl_inputs + ["Masks"]
-    nrm_inputs = hlsl_inputs + ["Masks", "TimeSec", "RainRipples"]
+    col_inputs = hlsl_inputs + ["TurfDesat", "TurfBright", "SnowCov", "Masks", "LiveWearA", "BladeNoise"]
+    rgh_inputs = hlsl_inputs + ["Masks", "LiveWearA"]
+    nrm_inputs = hlsl_inputs + ["Masks", "TimeSec", "RainRipples", "LiveWearA"]
 
     turf_masks = make_custom_node(
         mat,
@@ -500,7 +516,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         float fbm = n1 * 0.56 + n2 * 0.30 + n3 * 0.14;
         float puddleField = saturate(fbm * 0.78 + WearRGB.b * 0.34 - WearRGB.r * 0.10);
-        float puddleMask = smoothstep(0.56, 0.72, puddleField) * smoothstep(0.25, 0.85, saturate(Wetness));
+        float puddleMask = smoothstep(0.64, 0.82, puddleField) * smoothstep(0.30, 0.90, saturate(Wetness));
 
         float bladeTip = saturate(G1Col.g * 1.9 + WearRGB.r * 0.35);
         float snowField = saturate(fbm * 0.46 + (1.0 - bladeTip) * 0.36 + 0.30 + (1.0 - insidePitch) * 0.24);
@@ -527,14 +543,23 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         baseGrass = float3(0.044, 0.118, 0.028) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
         baseGrass *= lerp(0.92, 1.06, WearRGB.g);
 
-        // View-dependent mowing stripes (5.5m bands along X, optional checker via Pattern)
-        float sx = abs(fmod(floor(WorldXY.x / 550.0), 2.0));
-        float sy = abs(fmod(floor(WorldXY.y / 550.0), 2.0));
-        float checker = lerp(sx, abs(sx - sy), 0.35);
+        // Smooth ~30 cm mower-roller mowing stripes (5.5m bands along X, optional checker via Pattern)
+        float2 pMow = WorldXY;
+        float pxBand = pMow.x / 550.0;
+        float fxBand = frac(pxBand);
+        float pxParity = abs(fmod(floor(pxBand), 2.0));
+        float edgeX = smoothstep(0.0, 0.028, fxBand) * (1.0 - smoothstep(0.972, 1.0, fxBand));
+        float sx = lerp(0.5, pxParity, edgeX);
+        float pyBand = pMow.y / 550.0;
+        float fyBand = frac(pyBand);
+        float pyParity = abs(fmod(floor(pyBand), 2.0));
+        float edgeY = smoothstep(0.0, 0.028, fyBand) * (1.0 - smoothstep(0.972, 1.0, fyBand));
+        float sy = lerp(0.5, pyParity, edgeY);
+        float checker = lerp(sx, sx + sy - 2.0 * sx * sy, 0.35);
         float stripe = lerp(sx, checker, step(0.5, Pattern));
         float2 mowBandDir = float2(lerp(1.0, -1.0, sx), 0.0);
-        float2 mowCheckerDir = normalize(float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy)));
-        float2 mowDir = lerp(mowBandDir, mowCheckerDir, step(0.5, Pattern));
+        float2 mowCheckerDir = float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy));
+        float2 mowDir = lerp(mowBandDir, mowCheckerDir / max(length(mowCheckerDir), 0.25), step(0.5, Pattern));
         float2 camXY = CamVecWS.xy;
         float camLen = max(length(camXY), 1e-4);
         float viewDotMow = dot(camXY / camLen, mowDir);
@@ -546,24 +571,27 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         baseGrass *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.40);
         baseGrass += grazing * 0.016 * float3(0.36, 0.52, 0.24) * lerp(0.85, 1.15, stripe);
 
-        // Penalty-box, 6-yard-box & touchline wear
-        float wearAmt = saturate(WearRGB.r * inside * 0.55);
-        float3 soilTinted = SoilCol.rgb * float3(0.30, 0.32, 0.22);
-        float3 turf = lerp(baseGrass, soilTinted, wearAmt);
+        // Penalty-box, 6-yard-box, touchline & live match wear (boot trails + slide tackles)
+        float wearNoise = (BladeNoise.r - 0.5) * 0.34 + (BladeNoise.g - 0.5) * 0.22;
+        float wearAmt = saturate(WearRGB.r * inside * 0.42 + LiveWearA * insidePitch * 1.05 + wearNoise * step(0.08, LiveWearA + WearRGB.r));
+        float3 soilTinted = max(SoilCol.rgb, float3(0.14, 0.10, 0.06)) * float3(0.22, 0.17, 0.11);
+        // Darken root/thatch bed under 16-layer shells for deep micro-occlusion; keep mud & puddles readable
+        float rootOcclusion = lerp(0.46, 1.0, max(wearAmt * 0.85, Masks.x * 0.78));
+        float3 turf = lerp(baseGrass * rootOcclusion, soilTinted, wearAmt);
 
-        // FIFA-style deep wet grass & puddle darkening, plus patchy wind-drifted snow
-        turf *= (1.0 - 0.28 * saturate(Wetness) - 0.14 * Masks.x);
+        // Wet grass darkening without crushing puddles to black tar (so sky/floodlight reflections read cleanly)
+        turf *= (1.0 - 0.22 * saturate(Wetness) - 0.06 * Masks.x);
         float turfLum = dot(turf, float3(0.299, 0.587, 0.114));
         turf = lerp(turf, float3(turfLum, turfLum, turfLum), saturate(TurfDesat)) * TurfBright;
 
         float3 snowCol = lerp(float3(0.80, 0.85, 0.92), float3(0.88, 0.92, 0.96), stripe) * (0.94 + 0.08 * G1MicroNrm.x);
         turf = lerp(turf, snowCol, Masks.y);
 
-        // Crisp analytic SDF FIFA pitch chalk lines (12 cm width, anti-aliased)
+        // Organic blade-perturbed FIFA pitch chalk lines on base layer (softer/scuffed at roots)
         float2 p = WorldXY;
         float2 ap = abs(p);
-        float aa = max(1.5, length(fwidth(p)) * 0.75);
-        float hw = 6.5;
+        float aa = max(1.8, length(fwidth(p)) * 0.85);
+        float hw = 6.2 + (BladeNoise.r - 0.5) * 2.0;
         float d = 1e6;
         if (ap.x <= 5257.0 && ap.y <= 3407.0) {
             d = min(d, min(abs(ap.x - 5250.0), abs(ap.y - 3400.0)));
@@ -586,9 +614,9 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         if (cCorner.x >= 0.0 && cCorner.y >= 0.0) {
             d = min(d, abs(length(cCorner) - 100.0));
         }
-        float chalkMask = 1.0 - smoothstep(hw - aa, hw + aa, d);
-        float3 chalkCol = lerp(float3(0.84, 0.85, 0.82), float3(0.92, 0.42, 0.08), smoothstep(0.35, 0.85, saturate(SnowCov)));
-        return lerp(turf, chalkCol, chalkMask);
+        float chalkMask = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch * (1.0 - wearAmt * 0.55) * (1.0 - Masks.x * 0.45);
+        float3 chalkCol = lerp(float3(0.76, 0.78, 0.74), float3(0.88, 0.40, 0.08), smoothstep(0.35, 0.85, saturate(SnowCov)));
+        return lerp(turf, chalkCol, chalkMask * 0.82);
         """,
         "BroadcastTurfBaseColor",
     )
@@ -605,12 +633,16 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float rgh = lerp(G1Rgh.r, G4Rgh.r, macroMix);
         rgh = lerp(0.64, 0.88, rgh);
 
-        float sx = abs(fmod(floor(WorldXY.x / 550.0), 2.0));
-        float sy = abs(fmod(floor(WorldXY.y / 550.0), 2.0));
-        float stripe = lerp(sx, lerp(sx, abs(sx - sy), 0.35), step(0.5, Pattern));
+        float pxBand = WorldXY.x / 550.0;
+        float fxBand = frac(pxBand);
+        float sx = lerp(0.5, abs(fmod(floor(pxBand), 2.0)), smoothstep(0.0, 0.028, fxBand) * (1.0 - smoothstep(0.972, 1.0, fxBand)));
+        float pyBand = WorldXY.y / 550.0;
+        float fyBand = frac(pyBand);
+        float sy = lerp(0.5, abs(fmod(floor(pyBand), 2.0)), smoothstep(0.0, 0.028, fyBand) * (1.0 - smoothstep(0.972, 1.0, fyBand)));
+        float stripe = lerp(sx, lerp(sx, sx + sy - 2.0 * sx * sy, 0.35), step(0.5, Pattern));
         float2 mowBandDir = float2(lerp(1.0, -1.0, sx), 0.0);
-        float2 mowCheckerDir = normalize(float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy)));
-        float2 mowDir = lerp(mowBandDir, mowCheckerDir, step(0.5, Pattern));
+        float2 mowCheckerDir = float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy));
+        float2 mowDir = lerp(mowBandDir, mowCheckerDir / max(length(mowCheckerDir), 0.25), step(0.5, Pattern));
         float2 camXY = CamVecWS.xy;
         float camLen = max(length(camXY), 1e-4);
         float viewDotMow = dot(camXY / camLen, mowDir);
@@ -618,10 +650,10 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         rgh = clamp(rgh + lerp(0.09, -0.09, stripe) - 0.05 * viewDotMow - 0.08 * grazing, 0.42, 0.94);
 
-        float wearAmt = saturate(WearRGB.r * inside * 0.55);
+        float wearAmt = saturate(WearRGB.r * inside * 0.55 + LiveWearA * 0.85);
         rgh = lerp(rgh, lerp(0.78, 0.95, SoilRgh.r), wearAmt);
 
-        float wetRgh = lerp(lerp(rgh, 0.42, saturate(Wetness) * 0.72), 0.05, Masks.x * 0.96);
+        float wetRgh = lerp(lerp(rgh, 0.44, saturate(Wetness) * 0.72), 0.025, Masks.x * 0.98);
         return lerp(wetRgh, 0.72, Masks.y * 0.85);
         """,
         "BroadcastTurfRoughness",
@@ -637,7 +669,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
         float3 gBase = lerp(G1Nrm.xyz, G4Nrm.xyz, 0.35);
         float3 gNrm = normalize(gBase + float3(G1MicroNrm.xy * 0.28, 0.0));
-        float wearAmt = saturate(WearRGB.r * inside * 0.55);
+        float wearAmt = saturate(WearRGB.r * inside * 0.55 + LiveWearA * 0.80);
         float3 baseNrm = normalize(lerp(gNrm, SoilNrm.xyz, wearAmt));
 
         // Animated expanding raindrop ripples inside puddles (independent per-cell radial directions, flat water mirror)
@@ -698,12 +730,16 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_expressions(p_bright, "", turf_col, "TurfBright")
     mel.connect_material_expressions(p_snow, "", turf_col, "SnowCov")
     mel.connect_material_expressions(turf_masks, "", turf_col, "Masks")
+    mel.connect_material_expressions(s_live_wear, "A", turf_col, "LiveWearA")
+    mel.connect_material_expressions(s_blade_n, "RGB", turf_col, "BladeNoise")
     wire_all(turf_rgh)
     mel.connect_material_expressions(turf_masks, "", turf_rgh, "Masks")
+    mel.connect_material_expressions(s_live_wear, "A", turf_rgh, "LiveWearA")
     wire_all(turf_nrm)
     mel.connect_material_expressions(turf_masks, "", turf_nrm, "Masks")
     mel.connect_material_expressions(n_time, "", turf_nrm, "TimeSec")
     mel.connect_material_expressions(p_ripples, "", turf_nrm, "RainRipples")
+    mel.connect_material_expressions(s_live_wear, "A", turf_nrm, "LiveWearA")
 
     turf_spec = make_custom_node(
         mat,
@@ -712,7 +748,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
         ["Wetness", "Masks"],
         """
-        float wetSpec = lerp(0.24, 0.50, saturate(Wetness) * 0.45 + Masks.x * 0.55);
+        float wetSpec = lerp(0.24, 0.92, saturate(Wetness) * 0.22 + Masks.x * 0.78);
         return lerp(wetSpec, 0.38, Masks.y);
         """,
         "BroadcastTurfSpecular",
@@ -733,6 +769,723 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(turf_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sub, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def _mowing_stripe_hlsl(pos_expr: str = "p") -> str:
+    """Smooth ~30 cm mower-roller transition across 550 cm bands/checker (no razor edge cut)."""
+    return f"""
+        float pxBand = ({pos_expr}).x / 550.0;
+        float fxBand = frac(pxBand);
+        float sx = lerp(0.5, abs(fmod(floor(pxBand), 2.0)), smoothstep(0.0, 0.028, fxBand) * (1.0 - smoothstep(0.972, 1.0, fxBand)));
+        float pyBand = ({pos_expr}).y / 550.0;
+        float fyBand = frac(pyBand);
+        float sy = lerp(0.5, abs(fmod(floor(pyBand), 2.0)), smoothstep(0.0, 0.028, fyBand) * (1.0 - smoothstep(0.972, 1.0, fyBand)));
+        float checker = lerp(sx, sx + sy - 2.0 * sx * sy, 0.35);
+        float stripe = lerp(sx, checker, step(0.5, Pattern));
+        float2 mowBand = float2(lerp(1.0, -1.0, sx), 0.0);
+        float2 mowCheck = float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy));
+        float2 mowDir = lerp(mowBand, mowCheck / max(length(mowCheck), 0.25), step(0.5, Pattern));
+    """
+
+
+def _puddle_fbm_hlsl(pos_expr: str = "WorldXY") -> str:
+    """Shared 3-octave rotated 2D hash fBm matching BroadcastTurfMasks & TurfShellMasks."""
+    return f"""
+        float2 p1 = ({pos_expr}) / 680.0;
+        float2 i1 = floor(p1); float2 f1 = smoothstep(0.0, 1.0, frac(p1));
+        float a1 = frac(sin(dot(i1, float2(127.1, 311.7))) * 43758.5453);
+        float b1 = frac(sin(dot(i1 + float2(1.0, 0.0), float2(127.1, 311.7))) * 43758.5453);
+        float c1 = frac(sin(dot(i1 + float2(0.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+        float d1 = frac(sin(dot(i1 + float2(1.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+        float n1 = lerp(lerp(a1, b1, f1.x), lerp(c1, d1, f1.x), f1.y);
+
+        float2 p2 = float2(({pos_expr}).x * 0.8 + ({pos_expr}).y * 0.6, -({pos_expr}).x * 0.6 + ({pos_expr}).y * 0.8) / 210.0;
+        float2 i2 = floor(p2); float2 f2 = smoothstep(0.0, 1.0, frac(p2));
+        float a2 = frac(sin(dot(i2, float2(269.5, 183.3))) * 23421.631);
+        float b2 = frac(sin(dot(i2 + float2(1.0, 0.0), float2(269.5, 183.3))) * 23421.631);
+        float c2 = frac(sin(dot(i2 + float2(0.0, 1.0), float2(269.5, 183.3))) * 23421.631);
+        float d2 = frac(sin(dot(i2 + float2(1.0, 1.0), float2(269.5, 183.3))) * 23421.631);
+        float n2 = lerp(lerp(a2, b2, f2.x), lerp(c2, d2, f2.x), f2.y);
+
+        float2 p3 = (({pos_expr}) + float2(-41.0, 312.0)) / 52.0;
+        float2 i3 = floor(p3); float2 f3 = smoothstep(0.0, 1.0, frac(p3));
+        float a3 = frac(sin(dot(i3, float2(419.2, 371.9))) * 19532.417);
+        float b3 = frac(sin(dot(i3 + float2(1.0, 0.0), float2(419.2, 371.9))) * 19532.417);
+        float c3 = frac(sin(dot(i3 + float2(0.0, 1.0), float2(419.2, 371.9))) * 19532.417);
+        float d3 = frac(sin(dot(i3 + float2(1.0, 1.0), float2(419.2, 371.9))) * 19532.417);
+        float n3 = lerp(lerp(a3, b3, f3.x), lerp(c3, d3, f3.x), f3.y);
+
+        float fbm = n1 * 0.56 + n2 * 0.30 + n3 * 0.14;
+    """
+
+
+def _pitch_chalk_sdf_hlsl() -> str:
+    """Shared FIFA 105m x 68m analytic chalk-line SDF snippet expecting float2 p, ap."""
+    return """
+        float d = 1e6;
+        if (ap.x <= 5257.0 && ap.y <= 3407.0) {
+            d = min(d, min(abs(ap.x - 5250.0), abs(ap.y - 3400.0)));
+        }
+        if (ap.y <= 3406.0) d = min(d, abs(p.x));
+        d = min(d, abs(length(p) - 915.0));
+        d = min(d, max(length(p) - 18.0, 0.0));
+        float2 q = float2(5250.0 - ap.x, ap.y);
+        if (q.x >= -6.0 && q.x <= 1656.0 && q.y <= 2022.0) {
+            d = min(d, min(abs(q.x - 1650.0), abs(q.y - 2016.0)));
+        }
+        if (q.x >= -6.0 && q.x <= 556.0 && q.y <= 922.0) {
+            d = min(d, min(abs(q.x - 550.0), abs(q.y - 916.0)));
+        }
+        d = min(d, max(length(q - float2(1100.0, 0.0)) - 14.0, 0.0));
+        if (q.x > 1650.0) {
+            d = min(d, abs(length(q - float2(1100.0, 0.0)) - 915.0));
+        }
+        float2 cCorner = float2(5250.0, 3400.0) - ap;
+        if (cCorner.x >= 0.0 && cCorner.y >= 0.0) {
+            d = min(d, abs(length(cCorner) - 100.0));
+        }
+    """
+
+
+def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    """16-layer masked parallax turf shells with anisotropic mowing lay, below-blade puddles,
+    blade-pierced chalk lines, distance anti-shimmer blending, and live match wear/bend."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_TurfShells"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("opacity_mask_clip_value", 0.5)
+
+    wpos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1400, -260)
+    cam_pos = mel.create_material_expression(mat, unreal.MaterialExpressionCameraPositionWS, -1400, -140)
+    cam_vec_ws = mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS, -1400, -20)
+    n_time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -1400, 100)
+
+    mask_xy = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -1200, -260)
+    mask_xy.set_editor_property("r", True)
+    mask_xy.set_editor_property("g", True)
+    mask_xy.set_editor_property("b", False)
+    mel.connect_material_expressions(wpos, "", mask_xy, "")
+
+    uv_pitch = make_custom_node(
+        mat,
+        -1000,
+        -80,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["WorldXY"],
+        "return clamp((WorldXY + float2(5300.0, 3950.0)) / float2(10600.0, 7900.0), float2(0.0005, 0.0005), float2(0.9995, 0.9995));",
+        "ShellPitchUV",
+    )
+    mel.connect_material_expressions(mask_xy, "", uv_pitch, "WorldXY")
+
+    uv_macro = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -1000, -240)
+    uv_macro.set_editor_property("const_b", 1350.0)
+    mel.connect_material_expressions(mask_xy, "", uv_macro, "A")
+
+    st_col = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
+    st_lin = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
+
+    s_wear = make_tex_sample(mat, tex["wear_mask"], -780, -80, st_lin, uv_pitch)
+    s_live_wear = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -780, 60)
+    s_live_wear.set_editor_property("parameter_name", "LiveWearTex")
+    s_live_wear.set_editor_property("texture", tex["live_wear_default"])
+    s_live_wear.set_editor_property("sampler_type", st_lin)
+    mel.connect_material_expressions(uv_pitch, "", s_live_wear, "UVs")
+    s_g4_col = make_tex_sample(mat, tex["g4_col"], -780, -240, st_col, uv_macro)
+
+    p_wet = make_scalar_param(mat, "WetnessStrength", 0.0, -780, 220)
+    p_pat = make_scalar_param(mat, "PitchPattern", 0.0, -780, 280)
+    p_desat = make_scalar_param(mat, "TurfDesaturation", 0.06, -780, 340)
+    p_bright = make_scalar_param(mat, "TurfBrightness", 1.0, -780, 400)
+    p_snow = make_scalar_param(mat, "SnowCoverage", 0.0, -780, 460)
+    p_wind = make_scalar_param(mat, "WindStrength", 0.25, -780, 520)
+
+    sheared_xy = make_custom_node(
+        mat,
+        -520,
+        -120,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["WorldPos", "Pattern", "LiveWearRGB", "TimeSec", "Wind"],
+        f"""
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        float2 p = WorldPos.xy;
+        {_mowing_stripe_hlsl("p")}
+        float2 bend = (LiveWearRGB.rg * 2.0 - 1.0);
+        float gust = sin(p.x * 0.0022 + p.y * 0.0014 + TimeSec * 1.9) * 0.55
+                   + sin(p.x * 0.0055 - p.y * 0.0040 + TimeSec * 3.1) * 0.35;
+        float2 windVec = float2(0.85, 0.52) * gust * saturate(Wind) * 0.45;
+        float bendH = pow(h, 1.35);
+        return p - (mowDir * 1.05 + bend * 2.6 + windVec) * bendH;
+        """,
+        "TurfShellShearedXY",
+    )
+    mel.connect_material_expressions(wpos, "", sheared_xy, "WorldPos")
+    mel.connect_material_expressions(p_pat, "", sheared_xy, "Pattern")
+    mel.connect_material_expressions(s_live_wear, "RGB", sheared_xy, "LiveWearRGB")
+    mel.connect_material_expressions(n_time, "", sheared_xy, "TimeSec")
+    mel.connect_material_expressions(p_wind, "", sheared_xy, "Wind")
+
+    uv_fine = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -180)
+    uv_fine.set_editor_property("const_b", 44.0)
+    mel.connect_material_expressions(sheared_xy, "", uv_fine, "A")
+
+    uv_clump = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -60)
+    uv_clump.set_editor_property("const_b", 150.0)
+    mel.connect_material_expressions(sheared_xy, "", uv_clump, "A")
+
+    s_blade_fine = make_tex_sample(mat, tex["blade_noise"], -120, -200, st_lin, uv_fine)
+    s_blade_clump = make_tex_sample(mat, tex["blade_noise"], -120, -40, st_lin, uv_clump)
+
+    shell_masks = make_custom_node(
+        mat,
+        -120,
+        140,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["WorldXY", "WearRGB", "Wetness", "SnowCov", "BladeFine"],
+        """
+        float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
+        float2 p1 = WorldXY / 680.0;
+        float2 i1 = floor(p1); float2 f1 = smoothstep(0.0, 1.0, frac(p1));
+        float a1 = frac(sin(dot(i1, float2(127.1, 311.7))) * 43758.5453);
+        float b1 = frac(sin(dot(i1 + float2(1.0, 0.0), float2(127.1, 311.7))) * 43758.5453);
+        float c1 = frac(sin(dot(i1 + float2(0.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+        float d1 = frac(sin(dot(i1 + float2(1.0, 1.0), float2(127.1, 311.7))) * 43758.5453);
+        float n1 = lerp(lerp(a1, b1, f1.x), lerp(c1, d1, f1.x), f1.y);
+
+        float2 p2 = float2(WorldXY.x * 0.8 + WorldXY.y * 0.6, -WorldXY.x * 0.6 + WorldXY.y * 0.8) / 210.0;
+        float2 i2 = floor(p2); float2 f2 = smoothstep(0.0, 1.0, frac(p2));
+        float a2 = frac(sin(dot(i2, float2(269.5, 183.3))) * 23421.631);
+        float b2 = frac(sin(dot(i2 + float2(1.0, 0.0), float2(269.5, 183.3))) * 23421.631);
+        float c2 = frac(sin(dot(i2 + float2(0.0, 1.0), float2(269.5, 183.3))) * 23421.631);
+        float d2 = frac(sin(dot(i2 + float2(1.0, 1.0), float2(269.5, 183.3))) * 23421.631);
+        float n2 = lerp(lerp(a2, b2, f2.x), lerp(c2, d2, f2.x), f2.y);
+
+        float2 p3 = (WorldXY + float2(-41.0, 312.0)) / 52.0;
+        float2 i3 = floor(p3); float2 f3 = smoothstep(0.0, 1.0, frac(p3));
+        float a3 = frac(sin(dot(i3, float2(419.2, 371.9))) * 19532.417);
+        float b3 = frac(sin(dot(i3 + float2(1.0, 0.0), float2(419.2, 371.9))) * 19532.417);
+        float c3 = frac(sin(dot(i3 + float2(0.0, 1.0), float2(419.2, 371.9))) * 19532.417);
+        float d3 = frac(sin(dot(i3 + float2(1.0, 1.0), float2(419.2, 371.9))) * 19532.417);
+        float n3 = lerp(lerp(a3, b3, f3.x), lerp(c3, d3, f3.x), f3.y);
+
+        float fbm = n1 * 0.56 + n2 * 0.30 + n3 * 0.14;
+        float puddleField = saturate(fbm * 0.78 + WearRGB.b * 0.34 - WearRGB.r * 0.10);
+        float puddleMask = smoothstep(0.64, 0.82, puddleField) * smoothstep(0.30, 0.90, saturate(Wetness));
+        float bladeTip = saturate(BladeFine.r * 1.15 + WearRGB.r * 0.25);
+        float snowField = saturate(fbm * 0.46 + (1.0 - bladeTip) * 0.36 + 0.30 + (1.0 - insidePitch) * 0.24);
+        float snowMask = saturate(smoothstep(0.22, 0.70, snowField - (1.0 - saturate(SnowCov)) * 0.60) * 0.78 + 0.18 * saturate(SnowCov)) * smoothstep(0.0, 0.22, saturate(SnowCov));
+        return float2(puddleMask, snowMask);
+        """,
+        "TurfShellMasks",
+    )
+    mel.connect_material_expressions(mask_xy, "", shell_masks, "WorldXY")
+    mel.connect_material_expressions(s_wear, "RGB", shell_masks, "WearRGB")
+    mel.connect_material_expressions(p_wet, "", shell_masks, "Wetness")
+    mel.connect_material_expressions(p_snow, "", shell_masks, "SnowCov")
+    mel.connect_material_expressions(s_blade_fine, "RGB", shell_masks, "BladeFine")
+
+    shell_opacity = make_custom_node(
+        mat,
+        140,
+        160,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        ["WorldPos", "CamPosWS", "BladeFine", "BladeClump", "WearRGB", "LiveWearRGB", "LiveWearA", "Masks"],
+        """
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        float camDist = length(WorldPos - CamPosWS);
+        float distMix = smoothstep(1600.0, 5200.0, camDist);
+        float fineH = BladeFine.r;
+        float clumpH = lerp(BladeClump.g, max(BladeClump.g, BladeFine.r * 0.90), 0.42);
+        float bladeField = lerp(fineH, clumpH, distMix);
+
+        float trample = LiveWearRGB.b;
+        float wearNoise = (BladeFine.r - 0.5) * 0.38 + (BladeClump.g - 0.5) * 0.26;
+        float mudWear = saturate(WearRGB.r * 0.32 + LiveWearA * 1.05 + wearNoise * step(0.08, LiveWearA + WearRGB.r));
+        // Heavy slide-tackle gouges & chewed goalmouths rip raggedly down to exposed dark stadium earth
+        float maxH = (1.0 - 0.42 * trample) * saturate(1.0 - mudWear * 1.08);
+
+        // Smooth shallow standing-water film: expose mirror water core while tall sparse wet grass tips poke through
+        float puddle = Masks.x;
+        float puddleSub = smoothstep(0.18, 0.86, puddle);
+        if (puddleSub > 0.02) {
+            float waterH = puddleSub * 0.64;
+            if (h < waterH) {
+                return 0.0;
+            }
+            maxH *= (1.0 - 0.50 * smoothstep(0.25, 0.95, puddleSub));
+        }
+
+        float density = bladeField * maxH + distMix * (1.0 - h) * (1.0 - mudWear) * (1.0 - puddleSub) * 0.14;
+        return step(h * 0.86 + 0.04, density);
+        """,
+        "TurfShellOpacity",
+    )
+    mel.connect_material_expressions(wpos, "", shell_opacity, "WorldPos")
+    mel.connect_material_expressions(cam_pos, "", shell_opacity, "CamPosWS")
+    mel.connect_material_expressions(s_blade_fine, "RGB", shell_opacity, "BladeFine")
+    mel.connect_material_expressions(s_blade_clump, "RGB", shell_opacity, "BladeClump")
+    mel.connect_material_expressions(s_wear, "RGB", shell_opacity, "WearRGB")
+    mel.connect_material_expressions(s_live_wear, "RGB", shell_opacity, "LiveWearRGB")
+    mel.connect_material_expressions(s_live_wear, "A", shell_opacity, "LiveWearA")
+    mel.connect_material_expressions(shell_masks, "", shell_opacity, "Masks")
+
+    shell_col = make_custom_node(
+        mat,
+        140,
+        -180,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        [
+            "WorldPos",
+            "CamVecWS",
+            "BladeFine",
+            "BladeClump",
+            "G4Col",
+            "WearRGB",
+            "LiveWearRGB",
+            "LiveWearA",
+            "Wetness",
+            "Pattern",
+            "TurfDesat",
+            "TurfBright",
+            "SnowCov",
+            "Masks",
+        ],
+        f"""
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        float2 p = WorldPos.xy;
+        float insidePitch = step(-5250.0, p.x) * step(p.x, 5250.0) * step(-3400.0, p.y) * step(p.y, 3400.0);
+
+        float g4Lum = max(dot(G4Col.rgb, float3(0.299, 0.587, 0.114)), 0.08);
+        float macroVar = clamp(g4Lum / 0.14, 0.78, 1.24);
+        // Deep natural Premier League ryegrass palette calibrated to ~0.30 TV broadcast luma
+        float3 rootTone = float3(0.013, 0.032, 0.008);
+        float3 lushGreen = float3(0.031, 0.092, 0.019);
+        float3 warmTip = float3(0.062, 0.124, 0.028);
+        float3 bladeCol = lerp(rootTone, lushGreen, smoothstep(0.0, 0.52, h));
+        bladeCol = lerp(bladeCol, warmTip, smoothstep(0.52, 1.0, h) * (0.35 + 0.50 * BladeFine.b));
+        bladeCol *= lerp(0.88, 1.14, macroVar) * lerp(0.92, 1.08, WearRGB.g);
+        bladeCol *= lerp(0.90, 1.10, BladeClump.b);
+
+        {_mowing_stripe_hlsl("p")}
+        float2 camXY = CamVecWS.xy / max(length(CamVecWS.xy), 1e-4);
+        float viewDotMow = dot(camXY, mowDir);
+        float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.2);
+
+        float stripeGain = lerp(0.90, 1.10, stripe) * (1.0 + 0.06 * viewDotMow * (0.35 + 0.65 * grazing));
+        bladeCol *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.35);
+        bladeCol += grazing * h * 0.014 * float3(0.32, 0.48, 0.20) * lerp(0.85, 1.15, stripe);
+
+        float trample = LiveWearRGB.b;
+        float scuff = saturate(LiveWearA * 1.05 + WearRGB.r * 0.25 + (BladeFine.r - 0.5) * 0.30 * step(0.08, LiveWearA));
+        bladeCol = lerp(bladeCol, float3(0.038, 0.029, 0.017), smoothstep(0.20, 0.85, scuff) * 0.72);
+        bladeCol *= (1.0 - 0.16 * trample);
+
+        bladeCol *= (1.0 - 0.22 * saturate(Wetness) - 0.06 * Masks.x);
+        float lum = dot(bladeCol, float3(0.299, 0.587, 0.114));
+        bladeCol = lerp(bladeCol, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
+
+        float3 snowCol = lerp(float3(0.82, 0.87, 0.94), float3(0.90, 0.94, 0.98), h);
+        bladeCol = lerp(bladeCol, snowCol, Masks.y * smoothstep(0.15, 0.85, h + 0.35));
+
+        float2 ap = abs(p);
+        float aa = max(1.4, length(fwidth(p)) * 0.80);
+        float jitter = (BladeFine.r - 0.5) * 2.4 + (BladeClump.g - 0.5) * 1.4;
+        float hw = 6.3 + jitter;
+        {_pitch_chalk_sdf_hlsl()}
+        float rawLine = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch;
+        float paintHold = smoothstep(0.16, 0.42, h) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.38 * BladeFine.r);
+        float3 lineCol = lerp(float3(0.86, 0.87, 0.83), float3(0.94, 0.43, 0.08), smoothstep(0.35, 0.85, saturate(SnowCov)));
+        return lerp(bladeCol, lineCol, rawLine * paintHold);
+        """,
+        "TurfShellColor",
+    )
+    mel.connect_material_expressions(wpos, "", shell_col, "WorldPos")
+    mel.connect_material_expressions(cam_vec_ws, "", shell_col, "CamVecWS")
+    mel.connect_material_expressions(s_blade_fine, "RGB", shell_col, "BladeFine")
+    mel.connect_material_expressions(s_blade_clump, "RGB", shell_col, "BladeClump")
+    mel.connect_material_expressions(s_g4_col, "RGB", shell_col, "G4Col")
+    mel.connect_material_expressions(s_wear, "RGB", shell_col, "WearRGB")
+    mel.connect_material_expressions(s_live_wear, "RGB", shell_col, "LiveWearRGB")
+    mel.connect_material_expressions(s_live_wear, "A", shell_col, "LiveWearA")
+    mel.connect_material_expressions(p_wet, "", shell_col, "Wetness")
+    mel.connect_material_expressions(p_pat, "", shell_col, "Pattern")
+    mel.connect_material_expressions(p_desat, "", shell_col, "TurfDesat")
+    mel.connect_material_expressions(p_bright, "", shell_col, "TurfBright")
+    mel.connect_material_expressions(p_snow, "", shell_col, "SnowCov")
+    mel.connect_material_expressions(shell_masks, "", shell_col, "Masks")
+
+    shell_rgh = make_custom_node(
+        mat,
+        140,
+        20,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        ["WorldPos", "Wetness", "Masks", "BladeFine"],
+        """
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        float dryRgh = lerp(0.90, 0.60, h) + (BladeFine.b - 0.5) * 0.08;
+        // Keep wet grass blades fibrous (~0.42) so floodlights don't turn whole stripes into white plastic glare
+        float wetRgh = lerp(dryRgh, 0.42, saturate(Wetness) * 0.78);
+        return clamp(lerp(wetRgh, 0.72, Masks.y), 0.34, 0.94);
+        """,
+        "TurfShellRoughness",
+    )
+    mel.connect_material_expressions(wpos, "", shell_rgh, "WorldPos")
+    mel.connect_material_expressions(p_wet, "", shell_rgh, "Wetness")
+    mel.connect_material_expressions(shell_masks, "", shell_rgh, "Masks")
+    mel.connect_material_expressions(s_blade_fine, "RGB", shell_rgh, "BladeFine")
+
+    shell_ao = make_custom_node(
+        mat,
+        140,
+        300,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        ["WorldPos", "LiveWearRGB"],
+        """
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        return lerp(0.16, 1.0, pow(h, 0.78)) * (1.0 - 0.20 * LiveWearRGB.b);
+        """,
+        "TurfShellAO",
+    )
+    mel.connect_material_expressions(wpos, "", shell_ao, "WorldPos")
+    mel.connect_material_expressions(s_live_wear, "RGB", shell_ao, "LiveWearRGB")
+
+    shell_sub = make_custom_node(
+        mat,
+        360,
+        -80,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["WorldPos", "BaseCol"],
+        """
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        return BaseCol * lerp(0.06, 0.24, h);
+        """,
+        "TurfShellSubsurface",
+    )
+    mel.connect_material_expressions(wpos, "", shell_sub, "WorldPos")
+    mel.connect_material_expressions(shell_col, "", shell_sub, "BaseCol")
+
+    shell_nrm = make_custom_node(
+        mat,
+        140,
+        420,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["WorldPos", "Pattern", "BladeFine", "BladeFineA", "LiveWearRGB"],
+        f"""
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        {_mowing_stripe_hlsl("WorldPos.xy")}
+        float2 jitter = float2(BladeFine.b - 0.5, BladeFineA - 0.5) * 0.42;
+        float2 bend = (LiveWearRGB.rg * 2.0 - 1.0) * 0.35;
+        return normalize(float3((mowDir * 0.14 + jitter + bend) * h, 1.0));
+        """,
+        "TurfShellNormal",
+    )
+    mel.connect_material_expressions(wpos, "", shell_nrm, "WorldPos")
+    mel.connect_material_expressions(p_pat, "", shell_nrm, "Pattern")
+    mel.connect_material_expressions(s_blade_fine, "RGB", shell_nrm, "BladeFine")
+    mel.connect_material_expressions(s_blade_fine, "A", shell_nrm, "BladeFineA")
+    mel.connect_material_expressions(s_live_wear, "RGB", shell_nrm, "LiveWearRGB")
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 120)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 200)
+    c_spec.set_editor_property("r", 0.34)
+
+    mel.connect_material_property(shell_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(shell_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(shell_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(shell_ao, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    mel.connect_material_property(shell_opacity, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(shell_sub, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    """Real 3D instanced grass blade clumps with VS WPO mowing/player-bend/wind/distance-fade."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_TurfClump3D"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("tangent_space_normal", False)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+
+    uv0 = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1350, -320)
+    uv0.set_editor_property("coordinate_index", 0)
+    obj_pos = mel.create_material_expression(mat, unreal.MaterialExpressionObjectPositionWS, -1350, -180)
+    wpos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -1350, -60)
+    cam_pos = mel.create_material_expression(mat, unreal.MaterialExpressionCameraPositionWS, -1350, 60)
+    cam_vec_ws = mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS, -1350, 180)
+    n_time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -1350, 300)
+
+    obj_xy = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -1120, -180)
+    obj_xy.set_editor_property("r", True)
+    obj_xy.set_editor_property("g", True)
+    obj_xy.set_editor_property("b", False)
+    mel.connect_material_expressions(obj_pos, "", obj_xy, "")
+
+    wpos_xy = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -1120, -60)
+    wpos_xy.set_editor_property("r", True)
+    wpos_xy.set_editor_property("g", True)
+    wpos_xy.set_editor_property("b", False)
+    mel.connect_material_expressions(wpos, "", wpos_xy, "")
+
+    uv_pitch_vs = make_custom_node(
+        mat,
+        -920,
+        -180,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["WorldXY"],
+        "return clamp((WorldXY + float2(5300.0, 3950.0)) / float2(10600.0, 7900.0), float2(0.0005, 0.0005), float2(0.9995, 0.9995));",
+        "ClumpPitchUV_VS",
+    )
+    mel.connect_material_expressions(obj_xy, "", uv_pitch_vs, "WorldXY")
+
+    st_col = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
+    st_lin = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
+
+    s_live_vs = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -680, -200)
+    s_live_vs.set_editor_property("parameter_name", "LiveWearTex")
+    s_live_vs.set_editor_property("texture", tex["live_wear_default"])
+    s_live_vs.set_editor_property("sampler_type", st_lin)
+    s_live_vs.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+    s_live_vs.set_editor_property("const_mip_value", 0.0)
+    mel.connect_material_expressions(uv_pitch_vs, "", s_live_vs, "UVs")
+
+    uv_pitch_ps = make_custom_node(
+        mat,
+        -920,
+        -40,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["WorldXY"],
+        "return clamp((WorldXY + float2(5300.0, 3950.0)) / float2(10600.0, 7900.0), float2(0.0005, 0.0005), float2(0.9995, 0.9995));",
+        "ClumpPitchUV_PS",
+    )
+    mel.connect_material_expressions(wpos_xy, "", uv_pitch_ps, "WorldXY")
+
+    s_live_ps = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -680, -40)
+    s_live_ps.set_editor_property("parameter_name", "LiveWearTex")
+    s_live_ps.set_editor_property("texture", tex["live_wear_default"])
+    s_live_ps.set_editor_property("sampler_type", st_lin)
+    mel.connect_material_expressions(uv_pitch_ps, "", s_live_ps, "UVs")
+
+    uv_macro = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -920, 80)
+    uv_macro.set_editor_property("const_b", 1350.0)
+    mel.connect_material_expressions(wpos_xy, "", uv_macro, "A")
+
+    s_wear = make_tex_sample(mat, tex["wear_mask"], -680, 100, st_lin, uv_pitch_ps)
+    s_wear_vs = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -680, -340)
+    s_wear_vs.set_editor_property("texture", tex["wear_mask"])
+    s_wear_vs.set_editor_property("sampler_type", st_lin)
+    s_wear_vs.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+    s_wear_vs.set_editor_property("const_mip_value", 0.0)
+    mel.connect_material_expressions(uv_pitch_vs, "", s_wear_vs, "UVs")
+    s_g4_col = make_tex_sample(mat, tex["g4_col"], -680, 220, st_col, uv_macro)
+
+    p_wet = make_scalar_param(mat, "WetnessStrength", 0.0, -680, 340)
+    p_pat = make_scalar_param(mat, "PitchPattern", 0.0, -680, 400)
+    p_desat = make_scalar_param(mat, "TurfDesaturation", 0.06, -680, 460)
+    p_bright = make_scalar_param(mat, "TurfBrightness", 1.0, -680, 520)
+    p_snow = make_scalar_param(mat, "SnowCoverage", 0.0, -680, 580)
+    p_wind = make_scalar_param(mat, "WindStrength", 0.25, -680, 640)
+
+    clump_wpo = make_custom_node(
+        mat,
+        -240,
+        -260,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["UV", "ObjPosWS", "CamPosWS", "LiveWearRGB", "LiveWearA", "WearRGB", "Pattern", "Wetness", "TimeSec", "Wind"],
+        f"""
+        // UV.x = 0 at root -> 1 at tip (U is never flipped by OBJ import)
+        float tip = saturate(UV.x);
+        float tip2 = tip * tip;
+        float2 p = ObjPosWS.xy;
+        {_mowing_stripe_hlsl("p")}
+
+        float2 bend = (LiveWearRGB.rg * 2.0 - 1.0);
+        float trample = LiveWearRGB.b;
+        float mudWear = saturate(WearRGB.r * 0.35 + LiveWearA * 1.15);
+
+        float gust = sin(p.x * 0.0024 + p.y * 0.0015 + TimeSec * 2.0) * 0.55
+                   + sin(p.x * 0.0060 - p.y * 0.0042 + TimeSec * 3.3) * 0.35;
+        float2 windVec = float2(0.85, 0.52) * gust * saturate(Wind) * 0.65;
+
+        float camDist = length(ObjPosWS - CamPosWS);
+        float fadeSink = smoothstep(1600.0, 2900.0, camDist);
+
+        // Exact puddleField match with BroadcastTurfMasks & TurfShellMasks so mirror puddles show through sparse wet blades
+        {_puddle_fbm_hlsl("p")}
+        float puddleField = saturate(fbm * 0.78 + WearRGB.b * 0.34 - WearRGB.r * 0.10);
+        float puddleMask = smoothstep(0.64, 0.82, puddleField) * smoothstep(0.30, 0.90, saturate(Wetness));
+        float puddleSub = smoothstep(0.18, 0.88, puddleMask);
+        float clumpKeep = frac(sin(dot(floor(p * 0.08), float2(12.9898, 78.233))) * 43758.5453);
+        // Submerge ~95% of clumps cleanly below Z=0 (even at ScaleZ=1.20 -> 4.44cm) in puddle cores,
+        // leaving ~5% sparse wet tips poking cleanly through open Z=0 mirror water at grazing close-up angles
+        float keepThresh = lerp(0.84, 0.95, smoothstep(0.35, 0.80, puddleSub));
+        float puddleSink = puddleSub * lerp(5.6, 1.9, step(keepThresh, clumpKeep));
+
+        float sinkZ = -tip * (1.55 * trample + 3.8 * mudWear + puddleSink + 4.4 * fadeSink);
+        float2 xyOff = (mowDir * 0.85 + bend * 2.8 + windVec) * tip2 * (1.0 - fadeSink);
+        return float3(xyOff.x, xyOff.y, sinkZ);
+        """,
+        "TurfClumpWPO",
+    )
+    mel.connect_material_expressions(uv0, "", clump_wpo, "UV")
+    mel.connect_material_expressions(obj_pos, "", clump_wpo, "ObjPosWS")
+    mel.connect_material_expressions(cam_pos, "", clump_wpo, "CamPosWS")
+    mel.connect_material_expressions(s_live_vs, "RGB", clump_wpo, "LiveWearRGB")
+    mel.connect_material_expressions(s_live_vs, "A", clump_wpo, "LiveWearA")
+    mel.connect_material_expressions(s_wear_vs, "RGB", clump_wpo, "WearRGB")
+    mel.connect_material_expressions(p_pat, "", clump_wpo, "Pattern")
+    mel.connect_material_expressions(p_wet, "", clump_wpo, "Wetness")
+    mel.connect_material_expressions(n_time, "", clump_wpo, "TimeSec")
+    mel.connect_material_expressions(p_wind, "", clump_wpo, "Wind")
+
+    clump_col = make_custom_node(
+        mat,
+        -240,
+        20,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov"],
+        f"""
+        float tip = saturate(UV.x);
+        float2 p = WorldXY;
+        float insidePitch = step(-5250.0, p.x) * step(p.x, 5250.0) * step(-3400.0, p.y) * step(p.y, 3400.0);
+        float g4Lum = max(dot(G4Col.rgb, float3(0.299, 0.587, 0.114)), 0.08);
+        float macroVar = clamp(g4Lum / 0.14, 0.78, 1.24);
+        float bladeHash = frac(sin(dot(floor(p * 0.45), float2(12.9898, 78.233))) * 43758.5453);
+
+        float3 rootTone = float3(0.013, 0.032, 0.008);
+        float3 lushGreen = float3(0.031, 0.092, 0.019);
+        float3 warmTip = float3(0.062, 0.126, 0.029);
+        float3 col = lerp(rootTone, lushGreen, smoothstep(0.0, 0.48, tip));
+        col = lerp(col, warmTip, smoothstep(0.48, 1.0, tip) * (0.35 + 0.55 * bladeHash));
+        col *= lerp(0.88, 1.14, macroVar) * lerp(0.92, 1.08, WearRGB.g);
+
+        {_mowing_stripe_hlsl("p")}
+        float2 camXY = CamVecWS.xy / max(length(CamVecWS.xy), 1e-4);
+        float viewDotMow = dot(camXY, mowDir);
+        float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.2);
+
+        float stripeGain = lerp(0.90, 1.10, stripe) * (1.0 + 0.06 * viewDotMow * (0.35 + 0.65 * grazing));
+        col *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.35);
+        col += grazing * tip * 0.014 * float3(0.32, 0.48, 0.20) * lerp(0.85, 1.15, stripe);
+
+        float scuff = saturate(LiveWearA * 1.05 + WearRGB.r * 0.25 + (bladeHash - 0.5) * 0.30 * step(0.08, LiveWearA));
+        col = lerp(col, float3(0.038, 0.029, 0.017), smoothstep(0.20, 0.85, scuff) * 0.72);
+        col *= (1.0 - 0.16 * LiveWearRGB.b);
+        col *= (1.0 - 0.22 * saturate(Wetness));
+        float lum = dot(col, float3(0.299, 0.587, 0.114));
+        col = lerp(col, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
+
+        // Apply snow before chalk so winter orange lines stay crisp on top of snow (matching TurfShellColor)
+        float3 snowCol = lerp(float3(0.82, 0.87, 0.94), float3(0.90, 0.94, 0.98), tip);
+        col = lerp(col, snowCol, smoothstep(0.35, 0.85, saturate(SnowCov)) * 0.65 * tip);
+
+        float2 ap = abs(p);
+        float aa = 1.4;
+        float hw = 6.3 + (bladeHash - 0.5) * 2.4;
+        {_pitch_chalk_sdf_hlsl()}
+        float rawLine = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch;
+        float paintHold = smoothstep(0.18, 0.45, tip) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.36 * bladeHash);
+        float3 lineCol = lerp(float3(0.86, 0.87, 0.83), float3(0.94, 0.43, 0.08), smoothstep(0.35, 0.85, saturate(SnowCov)));
+        return lerp(col, lineCol, rawLine * paintHold);
+        """,
+        "TurfClumpColor",
+    )
+    mel.connect_material_expressions(uv0, "", clump_col, "UV")
+    mel.connect_material_expressions(wpos_xy, "", clump_col, "WorldXY")
+    mel.connect_material_expressions(cam_vec_ws, "", clump_col, "CamVecWS")
+    mel.connect_material_expressions(s_g4_col, "RGB", clump_col, "G4Col")
+    mel.connect_material_expressions(s_wear, "RGB", clump_col, "WearRGB")
+    mel.connect_material_expressions(s_live_ps, "RGB", clump_col, "LiveWearRGB")
+    mel.connect_material_expressions(s_live_ps, "A", clump_col, "LiveWearA")
+    mel.connect_material_expressions(p_wet, "", clump_col, "Wetness")
+    mel.connect_material_expressions(p_pat, "", clump_col, "Pattern")
+    mel.connect_material_expressions(p_desat, "", clump_col, "TurfDesat")
+    mel.connect_material_expressions(p_bright, "", clump_col, "TurfBright")
+    mel.connect_material_expressions(p_snow, "", clump_col, "SnowCov")
+
+    clump_nrm = make_custom_node(
+        mat,
+        -240,
+        140,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["WorldXY", "Pattern"],
+        f"""
+        {_mowing_stripe_hlsl("WorldXY")}
+        // With tangent_space_normal=False, UE 5.8 (MaterialTemplate.ush:4373-4381) does NOT flip
+        // WorldNormal for TwoSided backfaces, so returning +Z directly lights 100% of front AND back blades!
+        return normalize(float3(mowDir * 0.14, 0.99));
+        """,
+        "TurfClumpNormalWS",
+    )
+    mel.connect_material_expressions(wpos_xy, "", clump_nrm, "WorldXY")
+    mel.connect_material_expressions(p_pat, "", clump_nrm, "Pattern")
+
+    clump_rgh = make_custom_node(
+        mat,
+        -240,
+        260,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        ["UV", "Wetness"],
+        "float tip = saturate(UV.x); return clamp(lerp(lerp(0.88, 0.58, tip), 0.40, saturate(Wetness) * 0.78), 0.34, 0.94);",
+        "TurfClumpRoughness",
+    )
+    mel.connect_material_expressions(uv0, "", clump_rgh, "UV")
+    mel.connect_material_expressions(p_wet, "", clump_rgh, "Wetness")
+
+    clump_ao = make_custom_node(
+        mat,
+        -240,
+        380,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        ["UV"],
+        "return lerp(0.22, 1.0, pow(saturate(UV.x), 0.72));",
+        "TurfClumpAO",
+    )
+    mel.connect_material_expressions(uv0, "", clump_ao, "UV")
+
+    clump_sub = make_custom_node(
+        mat,
+        60,
+        80,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["UV", "BaseCol"],
+        "return BaseCol * lerp(0.08, 0.30, saturate(UV.x));",
+        "TurfClumpSubsurface",
+    )
+    mel.connect_material_expressions(uv0, "", clump_sub, "UV")
+    mel.connect_material_expressions(clump_col, "", clump_sub, "BaseCol")
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 60, 220)
+    c_met.set_editor_property("r", 0.0)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 60, 300)
+    c_spec.set_editor_property("r", 0.36)
+
+    mel.connect_material_property(clump_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(clump_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(clump_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(clump_ao, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    mel.connect_material_property(clump_wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(clump_sub, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
     mat.set_editor_property("used_with_static_lighting", True)
     mel.recompile_material(mat)
@@ -2099,6 +2852,8 @@ def main() -> None:
     tex = import_all_textures()
     ies_profile = ensure_floodlight_ies_profile()
     m_turf = build_broadcast_turf_material(tex)
+    m_turf_shells = build_turf_shells_material(tex)
+    m_turf_clump = build_turf_clump_material(tex)
     m_kit = build_kit_material(tex)
     m_kit_cloth = build_kit_cloth_material(tex)
     m_skin = build_skin_material()
@@ -2114,6 +2869,8 @@ def main() -> None:
     mats = build_simple_materials(tex)
 
     particle_mesh = import_generated_static_mesh("SM_WeatherParticleQuad.obj", "SM_WeatherParticleQuad")
+    turf_shells_mesh = import_generated_static_mesh("SM_TurfShells.obj", "SM_TurfShells")
+    turf_clump_mesh = import_generated_static_mesh("SM_TurfClump3D.obj", "SM_TurfClump3D")
 
     player_mesh = ensure_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
     female_player_mesh = ensure_female_player_mesh(m_skin, m_kit_cloth, m_boots, player_extra_slots)
@@ -2151,10 +2908,19 @@ def main() -> None:
         if not level_sub.new_level(MAP_PATH):
             raise RuntimeError(f"Failed creating clean level {MAP_PATH}")
 
-    # 1. Pitch plane (150m x 106m, Z=0, shader-painted markings)
+    # 1. Pitch plane (150m x 106m, Z=0, base root-bed + below-blade mirror rain puddles)
     pitch = spawn_mesh_actor(
         actor_sub, plane_mesh, m_turf, "Pitch_Surface", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (15000.0, 10600.0, 100.0), None, False
     )
+
+    # 1b. 16-layer parallax turf shells (Z=+0.12..+2.20 cm, no shadow/RT BVH overhead)
+    turf_shells = spawn_mesh_actor(
+        actor_sub, turf_shells_mesh, m_turf_shells, "Pitch_TurfShells", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (15000.0, 10600.0, 100.0), None, False
+    )
+    turf_shells_smc = turf_shells.static_mesh_component
+    turf_shells_smc.set_editor_property("visible_in_ray_tracing", False)
+    turf_shells_smc.set_editor_property("affect_dynamic_indirect_lighting", False)
+    turf_shells_smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
 
     # 2. Goals, nets, corner flags
     goals_root = build_goals_and_flags(actor_sub, mats)
@@ -2217,6 +2983,9 @@ def main() -> None:
     bridge.set_editor_property("default_stadium_root", stadium_root)
     bridge.set_editor_property("goals_root", goals_root)
     bridge.set_editor_property("pitch_surface_actor", pitch)
+    bridge.set_editor_property("turf_shells_actor", turf_shells)
+    bridge.set_editor_property("turf_clump_mesh_asset", turf_clump_mesh)
+    bridge.set_editor_property("turf_clump_base_material", m_turf_clump)
     bridge.set_editor_property("weather_particle_mesh_asset", particle_mesh)
     bridge.set_editor_property("weather_particle_base_material", m_particle)
     bridge.set_editor_property("ball_z_offset_cm", 0.0)

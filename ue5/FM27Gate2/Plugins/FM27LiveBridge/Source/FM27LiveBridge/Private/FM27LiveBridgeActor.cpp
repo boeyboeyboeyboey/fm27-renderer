@@ -44,11 +44,13 @@
 #include "Engine/TextureCube.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ReferenceSkeleton.h"
 #include "RenderingThread.h"
+#include "RHITypes.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "TextureResource.h"
@@ -723,6 +725,16 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	bRealFaceBatchActive = false;
 	DestroyCustomStadium();
 	SetNativePitchDepthBias(false);
+	if (IsValid(TurfClumpISM))
+	{
+		TurfClumpISM->DestroyComponent();
+		TurfClumpISM = nullptr;
+	}
+	TurfClumpMid = nullptr;
+	TurfShellsMid = nullptr;
+	LiveWearTex = nullptr;
+	LiveWearPixels.Empty();
+	bTurfClumpsPopulated = false;
 	DestroySpawnedPlayers();
 	Super::EndPlay(EndPlayReason);
 }
@@ -893,12 +905,32 @@ void AFM27LiveBridgeActor::SetNativePitchDepthBias(bool bEnable, const FVector2D
 	}
 	const FTransform Transform = Pitch ? GetNativePitchVisualTransform(*Pitch, HalfExtentsCm) : FTransform::Identity;
 
+	auto SyncTurfShellsTransform = [&](bool bUseNativeTransform)
+	{
+		if (!IsValid(TurfShellsActor))
+		{
+			return;
+		}
+		if (bUseNativeTransform)
+		{
+			const FVector PitchScale = Transform.GetScale3D();
+			TurfShellsActor->SetActorLocation(FVector(Transform.GetLocation().X, Transform.GetLocation().Y, 0.0));
+			TurfShellsActor->SetActorScale3D(FVector(PitchScale.X, PitchScale.Y, 1.0));
+		}
+		else
+		{
+			TurfShellsActor->SetActorLocation(InitialTurfShellsLoc);
+			TurfShellsActor->SetActorScale3D(InitialTurfShellsScale);
+		}
+	};
+
 	if (IsValid(NativePitchVisual))
 	{
 		if (Pitch && NativePitchVisualSource.Get() == Pitch
 			&& NativePitchVisual->GetComponentTransform().Equals(Transform, UE_DOUBLE_SMALL_NUMBER))
 		{
 			Pitch->SetVisibility(false);
+			SyncTurfShellsTransform(true);
 			return;
 		}
 		NativePitchVisual->DestroyComponent();
@@ -912,6 +944,7 @@ void AFM27LiveBridgeActor::SetNativePitchDepthBias(bool bEnable, const FVector2D
 
 	if (!Pitch)
 	{
+		SyncTurfShellsTransform(false);
 		return;
 	}
 
@@ -934,6 +967,7 @@ void AFM27LiveBridgeActor::SetNativePitchDepthBias(bool bEnable, const FVector2D
 	if (!Visual->IsRegistered())
 	{
 		Visual->DestroyComponent();
+		SyncTurfShellsTransform(false);
 		return;
 	}
 
@@ -941,6 +975,7 @@ void AFM27LiveBridgeActor::SetNativePitchDepthBias(bool bEnable, const FVector2D
 	NativePitchVisualSource = Pitch;
 	bNativePitchWasVisible = Pitch->GetVisibleFlag();
 	Pitch->SetVisibility(false);
+	SyncTurfShellsTransform(true);
 }
 
 void AFM27LiveBridgeActor::SetActorTreeHidden(AActor* RootActor, bool bHide) const
@@ -2170,6 +2205,10 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		{
 			PitchSurfaceActor = Cast<AStaticMeshActor>(Act);
 		}
+		else if (!TurfShellsActor && (Label == TEXT("Pitch_TurfShells") || Name.StartsWith(TEXT("Pitch_TurfShells"))))
+		{
+			TurfShellsActor = Cast<AStaticMeshActor>(Act);
+		}
 		else if (!KeyLightActor && (Label == TEXT("Light_StadiumKey") || Act->IsA<ADirectionalLight>()))
 		{
 			KeyLightActor = Cast<ADirectionalLight>(Act);
@@ -2343,6 +2382,39 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		}
 	}
 
+	if (TurfShellsActor)
+	{
+		if (!bInitialTurfShellsCached)
+		{
+			InitialTurfShellsLoc = TurfShellsActor->GetActorLocation();
+			InitialTurfShellsScale = TurfShellsActor->GetActorScale3D();
+			bInitialTurfShellsCached = true;
+		}
+		if (UStaticMeshComponent* ShellSmc = TurfShellsActor->GetStaticMeshComponent())
+		{
+			ShellSmc->SetCastShadow(false);
+			ShellSmc->bCastDynamicShadow = false;
+			ShellSmc->bCastStaticShadow = false;
+			ShellSmc->bCastContactShadow = false;
+			ShellSmc->bAffectDistanceFieldLighting = false;
+			ShellSmc->bVisibleInRayTracing = false;
+			ShellSmc->bAffectDynamicIndirectLighting = false;
+			ShellSmc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			if (!TurfShellsMid)
+			{
+				if (UMaterialInterface* BaseShellMat = ShellSmc->GetMaterial(0))
+				{
+					TurfShellsMid = UMaterialInstanceDynamic::Create(BaseShellMat, this);
+					if (TurfShellsMid)
+					{
+						ShellSmc->SetMaterial(0, TurfShellsMid);
+					}
+				}
+			}
+		}
+	}
+	BindLiveWearTextureToTurfMids();
+
 	ApplyGoalNetAppearance();
 }
 
@@ -2465,6 +2537,14 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		WeatherParticleBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_WeatherParticle.M_Gate3_WeatherParticle"));
 	}
+	if (!TurfClumpMeshAsset)
+	{
+		TurfClumpMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Meshes/SM_TurfClump3D.SM_TurfClump3D"));
+	}
+	if (!TurfClumpBaseMaterial)
+	{
+		TurfClumpBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_TurfClump3D.M_Gate3_TurfClump3D"));
+	}
 
 	EnsureSceneActorsBound();
 
@@ -2494,6 +2574,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	PrepareBaseMaterial(FallbackHairBaseMaterial, false);
 	PrepareBaseMaterial(WeatherParticleBaseMaterial, false, true);
 	PrepareBaseMaterial(PitchSurfaceMid, false);
+	PrepareBaseMaterial(TurfShellsMid, false);
+	PrepareBaseMaterial(TurfClumpBaseMaterial, false, true);
 	for (UMaterialInstanceDynamic* NetMid : GoalNetMids)
 	{
 		PrepareBaseMaterial(NetMid, false);
@@ -2559,6 +2641,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		return false;
 	}
 	bFemaleRigReady = (FemalePlayerMeshAsset != nullptr) && FemaleRetargeter.InitializeFromSkeletalMesh(FemalePlayerMeshAsset);
+	InitializeLiveWearTexture();
+	InitializeTurfClumps();
 	static constexpr int32 MaxPrecipInstances = 4200;
 	static constexpr int32 MaxSprayInstances = 280;
 	if (!WeatherPrecipISM && WeatherParticleMeshAsset)
@@ -3569,15 +3653,23 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			PLC->MarkRenderStateDirty();
 		}
 	}
-	if (PitchSurfaceMid)
+	auto PushTurfParams = [&](UMaterialInstanceDynamic* Mid)
 	{
-		PitchSurfaceMid->SetScalarParameterValue(TEXT("WetnessStrength"), EffectiveWetness);
-		PitchSurfaceMid->SetScalarParameterValue(TEXT("PitchPattern"), static_cast<float>(CachedPitchPattern));
-		PitchSurfaceMid->SetScalarParameterValue(TEXT("TurfDesaturation"), TurfDesat);
-		PitchSurfaceMid->SetScalarParameterValue(TEXT("TurfBrightness"), TurfBright);
-		PitchSurfaceMid->SetScalarParameterValue(TEXT("SnowCoverage"), SnowCoverage);
-		PitchSurfaceMid->SetScalarParameterValue(TEXT("RainRipples"), RainRipples);
-	}
+		if (!IsValid(Mid))
+		{
+			return;
+		}
+		Mid->SetScalarParameterValue(TEXT("WetnessStrength"), EffectiveWetness);
+		Mid->SetScalarParameterValue(TEXT("PitchPattern"), static_cast<float>(CachedPitchPattern));
+		Mid->SetScalarParameterValue(TEXT("TurfDesaturation"), TurfDesat);
+		Mid->SetScalarParameterValue(TEXT("TurfBrightness"), TurfBright);
+		Mid->SetScalarParameterValue(TEXT("SnowCoverage"), SnowCoverage);
+		Mid->SetScalarParameterValue(TEXT("RainRipples"), RainRipples);
+		Mid->SetScalarParameterValue(TEXT("WindStrength"), FMath::Clamp(CachedWindStrength, 0.15f, 1.0f));
+	};
+	PushTurfParams(PitchSurfaceMid);
+	PushTurfParams(TurfShellsMid);
+	PushTurfParams(TurfClumpMid);
 
 	// Dynamic wet kit/skin/boot specular response
 	const float KitWetRgh = FMath::Lerp(0.76f, 0.36f, EffectiveWetness);
@@ -4070,12 +4162,16 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	if (bHideDefaultStadium && !bHideDefaultPitch)
 	{
 		SetActorTreeHidden(PitchSurfaceActor, false);
+		SetActorTreeHidden(TurfShellsActor, false);
+		if (IsValid(TurfClumpISM)) { TurfClumpISM->SetVisibility(bEnable3DTurfClumps, false); }
 		SetNativePitchDepthBias(true, NativePitchHalfExtentsCm);
 	}
 	else
 	{
 		SetNativePitchDepthBias(false);
 		SetActorTreeHidden(PitchSurfaceActor, bHideDefaultPitch);
+		SetActorTreeHidden(TurfShellsActor, bHideDefaultPitch);
+		if (IsValid(TurfClumpISM)) { TurfClumpISM->SetVisibility(!bHideDefaultPitch && bEnable3DTurfClumps, false); }
 	}
 	SetActorTreeHidden(GoalsRoot, bHideDefaultGoals);
 	ActiveStadiumLabel = Label;
@@ -4094,6 +4190,13 @@ void AFM27LiveBridgeActor::RestoreDefaultStadium()
 	SetNativePitchDepthBias(false);
 	SetActorTreeHidden(DefaultStadiumRoot, false);
 	SetActorTreeHidden(PitchSurfaceActor, false);
+	SetActorTreeHidden(TurfShellsActor, false);
+	if (IsValid(TurfShellsActor))
+	{
+		TurfShellsActor->SetActorLocation(FVector::ZeroVector);
+		TurfShellsActor->SetActorScale3D(FVector(150.0, 106.0, 1.0));
+	}
+	if (IsValid(TurfClumpISM)) { TurfClumpISM->SetVisibility(bEnable3DTurfClumps, false); }
 	SetActorTreeHidden(GoalsRoot, false);
 	ActiveStadiumLabel = TEXT("Default");
 	SetStadiumBroadcastCameraOffset(FVector2D::ZeroVector);
@@ -4763,10 +4866,22 @@ void AFM27LiveBridgeActor::ApplyFreeCameraInput(
 			CamComp->SetCurrentFocalLength(FreeCamFocalMm);
 		}
 	}
+	UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 }
 
 void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27MatchMetaBlock& Meta, float DeltaTime)
 {
+	if (Meta.MatchGeneration > 0u && Meta.MatchGeneration != LastWearMatchGeneration)
+	{
+		if (LastWearMatchGeneration > 0u)
+		{
+			ResetMatchWear();
+		}
+		LastWearMatchGeneration = Meta.MatchGeneration;
+	}
+	int32 WearDirtyMinY = LiveWearHeight;
+	int32 WearDirtyMaxY = -1;
+
 	if ((Slot.FrameFlags & EFM27FrameFlags::BallValid) != 0u)
 	{
 		LatestBallPosCm = FFM27Retargeter::UnityPosToUE5Cm(Slot.Ball.Pos);
@@ -4792,6 +4907,12 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		}
 		PrevBallPosCm = LatestBallPosCm;
 		bHasPrevBallPos = true;
+
+		if (bEnableLiveMatchWear && LatestBallPosCm.Z < 16.0)
+		{
+			const FVector2D BallDir = FVector2D(BallVelCmPerSec.X, BallVelCmPerSec.Y).GetSafeNormal();
+			StampLiveWearDisc(LatestBallPosCm, BallDir, 15.0f, 0.22f, 0.01f, WearDirtyMinY, WearDirtyMaxY);
+		}
 
 		if (BallActor)
 		{
@@ -4868,6 +4989,39 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		Act->SetActorLocationAndRotation(RootPosCm, RootRot, false);
 		Act->SetActorScale3D(FVector(UeScale, UeScale, UeScale));
 		PoseComp->ApplyMappedLocalTransforms(ActiveRetargeter.GetMannyBoneIndices(), LocalTransforms, FM27_MANNY_BODY_BONE_COUNT, true);
+		if (bEnableLiveMatchWear)
+		{
+			const TArray<FTransform>& CsTransforms = PoseComp->GetComponentSpaceTransforms();
+			const FTransform CompToWorld = PoseComp->GetComponentTransform();
+			const int32* MannyMap = ActiveRetargeter.GetMannyBoneIndices();
+			const FVector2D VelXY(EntityVelCmPerSec[i].X, EntityVelCmPerSec[i].Y);
+			const float SpeedCm = static_cast<float>(VelXY.Size());
+			const FVector2D MoveDir = (SpeedCm > 15.0f) ? (VelXY / SpeedCm) : FVector2D(RootRot.GetAxisX().X, RootRot.GetAxisX().Y).GetSafeNormal();
+			// Check actual pelvis bone Z (slot 1), NOT floor RootPosCm.Z (which is always ~0 cm)!
+			double PelvisZ = 95.0;
+			const int32 PelvisIdx = MannyMap[1];
+			if (PelvisIdx >= 0 && CsTransforms.IsValidIndex(PelvisIdx))
+			{
+				PelvisZ = CompToWorld.TransformPosition(CsTransforms[PelvisIdx].GetLocation()).Z;
+			}
+			const bool bSliding = (PelvisZ < 52.0 && SpeedCm > 240.0f);
+			const float TrampleAmt = bSliding ? 0.85f : FMath::Clamp(0.24f + SpeedCm / 950.0f, 0.24f, 0.65f);
+			const float WearAmt = bSliding ? 0.14f : FMath::Clamp(0.0012f + SpeedCm / 220000.0f, 0.0012f, 0.0045f);
+			const float FootRadius = bSliding ? 18.0f : 15.0f;
+			static constexpr int32 FootSlots[2] = { 20, 24 }; // foot_l, foot_r
+			for (int32 f = 0; f < 2; ++f)
+			{
+				const int32 BoneIdx = MannyMap[FootSlots[f]];
+				if (BoneIdx >= 0 && CsTransforms.IsValidIndex(BoneIdx))
+				{
+					const FVector FootWorld = CompToWorld.TransformPosition(CsTransforms[BoneIdx].GetLocation());
+					if (FootWorld.Z < 24.0)
+					{
+						StampLiveWearDisc(FootWorld, MoveDir, FootRadius, TrampleAmt, WearAmt, WearDirtyMinY, WearDirtyMaxY);
+					}
+				}
+			}
+		}
 		if (i < UE_ARRAY_COUNT(EntityMountedRealFaceId) && EntityMountedRealFaceId[i] > 0 && EntityRealFaceComps.IsValidIndex(i))
 		{
 			// UPoseableMeshComponent::RefreshBoneTransforms does not refresh its followers; push the new leader pose here.
@@ -4882,7 +5036,40 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	}
 
 	VisibleEntityCount = NewVisibleCount;
+	if (bEnableLiveMatchWear && LiveWearPixels.Num() == LiveWearWidth * LiveWearHeight)
+	{
+		static constexpr int32 RelaxRowsPerFrame = 16;
+		const int32 StartY = LiveWearRelaxCursor % LiveWearHeight;
+		const int32 EndY = FMath::Min(LiveWearHeight - 1, StartY + RelaxRowsPerFrame - 1);
+		LiveWearRelaxCursor = (EndY + 1) % LiveWearHeight;
+		bool bAnyRelaxed = false;
+		for (int32 y = StartY; y <= EndY; ++y)
+		{
+			FColor* RowPtr = LiveWearPixels.GetData() + y * LiveWearWidth;
+			for (int32 x = 0; x < LiveWearWidth; ++x)
+			{
+				FColor& Px = RowPtr[x];
+				if (Px.R != 128 || Px.G != 128 || Px.B > 0)
+				{
+					Px.R = (Px.R > 128) ? (Px.R - 1) : ((Px.R < 128) ? (Px.R + 1) : 128);
+					Px.G = (Px.G > 128) ? (Px.G - 1) : ((Px.G < 128) ? (Px.G + 1) : 128);
+					if (Px.B > 0) { Px.B = static_cast<uint8>(FMath::Max(0, static_cast<int32>(Px.B) - 2)); }
+					bAnyRelaxed = true;
+				}
+			}
+		}
+		if (bAnyRelaxed)
+		{
+			WearDirtyMinY = FMath::Min(WearDirtyMinY, StartY);
+			WearDirtyMaxY = FMath::Max(WearDirtyMaxY, EndY);
+		}
+		if (WearDirtyMaxY >= WearDirtyMinY)
+		{
+			UploadLiveWearRows(WearDirtyMinY, WearDirtyMaxY);
+		}
+	}
 	UpdateBroadcastCamera(Slot, LatestBallPosCm, DeltaTime);
+	UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 	if (LastAppliedSlot.IsValid())
 	{
 		FMemory::Memcpy(LastAppliedSlot.Get(), &Slot, sizeof(FFM27FrameSlot));
@@ -5039,6 +5226,11 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	{
 		// Keep Broadcast TV smoothing or Free-Fly active during FM27 UI pauses or sub-60Hz periods.
 		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, DeltaTime);
+		UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
+	}
+	else if (CameraMode == 2)
+	{
+		UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 	}
 	UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
 
@@ -5137,6 +5329,7 @@ void AFM27LiveBridgeActor::ToggleCameraMode()
 		FFM27FrameSlot Dummy{};
 		UpdateBroadcastCamera(Dummy, LatestBallPosCm, 0.016667f);
 	}
+	UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }
 
@@ -5153,4 +5346,395 @@ void AFM27LiveBridgeActor::ToggleOfficials()
 void AFM27LiveBridgeActor::ToggleHud()
 {
 	bShowHud = !bShowHud;
+}
+
+void AFM27LiveBridgeActor::InitializeLiveWearTexture()
+{
+	if (!LiveWearTex)
+	{
+		LiveWearTex = UTexture2D::CreateTransient(LiveWearWidth, LiveWearHeight, PF_B8G8R8A8, TEXT("T_FM27_LiveMatchWear"));
+		if (LiveWearTex)
+		{
+			LiveWearTex->SRGB = false;
+			LiveWearTex->CompressionSettings = TC_Default;
+			LiveWearTex->AddressX = TA_Clamp;
+			LiveWearTex->AddressY = TA_Clamp;
+			LiveWearTex->NeverStream = true;
+			LiveWearTex->Filter = TF_Bilinear;
+			LiveWearTex->UpdateResource();
+		}
+	}
+	LiveWearPixels.SetNumUninitialized(LiveWearWidth * LiveWearHeight);
+	ResetMatchWear();
+	BindLiveWearTextureToTurfMids();
+}
+
+void AFM27LiveBridgeActor::BindLiveWearTextureToTurfMids()
+{
+	if (!IsValid(LiveWearTex))
+	{
+		return;
+	}
+	if (IsValid(PitchSurfaceMid))
+	{
+		PitchSurfaceMid->SetTextureParameterValue(TEXT("LiveWearTex"), LiveWearTex);
+	}
+	if (IsValid(TurfShellsMid))
+	{
+		TurfShellsMid->SetTextureParameterValue(TEXT("LiveWearTex"), LiveWearTex);
+	}
+	if (IsValid(TurfClumpMid))
+	{
+		TurfClumpMid->SetTextureParameterValue(TEXT("LiveWearTex"), LiveWearTex);
+	}
+}
+
+void AFM27LiveBridgeActor::ResetMatchWear()
+{
+	if (LiveWearPixels.Num() != LiveWearWidth * LiveWearHeight)
+	{
+		LiveWearPixels.SetNumUninitialized(LiveWearWidth * LiveWearHeight);
+	}
+	const FColor Neutral(128, 128, 0, 0);
+	for (FColor& Px : LiveWearPixels)
+	{
+		Px = Neutral;
+	}
+	LiveWearRelaxCursor = 0;
+	UploadLiveWearRows(0, LiveWearHeight - 1);
+	BindLiveWearTextureToTurfMids();
+	FlushRenderingCommands();
+}
+
+void AFM27LiveBridgeActor::FocusTurfClumpsAt(const FVector& WorldPosCm)
+{
+	UpdateTurfClumpGrid(WorldPosCm, true);
+}
+
+void AFM27LiveBridgeActor::StampLiveWearDisc(
+	const FVector& WorldPosCm,
+	const FVector2D& BendDir,
+	float RadiusCm,
+	float TrampleStrength,
+	float PermanentWearStrength,
+	int32& InOutDirtyMinY,
+	int32& InOutDirtyMaxY)
+{
+	if (LiveWearPixels.Num() != LiveWearWidth * LiveWearHeight || RadiusCm <= 0.1f)
+	{
+		return;
+	}
+	const double U = (WorldPosCm.X + 5300.0) / 10600.0;
+	const double V = (WorldPosCm.Y + 3950.0) / 7900.0;
+	if (U < 0.0 || U > 1.0 || V < 0.0 || V > 1.0)
+	{
+		return;
+	}
+	const float Cx = static_cast<float>(U * (LiveWearWidth - 1));
+	const float Cy = static_cast<float>(V * (LiveWearHeight - 1));
+	const float RadX = FMath::Max(1.0f, RadiusCm * (static_cast<float>(LiveWearWidth) / 10600.0f));
+	const float RadY = FMath::Max(1.0f, RadiusCm * (static_cast<float>(LiveWearHeight) / 7900.0f));
+
+	const int32 MinX = FMath::Clamp(FMath::FloorToInt(Cx - RadX), 0, LiveWearWidth - 1);
+	const int32 MaxX = FMath::Clamp(FMath::CeilToInt(Cx + RadX), 0, LiveWearWidth - 1);
+	const int32 MinY = FMath::Clamp(FMath::FloorToInt(Cy - RadY), 0, LiveWearHeight - 1);
+	const int32 MaxY = FMath::Clamp(FMath::CeilToInt(Cy + RadY), 0, LiveWearHeight - 1);
+	if (MinX > MaxX || MinY > MaxY)
+	{
+		return;
+	}
+
+	const float TargetR = FMath::Clamp(128.0f + BendDir.X * 124.0f, 0.0f, 255.0f);
+	const float TargetG = FMath::Clamp(128.0f + BendDir.Y * 124.0f, 0.0f, 255.0f);
+	const float InvRadX = 1.0f / RadX;
+	const float InvRadY = 1.0f / RadY;
+
+	for (int32 y = MinY; y <= MaxY; ++y)
+	{
+		const float Dy = (static_cast<float>(y) - Cy) * InvRadY;
+		FColor* RowPtr = LiveWearPixels.GetData() + y * LiveWearWidth;
+		for (int32 x = MinX; x <= MaxX; ++x)
+		{
+			const float Dx = (static_cast<float>(x) - Cx) * InvRadX;
+			const float D2 = Dx * Dx + Dy * Dy;
+			if (D2 >= 1.0f)
+			{
+				continue;
+			}
+			const float Falloff = (1.0f - D2) * (1.0f - D2);
+			FColor& Px = RowPtr[x];
+			const float Blend = FMath::Clamp(Falloff * FMath::Max(TrampleStrength, 0.35f), 0.0f, 0.85f);
+			Px.R = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(FMath::Lerp(static_cast<float>(Px.R), TargetR, Blend)), 0, 255));
+			Px.G = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(FMath::Lerp(static_cast<float>(Px.G), TargetG, Blend)), 0, 255));
+			const int32 NewB = FMath::Max(static_cast<int32>(Px.B), FMath::RoundToInt(Falloff * TrampleStrength * 255.0f));
+			Px.B = static_cast<uint8>(FMath::Clamp(NewB, 0, 255));
+			const int32 NewA = static_cast<int32>(Px.A) + FMath::RoundToInt(Falloff * PermanentWearStrength * 255.0f);
+			Px.A = static_cast<uint8>(FMath::Clamp(NewA, 0, 255));
+		}
+	}
+	InOutDirtyMinY = FMath::Min(InOutDirtyMinY, MinY);
+	InOutDirtyMaxY = FMath::Max(InOutDirtyMaxY, MaxY);
+}
+
+void AFM27LiveBridgeActor::UploadLiveWearRows(int32 MinY, int32 MaxY)
+{
+	if (!IsValid(LiveWearTex) || LiveWearPixels.Num() != LiveWearWidth * LiveWearHeight)
+	{
+		return;
+	}
+	if (!LiveWearTex->GetResource() || !FApp::CanEverRender())
+	{
+		return;
+	}
+	MinY = FMath::Clamp(MinY, 0, LiveWearHeight - 1);
+	MaxY = FMath::Clamp(MaxY, MinY, LiveWearHeight - 1);
+	const int32 RowCount = MaxY - MinY + 1;
+	const uint32 RowPitch = static_cast<uint32>(LiveWearWidth * sizeof(FColor));
+	const SIZE_T NumBytes = static_cast<SIZE_T>(RowCount) * static_cast<SIZE_T>(RowPitch);
+	uint8* CopyBuf = new uint8[NumBytes];
+	FMemory::Memcpy(CopyBuf, LiveWearPixels.GetData() + MinY * LiveWearWidth, NumBytes);
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, MinY, 0, 0, LiveWearWidth, RowCount);
+	LiveWearTex->UpdateTextureRegions(
+		0,
+		1,
+		Region,
+		RowPitch,
+		sizeof(FColor),
+		CopyBuf,
+		[](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
+		{
+			delete[] SrcData;
+			delete Regions;
+		});
+}
+
+void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
+{
+	if (!IsValid(LiveWearTex))
+	{
+		InitializeLiveWearTexture();
+	}
+	ResetMatchWear();
+	const float Scale = FMath::Clamp(MatchMinutes / 90.0f, 0.0f, 1.25f);
+	if (Scale <= 0.001f)
+	{
+		return;
+	}
+	int32 MinY = LiveWearHeight;
+	int32 MaxY = -1;
+	FRandomStream Rng(20261213);
+
+	for (int32 Side = -1; Side <= 1; Side += 2)
+	{
+		const double XSign = static_cast<double>(Side);
+		// Heavily chewed 6-yard goalkeeper zone (especially right in front of the goal line)
+		for (int32 k = 0; k < 64; ++k)
+		{
+			const FVector Pos(XSign * (5220.0 - Rng.FRandRange(15.0f, 520.0f)), Rng.FRandRange(-480.0f, 480.0f), 0.0);
+			const FVector2D Dir = FVector2D(Rng.FRandRange(-1.0f, 1.0f), Rng.FRandRange(-1.0f, 1.0f)).GetSafeNormal();
+			StampLiveWearDisc(Pos, Dir, Rng.FRandRange(24.0f, 54.0f), 0.72f * Scale, 0.28f * Scale, MinY, MaxY);
+		}
+		// Scuffed penalty spot and run-up mark
+		StampLiveWearDisc(FVector(XSign * 4150.0, 0.0, 0.0), FVector2D(-XSign, 0.0), 48.0f, 0.80f * Scale, 0.75f * Scale, MinY, MaxY);
+	}
+
+	// Midfield & penalty-box boot tracks / running lanes
+	for (int32 k = 0; k < 260; ++k)
+	{
+		const double Px = Rng.FRandRange(-4800.0f, 4800.0f);
+		const double Py = Rng.FRandRange(-2800.0f, 2800.0f);
+		const FVector2D Dir = FVector2D(Rng.FRandRange(-1.0f, 1.0f), Rng.FRandRange(-0.7f, 0.7f)).GetSafeNormal();
+		for (int32 step = 0; step < 5; ++step)
+		{
+			const FVector P(Px + Dir.X * step * 68.0, Py + Dir.Y * step * 68.0, 0.0);
+			StampLiveWearDisc(P, Dir, 24.0f, 0.56f * Scale, 0.11f * Scale, MinY, MaxY);
+		}
+	}
+
+	// Organic, slightly curved and patchy slide-tackle skid marks (not straight ruler lines)
+	struct FSlideSpec { FVector Start; FVector2D Dir; float Length; float CurveCm; };
+	const FSlideSpec Slides[5] = {
+		{ FVector(-3685.0, -510.0, 0.0), FVector2D(0.74f, 0.67f), 175.0f,  18.0f },  // crosses (-3600, -430) penalty box line
+		{ FVector(-4440.0, -420.0, 0.0), FVector2D(0.84f, 0.54f), 165.0f, -16.0f },  // visible inside Emirates broadcast penalty box
+		{ FVector(-3350.0,  280.0, 0.0), FVector2D(-0.75f, 0.66f), 150.0f,  14.0f },
+		{ FVector( 3850.0,  420.0, 0.0), FVector2D(-0.84f, -0.54f), 160.0f, -15.0f },
+		{ FVector( -420.0, -240.0, 0.0), FVector2D(0.92f, 0.39f), 170.0f,  20.0f }
+	};
+	for (const FSlideSpec& Sl : Slides)
+	{
+		const FVector2D Dir = Sl.Dir.GetSafeNormal();
+		const FVector2D Perp(-Dir.Y, Dir.X);
+		const int32 Steps = 18;
+		for (int32 s = 0; s <= Steps; ++s)
+		{
+			const float T = static_cast<float>(s) / static_cast<float>(Steps);
+			// Natural arc + subtle random lateral wobble and patchy intensity breaks
+			const float Arc = Sl.CurveCm * 4.0f * T * (1.0f - T) + Rng.FRandRange(-4.5f, 4.5f);
+			const float Env = FMath::Sin(T * PI);
+			const float Patch = 0.45f + 0.55f * Rng.FRandRange(0.2f, 1.0f);
+			const FVector Center(
+				Sl.Start.X + Dir.X * Sl.Length * T + Perp.X * Arc,
+				Sl.Start.Y + Dir.Y * Sl.Length * T + Perp.Y * Arc,
+				0.0);
+			const float Sep = Rng.FRandRange(5.0f, 8.0f);
+			const FVector G1(Center.X + Perp.X * Sep, Center.Y + Perp.Y * Sep, 0.0);
+			const FVector G2(Center.X - Perp.X * Sep, Center.Y - Perp.Y * Sep, 0.0);
+			const float Rad = FMath::Lerp(13.0f, 8.5f, T) * Rng.FRandRange(0.85f, 1.18f);
+			StampLiveWearDisc(G1, Dir, Rad, 0.92f * Scale * Env, 0.36f * Scale * Env * Patch, MinY, MaxY);
+			if (s > 2 && s < Steps - 1)
+			{
+				StampLiveWearDisc(G2, Dir, Rad * 0.80f, 0.80f * Scale * Env, 0.24f * Scale * Env * Patch, MinY, MaxY);
+			}
+		}
+	}
+
+	int32 NonZeroA = 0;
+	for (const FColor& Px : LiveWearPixels)
+	{
+		if (Px.A >= 32)
+		{
+			++NonZeroA;
+		}
+	}
+	if (MaxY >= MinY)
+	{
+		UploadLiveWearRows(MinY, MaxY);
+		BindLiveWearTextureToTurfMids();
+		FlushRenderingCommands();
+	}
+	UE_LOG(LogTemp, Log, TEXT("[FM27LiveBridge] SeedMatchWearForTest(%.1f min): rows %d..%d, wornPx(A>=32)=%d"), MatchMinutes, MinY, MaxY, NonZeroA);
+}
+
+void AFM27LiveBridgeActor::InitializeTurfClumps()
+{
+	if (!TurfClumpMeshAsset || !TurfClumpBaseMaterial)
+	{
+		return;
+	}
+	if (!IsValid(TurfClumpMid))
+	{
+		TurfClumpMid = UMaterialInstanceDynamic::Create(TurfClumpBaseMaterial, this);
+	}
+	if (!IsValid(TurfClumpISM))
+	{
+		TurfClumpISM = NewObject<UInstancedStaticMeshComponent>(this, TEXT("TurfClump3D_ISM"), RF_Transient);
+		TurfClumpISM->SetupAttachment(GetRootComponent());
+		TurfClumpISM->SetAbsolute(true, true, true);
+		TurfClumpISM->SetStaticMesh(TurfClumpMeshAsset);
+		if (IsValid(TurfClumpMid))
+		{
+			TurfClumpISM->SetMaterial(0, TurfClumpMid);
+		}
+		TurfClumpISM->SetMobility(EComponentMobility::Movable);
+		TurfClumpISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		TurfClumpISM->SetGenerateOverlapEvents(false);
+		TurfClumpISM->SetCastShadow(false);
+		TurfClumpISM->bCastDynamicShadow = false;
+		TurfClumpISM->bCastStaticShadow = false;
+		TurfClumpISM->bCastContactShadow = false;
+		TurfClumpISM->bCastFarShadow = false;
+		TurfClumpISM->bAffectDistanceFieldLighting = false;
+		TurfClumpISM->bReceivesDecals = false;
+		TurfClumpISM->bVisibleInRayTracing = false;
+		TurfClumpISM->bAffectDynamicIndirectLighting = false;
+		TurfClumpISM->bUseAttachParentBound = false;
+		TurfClumpISM->bEvaluateWorldPositionOffset = true;
+		TurfClumpISM->SetWorldPositionOffsetDisableDistance(3200.0f);
+		TurfClumpISM->SetCullDistances(3000, 3500);
+		TurfClumpISM->SetVisibility(bEnable3DTurfClumps, false);
+		TurfClumpISM->RegisterComponent();
+	}
+	BindLiveWearTextureToTurfMids();
+	UpdateTurfClumpGrid(FVector::ZeroVector, true);
+}
+
+FVector AFM27LiveBridgeActor::GetTurfClumpFocusPos() const
+{
+	if (CameraMode == 2)
+	{
+		return FreeCamLoc + FreeCamRot.Vector() * 1200.0;
+	}
+	if (CameraMode == 1 && IsValid(BroadcastCamera))
+	{
+		return BroadcastCamera->GetActorLocation() + BroadcastCamera->GetActorForwardVector() * 1400.0;
+	}
+	return bHasSmoothTarget ? SmoothTargetCm : LatestBallPosCm;
+}
+
+void AFM27LiveBridgeActor::UpdateTurfClumpGrid(const FVector& FocusPosCm, bool bForceRebuild)
+{
+	if (!IsValid(TurfClumpISM))
+	{
+		return;
+	}
+	TurfClumpISM->SetVisibility(bEnable3DTurfClumps && (!IsValid(TurfShellsActor) || !TurfShellsActor->IsHidden()), false);
+	if (!bEnable3DTurfClumps)
+	{
+		return;
+	}
+	static constexpr double CellStepCm = 20.0;
+	static constexpr double SnapStepCm = CellStepCm * 8.0; // 160 cm world snap prevents blade swimming
+	static constexpr int32 HalfCells = 70;                 // 141 x 141 = ~19,881 clumps (~1.43M 3D blades, ~28m x 28m zone)
+
+	const FVector2D ClampedFocus(
+		FMath::Clamp(FocusPosCm.X, -5250.0, 5250.0),
+		FMath::Clamp(FocusPosCm.Y, -3400.0, 3400.0));
+	const FVector2D SnappedCenter(
+		FMath::RoundToDouble(ClampedFocus.X / SnapStepCm) * SnapStepCm,
+		FMath::RoundToDouble(ClampedFocus.Y / SnapStepCm) * SnapStepCm);
+
+	if (!bForceRebuild && bTurfClumpsPopulated && FVector2D::DistSquared(SnappedCenter, LastTurfClumpCenterCm) < (640.0 * 640.0))
+	{
+		return;
+	}
+
+	const int32 BaseCellX = FMath::RoundToInt(SnappedCenter.X / CellStepCm);
+	const int32 BaseCellY = FMath::RoundToInt(SnappedCenter.Y / CellStepCm);
+
+	TArray<FTransform> Transforms;
+	Transforms.Reserve((HalfCells * 2 + 1) * (HalfCells * 2 + 1));
+
+	auto HashCell = [](int32 X, int32 Y, uint32 Salt) -> float
+	{
+		uint32 H = static_cast<uint32>(X * 374761393) ^ static_cast<uint32>(Y * 668265263) ^ Salt;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		H ^= (H >> 16);
+		return static_cast<float>(H & 0x00FFFFFFu) / 16777216.0f;
+	};
+
+	for (int32 dy = -HalfCells; dy <= HalfCells; ++dy)
+	{
+		const int32 Gy = BaseCellY + dy;
+		const double BaseY = static_cast<double>(Gy) * CellStepCm;
+		if (BaseY < -3580.0 || BaseY > 3580.0)
+		{
+			continue;
+		}
+		for (int32 dx = -HalfCells; dx <= HalfCells; ++dx)
+		{
+			const int32 Gx = BaseCellX + dx;
+			const double BaseX = static_cast<double>(Gx) * CellStepCm;
+			if (BaseX < -5420.0 || BaseX > 5420.0)
+			{
+				continue;
+			}
+			const double Jx = (HashCell(Gx, Gy, 0x9E3779B9u) - 0.5) * 12.0;
+			const double Jy = (HashCell(Gx, Gy, 0x85EBCA6Bu) - 0.5) * 12.0;
+			const double YawDeg = HashCell(Gx, Gy, 0xC2B2AE35u) * 360.0;
+			const double ScaleXY = 0.92 + HashCell(Gx, Gy, 0x27D4EB2Fu) * 0.28;
+			const double ScaleZ = 0.86 + HashCell(Gx, Gy, 0x165667B1u) * 0.34;
+			Transforms.Emplace(
+				FRotator(0.0, YawDeg, 0.0),
+				FVector(BaseX + Jx, BaseY + Jy, 0.0),
+				FVector(ScaleXY, ScaleXY, ScaleZ));
+		}
+	}
+
+	TurfClumpISM->ClearInstances();
+	if (Transforms.Num() > 0)
+	{
+		TurfClumpISM->AddInstances(Transforms, false, true);
+	}
+	LastTurfClumpCenterCm = SnappedCenter;
+	bTurfClumpsPopulated = true;
 }

@@ -94,6 +94,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<AStaticMeshActor> PitchSurfaceActor;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<AStaticMeshActor> TurfShellsActor;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UStaticMesh> TurfClumpMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UMaterialInterface> TurfClumpBaseMaterial;
+
+	/** Enable real 3D instanced grass blade clumps around active play / close-ups. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	bool bEnable3DTurfClumps = true;
+
+	/** Enable live 90-minute player footstep/slide wear and grass-bend texture updates. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	bool bEnableLiveMatchWear = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bUseFM27LiveCamera = false;
 
@@ -233,6 +250,15 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	void TriggerGoalNetImpactForTest(const FVector& WorldPosCm, const FVector& PushDir);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void SeedMatchWearForTest(float MatchMinutes = 70.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void ResetMatchWear();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void FocusTurfClumpsAt(const FVector& WorldPosCm);
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	bool TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg);
@@ -480,6 +506,44 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PitchSurfaceMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TurfShellsMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> TurfClumpISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TurfClumpMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> LiveWearTex;
+
+	static constexpr int32 LiveWearWidth = 2048;
+	static constexpr int32 LiveWearHeight = 1024;
+	TArray<FColor> LiveWearPixels;
+	int32 LiveWearRelaxCursor = 0;
+	uint32 LastWearMatchGeneration = 0;
+	FVector2D LastTurfClumpCenterCm = FVector2D(1e9, 1e9);
+	bool bTurfClumpsPopulated = false;
+	FVector InitialTurfShellsLoc = FVector::ZeroVector;
+	FVector InitialTurfShellsScale = FVector(150.0, 106.0, 1.0);
+	bool bInitialTurfShellsCached = false;
+
+	void InitializeLiveWearTexture();
+	void BindLiveWearTextureToTurfMids();
+	void StampLiveWearDisc(
+		const FVector& WorldPosCm,
+		const FVector2D& BendDir,
+		float RadiusCm,
+		float TrampleStrength,
+		float PermanentWearStrength,
+		int32& InOutDirtyMinY,
+		int32& InOutDirtyMaxY);
+	void UploadLiveWearRows(int32 MinY, int32 MaxY);
+	void InitializeTurfClumps();
+	FVector GetTurfClumpFocusPos() const;
+	void UpdateTurfClumpGrid(const FVector& FocusPosCm, bool bForceRebuild = false);
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UStaticMeshComponent> NativePitchVisual;

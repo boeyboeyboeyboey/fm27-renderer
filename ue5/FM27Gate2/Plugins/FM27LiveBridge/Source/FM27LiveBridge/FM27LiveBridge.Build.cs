@@ -18,6 +18,7 @@ public class FM27LiveBridge : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"RenderCore",
+			"RHI",
 			"Slate",
 			"SlateCore",
 			"ImageWrapper",
