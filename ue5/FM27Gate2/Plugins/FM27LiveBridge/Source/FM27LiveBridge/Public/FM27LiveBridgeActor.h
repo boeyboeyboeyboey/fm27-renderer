@@ -103,6 +103,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
 	TObjectPtr<UMaterialInterface> TurfClumpBaseMaterial;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UStaticMesh> TurfDebrisMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UMaterialInterface> TurfDebrisBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UMaterialInterface> TurfMistBaseMaterial;
+
 	/** Enable real 3D instanced grass blade clumps around active play / close-ups. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
 	bool bEnable3DTurfClumps = true;
@@ -110,6 +119,18 @@ public:
 	/** Enable live 90-minute player footstep/slide wear and grass-bend texture updates. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
 	bool bEnableLiveMatchWear = true;
+
+	/** Enable reactive 3D surface-aware debris bursts on slide tackles, sharp cuts, and ball ground impacts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	bool bEnableTurfDebris = true;
+
+	/** 0=Auto (Grass=1 until v3 bridge streams FM27 PitchSurface), 1=Grass, 2=3G SyntheticSoft, 3=4G SyntheticHard, 4=GravelClaySand, 5=Gravel, 6=Clay, 7=Sand, 8=Hybrid GrassSyntheticMix. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf", meta = (ClampMin = "0", ClampMax = "8"))
+	int32 PitchSurfaceOverride = 0;
+
+	/** <0=Auto (190 with gentle match-minute degradation), 0..200 = FM27 PitchCondition (Terrible=0, VeryPoor=30, Poor=50, Ok=80, Good=130, VeryGood=170, Perfect=200). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf", meta = (ClampMin = "-1.0", ClampMax = "200.0"))
+	float PitchConditionOverride = -1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bUseFM27LiveCamera = false;
@@ -259,6 +280,28 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
 	void FocusTurfClumpsAt(const FVector& WorldPosCm);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void SetPitchSurfaceType(int32 SurfaceType);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void SetPitchConditionRating(float Rating0To200);
+
+	/** BurstKind: 0=Auto from active surface/wetness, 1=Grass mud/turf clods, 2=Wet water splash, 3=3G black rubber crumb, 4=Clay/Gravel/Sand dust & grit. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void TriggerReactiveDebrisBurstForTest(const FVector& WorldPosCm, const FVector& DirCm, int32 BurstKind = 0, int32 Count = 36);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void ClearTurfDebris();
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Turf")
+	int32 GetEffectivePitchSurfaceType() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Turf")
+	float GetEffectivePitchConditionRating() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Turf")
+	int32 GetActiveTurfDebrisCount() const { return TurfDebrisParticles.Num() + TurfMistParticles.Num(); }
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	bool TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg);
@@ -517,7 +560,41 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> TurfClumpMid;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> TurfDebrisISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> TurfMistISM;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> LiveWearTex;
+
+	struct FFM27DebrisParticle
+	{
+		FVector Pos = FVector::ZeroVector;
+		FVector Vel = FVector::ZeroVector;
+		FRotator Rot = FRotator::ZeroRotator;
+		FVector AngVelDeg = FVector::ZeroVector;
+		FVector BaseScale = FVector(1.0);
+		float Life = 0.0f;
+		float MaxLife = 0.5f;
+		float GravityZ = -980.0f;
+		float Drag = 1.4f;
+		float Bounce = 0.25f;
+		float ExpandRate = 0.0f;
+		float CustomData[4] = { 0.05f, 0.04f, 0.02f, 0.82f };
+	};
+	static constexpr int32 MaxTurfDebrisParticles = 384;
+	static constexpr int32 MaxTurfMistParticles = 256;
+	TArray<FFM27DebrisParticle> TurfDebrisParticles;
+	TArray<FFM27DebrisParticle> TurfMistParticles;
+	bool bTurfDebrisHadInstances = false;
+	bool bTurfMistHadInstances = false;
+	bool bHideDefaultPitchActive = false;
+	float LastMatchClockMinutes = 0.0f;
+	double LastBallVelZ = 0.0;
+	double LastBallImpactDebrisSec = -10.0;
+	double EntityLastDebrisSec[FM27_MAX_ENTITIES]{};
+	uint32 DebrisRngState = 0x20261214u;
 
 	static constexpr int32 LiveWearWidth = 2048;
 	static constexpr int32 LiveWearHeight = 1024;
@@ -529,6 +606,25 @@ private:
 	FVector InitialTurfShellsLoc = FVector::ZeroVector;
 	FVector InitialTurfShellsScale = FVector(150.0, 106.0, 1.0);
 	bool bInitialTurfShellsCached = false;
+
+	static float GetSurfaceWearDurabilityFactor(int32 SurfaceType);
+	static float GetSurfaceShellHeightScale(int32 SurfaceType);
+	static bool DoesSurfaceHave3DBlades(int32 SurfaceType);
+	float NextDebrisRand01();
+	void ApplyPitchSurfaceAndCondition();
+	void InitializeTurfDebris();
+	void EmitReactiveDebrisBurst(
+		const FVector& WorldPosCm,
+		const FVector& DirCm,
+		int32 BurstKind,
+		int32 Count,
+		float SpeedScale,
+		bool bPreStepForSnapshot,
+		bool bStampScar,
+		int32* InOutDirtyMinY = nullptr,
+		int32* InOutDirtyMaxY = nullptr);
+	void UpdateTurfDebris(float DeltaTime);
+	void UploadTurfDebrisInstances();
 
 	void InitializeLiveWearTexture();
 	void BindLiveWearTextureToTurfMids();

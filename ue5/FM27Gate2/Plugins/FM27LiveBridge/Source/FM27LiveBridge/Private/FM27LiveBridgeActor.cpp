@@ -730,6 +730,22 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		TurfClumpISM->DestroyComponent();
 		TurfClumpISM = nullptr;
 	}
+	if (IsValid(TurfDebrisISM))
+	{
+		TurfDebrisISM->DestroyComponent();
+		TurfDebrisISM = nullptr;
+	}
+	if (IsValid(TurfMistISM))
+	{
+		TurfMistISM->DestroyComponent();
+		TurfMistISM = nullptr;
+	}
+	TurfDebrisParticles.Empty();
+	TurfMistParticles.Empty();
+	bTurfDebrisHadInstances = false;
+	bTurfMistHadInstances = false;
+	bHideDefaultPitchActive = false;
+	LastBallVelZ = 0.0;
 	TurfClumpMid = nullptr;
 	TurfShellsMid = nullptr;
 	LiveWearTex = nullptr;
@@ -911,16 +927,17 @@ void AFM27LiveBridgeActor::SetNativePitchDepthBias(bool bEnable, const FVector2D
 		{
 			return;
 		}
+		const float ShellZ = FMath::Max(GetSurfaceShellHeightScale(GetEffectivePitchSurfaceType()), 0.01f);
 		if (bUseNativeTransform)
 		{
 			const FVector PitchScale = Transform.GetScale3D();
 			TurfShellsActor->SetActorLocation(FVector(Transform.GetLocation().X, Transform.GetLocation().Y, 0.0));
-			TurfShellsActor->SetActorScale3D(FVector(PitchScale.X, PitchScale.Y, 1.0));
+			TurfShellsActor->SetActorScale3D(FVector(PitchScale.X, PitchScale.Y, ShellZ));
 		}
 		else
 		{
 			TurfShellsActor->SetActorLocation(InitialTurfShellsLoc);
-			TurfShellsActor->SetActorScale3D(InitialTurfShellsScale);
+			TurfShellsActor->SetActorScale3D(FVector(InitialTurfShellsScale.X, InitialTurfShellsScale.Y, InitialTurfShellsScale.Z * ShellZ));
 		}
 	};
 
@@ -2545,6 +2562,18 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		TurfClumpBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_TurfClump3D.M_Gate3_TurfClump3D"));
 	}
+	if (!TurfDebrisMeshAsset)
+	{
+		TurfDebrisMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Meshes/SM_TurfDebrisClod.SM_TurfDebrisClod"));
+	}
+	if (!TurfDebrisBaseMaterial)
+	{
+		TurfDebrisBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_TurfDebris.M_Gate3_TurfDebris"));
+	}
+	if (!TurfMistBaseMaterial)
+	{
+		TurfMistBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_TurfMist.M_Gate3_TurfMist"));
+	}
 
 	EnsureSceneActorsBound();
 
@@ -2576,6 +2605,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	PrepareBaseMaterial(PitchSurfaceMid, false);
 	PrepareBaseMaterial(TurfShellsMid, false);
 	PrepareBaseMaterial(TurfClumpBaseMaterial, false, true);
+	PrepareBaseMaterial(TurfDebrisBaseMaterial, false, true);
+	PrepareBaseMaterial(TurfMistBaseMaterial, false, true);
 	for (UMaterialInstanceDynamic* NetMid : GoalNetMids)
 	{
 		PrepareBaseMaterial(NetMid, false);
@@ -2643,6 +2674,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	bFemaleRigReady = (FemalePlayerMeshAsset != nullptr) && FemaleRetargeter.InitializeFromSkeletalMesh(FemalePlayerMeshAsset);
 	InitializeLiveWearTexture();
 	InitializeTurfClumps();
+	InitializeTurfDebris();
+	ApplyPitchSurfaceAndCondition();
 	static constexpr int32 MaxPrecipInstances = 4200;
 	static constexpr int32 MaxSprayInstances = 280;
 	if (!WeatherPrecipISM && WeatherParticleMeshAsset)
@@ -3653,6 +3686,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			PLC->MarkRenderStateDirty();
 		}
 	}
+	const int32 EffSurface = GetEffectivePitchSurfaceType();
+	const float EffCondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
 	auto PushTurfParams = [&](UMaterialInstanceDynamic* Mid)
 	{
 		if (!IsValid(Mid))
@@ -3666,10 +3701,13 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		Mid->SetScalarParameterValue(TEXT("SnowCoverage"), SnowCoverage);
 		Mid->SetScalarParameterValue(TEXT("RainRipples"), RainRipples);
 		Mid->SetScalarParameterValue(TEXT("WindStrength"), FMath::Clamp(CachedWindStrength, 0.15f, 1.0f));
+		Mid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+		Mid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm);
 	};
 	PushTurfParams(PitchSurfaceMid);
 	PushTurfParams(TurfShellsMid);
 	PushTurfParams(TurfClumpMid);
+	ApplyPitchSurfaceAndCondition();
 
 	// Dynamic wet kit/skin/boot specular response
 	const float KitWetRgh = FMath::Lerp(0.76f, 0.36f, EffectiveWetness);
@@ -4159,20 +4197,18 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	const int32 CalibratedMats = CalibratedMids.Num();
 	LastCalibratedStadiumMaterialCount = CalibratedMats;
 	SetActorTreeHidden(DefaultStadiumRoot, bHideDefaultStadium);
+	bHideDefaultPitchActive = bHideDefaultPitch;
 	if (bHideDefaultStadium && !bHideDefaultPitch)
 	{
 		SetActorTreeHidden(PitchSurfaceActor, false);
-		SetActorTreeHidden(TurfShellsActor, false);
-		if (IsValid(TurfClumpISM)) { TurfClumpISM->SetVisibility(bEnable3DTurfClumps, false); }
 		SetNativePitchDepthBias(true, NativePitchHalfExtentsCm);
 	}
 	else
 	{
 		SetNativePitchDepthBias(false);
 		SetActorTreeHidden(PitchSurfaceActor, bHideDefaultPitch);
-		SetActorTreeHidden(TurfShellsActor, bHideDefaultPitch);
-		if (IsValid(TurfClumpISM)) { TurfClumpISM->SetVisibility(!bHideDefaultPitch && bEnable3DTurfClumps, false); }
 	}
+	ApplyPitchSurfaceAndCondition();
 	SetActorTreeHidden(GoalsRoot, bHideDefaultGoals);
 	ActiveStadiumLabel = Label;
 	SetStadiumBroadcastCameraOffset(BroadcastCameraOffsetCm);
@@ -4187,16 +4223,11 @@ void AFM27LiveBridgeActor::RestoreDefaultStadium()
 {
 	DestroyCustomStadium();
 	LastCalibratedStadiumMaterialCount = 0;
+	bHideDefaultPitchActive = false;
 	SetNativePitchDepthBias(false);
 	SetActorTreeHidden(DefaultStadiumRoot, false);
 	SetActorTreeHidden(PitchSurfaceActor, false);
-	SetActorTreeHidden(TurfShellsActor, false);
-	if (IsValid(TurfShellsActor))
-	{
-		TurfShellsActor->SetActorLocation(FVector::ZeroVector);
-		TurfShellsActor->SetActorScale3D(FVector(150.0, 106.0, 1.0));
-	}
-	if (IsValid(TurfClumpISM)) { TurfClumpISM->SetVisibility(bEnable3DTurfClumps, false); }
+	ApplyPitchSurfaceAndCondition();
 	SetActorTreeHidden(GoalsRoot, false);
 	ActiveStadiumLabel = TEXT("Default");
 	SetStadiumBroadcastCameraOffset(FVector2D::ZeroVector);
@@ -4876,9 +4907,25 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		if (LastWearMatchGeneration > 0u)
 		{
 			ResetMatchWear();
+			ClearTurfDebris();
 		}
 		LastWearMatchGeneration = Meta.MatchGeneration;
 	}
+	const int32 EffectiveSurface = GetEffectivePitchSurfaceType();
+	const float SurfaceWearFactor = GetSurfaceWearDurabilityFactor(EffectiveSurface);
+	const float NewClockMinutes = static_cast<float>(Slot.ClockMinutes) + static_cast<float>(Slot.ClockSeconds) / 60.0f;
+	if (FMath::Abs(NewClockMinutes - LastMatchClockMinutes) >= 0.25f)
+	{
+		LastMatchClockMinutes = NewClockMinutes;
+		if (PitchConditionOverride < 0.0f)
+		{
+			const float EffCondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
+			if (IsValid(PitchSurfaceMid)) { PitchSurfaceMid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm); }
+			if (IsValid(TurfShellsMid)) { TurfShellsMid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm); }
+			if (IsValid(TurfClumpMid)) { TurfClumpMid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm); }
+		}
+	}
+	const double FrameNowSec = FPlatformTime::Seconds();
 	int32 WearDirtyMinY = LiveWearHeight;
 	int32 WearDirtyMaxY = -1;
 
@@ -4895,7 +4942,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			const FVector DeltaBall = LatestBallPosCm - PrevBallPosCm;
 			const double SafeBallDt = FMath::Max(static_cast<double>(DeltaTime), 0.004);
 			BallVelCmPerSec = DeltaBall / SafeBallDt;
-			if (bInsideGoalFrame && (DeltaBall.SizeSquared() > 25.0 && (FPlatformTime::Seconds() - NetImpactTimeSec) > 0.25))
+			if (bInsideGoalFrame && (DeltaBall.SizeSquared() > 25.0 && (FrameNowSec - NetImpactTimeSec) > 0.25))
 			{
 				FVector PushDir = DeltaBall.GetSafeNormal();
 				if (PushDir.IsNearlyZero())
@@ -4904,6 +4951,21 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				}
 				TriggerGoalNetImpactForTest(LatestBallPosCm, PushDir);
 			}
+			// Reactive ball-ground bounce impact burst (splash/clods/rubber crumb/dust depending on surface & rain)
+			if (bEnableTurfDebris
+				&& LastBallVelZ < -180.0
+				&& LatestBallPosCm.Z < 22.0
+				&& BallVelCmPerSec.Z > -40.0
+				&& (FrameNowSec - LastBallImpactDebrisSec) > 0.30)
+			{
+				LastBallImpactDebrisSec = FrameNowSec;
+				const FVector ImpactPos(LatestBallPosCm.X, LatestBallPosCm.Y, 2.0);
+				const FVector HorizDir(BallVelCmPerSec.X, BallVelCmPerSec.Y, 0.0);
+				const float ImpactPower = FMath::Clamp(static_cast<float>(-LastBallVelZ) / 600.0f, 0.55f, 1.35f);
+				const int32 BallBurstCount = FMath::Clamp(FMath::RoundToInt(10.0f * ImpactPower), 6, 18);
+				EmitReactiveDebrisBurst(ImpactPos, HorizDir.GetSafeNormal(), 0, BallBurstCount, ImpactPower, false, false);
+			}
+			LastBallVelZ = BallVelCmPerSec.Z;
 		}
 		PrevBallPosCm = LatestBallPosCm;
 		bHasPrevBallPos = true;
@@ -4911,7 +4973,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		if (bEnableLiveMatchWear && LatestBallPosCm.Z < 16.0)
 		{
 			const FVector2D BallDir = FVector2D(BallVelCmPerSec.X, BallVelCmPerSec.Y).GetSafeNormal();
-			StampLiveWearDisc(LatestBallPosCm, BallDir, 15.0f, 0.22f, 0.01f, WearDirtyMinY, WearDirtyMaxY);
+			StampLiveWearDisc(LatestBallPosCm, BallDir, 15.0f, 0.22f, 0.01f * SurfaceWearFactor, WearDirtyMinY, WearDirtyMaxY);
 		}
 
 		if (BallActor)
@@ -5006,9 +5068,11 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			}
 			const bool bSliding = (PelvisZ < 52.0 && SpeedCm > 240.0f);
 			const float TrampleAmt = bSliding ? 0.85f : FMath::Clamp(0.24f + SpeedCm / 950.0f, 0.24f, 0.65f);
-			const float WearAmt = bSliding ? 0.14f : FMath::Clamp(0.0012f + SpeedCm / 220000.0f, 0.0012f, 0.0045f);
+			const float WearAmt = (bSliding ? 0.14f : FMath::Clamp(0.0012f + SpeedCm / 220000.0f, 0.0012f, 0.0045f)) * SurfaceWearFactor;
 			const float FootRadius = bSliding ? 18.0f : 15.0f;
 			static constexpr int32 FootSlots[2] = { 20, 24 }; // foot_l, foot_r
+			bool bPlantedFoot = false;
+			FVector DebrisFootPos = RootPosCm;
 			for (int32 f = 0; f < 2; ++f)
 			{
 				const int32 BoneIdx = MannyMap[FootSlots[f]];
@@ -5018,7 +5082,27 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					if (FootWorld.Z < 24.0)
 					{
 						StampLiveWearDisc(FootWorld, MoveDir, FootRadius, TrampleAmt, WearAmt, WearDirtyMinY, WearDirtyMaxY);
+						bPlantedFoot = true;
+						DebrisFootPos = FootWorld;
 					}
+				}
+			}
+			if (bEnableTurfDebris && bPlantedFoot && i < UE_ARRAY_COUNT(EntityLastDebrisSec))
+			{
+				const double Cooldown = bSliding ? 0.14 : 0.34;
+				if ((bSliding || SpeedCm > 520.0f) && (FrameNowSec - EntityLastDebrisSec[i]) > Cooldown)
+				{
+					EntityLastDebrisSec[i] = FrameNowSec;
+					const int32 Count = bSliding ? 16 : 6;
+					const float SpdScale = bSliding ? FMath::Clamp(SpeedCm / 420.0f, 0.85f, 1.45f) : 0.72f;
+					EmitReactiveDebrisBurst(
+						FVector(DebrisFootPos.X, DebrisFootPos.Y, 2.0),
+						FVector(MoveDir.X, MoveDir.Y, 0.0),
+						0,
+						Count,
+						SpdScale,
+						false,
+						false);
 				}
 			}
 		}
@@ -5233,6 +5317,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 		UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 	}
 	UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
+	UpdateTurfDebris(DeltaTime);
 
 	if (NetImpactPower > 0.0f)
 	{
@@ -5520,6 +5605,7 @@ void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
 	{
 		return;
 	}
+	const float WearScale = Scale * GetSurfaceWearDurabilityFactor(GetEffectivePitchSurfaceType());
 	int32 MinY = LiveWearHeight;
 	int32 MaxY = -1;
 	FRandomStream Rng(20261213);
@@ -5532,10 +5618,10 @@ void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
 		{
 			const FVector Pos(XSign * (5220.0 - Rng.FRandRange(15.0f, 520.0f)), Rng.FRandRange(-480.0f, 480.0f), 0.0);
 			const FVector2D Dir = FVector2D(Rng.FRandRange(-1.0f, 1.0f), Rng.FRandRange(-1.0f, 1.0f)).GetSafeNormal();
-			StampLiveWearDisc(Pos, Dir, Rng.FRandRange(24.0f, 54.0f), 0.72f * Scale, 0.28f * Scale, MinY, MaxY);
+			StampLiveWearDisc(Pos, Dir, Rng.FRandRange(24.0f, 54.0f), 0.72f * Scale, 0.28f * WearScale, MinY, MaxY);
 		}
 		// Scuffed penalty spot and run-up mark
-		StampLiveWearDisc(FVector(XSign * 4150.0, 0.0, 0.0), FVector2D(-XSign, 0.0), 48.0f, 0.80f * Scale, 0.75f * Scale, MinY, MaxY);
+		StampLiveWearDisc(FVector(XSign * 4150.0, 0.0, 0.0), FVector2D(-XSign, 0.0), 48.0f, 0.80f * Scale, 0.75f * WearScale, MinY, MaxY);
 	}
 
 	// Midfield & penalty-box boot tracks / running lanes
@@ -5547,7 +5633,7 @@ void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
 		for (int32 step = 0; step < 5; ++step)
 		{
 			const FVector P(Px + Dir.X * step * 68.0, Py + Dir.Y * step * 68.0, 0.0);
-			StampLiveWearDisc(P, Dir, 24.0f, 0.56f * Scale, 0.11f * Scale, MinY, MaxY);
+			StampLiveWearDisc(P, Dir, 24.0f, 0.56f * Scale, 0.11f * WearScale, MinY, MaxY);
 		}
 	}
 
@@ -5580,10 +5666,10 @@ void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
 			const FVector G1(Center.X + Perp.X * Sep, Center.Y + Perp.Y * Sep, 0.0);
 			const FVector G2(Center.X - Perp.X * Sep, Center.Y - Perp.Y * Sep, 0.0);
 			const float Rad = FMath::Lerp(13.0f, 8.5f, T) * Rng.FRandRange(0.85f, 1.18f);
-			StampLiveWearDisc(G1, Dir, Rad, 0.92f * Scale * Env, 0.36f * Scale * Env * Patch, MinY, MaxY);
+			StampLiveWearDisc(G1, Dir, Rad, 0.92f * Scale * Env, 0.36f * WearScale * Env * Patch, MinY, MaxY);
 			if (s > 2 && s < Steps - 1)
 			{
-				StampLiveWearDisc(G2, Dir, Rad * 0.80f, 0.80f * Scale * Env, 0.24f * Scale * Env * Patch, MinY, MaxY);
+				StampLiveWearDisc(G2, Dir, Rad * 0.80f, 0.80f * Scale * Env, 0.24f * WearScale * Env * Patch, MinY, MaxY);
 			}
 		}
 	}
@@ -5667,8 +5753,11 @@ void AFM27LiveBridgeActor::UpdateTurfClumpGrid(const FVector& FocusPosCm, bool b
 	{
 		return;
 	}
-	TurfClumpISM->SetVisibility(bEnable3DTurfClumps && (!IsValid(TurfShellsActor) || !TurfShellsActor->IsHidden()), false);
-	if (!bEnable3DTurfClumps)
+	const bool bShouldShowClumps = bEnable3DTurfClumps
+		&& !bHideDefaultPitchActive
+		&& DoesSurfaceHave3DBlades(GetEffectivePitchSurfaceType());
+	TurfClumpISM->SetVisibility(bShouldShowClumps, false);
+	if (!bShouldShowClumps)
 	{
 		return;
 	}
@@ -5737,4 +5826,724 @@ void AFM27LiveBridgeActor::UpdateTurfClumpGrid(const FVector& FocusPosCm, bool b
 	}
 	LastTurfClumpCenterCm = SnappedCenter;
 	bTurfClumpsPopulated = true;
+}
+
+int32 AFM27LiveBridgeActor::GetEffectivePitchSurfaceType() const
+{
+	if (PitchSurfaceOverride >= 1 && PitchSurfaceOverride <= 8)
+	{
+		return PitchSurfaceOverride;
+	}
+	return 1; // Grass default until LiveBridge v3 streams SI.Match.PitchSetupInfo.pitchType
+}
+
+float AFM27LiveBridgeActor::GetEffectivePitchConditionRating() const
+{
+	if (PitchConditionOverride >= 0.0f)
+	{
+		return FMath::Clamp(PitchConditionOverride, 0.0f, 200.0f);
+	}
+	const float Durability = GetSurfaceWearDurabilityFactor(GetEffectivePitchSurfaceType());
+	const float MatchDeg = FMath::Clamp(LastMatchClockMinutes, 0.0f, 120.0f) * 0.22f * Durability;
+	return FMath::Clamp(190.0f - MatchDeg, 0.0f, 200.0f);
+}
+
+float AFM27LiveBridgeActor::GetSurfaceWearDurabilityFactor(int32 SurfaceType)
+{
+	switch (SurfaceType)
+	{
+	case 2: return 0.22f; // 3G SyntheticSoftType
+	case 3: return 0.18f; // 4G SyntheticHardType
+	case 4: return 0.88f; // GravelClaySand
+	case 5: return 0.80f; // Gravel
+	case 6: return 0.90f; // Clay
+	case 7: return 1.00f; // Sand
+	case 8: return 0.34f; // Hybrid GrassSyntheticMix
+	case 1:
+	default: return 1.00f; // Natural Grass
+	}
+}
+
+float AFM27LiveBridgeActor::GetSurfaceShellHeightScale(int32 SurfaceType)
+{
+	if (SurfaceType >= 4 && SurfaceType <= 7)
+	{
+		return 0.0f; // Non-grass mineral surfaces have no grass shells
+	}
+	if (SurfaceType == 3)
+	{
+		return 0.45f; // 4G SyntheticHardType short flat carpet
+	}
+	return 1.0f; // Grass, 3G, Hybrid
+}
+
+bool AFM27LiveBridgeActor::DoesSurfaceHave3DBlades(int32 SurfaceType)
+{
+	return SurfaceType == 1 || SurfaceType == 2 || SurfaceType == 8;
+}
+
+float AFM27LiveBridgeActor::NextDebrisRand01()
+{
+	uint32 X = DebrisRngState;
+	X ^= X << 13;
+	X ^= X >> 17;
+	X ^= X << 5;
+	DebrisRngState = (X == 0u) ? 0x20261214u : X;
+	return static_cast<float>(DebrisRngState & 0x00FFFFFFu) / 16777216.0f;
+}
+
+void AFM27LiveBridgeActor::ApplyPitchSurfaceAndCondition()
+{
+	const int32 EffSurface = GetEffectivePitchSurfaceType();
+	const float EffCondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
+	auto PushOne = [&](UMaterialInstanceDynamic* Mid)
+	{
+		if (!IsValid(Mid))
+		{
+			return;
+		}
+		Mid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+		Mid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm);
+	};
+	PushOne(PitchSurfaceMid);
+	PushOne(TurfShellsMid);
+	PushOne(TurfClumpMid);
+
+	const float ShellZ = GetSurfaceShellHeightScale(EffSurface);
+	const bool bShowShells = !bHideDefaultPitchActive && (ShellZ > 0.01f);
+	if (IsValid(TurfShellsActor))
+	{
+		SetActorTreeHidden(TurfShellsActor, !bShowShells);
+		if (bShowShells)
+		{
+			FVector CurScale = TurfShellsActor->GetActorScale3D();
+			const float BaseZ = bInitialTurfShellsCached ? FMath::Max(static_cast<float>(InitialTurfShellsScale.Z), 0.1f) : 1.0f;
+			CurScale.Z = static_cast<double>(BaseZ * ShellZ);
+			TurfShellsActor->SetActorScale3D(CurScale);
+		}
+	}
+	const bool bShowClumps = bEnable3DTurfClumps && !bHideDefaultPitchActive && DoesSurfaceHave3DBlades(EffSurface);
+	if (IsValid(TurfClumpISM))
+	{
+		TurfClumpISM->SetVisibility(bShowClumps, false);
+		if (bShowClumps && !bTurfClumpsPopulated)
+		{
+			UpdateTurfClumpGrid(GetTurfClumpFocusPos(), true);
+		}
+	}
+}
+
+void AFM27LiveBridgeActor::SetPitchSurfaceType(int32 SurfaceType)
+{
+	PitchSurfaceOverride = FMath::Clamp(SurfaceType, 0, 8);
+	ApplyPitchSurfaceAndCondition();
+	if (DoesSurfaceHave3DBlades(GetEffectivePitchSurfaceType()))
+	{
+		UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[FM27LiveBridge] SetPitchSurfaceType(%d) -> effective=%d"), SurfaceType, GetEffectivePitchSurfaceType());
+}
+
+void AFM27LiveBridgeActor::SetPitchConditionRating(float Rating0To200)
+{
+	PitchConditionOverride = (Rating0To200 < 0.0f) ? -1.0f : FMath::Clamp(Rating0To200, 0.0f, 200.0f);
+	ApplyPitchSurfaceAndCondition();
+	UE_LOG(LogTemp, Log, TEXT("[FM27LiveBridge] SetPitchConditionRating(%.1f) -> effective=%.1f"), Rating0To200, GetEffectivePitchConditionRating());
+}
+
+void AFM27LiveBridgeActor::InitializeTurfDebris()
+{
+	if (TurfDebrisMeshAsset && TurfDebrisBaseMaterial && !IsValid(TurfDebrisISM))
+	{
+		TurfDebrisISM = NewObject<UInstancedStaticMeshComponent>(this, TEXT("TurfDebris_ISM"), RF_Transient);
+		TurfDebrisISM->SetupAttachment(GetRootComponent());
+		TurfDebrisISM->SetAbsolute(true, true, true);
+		TurfDebrisISM->SetStaticMesh(TurfDebrisMeshAsset);
+		TurfDebrisISM->SetMaterial(0, TurfDebrisBaseMaterial);
+		TurfDebrisISM->SetNumCustomDataFloats(4);
+		TurfDebrisISM->SetMobility(EComponentMobility::Movable);
+		TurfDebrisISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		TurfDebrisISM->SetGenerateOverlapEvents(false);
+		TurfDebrisISM->SetCastShadow(false);
+		TurfDebrisISM->bCastDynamicShadow = false;
+		TurfDebrisISM->bCastStaticShadow = false;
+		TurfDebrisISM->bCastContactShadow = false;
+		TurfDebrisISM->bCastFarShadow = false;
+		TurfDebrisISM->bAffectDistanceFieldLighting = false;
+		TurfDebrisISM->bReceivesDecals = false;
+		TurfDebrisISM->bVisibleInRayTracing = false;
+		TurfDebrisISM->bAffectDynamicIndirectLighting = false;
+		TurfDebrisISM->bUseAttachParentBound = false;
+		TurfDebrisISM->SetBoundsScale(80.0f);
+		TurfDebrisISM->SetVisibility(false, false);
+		TurfDebrisISM->RegisterComponent();
+	}
+	if (WeatherParticleMeshAsset && TurfMistBaseMaterial && !IsValid(TurfMistISM))
+	{
+		TurfMistISM = NewObject<UInstancedStaticMeshComponent>(this, TEXT("TurfMist_ISM"), RF_Transient);
+		TurfMistISM->SetupAttachment(GetRootComponent());
+		TurfMistISM->SetAbsolute(true, true, true);
+		TurfMistISM->SetStaticMesh(WeatherParticleMeshAsset);
+		TurfMistISM->SetMaterial(0, TurfMistBaseMaterial);
+		TurfMistISM->SetNumCustomDataFloats(4);
+		TurfMistISM->SetMobility(EComponentMobility::Movable);
+		TurfMistISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		TurfMistISM->SetGenerateOverlapEvents(false);
+		TurfMistISM->SetCastShadow(false);
+		TurfMistISM->bCastDynamicShadow = false;
+		TurfMistISM->bCastStaticShadow = false;
+		TurfMistISM->bCastContactShadow = false;
+		TurfMistISM->bCastFarShadow = false;
+		TurfMistISM->bAffectDistanceFieldLighting = false;
+		TurfMistISM->bReceivesDecals = false;
+		TurfMistISM->bVisibleInRayTracing = false;
+		TurfMistISM->bAffectDynamicIndirectLighting = false;
+		TurfMistISM->bUseAttachParentBound = false;
+		TurfMistISM->SetBoundsScale(80.0f);
+		TurfMistISM->SetVisibility(false, false);
+		TurfMistISM->RegisterComponent();
+	}
+	TurfDebrisParticles.Reset();
+	TurfMistParticles.Reset();
+	bTurfDebrisHadInstances = false;
+	bTurfMistHadInstances = false;
+}
+
+void AFM27LiveBridgeActor::ClearTurfDebris()
+{
+	TurfDebrisParticles.Reset();
+	TurfMistParticles.Reset();
+	if (IsValid(TurfDebrisISM))
+	{
+		if (bTurfDebrisHadInstances || TurfDebrisISM->GetInstanceCount() > 0)
+		{
+			TurfDebrisISM->ClearInstances();
+			TurfDebrisISM->MarkRenderStateDirty();
+		}
+		TurfDebrisISM->SetVisibility(false, false);
+	}
+	if (IsValid(TurfMistISM))
+	{
+		if (bTurfMistHadInstances || TurfMistISM->GetInstanceCount() > 0)
+		{
+			TurfMistISM->ClearInstances();
+			TurfMistISM->MarkRenderStateDirty();
+		}
+		TurfMistISM->SetVisibility(false, false);
+	}
+	bTurfDebrisHadInstances = false;
+	bTurfMistHadInstances = false;
+}
+
+void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
+	const FVector& WorldPosCm,
+	const FVector& DirCm,
+	int32 BurstKind,
+	int32 Count,
+	float SpeedScale,
+	bool bPreStepForSnapshot,
+	bool bStampScar,
+	int32* InOutDirtyMinY,
+	int32* InOutDirtyMaxY)
+{
+	if (!bEnableTurfDebris || Count <= 0)
+	{
+		return;
+	}
+	if (!IsValid(TurfDebrisISM) || !IsValid(TurfMistISM))
+	{
+		InitializeTurfDebris();
+		if (!IsValid(TurfDebrisISM))
+		{
+			return;
+		}
+	}
+
+	const int32 EffSurface = GetEffectivePitchSurfaceType();
+	int32 ResolvedKind = BurstKind;
+	if (ResolvedKind <= 0)
+	{
+		if (EffSurface >= 4 && EffSurface <= 7)
+		{
+			ResolvedKind = 4;
+		}
+		else if (EffSurface == 2)
+		{
+			ResolvedKind = (LastEffectiveWetness > 0.65f) ? 2 : 3;
+		}
+		else if (LastEffectiveWetness > 0.55f)
+		{
+			ResolvedKind = 2;
+		}
+		else
+		{
+			ResolvedKind = 1;
+		}
+	}
+
+	FVector2D Fwd2D(DirCm.X, DirCm.Y);
+	if (Fwd2D.SizeSquared() < 1e-4)
+	{
+		Fwd2D = FVector2D(1.0, 0.0);
+	}
+	else
+	{
+		Fwd2D.Normalize();
+	}
+	const FVector2D Right2D(-Fwd2D.Y, Fwd2D.X);
+
+	if (bStampScar && bEnableLiveMatchWear)
+	{
+		int32 LocalMinY = LiveWearHeight;
+		int32 LocalMaxY = -1;
+		int32& MinYRef = InOutDirtyMinY ? *InOutDirtyMinY : LocalMinY;
+		int32& MaxYRef = InOutDirtyMaxY ? *InOutDirtyMaxY : LocalMaxY;
+		const float ScarWear = (ResolvedKind == 1) ? 0.62f : ((ResolvedKind == 4) ? 0.52f : 0.28f);
+		for (int32 s = 0; s < 14; ++s)
+		{
+			const float T = static_cast<float>(s) / 13.0f;
+			// Slide scar leads directly INTO WorldPosCm where the rooster-tail erupts
+			const float BackDist = (T - 1.0f) * 125.0f;
+			const float Arc = FMath::Sin(T * PI) * 9.0f;
+			const FVector ScarPos(
+				WorldPosCm.X + Fwd2D.X * BackDist + Right2D.X * Arc,
+				WorldPosCm.Y + Fwd2D.Y * BackDist + Right2D.Y * Arc,
+				0.0);
+			const float Env = 0.50f + 0.50f * FMath::Sin(T * PI);
+			StampLiveWearDisc(ScarPos, Fwd2D, FMath::Lerp(13.0f, 8.5f, T), 0.94f * Env, ScarWear * Env, MinYRef, MaxYRef);
+		}
+		if (!InOutDirtyMinY && LocalMaxY >= LocalMinY)
+		{
+			UploadLiveWearRows(LocalMinY, LocalMaxY);
+			BindLiveWearTextureToTurfMids();
+		}
+	}
+
+	auto PreStepParticle = [this](FFM27DebrisParticle& P, float MinT, float MaxT)
+	{
+		const float StepT = FMath::Lerp(MinT, MaxT, NextDebrisRand01());
+		const int32 SubSteps = 6;
+		const float SubDt = StepT / static_cast<float>(SubSteps);
+		for (int32 st = 0; st < SubSteps; ++st)
+		{
+			const float Damp = FMath::Exp(-P.Drag * SubDt);
+			P.Vel.X *= Damp;
+			P.Vel.Y *= Damp;
+			P.Vel.Z += P.GravityZ * SubDt;
+			P.Pos += P.Vel * SubDt;
+			if (P.Pos.Z < 1.0)
+			{
+				P.Pos.Z = 1.0;
+				P.Vel.Z = FMath::Abs(P.Vel.Z) * P.Bounce;
+			}
+			P.Rot += FRotator(P.AngVelDeg.X * SubDt, P.AngVelDeg.Y * SubDt, P.AngVelDeg.Z * SubDt);
+			P.Life += SubDt;
+		}
+	};
+
+	const int32 SolidCount = FMath::Clamp(Count, 1, 110);
+	const int32 Overflow = (TurfDebrisParticles.Num() + SolidCount) - MaxTurfDebrisParticles;
+	if (Overflow > 0)
+	{
+		TurfDebrisParticles.RemoveAt(0, FMath::Min(Overflow, TurfDebrisParticles.Num()), EAllowShrinking::No);
+	}
+
+	// Mineral palette calibrated to Wikimedia Commons real-photo references (Ascheplatz dusty brick-clay, gravel, sand)
+	FLinearColor MineralCol(0.245f, 0.115f, 0.082f, 1.0f); // Dusty brick-terracotta Clay default
+	if (EffSurface == 5)
+	{
+		MineralCol = FLinearColor(0.21f, 0.205f, 0.195f, 1.0f); // Gravel stone dust
+	}
+	else if (EffSurface == 7)
+	{
+		MineralCol = FLinearColor(0.35f, 0.27f, 0.16f, 1.0f);   // Warm natural sand
+	}
+	else if (EffSurface == 4)
+	{
+		MineralCol = FLinearColor(0.24f, 0.165f, 0.105f, 1.0f); // Mixed ochre dirt
+	}
+
+	// 1. Spawn realistic real-world scale micro-granules / shredded grass blades in a tight low rooster-tail
+	for (int32 k = 0; k < SolidCount; ++k)
+	{
+		FFM27DebrisParticle P;
+		const float R0 = NextDebrisRand01();
+		const float R1 = NextDebrisRand01();
+		const float R2 = NextDebrisRand01();
+		const float R3 = NextDebrisRand01();
+		const float R4 = NextDebrisRand01();
+
+		const float AlongSpread = FMath::Lerp(-32.0f, 14.0f, R0);
+		const float LatSpread = (R1 - 0.5f) * 20.0f;
+		P.Pos = FVector(
+			WorldPosCm.X + Fwd2D.X * AlongSpread + Right2D.X * LatSpread,
+			WorldPosCm.Y + Fwd2D.Y * AlongSpread + Right2D.Y * LatSpread,
+			1.2 + R2 * 2.5);
+
+		// Tight directional forward-and-up rooster-tail (hugging 2..36 cm off the turf, not a floating sphere)
+		const float FwdSpd = FMath::Lerp(145.0f, 320.0f, R2) * SpeedScale;
+		const float LatSpd = (R3 - 0.5f) * 115.0f * SpeedScale;
+		float UpSpd = FMath::Lerp(75.0f, 195.0f, R4 * R4) * SpeedScale;
+
+		P.Rot = FRotator(R0 * 360.0, R1 * 360.0, R2 * 360.0);
+		P.AngVelDeg = FVector((R1 - 0.5f) * 760.0, (R2 - 0.5f) * 760.0, (R3 - 0.5f) * 760.0);
+		P.Life = 0.0f;
+		P.GravityZ = -980.0f;
+		P.Drag = 1.6f;
+		P.Bounce = 0.22f;
+
+		if (ResolvedKind == 1)
+		{
+			// Grass / Hybrid slide: fine dark soil crumbs (0.5..1.3 cm) + 42% thin shredded grass blades
+			const bool bGrassBlade = (R0 > 0.58f);
+			if (bGrassBlade)
+			{
+				const float S = FMath::Lerp(0.32f, 0.62f, R3);
+				P.BaseScale = FVector(S * 2.1, S * 0.24, S * 0.14);
+				P.CustomData[0] = FMath::Lerp(0.036f, 0.068f, R4);
+				P.CustomData[1] = FMath::Lerp(0.085f, 0.138f, R4);
+				P.CustomData[2] = FMath::Lerp(0.018f, 0.032f, R4);
+				P.CustomData[3] = 0.60f;
+				P.Drag = 3.0f;
+				P.MaxLife = FMath::Lerp(0.45f, 0.80f, R1);
+			}
+			else
+			{
+				const float S = FMath::Lerp(0.20f, 0.48f, R3);
+				P.BaseScale = FVector(S * FMath::Lerp(0.85f, 1.28f, R1), S, S * FMath::Lerp(0.65f, 1.05f, R2));
+				const float WetDark = FMath::Lerp(1.0f, 0.58f, LastEffectiveWetness);
+				P.CustomData[0] = FMath::Lerp(0.036f, 0.064f, R4) * WetDark;
+				P.CustomData[1] = FMath::Lerp(0.025f, 0.045f, R4) * WetDark;
+				P.CustomData[2] = FMath::Lerp(0.014f, 0.026f, R4) * WetDark;
+				P.CustomData[3] = FMath::Lerp(0.88f, 0.28f, LastEffectiveWetness);
+				P.MaxLife = FMath::Lerp(0.48f, 0.82f, R1);
+			}
+		}
+		else if (ResolvedKind == 2)
+		{
+			// Rain / puddle splash: fine glistening droplets + occasional wet mud fleck (paired with soft TurfMist spray!)
+			const bool bWaterDrop = (R0 < 0.72f);
+			UpSpd = FMath::Lerp(95.0f, 235.0f, R4) * SpeedScale;
+			if (bWaterDrop)
+			{
+				const float S = FMath::Lerp(0.13f, 0.27f, R3);
+				P.BaseScale = FVector(S * 1.85, S * 0.65, S * 0.65);
+				P.CustomData[0] = FMath::Lerp(0.72f, 0.88f, R4);
+				P.CustomData[1] = FMath::Lerp(0.79f, 0.92f, R4);
+				P.CustomData[2] = FMath::Lerp(0.84f, 0.96f, R4);
+				P.CustomData[3] = 0.04f;
+				P.Drag = 1.9f;
+				P.Bounce = 0.05f;
+				P.MaxLife = FMath::Lerp(0.36f, 0.62f, R1);
+			}
+			else
+			{
+				const float S = FMath::Lerp(0.16f, 0.34f, R3);
+				P.BaseScale = FVector(S, S * 0.90, S * 0.75);
+				P.CustomData[0] = 0.024f;
+				P.CustomData[1] = 0.018f;
+				P.CustomData[2] = 0.011f;
+				P.CustomData[3] = 0.22f;
+				P.MaxLife = FMath::Lerp(0.42f, 0.70f, R1);
+			}
+		}
+		else if (ResolvedKind == 3)
+		{
+			// 3G black SBR rubber-crumb granules (0.4..0.9 cm crisp dark pellets matching real turf reference)
+			const bool bCrumb = (R0 < 0.86f);
+			UpSpd = FMath::Lerp(80.0f, 185.0f, R4) * SpeedScale;
+			if (bCrumb)
+			{
+				const float S = FMath::Lerp(0.15f, 0.34f, R3);
+				P.BaseScale = FVector(S, S * 0.92, S * 0.78);
+				P.CustomData[0] = FMath::Lerp(0.012f, 0.022f, R4);
+				P.CustomData[1] = FMath::Lerp(0.013f, 0.023f, R4);
+				P.CustomData[2] = FMath::Lerp(0.015f, 0.026f, R4);
+				P.CustomData[3] = 0.66f;
+				P.Bounce = 0.44f;
+				P.MaxLife = FMath::Lerp(0.48f, 0.80f, R1);
+			}
+			else
+			{
+				const float S = FMath::Lerp(0.24f, 0.45f, R3);
+				P.BaseScale = FVector(S * 2.0, S * 0.22, S * 0.14);
+				P.CustomData[0] = 0.028f;
+				P.CustomData[1] = 0.118f;
+				P.CustomData[2] = 0.032f;
+				P.CustomData[3] = 0.48f;
+				P.MaxLife = FMath::Lerp(0.40f, 0.68f, R1);
+			}
+		}
+		else
+		{
+			// Non-grass crisp fine mineral grit grains ONLY (0.4..0.85 cm); dust clouds live in TurfMistISM!
+			const float WetDark = FMath::Lerp(1.0f, 0.58f, LastEffectiveWetness);
+			const float S = FMath::Lerp(0.14f, 0.32f, R3);
+			P.BaseScale = FVector(S, S * 0.90, S * 0.75);
+			const float Tone = FMath::Lerp(0.78f, 1.18f, R4) * WetDark;
+			P.CustomData[0] = FMath::Clamp(MineralCol.R * Tone, 0.01f, 0.95f);
+			P.CustomData[1] = FMath::Clamp(MineralCol.G * Tone, 0.01f, 0.95f);
+			P.CustomData[2] = FMath::Clamp(MineralCol.B * Tone, 0.01f, 0.95f);
+			P.CustomData[3] = FMath::Lerp(0.92f, 0.30f, LastEffectiveWetness);
+			P.MaxLife = FMath::Lerp(0.42f, 0.74f, R1);
+		}
+
+		P.Vel = FVector(
+			Fwd2D.X * FwdSpd + Right2D.X * LatSpd,
+			Fwd2D.Y * FwdSpd + Right2D.Y * LatSpd,
+			UpSpd);
+		if (ResolvedKind == 2)
+		{
+			P.Rot = P.Vel.Rotation();
+			P.AngVelDeg = FVector::ZeroVector;
+		}
+		if (bPreStepForSnapshot)
+		{
+			PreStepParticle(P, 0.03f, 0.22f);
+		}
+		TurfDebrisParticles.Add(P);
+	}
+
+	// 2. Spawn soft translucent mist / water-spray / mineral dust puffs in TurfMistISM (zero opaque "rocks")
+	if (IsValid(TurfMistISM))
+	{
+		int32 MistCount = 0;
+		if (ResolvedKind == 1)      { MistCount = FMath::Clamp(Count / 4, 6, 18); }
+		else if (ResolvedKind == 2) { MistCount = FMath::Clamp(Count / 2, 14, 34); }
+		else if (ResolvedKind == 3) { MistCount = FMath::Clamp(Count / 8, 4, 10); }
+		else                        { MistCount = FMath::Clamp((Count * 3) / 5, 16, 40); }
+
+		const int32 MistOverflow = (TurfMistParticles.Num() + MistCount) - MaxTurfMistParticles;
+		if (MistOverflow > 0)
+		{
+			TurfMistParticles.RemoveAt(0, FMath::Min(MistOverflow, TurfMistParticles.Num()), EAllowShrinking::No);
+		}
+
+		for (int32 m = 0; m < MistCount; ++m)
+		{
+			FFM27DebrisParticle M;
+			const float R0 = NextDebrisRand01();
+			const float R1 = NextDebrisRand01();
+			const float R2 = NextDebrisRand01();
+			const float R3 = NextDebrisRand01();
+			const float R4 = NextDebrisRand01();
+
+			const float Along = FMath::Lerp(-55.0f, 18.0f, R0);
+			const float Lat = (R1 - 0.5f) * 26.0f;
+			M.Pos = FVector(
+				WorldPosCm.X + Fwd2D.X * Along + Right2D.X * Lat,
+				WorldPosCm.Y + Fwd2D.Y * Along + Right2D.Y * Lat,
+				4.0 + R2 * 8.0);
+			M.Rot = FRotator((R0 - 0.5f) * 24.0, R1 * 360.0, (R2 - 0.5f) * 24.0);
+			M.AngVelDeg = FVector(0.0, (R3 - 0.5f) * 65.0, 0.0);
+			M.Life = 0.0f;
+			M.Bounce = 0.0f;
+
+			if (ResolvedKind == 2)
+			{
+				// Translucent misty water spray plume (glinting off wet grass)
+				const float Dia = FMath::Lerp(14.0f, 30.0f, R3);
+				M.BaseScale = FVector(Dia * 1.15, Dia * 1.15, Dia * 0.90);
+				M.ExpandRate = 0.75f;
+				M.GravityZ = -260.0f;
+				M.Drag = 2.8f;
+				M.MaxLife = FMath::Lerp(0.42f, 0.74f, R1);
+				const float Tint = FMath::Lerp(0.76f, 0.94f, R4);
+				M.CustomData[0] = Tint * 0.92f;
+				M.CustomData[1] = Tint * 0.96f;
+				M.CustomData[2] = Tint;
+				M.CustomData[3] = FMath::Lerp(0.24f, 0.44f, R2);
+				M.Vel = FVector(
+					Fwd2D.X * FMath::Lerp(110.0f, 240.0f, R2) * SpeedScale + Right2D.X * (R3 - 0.5f) * 110.0f,
+					Fwd2D.Y * FMath::Lerp(110.0f, 240.0f, R2) * SpeedScale + Right2D.Y * (R3 - 0.5f) * 110.0f,
+					FMath::Lerp(65.0f, 165.0f, R4) * SpeedScale);
+			}
+			else if (ResolvedKind == 4)
+			{
+				// Billowing terracotta / grey / golden mineral dust cloud (soft translucent smoke, zero rocks!)
+				const float Dia = FMath::Lerp(18.0f, 42.0f, R3);
+				M.BaseScale = FVector(Dia * 1.25, Dia * 1.25, Dia * 0.82);
+				M.ExpandRate = 0.95f;
+				M.GravityZ = -95.0f;
+				M.Drag = 3.4f;
+				M.MaxLife = FMath::Lerp(0.75f, 1.20f, R1);
+				const float Lift = FMath::Lerp(1.15f, 1.42f, R4) * FMath::Lerp(1.0f, 0.62f, LastEffectiveWetness);
+				M.CustomData[0] = FMath::Clamp(MineralCol.R * Lift, 0.04f, 0.90f);
+				M.CustomData[1] = FMath::Clamp(MineralCol.G * Lift, 0.04f, 0.90f);
+				M.CustomData[2] = FMath::Clamp(MineralCol.B * Lift, 0.04f, 0.90f);
+				M.CustomData[3] = FMath::Lerp(0.26f, 0.50f, R2) * FMath::Lerp(1.0f, 0.35f, LastEffectiveWetness);
+				M.Vel = FVector(
+					Fwd2D.X * FMath::Lerp(80.0f, 190.0f, R2) * SpeedScale + Right2D.X * (R3 - 0.5f) * 95.0f,
+					Fwd2D.Y * FMath::Lerp(80.0f, 190.0f, R2) * SpeedScale + Right2D.Y * (R3 - 0.5f) * 95.0f,
+					FMath::Lerp(48.0f, 118.0f, R4) * SpeedScale);
+			}
+			else if (ResolvedKind == 3)
+			{
+				// Subtle dark rubber-crumb dust haze near turf roots
+				const float Dia = FMath::Lerp(11.0f, 20.0f, R3);
+				M.BaseScale = FVector(Dia, Dia, Dia * 0.72);
+				M.ExpandRate = 0.55f;
+				M.GravityZ = -180.0f;
+				M.Drag = 3.2f;
+				M.MaxLife = FMath::Lerp(0.45f, 0.75f, R1);
+				M.CustomData[0] = 0.055f;
+				M.CustomData[1] = 0.058f;
+				M.CustomData[2] = 0.062f;
+				M.CustomData[3] = FMath::Lerp(0.14f, 0.24f, R2);
+				M.Vel = FVector(
+					Fwd2D.X * FMath::Lerp(75.0f, 155.0f, R2) * SpeedScale + Right2D.X * (R3 - 0.5f) * 70.0f,
+					Fwd2D.Y * FMath::Lerp(75.0f, 155.0f, R2) * SpeedScale + Right2D.Y * (R3 - 0.5f) * 70.0f,
+					FMath::Lerp(35.0f, 88.0f, R4) * SpeedScale);
+			}
+			else
+			{
+				// Grass slide: subtle low earthy mist / damp soil haze right above the gouged scar
+				const float Dia = FMath::Lerp(13.0f, 25.0f, R3);
+				M.BaseScale = FVector(Dia * 1.15, Dia * 1.15, Dia * 0.76);
+				M.ExpandRate = 0.70f;
+				M.GravityZ = -160.0f;
+				M.Drag = 3.2f;
+				M.MaxLife = FMath::Lerp(0.50f, 0.85f, R1);
+				M.CustomData[0] = FMath::Lerp(0.12f, 0.17f, R4);
+				M.CustomData[1] = FMath::Lerp(0.095f, 0.135f, R4);
+				M.CustomData[2] = FMath::Lerp(0.060f, 0.088f, R4);
+				M.CustomData[3] = FMath::Lerp(0.18f, 0.30f, R2);
+				M.Vel = FVector(
+					Fwd2D.X * FMath::Lerp(80.0f, 175.0f, R2) * SpeedScale + Right2D.X * (R3 - 0.5f) * 80.0f,
+					Fwd2D.Y * FMath::Lerp(80.0f, 175.0f, R2) * SpeedScale + Right2D.Y * (R3 - 0.5f) * 80.0f,
+					FMath::Lerp(38.0f, 96.0f, R4) * SpeedScale);
+			}
+
+			if (bPreStepForSnapshot)
+			{
+				PreStepParticle(M, 0.06f, 0.30f);
+			}
+			TurfMistParticles.Add(M);
+		}
+	}
+
+	if (bPreStepForSnapshot)
+	{
+		UploadTurfDebrisInstances();
+		FlushRenderingCommands();
+	}
+}
+
+void AFM27LiveBridgeActor::TriggerReactiveDebrisBurstForTest(const FVector& WorldPosCm, const FVector& DirCm, int32 BurstKind, int32 Count)
+{
+	EmitReactiveDebrisBurst(WorldPosCm, DirCm, BurstKind, Count, 1.0f, true, true);
+	UE_LOG(LogTemp, Log, TEXT("[FM27LiveBridge] TriggerReactiveDebrisBurstForTest(kind=%d, count=%d, solid=%d, mist=%d)"),
+		BurstKind, Count, TurfDebrisParticles.Num(), TurfMistParticles.Num());
+}
+
+void AFM27LiveBridgeActor::UpdateTurfDebris(float DeltaTime)
+{
+	if (!IsValid(TurfDebrisISM) && !IsValid(TurfMistISM))
+	{
+		return;
+	}
+	const float Dt = FMath::Clamp(DeltaTime, 0.001f, 0.05f);
+	if (TurfDebrisParticles.Num() == 0 && TurfMistParticles.Num() == 0)
+	{
+		if (bTurfDebrisHadInstances || bTurfMistHadInstances)
+		{
+			UploadTurfDebrisInstances();
+		}
+		return;
+	}
+
+	auto StepPool = [Dt](TArray<FFM27DebrisParticle>& Pool)
+	{
+		for (int32 i = Pool.Num() - 1; i >= 0; --i)
+		{
+			FFM27DebrisParticle& P = Pool[i];
+			P.Life += Dt;
+			if (P.Life >= P.MaxLife)
+			{
+				Pool.RemoveAtSwap(i, 1, EAllowShrinking::No);
+				continue;
+			}
+			const float Damp = FMath::Exp(-P.Drag * Dt);
+			P.Vel.X *= Damp;
+			P.Vel.Y *= Damp;
+			P.Vel.Z += P.GravityZ * Dt;
+			P.Pos += P.Vel * Dt;
+			if (P.Pos.Z < 1.0)
+			{
+				P.Pos.Z = 1.0;
+				if (P.Vel.Z < -35.0 && P.Bounce > 0.01f)
+				{
+					P.Vel.Z = -P.Vel.Z * P.Bounce;
+					P.Vel.X *= 0.62;
+					P.Vel.Y *= 0.62;
+				}
+				else
+				{
+					P.Vel.Z = 0.0;
+					P.Vel.X *= 0.45;
+					P.Vel.Y *= 0.45;
+				}
+			}
+			P.Rot += FRotator(P.AngVelDeg.X * Dt, P.AngVelDeg.Y * Dt, P.AngVelDeg.Z * Dt);
+		}
+	};
+	StepPool(TurfDebrisParticles);
+	StepPool(TurfMistParticles);
+	UploadTurfDebrisInstances();
+}
+
+void AFM27LiveBridgeActor::UploadTurfDebrisInstances()
+{
+	auto UploadPool = [](UInstancedStaticMeshComponent* ISM, const TArray<FFM27DebrisParticle>& Pool, bool& bHadInstances, bool bIsMist)
+	{
+		if (!IsValid(ISM))
+		{
+			return;
+		}
+		const int32 ActiveCount = Pool.Num();
+		if (ActiveCount <= 0)
+		{
+			if (bHadInstances)
+			{
+				ISM->ClearInstances();
+				ISM->SetVisibility(false, false);
+				ISM->MarkRenderStateDirty();
+				bHadInstances = false;
+			}
+			return;
+		}
+		TArray<FTransform> Transforms;
+		Transforms.Reserve(ActiveCount);
+		for (int32 i = 0; i < ActiveCount; ++i)
+		{
+			const FFM27DebrisParticle& P = Pool[i];
+			const float LifeFrac = FMath::Clamp(P.Life / FMath::Max(P.MaxLife, 0.01f), 0.0f, 1.0f);
+			const float Grow = bIsMist ? (1.0f + LifeFrac * P.ExpandRate) : ((LifeFrac > 0.72f) ? FMath::Clamp((1.0f - LifeFrac) / 0.28f, 0.05f, 1.0f) : 1.0f);
+			Transforms.Emplace(P.Rot.Quaternion(), P.Pos, P.BaseScale * static_cast<double>(Grow));
+		}
+		ISM->ClearInstances();
+		if (ISM->NumCustomDataFloats != 4)
+		{
+			ISM->SetNumCustomDataFloats(4);
+		}
+		ISM->AddInstances(Transforms, false, true);
+		for (int32 i = 0; i < ActiveCount; ++i)
+		{
+			const FFM27DebrisParticle& P = Pool[i];
+			float Cd[4] = { P.CustomData[0], P.CustomData[1], P.CustomData[2], P.CustomData[3] };
+			if (bIsMist)
+			{
+				const float LifeFrac = FMath::Clamp(P.Life / FMath::Max(P.MaxLife, 0.01f), 0.0f, 1.0f);
+				const float AlphaFade = FMath::Sin(FMath::Clamp(LifeFrac, 0.0f, 1.0f) * PI);
+				Cd[3] = P.CustomData[3] * FMath::Clamp(0.25f + 0.75f * AlphaFade, 0.0f, 1.0f);
+			}
+			ISM->SetCustomData(i, TArrayView<const float>(Cd, 4), (i == ActiveCount - 1));
+		}
+		ISM->SetVisibility(true, false);
+		ISM->MarkRenderStateDirty();
+		bHadInstances = true;
+	};
+
+	UploadPool(TurfDebrisISM, TurfDebrisParticles, bTurfDebrisHadInstances, false);
+	UploadPool(TurfMistISM, TurfMistParticles, bTurfMistHadInstances, true);
 }
