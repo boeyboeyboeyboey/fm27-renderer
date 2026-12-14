@@ -20,6 +20,10 @@ Env vars:
   FM27_CLIP_FIRST_WARMUP   default 14 scene captures before the first frame
   FM27_CLIP_STEP_WARMUP    default 2 scene captures before each later frame
   FM27_CLIP_OUT_ROOT       default E:/Projects/fm27-renderer/recordings/ue5/motion_clips
+  FM27_CLIP_SYNC_DIR       optional: before recording, write <dir>/ready and wait for <dir>/go. The launcher then
+                           restarts the replay streamer from clip frame 0 and writes go, so before/after runs record
+                           the same data window instead of wherever the live stream happened to be.
+  FM27_CLIP_RUNNER         optional entity index to film (default: largest on-pitch displacement in the window)
 """
 
 from __future__ import annotations
@@ -43,6 +47,8 @@ HEIGHT = int(os.environ.get("FM27_CLIP_H", "720"))
 FIRST_WARMUP = int(os.environ.get("FM27_CLIP_FIRST_WARMUP", "14"))
 STEP_WARMUP = int(os.environ.get("FM27_CLIP_STEP_WARMUP", "2"))
 OUT_ROOT = Path(os.environ.get("FM27_CLIP_OUT_ROOT", "E:/Projects/fm27-renderer/recordings/ue5/motion_clips"))
+SYNC_DIR = os.environ.get("FM27_CLIP_SYNC_DIR", "")
+FORCED_RUNNER = int(os.environ.get("FM27_CLIP_RUNNER", "-1"))
 STADIUM_PATH = "E:/Projects/fm27-renderer/stadiums/5114336"
 BASE_FPS = 16.5
 ENTITY_SCAN = 50
@@ -171,6 +177,15 @@ def main() -> None:
 
     # Record consecutive live slots. RecordedTestSlots is an unbounded TArray in FM27LiveBridgeActor.cpp
     # (RecordLastSlotForTest only appends), so no chunking is needed; the count is checked below.
+    if SYNC_DIR:
+        sync = Path(SYNC_DIR)
+        (sync / "ready").write_text("ready", encoding="utf-8")
+        wait_until = time.time() + 120.0
+        while not (sync / "go").exists():
+            if time.time() > wait_until:
+                raise RuntimeError(f"No go file in {sync} within 120 s")
+            time.sleep(0.01)
+        unreal.log("capture_motion_clip: sync go received, recording from the restarted stream")
     bridge.clear_recorded_test_slots()
     recorded = 0
     deadline = time.time() + max(30.0, DATA_FRAMES * 0.5)
@@ -206,6 +221,12 @@ def main() -> None:
         if disp > best_disp:
             best_disp = disp
             best_idx = idx
+    if FORCED_RUNNER >= 0:
+        if FORCED_RUNNER not in track or len(track[FORCED_RUNNER]) < recorded:
+            raise RuntimeError(f"FM27_CLIP_RUNNER={FORCED_RUNNER} is not on the pitch for the whole window")
+        pts = track[FORCED_RUNNER]
+        best_idx = FORCED_RUNNER
+        best_disp = math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1])
     if best_idx < 0:
         raise RuntimeError("No on-pitch entity visible across the whole recorded window")
     path = track[best_idx]
