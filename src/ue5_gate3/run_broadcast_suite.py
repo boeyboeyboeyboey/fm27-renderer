@@ -37,14 +37,16 @@ STREAMER_START_WAIT_S = 2.0
 STREAMER_STOP_WAIT_S = 5.0
 TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # Memory guard: on 14 Dec 2026 a phase3a run pushed Windows to its commit limit and the Claude desktop app died
-# (its log stops 8 s before Windows logged resource exhaustion naming UnrealEditor-Cmd at 35 GB). If available
-# commit stays below this for MEM_GUARD_POLLS polls, the runner kills its own UE process instead.
-# Windows grows the system-managed page file (C:, 13.8 GB at boot) when commit runs low, so free commit alone
-# under-reads: phase1 peaked at 46.4 GiB commit vs a 45.5 GiB boot limit and finished fine, while a guard on
-# free commit alone killed it at 0.82 GB. Headroom = free commit + (page-file drive free space - margin).
-MEM_GUARD_MIN_FREE_GB = 1.5
+# (its log stops 8 s before Windows logged resource exhaustion naming UnrealEditor-Cmd at 35 GB). The runner kills
+# its own UE process when either rule holds for MEM_GUARD_POLLS polls in a row:
+# 1. UE's own private commit exceeds UE_COMMIT_CAP_GB. Healthy peaks: phase1 ~20.7 GB (15 Dec samples), the incident
+#    run reached 35 GB. This is the main rule because system free commit is a poor signal here: Windows grows the
+#    system-managed page file on demand, so a healthy phase1 dipped to 0.27 GB free commit and finished fine.
+# 2. Last resort: system free commit < FREE_COMMIT_FLOOR_GB while the page-file drive has too little space left to grow.
+UE_COMMIT_CAP_GB = 28.0
+FREE_COMMIT_FLOOR_GB = 0.3
 PAGEFILE_DRIVE = os.environ.get("FM27_PAGEFILE_DRIVE", "C:\\")
-PAGEFILE_DISK_MARGIN_GB = 5.0
+PAGEFILE_MIN_GROWTH_GB = 6.5
 MEM_GUARD_POLLS = 2
 MEM_GUARD_POLL_S = 2.0
 
@@ -153,50 +155,91 @@ def free_commit_gb() -> float | None:
     return st.ullAvailPageFile / 1e9
 
 
-def commit_headroom_gb() -> tuple[float, float] | None:
-    """(free commit GB, headroom GB including page-file growth room), or None when unreadable."""
-    free = free_commit_gb()
-    if free is None:
+def process_commit_gb(pid: int) -> float | None:
+    """Private commit (PROCESS_MEMORY_COUNTERS_EX.PrivateUsage) of one process in GB, or None when unreadable."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class PMC(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    handle = k32.OpenProcess(0x1000 | 0x0010, False, pid)  # QUERY_LIMITED_INFORMATION | VM_READ
+    if not handle:
         return None
     try:
+        pmc = PMC()
+        pmc.cb = ctypes.sizeof(PMC)
+        if not ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
+            return None
+        return pmc.PrivateUsage / 1e9
+    finally:
+        k32.CloseHandle(handle)
+
+
+def memory_guard_reason(pid: int) -> tuple[str | None, float | None, float | None, float | None]:
+    """(kill reason or None, UE private commit GB, system free commit GB, page-file drive free GB)."""
+    ue = process_commit_gb(pid)
+    free = free_commit_gb()
+    try:
         import shutil
-        growth = max(0.0, shutil.disk_usage(PAGEFILE_DRIVE).free / 1e9 - PAGEFILE_DISK_MARGIN_GB)
+        disk = shutil.disk_usage(PAGEFILE_DRIVE).free / 1e9
     except OSError:
-        growth = 0.0
-    return free, free + growth
+        disk = None
+    if ue is not None and ue > UE_COMMIT_CAP_GB:
+        return f"UE private commit {ue:.1f} GB > {UE_COMMIT_CAP_GB} GB", ue, free, disk
+    if free is not None and free < FREE_COMMIT_FLOOR_GB and (disk is None or disk < PAGEFILE_MIN_GROWTH_GB):
+        return f"free commit {free:.2f} GB with page-file drive at {disk} GB free", ue, free, disk
+    return None, ue, free, disk
 
 
 def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float):
     """Returns (exit_code or None, stop_reason): stop_reason is None, "timeout" or "memory"."""
+    mem_file = out / "ue_memory.txt"
+    mem_file.unlink(missing_ok=True)
     log = open(out / "ue_stdout.log", "wb")
+    proc = None
     try:
         proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + timeout_s
-        low_polls = 0
+        bad_polls = 0
+        peak_ue = 0.0
         min_free = None
-        min_headroom = None
         while True:
             try:
                 rc = proc.wait(timeout=MEM_GUARD_POLL_S)
-                (out / "ue_memory.txt").write_text(
-                    f"min_free_commit_gb={min_free} min_headroom_gb={min_headroom}\n", encoding="utf-8")
+                mem_file.write_text(f"peak_ue_commit_gb={peak_ue:.2f} min_free_commit_gb={min_free}\n", encoding="utf-8")
                 return rc, None
             except subprocess.TimeoutExpired:
                 pass
             if time.monotonic() >= deadline:
                 kill_tree(proc)
                 return None, "timeout"
-            mem = commit_headroom_gb()
-            if mem is not None:
-                free, headroom = mem
+            reason, ue, free, disk = memory_guard_reason(proc.pid)
+            if ue is not None:
+                peak_ue = max(peak_ue, ue)
+            if free is not None:
                 min_free = free if min_free is None else min(min_free, free)
-                min_headroom = headroom if min_headroom is None else min(min_headroom, headroom)
-                low_polls = low_polls + 1 if headroom < MEM_GUARD_MIN_FREE_GB else 0
-                if low_polls >= MEM_GUARD_POLLS:
-                    kill_tree(proc)
-                    (out / "ue_memory.txt").write_text(
-                        f"killed: free commit {free:.2f} GB, headroom {headroom:.2f} GB\n", encoding="utf-8")
-                    return None, "memory"
+            bad_polls = bad_polls + 1 if reason else 0
+            if bad_polls >= MEM_GUARD_POLLS:
+                kill_tree(proc)
+                mem_file.write_text(f"killed: {reason} (page-file drive free {disk} GB)\n", encoding="utf-8")
+                return None, "memory"
+    except BaseException:
+        # Any error or Ctrl-C in the runner must not leave UE running.
+        if proc is not None and proc.poll() is None:
+            kill_tree(proc)
+        raise
     finally:
         log.close()
 
@@ -324,7 +367,7 @@ def run_phase(phase: str, args) -> dict:
             if stop_reason == "timeout":
                 checks.append(check("ue-finished", False, f"timeout after {args.timeout_min} min"))
             elif stop_reason == "memory":
-                checks.append(check("ue-finished", False, f"killed by memory guard: commit headroom < {MEM_GUARD_MIN_FREE_GB} GB"))
+                checks.append(check("ue-finished", False, f"killed by memory guard: {tail(out / 'ue_memory.txt', 1)}"))
             else:
                 grade_log(out, checks)
                 grade_report(out, checks)

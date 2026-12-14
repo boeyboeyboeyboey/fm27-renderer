@@ -5,9 +5,10 @@ Run outside UE by broadcast_checks.run_phase_checks("phase4b", run_dir). Breath 
 
 Controls added to the harness after run3 (so run3 has no such files, see _is_legacy):
   11_kit_stain_control_clean.png  = shot 04 with stains zeroed, everything else identical  -> stains on/off pair
-  12_night_sweat_off.png          = shot 05 with sweat forced off at runtime               -> sweat on/off pair
-Their thresholds are NOT calibrated on a real run yet: 3.0 MAD is the noise-floor minimum from the brief. The main agent
-should read the measured values from the first new run and set threshold = 40 % of them (never below 3.0).
+  05c_night_clear_sweat_on.png    = shot 05 in clear weather (no rain particles), sweat on
+  12_night_sweat_off.png          = shot 05c with sweat forced off at runtime              -> sweat on/off pair
+Stains use plain MAD >= 3.0 (r2 runs: 6.45-6.65 on, 1.84 with stains disabled). Sweat uses 16 px block MAD because
+night captures carry per-frame grain (see SWEAT_BLOCK_MAD_MIN). Single-run calibrations: expect occasional flakes.
 """
 
 import os
@@ -74,7 +75,7 @@ def run(run_dir, report):
 
     # Sweat: 05c (clear night, exertion 0.95, sweat on) vs 12 (same, sweat off). Fails with
     # FM27_DISABLE_FEATURES=sweat (12 == 05c). The pair used rain until r2mut2 showed rain particles alone give MAD
-    # 3.85, so it moved to clear weather. SWEAT_MAD_MIN is calibrated on r2sweat (on) / r2sweatoff (off).
+    # 3.85, so it moved to clear weather. SWEAT_BLOCK_MAD_MIN is calibrated on r2sweat (on) / r2sweatoff (off).
     a, b = _load(run_dir, "05c_night_clear_sweat_on.png"), _load(run_dir, "12_night_sweat_off.png")
     if a is None and legacy:
         out.append(check("sweat:on_vs_off", True, "skipped: run predates 05c_night_clear_sweat_on.png",

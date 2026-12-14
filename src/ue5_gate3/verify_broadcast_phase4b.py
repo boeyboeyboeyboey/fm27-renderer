@@ -28,7 +28,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed, free_memory  # noqa: E402
+from verify_common import Checks, _resolve_prop, apply_disabled_features, disabled_features, require, reseed, free_memory  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -247,15 +247,11 @@ def main() -> None:
     results: dict[str, dict] = {}
 
     def set_sweat_enabled(flag: bool) -> None:
-        # UE may expose the bool as b_enable_player_sweat or enable_player_sweat; try both, fail loudly if neither works.
-        last_exc = None
-        for prop in ("enable_player_sweat", "b_enable_player_sweat"):
-            try:
-                bridge.set_editor_property(prop, flag)
-                return
-            except Exception as exc:
-                last_exc = exc
-        raise RuntimeError(f"Cannot set the bridge sweat flag: {last_exc}")
+        # Resolve UE's Python name for bEnablePlayerSweat and read it back; fail loudly if it does not stick.
+        attr = _resolve_prop(bridge, "bEnablePlayerSweat")
+        bridge.set_editor_property(attr, flag)
+        if bridge.get_editor_property(attr) is not flag:
+            raise RuntimeError(f"Cannot set the bridge sweat flag ({attr})")
 
     def capture(name: str, cam_pos: tuple[float, float, float], cam_target: tuple[float, float, float], fov_deg: float, warmup: int = LUMEN_WARMUP_FRAMES) -> dict:
         sync_capture_ppv(cc, ppv)
