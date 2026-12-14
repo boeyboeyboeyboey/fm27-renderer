@@ -207,6 +207,7 @@ bool FFM27Retargeter::InitializeFromSkeletalMesh(USkeletalMesh* MannyMesh)
 	MannyRestFootZCm = 0.5 * (MannyCsPos[MannyBoneIndices[20]].Z + MannyCsPos[MannyBoneIndices[24]].Z);
 	MannyRestBallZCm = 0.5 * (MannyCsPos[MannyBoneIndices[21]].Z + MannyCsPos[MannyBoneIndices[25]].Z);
 	ChestForwardLocal = MannyCsRot[MannyBoneIndices[6]].Inverse().RotateVector(FVector(0.0, 1.0, 0.0)).GetSafeNormal();
+	HeadForwardLocal = MannyCsRot[MannyBoneIndices[9]].Inverse().RotateVector(FVector(0.0, 1.0, 0.0)).GetSafeNormal();
 	const double HeadZCm = MannyCsPos[MannyBoneIndices[9]].Z; // head
 	MannyEstHeightM = (HeadZCm + 15.0) / 100.0;
 

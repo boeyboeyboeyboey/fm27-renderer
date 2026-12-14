@@ -2865,90 +2865,381 @@ def build_kit_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
 
 
 
+def _make_cpd_scalar(mat: unreal.Material, name: str, cpd_index: int, default_val: float, x: int, y: int):
+    mel = unreal.MaterialEditingLibrary
+    node = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x, y)
+    node.set_editor_property("parameter_name", name)
+    node.set_editor_property("default_value", float(default_val))
+    node.set_editor_property("use_custom_primitive_data", True)
+    node.set_editor_property("primitive_data_index", int(cpd_index))
+    return node
+
+
+def make_custom_hlsl(
+    mat: unreal.Material,
+    desc: str,
+    code: str,
+    connections: list[tuple[str, object, str]],
+    output_type,
+    x: int,
+    y: int,
+):
+    mel = unreal.MaterialEditingLibrary
+    node = make_custom_node(mat, x, y, output_type, [c[0] for c in connections], code, desc=desc)
+    for in_name, src_node, src_pin in connections:
+        mel.connect_material_expressions(src_node, src_pin, node, in_name)
+    return node
+
+
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
-    """Master kit material: Sortitoutsi kit PNG (or BaseColor fallback) + CC0 AmbientCG fabric weave + MSM_Cloth."""
+    """Master kit material: Sortitoutsi kit PNG + AmbientCG micro-knit + Phase 4B per-player
+    surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
+    Uses CustomPrimitiveData[0..7] with 0 extra texture samplers (3/16 total).
+    """
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_KitCloth"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLOTH)
 
-    v_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -640, -240)
+    v_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -960, -280)
     v_col.set_editor_property("parameter_name", "BaseColor")
     v_col.set_editor_property("default_value", unreal.LinearColor(0.2, 0.3, 0.7, 1.0))
 
-    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -640, -60)
+    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -960, -100)
     p_tex.set_editor_property("parameter_name", "KitTexture")
     p_tex.set_editor_property("texture", tex["fab48_col"])
     p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
 
-    s_use = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 120)
+    s_use = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -960, 80)
     s_use.set_editor_property("parameter_name", "UseKitTexture")
     s_use.set_editor_property("default_value", 0.0)
 
-    clamp_use = mel.create_material_expression(mat, unreal.MaterialExpressionClamp, -430, 120)
+    clamp_use = mel.create_material_expression(mat, unreal.MaterialExpressionClamp, -760, 80)
     mel.connect_material_expressions(s_use, "", clamp_use, "")
 
-    lerp_col = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -240, -140)
+    lerp_col = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -580, -180)
     mel.connect_material_expressions(v_col, "", lerp_col, "A")
     mel.connect_material_expressions(p_tex, "RGB", lerp_col, "B")
     mel.connect_material_expressions(clamp_use, "", lerp_col, "Alpha")
 
-    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 260)
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -960, 220)
     s_rgh.set_editor_property("parameter_name", "Roughness")
     s_rgh.set_editor_property("default_value", 0.78)
 
-    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -920, 420)
+    s_surf = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -960, 320)
+    s_surf.set_editor_property("parameter_name", "PitchSurfaceType")
+    s_surf.set_editor_property("default_value", 1.0)
+
+    s_wet = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -960, 400)
+    s_wet.set_editor_property("parameter_name", "WeatherWetness")
+    s_wet.set_editor_property("default_value", 0.0)
+
+    # Per-player CustomPrimitiveData[0..7] (zero extra MIDs, zero extra samplers)
+    cpd_low = _make_cpd_scalar(mat, "LowerStain", 0, 0.0, -960, 500)
+    cpd_upp = _make_cpd_scalar(mat, "UpperStain", 1, 0.0, -960, 580)
+    cpd_swt = _make_cpd_scalar(mat, "SweatLevel", 2, 0.0, -960, 660)
+    cpd_ax = _make_cpd_scalar(mat, "AirflowX", 3, 0.0, -960, 740)
+    cpd_ay = _make_cpd_scalar(mat, "AirflowY", 4, 0.0, -960, 820)
+    cpd_seed = _make_cpd_scalar(mat, "StainSeed", 5, 1.0, -960, 900)
+    cpd_side = _make_cpd_scalar(mat, "StainSide", 6, 0.0, -960, 980)
+    cpd_flt = _make_cpd_scalar(mat, "FlutterAmp", 7, 0.0, -960, 1060)
+
+    uv0 = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -960, -400)
+    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1120, 420)
     tc.set_editor_property("u_tiling", 96.0)
     tc.set_editor_property("v_tiling", 96.0)
-    s_nrm = make_tex_sample(mat, tex["fab48_nrm"], -680, 380, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, tc)
-    s_fab_rgh = make_tex_sample(mat, tex["fab48_rgh"], -680, 560, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, tc)
+    s_nrm = make_tex_sample(mat, tex["fab48_nrm"], -880, 380, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, tc)
+    s_fab_rgh = make_tex_sample(mat, tex["fab48_rgh"], -880, 560, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, tc)
 
     # Blend fabric normal 82% toward flat (0,0,1) so jersey looks like breathable micro-knit, not padded quilting
-    c_flat_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -680, 200)
+    c_flat_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -880, 200)
     c_flat_nrm.set_editor_property("constant", unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
-    c_nrm_blend = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -680, 310)
+    c_nrm_blend = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -880, 310)
     c_nrm_blend.set_editor_property("r", 0.82)
-    lerp_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -420, 340)
+    lerp_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -620, 340)
     mel.connect_material_expressions(s_nrm, "RGB", lerp_nrm, "A")
     mel.connect_material_expressions(c_flat_nrm, "", lerp_nrm, "B")
     mel.connect_material_expressions(c_nrm_blend, "", lerp_nrm, "Alpha")
 
-    lerp_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -380, 480)
-    c_rlo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -540, 680)
+    lerp_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -580, 480)
+    c_rlo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -740, 680)
     c_rlo.set_editor_property("r", 0.90)
-    c_rhi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -540, 750)
+    c_rhi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -740, 750)
     c_rhi.set_editor_property("r", 1.08)
     mel.connect_material_expressions(c_rlo, "", lerp_rgh, "A")
     mel.connect_material_expressions(c_rhi, "", lerp_rgh, "B")
     mel.connect_material_expressions(s_fab_rgh, "R", lerp_rgh, "Alpha")
 
-    mul_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -200, 320)
+    mul_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -400, 320)
     mel.connect_material_expressions(s_rgh, "", mul_rgh, "A")
     mel.connect_material_expressions(lerp_rgh, "", mul_rgh, "B")
 
-    # Subtle cloth sheen/fuzz tinted by jersey color
-    mul_fuzz = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -80, 40)
-    c_fuzz_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -240, 80)
+    # Phase 4B Custom HLSL: UV-targeted surface-aware mud/grass/clay/crumb stains + athletic sweat (returns RGB + Roughness in A)
+    stain_hlsl = """
+struct KitNoise {
+    float h2(float2 p) {
+        p = frac(p * float2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return frac(p.x * p.y);
+    }
+    float vn(float2 p) {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = h2(i);
+        float b = h2(i + float2(1.0, 0.0));
+        float c = h2(i + float2(0.0, 1.0));
+        float d = h2(i + float2(1.0, 1.0));
+        return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+    }
+    float fbm(float2 p) {
+        return vn(p) * 0.56 + vn(p * 2.13 + 11.7) * 0.30 + vn(p * 4.61 + 29.3) * 0.14;
+    }
+};
+KitNoise kn;
+
+float3 col = BaseCol;
+float rgh = BaseRgh;
+float lowA = saturate(LowerStain);
+float uppA = saturate(UpperStain);
+float swtA = saturate(SweatLevel);
+if (lowA + uppA + swtA < 0.004) {
+    return float4(col, rgh);
+}
+
+float u = UV.x;
+// UE5 flips V on skeletal FBX import (v_ue = 1 - v_blender = y_px/1024); invert back to Sortitoutsi px_to_uv!
+float v = 1.0 - UV.y;
+float2 sp = float2(u * 14.0 + StainSeed * 1.37, v * 14.0 + StainSeed * 2.19);
+float nMacro = kn.fbm(sp);
+float nFine = kn.vn(sp * 3.8 + 7.1);
+float nStreak = kn.fbm(float2(u * 8.0 + StainSeed * 0.71, v * 26.0 + StainSeed * 1.83));
+
+// Exact Sortitoutsi 1024x1024 UV region masks
+// 1. Socks: u < 0.24 or u > 0.76, v in [0.30, 0.60] (v=0.324 ankle, v=0.574 cuff in Blender px_to_uv)
+float sockU = saturate((0.245 - u) * 30.0) + saturate((u - 0.755) * 30.0);
+float sockV = saturate((v - 0.29) * 20.0) * saturate((0.61 - v) * 20.0);
+float isSock = saturate(sockU) * sockV;
+float sockAnkleGrad = saturate((0.52 - v) / 0.20);
+float sockStain = isSock * lowA * smoothstep(0.22, 0.76, nMacro * 0.65 + nFine * 0.35 + sockAnkleGrad * 0.52);
+
+// 2. Shorts: u < 0.335 or u > 0.665, v <= 0.255 (v=0.01 hem, v=0.23 waist)
+float shortU = saturate((0.338 - u) * 26.0) + saturate((u - 0.662) * 26.0);
+float shortV = saturate((0.26 - v) * 24.0);
+float isShort = saturate(shortU) * shortV;
+float sideBias = (u < 0.5) ? saturate(0.65 - StainSide * 0.45) : saturate(0.65 + StainSide * 0.45);
+float shortHemGrad = saturate((0.15 - v) / 0.14);
+float shortLow = isShort * lowA * shortHemGrad * smoothstep(0.32, 0.80, nMacro * 0.65 + nFine * 0.35 + 0.18);
+float shortSkid = isShort * uppA * sideBias * smoothstep(0.26, 0.72, nStreak * 0.62 + nMacro * 0.38 + 0.22);
+
+// 3. Jersey torso (front v 0.02..0.37, back v 0.47..0.87, u 0.34..0.66) + sleeves (u < 0.345 or u > 0.655, excludes crew collar!)
+// Front hem is v=0.027 (y_px=996), back hem is v=0.863 (y_px=140)
+float inTorsoU = saturate((u - 0.335) * 26.0) * saturate((0.665 - u) * 26.0);
+float isFront = inTorsoU * saturate((v - 0.015) * 24.0) * saturate((0.375 - v) * 24.0);
+float isBack = inTorsoU * saturate((v - 0.465) * 24.0) * saturate((0.875 - v) * 24.0);
+float sleeveU = saturate(saturate((0.345 - u) * 26.0) + saturate((u - 0.655) * 26.0));
+float isSleeve = sleeveU * saturate((v - 0.295) * 24.0) * saturate((0.605 - v) * 24.0) * (1.0 - isSock);
+float flankFactor = saturate(abs(u - 0.5) / 0.14);
+float lowerTorsoFront = saturate((0.22 - v) / 0.18);
+float lowerTorsoBack = saturate((v - 0.68) / 0.18);
+float jerseySkidZone = isFront * (0.35 + 0.65 * max(lowerTorsoFront, flankFactor * 0.85))
+                     + isBack * (0.45 + 0.55 * max(lowerTorsoBack, flankFactor * 0.80))
+                     + isSleeve * 0.65;
+float jerseyStain = saturate(jerseySkidZone) * uppA * smoothstep(0.32, 0.78, nStreak * 0.55 + nMacro * 0.45 + 0.12);
+
+// Surface-aware stain pigment (mirrors Phase 2B PitchSurface 1..8)
+int sType = (int)round(PitchSurfaceType);
+float wet = saturate(Wetness);
+float3 mudCol = lerp(float3(0.115, 0.082, 0.044), float3(0.048, 0.032, 0.018), wet);
+float3 grassStreakCol = float3(0.068, 0.138, 0.032);
+float grassStreakMask = saturate((nStreak - 0.46) * 2.8) * saturate(shortSkid + jerseyStain * 0.85);
+float3 stainCol = lerp(mudCol, grassStreakCol, grassStreakMask * 0.52);
+float stainRgh = lerp(0.90, 0.36, wet);
+float surfMult = 1.0;
+
+if (sType == 8) {
+    // Hybrid GrassMaster: cleaner mud, slightly more grass streak
+    surfMult = 0.78;
+    stainCol = lerp(mudCol * 1.05, grassStreakCol, grassStreakMask * 0.65);
+} else if (sType == 2) {
+    // 3G SyntheticSoft: black SBR rubber-crumb scuff, never brown mud
+    surfMult = 0.72;
+    stainCol = float3(0.025, 0.026, 0.028);
+    stainRgh = lerp(0.84, 0.48, wet);
+} else if (sType == 3) {
+    // 4G SyntheticHard: faint neutral carpet scuff
+    surfMult = 0.28;
+    stainCol = float3(0.075, 0.078, 0.074);
+    stainRgh = 0.80;
+} else if (sType == 6) {
+    // Clay (Ascheplatz): brick terracotta dust skid
+    surfMult = 1.10;
+    stainCol = lerp(float3(0.28, 0.095, 0.045), float3(0.14, 0.042, 0.018), wet);
+    stainRgh = lerp(0.95, 0.44, wet);
+} else if (sType == 5) {
+    // Gravel: grey shale dust
+    surfMult = 0.95;
+    stainCol = lerp(float3(0.18, 0.185, 0.19), float3(0.08, 0.084, 0.088), wet);
+    stainRgh = lerp(0.94, 0.46, wet);
+} else if (sType == 7) {
+    // Sand: warm coastal sand
+    surfMult = 0.92;
+    stainCol = lerp(float3(0.35, 0.285, 0.185), float3(0.17, 0.135, 0.085), wet);
+    stainRgh = lerp(0.94, 0.45, wet);
+} else if (sType == 4) {
+    // GravelClaySand: mixed ochre earth
+    surfMult = 1.0;
+    stainCol = lerp(float3(0.19, 0.13, 0.076), float3(0.09, 0.06, 0.034), wet);
+    stainRgh = lerp(0.94, 0.44, wet);
+}
+
+float totalStain = saturate(max(max(sockStain, shortLow), max(shortSkid * 0.92, jerseyStain * 0.86)) * surfMult);
+
+// Athletic sweat darkening on upper chest & mid-back of jersey (organic damp patches)
+float frontChest = isFront * saturate(1.0 - length(float2((u - 0.50) * 6.8, (v - 0.24) * 9.0)));
+float backUpper = isBack * saturate(1.0 - length(float2((u - 0.50) * 6.2, (v - 0.67) * 6.5)));
+float sweatPatch = saturate((frontChest + backUpper) * (0.65 + 0.55 * nMacro)) * swtA;
+col *= lerp(1.0, 0.74, sweatPatch * 0.85);
+rgh = lerp(rgh, 0.40, sweatPatch * 0.55);
+
+// Composite stains on top of kit color & roughness
+col = lerp(col, stainCol, totalStain * 0.86);
+rgh = lerp(rgh, stainRgh, totalStain * 0.80);
+
+return float4(col, saturate(rgh));
+"""
+    c_stain = make_custom_hlsl(
+        mat, "KitSurfaceStainSweat", stain_hlsl,
+        [
+            ("BaseCol", lerp_col, ""),
+            ("BaseRgh", mul_rgh, ""),
+            ("UV", uv0, ""),
+            ("LowerStain", cpd_low, ""),
+            ("UpperStain", cpd_upp, ""),
+            ("SweatLevel", cpd_swt, ""),
+            ("StainSeed", cpd_seed, ""),
+            ("StainSide", cpd_side, ""),
+            ("PitchSurfaceType", s_surf, ""),
+            ("Wetness", s_wet, ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -180, -40,
+    )
+    mask_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, 40, -140)
+    mask_col.set_editor_property("r", True)
+    mask_col.set_editor_property("g", True)
+    mask_col.set_editor_property("b", True)
+    mask_col.set_editor_property("a", False)
+    mel.connect_material_expressions(c_stain, "", mask_col, "")
+
+    mask_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, 40, 80)
+    mask_rgh.set_editor_property("r", False)
+    mask_rgh.set_editor_property("g", False)
+    mask_rgh.set_editor_property("b", False)
+    mask_rgh.set_editor_property("a", True)
+    mel.connect_material_expressions(c_stain, "", mask_rgh, "")
+
+    # Phase 4B GPU Aerodynamic Kit Flutter WPO (strictly loose hems & sleeve cuffs, zero collar/waist/sock WPO)
+    n_time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -580, 960)
+    n_wpos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -580, 1040)
+    n_vnrm = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, -580, 1120)
+
+    flutter_wpo_hlsl = """
+float amp = saturate(FlutterAmp);
+if (amp < 0.005) {
+    return float3(0.0, 0.0, 0.0);
+}
+float u = UV.x;
+// Match UE5 FBX V-flip back to Sortitoutsi px_to_uv (front hem v~0.027, back hem v~0.863, shorts hem v~0.008)
+float v = 1.0 - UV.y;
+// Loose hem masks (zero on collar, tight waist, socks -> zero skin poke-through)
+float inTorsoU = saturate((u - 0.345) * 30.0) * saturate((0.655 - u) * 30.0);
+float frontHem = inTorsoU * saturate((v - 0.015) * 40.0) * saturate((0.155 - v) / 0.125);
+float backHem = inTorsoU * saturate((0.875 - v) * 40.0) * saturate((v - 0.735) / 0.125);
+float shortU = saturate((0.332 - u) * 30.0) + saturate((u - 0.668) * 30.0);
+float shortHem = saturate(shortU) * saturate((v - 0.004) * 40.0) * saturate((0.095 - v) / 0.085);
+// Sleeves map arm length along u (0.248 R cuff -> 0.35 shoulder; 0.752 L cuff -> 0.65 shoulder) and circumference along v (0.307..0.590)
+float sleeveV = saturate((v - 0.295) * 28.0) * saturate((0.605 - v) * 28.0);
+float rCuff = saturate((u - 0.225) * 35.0) * saturate((0.345 - u) / 0.095);
+float lCuff = saturate((0.775 - u) * 35.0) * saturate((u - 0.655) / 0.095);
+float sleeveCuff = sleeveV * saturate(rCuff + lCuff) * 0.55;
+
+float mask = saturate(max(max(frontHem, backHem), max(shortHem, sleeveCuff)));
+if (mask < 0.002) {
+    return float3(0.0, 0.0, 0.0);
+}
+
+float2 air = float2(AirflowX, AirflowY);
+float airLen = length(air);
+float2 airDir = (airLen > 5.0) ? (air / airLen) : float2(0.0, 1.0);
+float phase = Time * (8.5 + amp * 5.0) + dot(WPos.xy, airDir) * 0.085 + WPos.z * 0.06 + StainSeed * 3.1;
+float wave = sin(phase) * 0.65 + sin(phase * 1.73 + u * 18.0) * 0.35;
+// Aerodynamic trailing wind pull + slight outward hem billow (max ~1.6 cm on loose hems, zero on collar/waist)
+float3 trail = float3(airDir.x, airDir.y, 0.10) * (0.55 + 0.45 * wave);
+float3 billow = VNrm * (0.42 * wave + 0.30);
+return (trail * 1.10 + billow * 0.65) * (amp * mask * 1.35);
+"""
+    c_flutter_wpo = make_custom_hlsl(
+        mat, "KitFlutterWPO", flutter_wpo_hlsl,
+        [
+            ("UV", uv0, ""),
+            ("Time", n_time, ""),
+            ("WPos", n_wpos, ""),
+            ("VNrm", n_vnrm, ""),
+            ("AirflowX", cpd_ax, ""),
+            ("AirflowY", cpd_ay, ""),
+            ("StainSeed", cpd_seed, ""),
+            ("FlutterAmp", cpd_flt, ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 960,
+    )
+
+    # Matching subtle dynamic fabric wrinkle normal perturbation during wind/sprint
+    flutter_nrm_hlsl = """
+float amp = saturate(FlutterAmp);
+if (amp < 0.03) {
+    return BaseNrm;
+}
+float ph = Time * (8.0 + amp * 4.5) + UV.x * 46.0 + UV.y * 28.0 + StainSeed * 2.7;
+float wx = cos(ph) * 0.075 * amp;
+float wy = sin(ph * 1.37 + UV.x * 19.0) * 0.055 * amp;
+return normalize(BaseNrm + float3(wx, wy, 0.0));
+"""
+    c_flutter_nrm = make_custom_hlsl(
+        mat, "KitFlutterNrm", flutter_nrm_hlsl,
+        [
+            ("BaseNrm", lerp_nrm, ""),
+            ("UV", uv0, ""),
+            ("Time", n_time, ""),
+            ("StainSeed", cpd_seed, ""),
+            ("FlutterAmp", cpd_flt, ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 340,
+    )
+
+    # Subtle cloth sheen/fuzz tinted by final stained/sweated jersey color
+    mul_fuzz = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 200, -40)
+    c_fuzz_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 40, -20)
     c_fuzz_scale.set_editor_property("r", 0.65)
-    mel.connect_material_expressions(lerp_col, "", mul_fuzz, "A")
+    mel.connect_material_expressions(mask_col, "", mul_fuzz, "A")
     mel.connect_material_expressions(c_fuzz_scale, "", mul_fuzz, "B")
 
-    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -200, 520)
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 40, 220)
     c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -200, 600)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 40, 300)
     c_spec.set_editor_property("r", 0.24)
 
-    mel.connect_material_property(lerp_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(mul_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(lerp_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.connect_material_property(mask_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(mask_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(c_flutter_nrm, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_fuzz, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.connect_material_property(c_flutter_wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
 
     cloth_prop = getattr(unreal.MaterialProperty, "MP_CLOTH", None) or getattr(unreal.MaterialProperty, "MP_CUSTOM_DATA0", None)
     if cloth_prop is not None:
-        s_cloth = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -200, 180)
+        s_cloth = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, 40, 400)
         s_cloth.set_editor_property("parameter_name", "ClothFuzz")
         s_cloth.set_editor_property("default_value", 0.28)
         mel.connect_material_property(s_cloth, "", cloth_prop)
@@ -2960,9 +3251,8 @@ def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     return mat
 
 
-
 def build_skin_material() -> unreal.Material:
-    """Subsurface human skin material for exposed arms, legs, and neck."""
+    """Subsurface human skin material for exposed arms, legs, and neck (with dynamic athletic sweat specular)."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_Skin"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
@@ -2979,8 +3269,9 @@ def build_skin_material() -> unreal.Material:
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 140)
     c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 220)
-    c_spec.set_editor_property("r", 0.36)
+    s_spec = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -360, 220)
+    s_spec.set_editor_property("parameter_name", "Specular")
+    s_spec.set_editor_property("default_value", 0.36)
 
     mul_sss = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, 300)
     c_sss = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
@@ -2991,7 +3282,7 @@ def build_skin_material() -> unreal.Material:
     mel.connect_material_property(v_skin, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(s_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
     mat.set_editor_property("used_with_skeletal_mesh", True)
@@ -3001,29 +3292,124 @@ def build_skin_material() -> unreal.Material:
     return mat
 
 
-
 def build_boots_material() -> unreal.Material:
-    """Synthetic leather/knit athletic boot material."""
+    """Synthetic leather/knit athletic boot material with Phase 4B per-player surface-aware mud/clay/crumb coating."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_Boots"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
 
-    v_boot = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -320, -100)
+    v_boot = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -640, -140)
     v_boot.set_editor_property("parameter_name", "BootColor")
     v_boot.set_editor_property("default_value", unreal.LinearColor(0.035, 0.035, 0.045, 1.0))
 
-    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -320, 60)
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 20)
     s_rgh.set_editor_property("parameter_name", "Roughness")
     s_rgh.set_editor_property("default_value", 0.36)
 
-    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 180)
+    s_surf = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 120)
+    s_surf.set_editor_property("parameter_name", "PitchSurfaceType")
+    s_surf.set_editor_property("default_value", 1.0)
+
+    s_wet = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -640, 200)
+    s_wet.set_editor_property("parameter_name", "WeatherWetness")
+    s_wet.set_editor_property("default_value", 0.0)
+
+    cpd_low = _make_cpd_scalar(mat, "LowerStain", 0, 0.0, -640, 280)
+    cpd_seed = _make_cpd_scalar(mat, "StainSeed", 5, 1.0, -640, 360)
+    n_lpos_vs = mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -820, 440)
+    n_lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -640, 440)
+    mel.connect_material_expressions(n_lpos_vs, "", n_lpos, "")
+
+    boot_stain_hlsl = """
+struct BootNoise {
+    float h2(float2 p) {
+        p = frac(p * float2(127.1, 311.7));
+        p += dot(p, p + 34.5);
+        return frac(p.x * p.y);
+    }
+    float vn(float2 p) {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return lerp(lerp(h2(i), h2(i + float2(1, 0)), f.x), lerp(h2(i + float2(0, 1)), h2(i + float2(1, 1)), f.x), f.y);
+    }
+};
+BootNoise bn;
+
+float amt = saturate(LowerStain);
+if (amt < 0.005) {
+    return float4(BaseCol, BaseRgh);
+}
+// Bind-pose local height above boot sole (0..13 cm) -> 100% invariant when feet lift mid-stride or jump!
+float hGrad = saturate((13.5 - LPos.z) / 11.5);
+float n = bn.vn(LPos.xy * 0.24 + float2(StainSeed * 3.1, LPos.z * 0.35));
+float mask = amt * smoothstep(0.18, 0.72, hGrad * 0.78 + n * 0.42);
+
+int sType = (int)round(PitchSurfaceType);
+float wet = saturate(Wetness);
+float3 dirt = lerp(float3(0.11, 0.078, 0.042), float3(0.048, 0.031, 0.017), wet);
+float dirtRgh = lerp(0.88, 0.28, wet);
+float mult = 1.0;
+if (sType == 2) {
+    dirt = float3(0.022, 0.023, 0.025);
+    dirtRgh = 0.78;
+    mult = 0.75;
+} else if (sType == 3) {
+    dirt = float3(0.07, 0.072, 0.07);
+    dirtRgh = 0.72;
+    mult = 0.25;
+} else if (sType == 6) {
+    dirt = lerp(float3(0.28, 0.095, 0.044), float3(0.14, 0.042, 0.018), wet);
+    dirtRgh = lerp(0.94, 0.42, wet);
+    mult = 1.15;
+} else if (sType == 5) {
+    dirt = lerp(float3(0.18, 0.185, 0.19), float3(0.08, 0.085, 0.088), wet);
+    dirtRgh = lerp(0.92, 0.44, wet);
+} else if (sType == 7) {
+    dirt = lerp(float3(0.35, 0.28, 0.18), float3(0.17, 0.135, 0.082), wet);
+    dirtRgh = lerp(0.92, 0.44, wet);
+} else if (sType == 4) {
+    dirt = lerp(float3(0.19, 0.13, 0.075), float3(0.09, 0.06, 0.032), wet);
+    dirtRgh = lerp(0.92, 0.42, wet);
+}
+float m = saturate(mask * mult);
+return float4(lerp(BaseCol, dirt, m * 0.90), lerp(BaseRgh, dirtRgh, m * 0.85));
+"""
+    c_bstain = make_custom_hlsl(
+        mat, "BootSurfaceStain", boot_stain_hlsl,
+        [
+            ("BaseCol", v_boot, ""),
+            ("BaseRgh", s_rgh, ""),
+            ("LowerStain", cpd_low, ""),
+            ("StainSeed", cpd_seed, ""),
+            ("PitchSurfaceType", s_surf, ""),
+            ("Wetness", s_wet, ""),
+            ("LPos", n_lpos, ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -300, 60,
+    )
+    m_bcol = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -80, -40)
+    m_bcol.set_editor_property("r", True)
+    m_bcol.set_editor_property("g", True)
+    m_bcol.set_editor_property("b", True)
+    m_bcol.set_editor_property("a", False)
+    mel.connect_material_expressions(c_bstain, "", m_bcol, "")
+
+    m_brgh = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -80, 120)
+    m_brgh.set_editor_property("r", False)
+    m_brgh.set_editor_property("g", False)
+    m_brgh.set_editor_property("b", False)
+    m_brgh.set_editor_property("a", True)
+    mel.connect_material_expressions(c_bstain, "", m_brgh, "")
+
+    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -80, 220)
     c_met.set_editor_property("r", 0.08)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -320, 260)
+    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -80, 300)
     c_spec.set_editor_property("r", 0.55)
 
-    mel.connect_material_property(v_boot, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(m_bcol, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(m_brgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
 
@@ -3102,8 +3488,9 @@ def build_realfaces_skin_material() -> unreal.Material:
     s_rgh.set_editor_property("default_value", 0.62)
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 180)
     c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 260)
-    c_spec.set_editor_property("r", 0.36)
+    s_spec = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -360, 260)
+    s_spec.set_editor_property("parameter_name", "Specular")
+    s_spec.set_editor_property("default_value", 0.36)
 
     mul_sss = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -140, 320)
     c_sss = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 340)
@@ -3124,7 +3511,7 @@ def build_realfaces_skin_material() -> unreal.Material:
     mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rgh_floor, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(s_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
     mat.set_editor_property("used_with_static_lighting", True)
     mat.set_editor_property("used_with_skeletal_mesh", True)

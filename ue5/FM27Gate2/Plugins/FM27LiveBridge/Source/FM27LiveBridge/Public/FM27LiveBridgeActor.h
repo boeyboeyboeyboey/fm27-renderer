@@ -582,6 +582,46 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
 	FString GetEntityMotionStats(int32 EntityIndex) const;
 
+	// --- Phase 4B: Per-player kit/boot stains, sweat sheen, GPU kit flutter, and cold breath vapor ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnablePlayerKitStains = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnablePlayerSweat = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnableKitFlutter = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnableColdBreathVapor = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	float AmbientTemperatureC = 14.0f;
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SetAmbientTemperatureForTest(float TempC);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void TriggerPlayerSlideStainForTest(int32 EntityIndex, float LowerAmt, float UpperAmt, float SideSign);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SeedPlayerExertionForTest(float ExertionLevel, float LowerStainLevel, float UpperStainLevel);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SetKitFlutterOverrideForTest(float FlutterAmp, float AirflowX, float AirflowY);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void ClearPlayerSurfaceStateForTest();
+
+	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
+	float GetEffectiveAmbientTemperatureC() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
+	int32 GetActiveBreathParticleCount() const { return BreathParticles.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
+	FString GetPlayerSurfaceStats(int32 EntityIndex) const;
+
 	/** Read-only access for HUD rendering. */
 	bool ShouldDrawHud() const { return bShowHud; }
 
@@ -794,6 +834,9 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> TurfMistISM;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> BreathVaporISM;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> LiveWearTex;
 
 	struct FFM27DebrisParticle
@@ -813,10 +856,27 @@ private:
 	};
 	static constexpr int32 MaxTurfDebrisParticles = 384;
 	static constexpr int32 MaxTurfMistParticles = 256;
+	static constexpr int32 MaxBreathParticles = 192;
 	TArray<FFM27DebrisParticle> TurfDebrisParticles;
 	TArray<FFM27DebrisParticle> TurfMistParticles;
+	TArray<FFM27DebrisParticle> BreathParticles;
 	bool bTurfDebrisHadInstances = false;
 	bool bTurfMistHadInstances = false;
+	bool bBreathHadInstances = false;
+	bool bHasManualTempOverride = false;
+	float ManualKitFlutterOverride = -1.0f;
+	FVector2D ManualKitAirflowOverride = FVector2D::ZeroVector;
+	float EntityLowerStain[FM27_MAX_ENTITIES]{};
+	float EntityUpperStain[FM27_MAX_ENTITIES]{};
+	float EntityExertion[FM27_MAX_ENTITIES]{};
+	float EntityStainSeed[FM27_MAX_ENTITIES]{};
+	float EntityStainSide[FM27_MAX_ENTITIES]{};
+	double EntityLastSlideStainSec[FM27_MAX_ENTITIES]{};
+	float EntityNextBreathSec[FM27_MAX_ENTITIES]{};
+	void InitializeBreathVapor();
+	void UpdateBreathVapor(float DeltaTime);
+	void PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut);
+	void ResetAllPlayerSurfaceState();
 	bool bHideDefaultPitchActive = false;
 	float LastMatchClockMinutes = 0.0f;
 	double LastBallVelZ = 0.0;

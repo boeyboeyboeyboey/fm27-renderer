@@ -807,10 +807,17 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		TurfMistISM->DestroyComponent();
 		TurfMistISM = nullptr;
 	}
+	if (IsValid(BreathVaporISM))
+	{
+		BreathVaporISM->DestroyComponent();
+		BreathVaporISM = nullptr;
+	}
 	TurfDebrisParticles.Empty();
 	TurfMistParticles.Empty();
+	BreathParticles.Empty();
 	bTurfDebrisHadInstances = false;
 	bTurfMistHadInstances = false;
+	bBreathHadInstances = false;
 	bHideDefaultPitchActive = false;
 	LastBallVelZ = 0.0;
 	TurfClumpMid = nullptr;
@@ -3362,7 +3369,19 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		EntityIsGoalkeeper[i] = false;
 		bHasEntityPrevPos[i] = false;
 		EntityVelCmPerSec[i] = FVector::ZeroVector;
+		EntityLowerStain[i] = 0.0f;
+		EntityUpperStain[i] = 0.0f;
+		EntityExertion[i] = 0.0f;
+		EntityStainSide[i] = 0.0f;
+		EntityLastSlideStainSec[i] = -10.0;
+		EntityNextBreathSec[i] = 0.20f + static_cast<float>(i % 7) * 0.22f;
 		UpdateRealFaceEyes(i, false);
+	}
+	BreathParticles.Reset();
+	if (IsValid(BreathVaporISM) && bBreathHadInstances)
+	{
+		BreathVaporISM->ClearInstances();
+		bBreathHadInstances = false;
 	}
 	if (BallActor)
 	{
@@ -4005,6 +4024,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		Mid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
 		Mid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm);
 	};
+	LastEffectiveWetness = EffectiveWetness;
 	PushTurfParams(PitchSurfaceMid);
 	PushTurfParams(TurfShellsMid);
 	PushTurfParams(TurfClumpMid);
@@ -4017,37 +4037,70 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	LastSkinWetRgh = SkinWetRgh;
 	for (UMaterialInstanceDynamic* KitMid : KitShirtMats)
 	{
-		if (IsValid(KitMid)) { KitMid->SetScalarParameterValue(TEXT("Roughness"), KitWetRgh); }
+		if (IsValid(KitMid))
+		{
+			KitMid->SetScalarParameterValue(TEXT("Roughness"), KitWetRgh);
+			KitMid->SetScalarParameterValue(TEXT("WeatherWetness"), EffectiveWetness);
+			KitMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+		}
 	}
 	for (UMaterialInstanceDynamic* KitMid : KitShortsMats)
 	{
-		if (IsValid(KitMid)) { KitMid->SetScalarParameterValue(TEXT("Roughness"), KitWetRgh + 0.02f); }
-	}
-	for (UMaterialInstanceDynamic* SkinMid : EntitySkinMats)
-	{
-		if (IsValid(SkinMid)) { SkinMid->SetScalarParameterValue(TEXT("Roughness"), SkinWetRgh); }
-	}
-	for (USkeletalMeshComponent* RFComp : EntityRealFaceComps)
-	{
-		if (IsValid(RFComp))
+		if (IsValid(KitMid))
 		{
-			if (UMaterialInstanceDynamic* RFMid = Cast<UMaterialInstanceDynamic>(RFComp->GetMaterial(0)))
+			KitMid->SetScalarParameterValue(TEXT("Roughness"), KitWetRgh + 0.02f);
+			KitMid->SetScalarParameterValue(TEXT("WeatherWetness"), EffectiveWetness);
+			KitMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+		}
+	}
+	for (int32 sIdx = 0; sIdx < EntitySkinMats.Num(); ++sIdx)
+	{
+		if (UMaterialInstanceDynamic* SkinMid = EntitySkinMats[sIdx])
+		{
+			const float Swt = (bEnablePlayerSweat && sIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
+				? FMath::Clamp(FMath::Max(EntityExertion[sIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
+				: 0.0f;
+			const float EffRgh = FMath::Min(SkinWetRgh, FMath::Lerp(0.60f, 0.34f, Swt));
+			SkinMid->SetScalarParameterValue(TEXT("Roughness"), EffRgh);
+			SkinMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.52f, FMath::Max(EffectiveWetness * 0.5f, Swt)));
+			if (EntityPoseComps.IsValidIndex(sIdx) && IsValid(EntityPoseComps[sIdx]))
 			{
-				RFMid->SetScalarParameterValue(TEXT("Roughness"), SkinWetRgh);
+				EntityPoseComps[sIdx]->SetCustomPrimitiveDataFloat(2, Swt);
 			}
 		}
 	}
-	// RealFace neck MIDs on the body Neck slot follow the same wetness, so face and neck keep one sheen.
-	for (UMaterialInstanceDynamic* NeckMid : EntityNeckMats)
+	for (int32 rIdx = 0; rIdx < EntityRealFaceComps.Num(); ++rIdx)
 	{
-		if (IsValid(NeckMid)) { NeckMid->SetScalarParameterValue(TEXT("Roughness"), SkinWetRgh); }
+		if (USkeletalMeshComponent* RFComp = EntityRealFaceComps[rIdx]; IsValid(RFComp))
+		{
+			if (UMaterialInstanceDynamic* RFMid = Cast<UMaterialInstanceDynamic>(RFComp->GetMaterial(0)))
+			{
+				const float Swt = (bEnablePlayerSweat && rIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
+					? FMath::Clamp(FMath::Max(EntityExertion[rIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
+					: 0.0f;
+				RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.60f, 0.45f, Swt)));
+				RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
+			}
+		}
+	}
+	// RealFace neck MIDs on the body Neck slot follow the same wetness & sweat, so face and neck keep one sheen.
+	for (int32 nIdx = 0; nIdx < EntityNeckMats.Num(); ++nIdx)
+	{
+		if (UMaterialInstanceDynamic* NeckMid = EntityNeckMats[nIdx])
+		{
+			const float Swt = (bEnablePlayerSweat && nIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
+				? FMath::Clamp(FMath::Max(EntityExertion[nIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
+				: 0.0f;
+			NeckMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.60f, 0.45f, Swt)));
+			NeckMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
+		}
 	}
 	if (IsValid(PlayerBootsMid))
 	{
 		PlayerBootsMid->SetScalarParameterValue(TEXT("Roughness"), BootWetRgh);
+		PlayerBootsMid->SetScalarParameterValue(TEXT("WeatherWetness"), EffectiveWetness);
+		PlayerBootsMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
 	}
-
-	LastEffectiveWetness = EffectiveWetness;
 	LastRainIntensity = RainIntensity;
 	LastSnowIntensity = SnowIntensity;
 
@@ -4849,7 +4902,13 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 			EntityPoseStates[i].Reset();
 			bHasEntityPrevPos[i] = false;
 			EntityVelCmPerSec[i] = FVector::ZeroVector;
+			EntityLowerStain[i] = 0.0f;
+			EntityUpperStain[i] = 0.0f;
+			EntityExertion[i] = 0.0f;
+			EntityStainSide[i] = 0.0f;
+			EntityLastSlideStainSec[i] = -10.0;
 			EntityLastUniqueIds[i] = Desc.UniqueId;
+			PushPlayerSurfaceCustomData(static_cast<int32>(i), true);
 		}
 
 		const bool bWantFemale = ResolveEntityIsFemale(Desc, Meta.EntityAppearances[i]) && bFemaleRigReady;
@@ -4897,6 +4956,8 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 
 		int32 KitIdx = 4; // Official fallback
 		EntityIsGoalkeeper[i] = false;
+		const uint32 SeedHash = static_cast<uint32>(Desc.UniqueId > 0 ? Desc.UniqueId : (static_cast<int32>(i) + 17)) * 2654435761u;
+		EntityStainSeed[i] = static_cast<float>(SeedHash % 10000u) * 0.01f;
 		if (Desc.Kind == EFM27EntityKindCode::Player)
 		{
 			const bool bGK = (Desc.Flags & EFM27EntityDescFlags::IsGoalkeeper) != 0;
@@ -5429,6 +5490,12 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				EntityPoseStates[i].Reset();
 				bHasEntityPrevPos[i] = false;
 				EntityVelCmPerSec[i] = FVector::ZeroVector;
+				EntityLowerStain[i] = 0.0f;
+				EntityUpperStain[i] = 0.0f;
+				EntityExertion[i] = 0.0f;
+				EntityStainSide[i] = 0.0f;
+				EntityLastSlideStainSec[i] = -10.0;
+				PushPlayerSurfaceCustomData(static_cast<int32>(i), true);
 			}
 			continue;
 		}
@@ -5562,7 +5629,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		Act->SetActorLocationAndRotation(RootPosCm, RootRot, false);
 		Act->SetActorScale3D(FVector(UeScale, UeScale, UeScale));
 		PoseComp->ApplyMappedLocalTransforms(ActiveRetargeter.GetMannyBoneIndices(), LocalTransforms, FM27_MANNY_BODY_BONE_COUNT, true);
-		if (bEnableLiveMatchWear || bEnableTurfDebris)
+		if (bEnableLiveMatchWear || bEnableTurfDebris || bEnablePlayerKitStains || bEnablePlayerSweat)
 		{
 			const TArray<FTransform>& CsTransforms = PoseComp->GetComponentSpaceTransforms();
 			const FTransform CompToWorld = PoseComp->GetComponentTransform();
@@ -5619,7 +5686,43 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 						false);
 				}
 			}
+
+			// Phase 4B: Live progressive per-player kit/boot stains & exertion accumulation
+			if (!bDuplicateFrameSeq && !PostState.bWasTeleportReset)
+			{
+				const float DistM = static_cast<float>((static_cast<double>(SpeedCm) * static_cast<double>(PoseDt)) / 100.0);
+				EntityExertion[i] = FMath::Clamp(EntityExertion[i] + DistM * 0.00032f + PoseDt * 0.00045f, 0.0f, 1.0f);
+				const float CondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
+				float SurfStainScale = 1.0f;
+				switch (EffectiveSurface)
+				{
+				case 8: SurfStainScale = 0.68f; break;
+				case 2: SurfStainScale = 0.55f; break;
+				case 3: SurfStainScale = 0.22f; break;
+				case 6: SurfStainScale = 1.15f; break;
+				case 5: SurfStainScale = 0.95f; break;
+				case 7: SurfStainScale = 0.92f; break;
+				case 4: SurfStainScale = 1.00f; break;
+				default: SurfStainScale = 1.00f; break;
+				}
+				const float StainMult = (0.35f + 0.85f * LastEffectiveWetness + 0.55f * (1.0f - CondNorm)) * SurfStainScale;
+				if (bEnablePlayerKitStains)
+				{
+					EntityLowerStain[i] = FMath::Clamp(EntityLowerStain[i] + DistM * 0.00058f * StainMult, 0.0f, 1.0f);
+					const bool bGkDive = EntityIsGoalkeeper[i] && (PelvisZ < 58.0);
+					if ((bSliding || bGkDive) && (FrameNowSec - EntityLastSlideStainSec[i]) > 0.65)
+					{
+						EntityLastSlideStainSec[i] = FrameNowSec;
+						EntityUpperStain[i] = FMath::Clamp(EntityUpperStain[i] + 0.44f * StainMult, 0.0f, 1.0f);
+						EntityLowerStain[i] = FMath::Clamp(EntityLowerStain[i] + 0.28f * StainMult, 0.0f, 1.0f);
+						const FVector RightDir = RootRot.GetAxisY();
+						const float LatDot = static_cast<float>(FVector::DotProduct(EntityVelCmPerSec[i].GetSafeNormal(), RightDir));
+						EntityStainSide[i] = (FMath::Abs(LatDot) > 0.15f) ? FMath::Sign(LatDot) : ((i & 1u) ? 1.0f : -1.0f);
+					}
+				}
+			}
 		}
+		PushPlayerSurfaceCustomData(static_cast<int32>(i), PostState.bWasTeleportReset);
 		if (i < UE_ARRAY_COUNT(EntityMountedRealFaceId) && EntityMountedRealFaceId[i] > 0 && EntityRealFaceComps.IsValidIndex(i))
 		{
 			// UPoseableMeshComponent::RefreshBoneTransforms does not refresh its followers; push the new leader pose here.
@@ -5833,6 +5936,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	}
 	UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
 	UpdateTurfDebris(DeltaTime);
+	UpdateBreathVapor(DeltaTime);
 	UpdateCrowdAtmosphere(DeltaTime);
 	UpdateReactiveStadiumSystems(DeltaTime);
 
@@ -6008,6 +6112,7 @@ void AFM27LiveBridgeActor::ResetMatchWear()
 	LiveWearRelaxCursor = 0;
 	UploadLiveWearRows(0, LiveWearHeight - 1);
 	BindLiveWearTextureToTurfMids();
+	ResetAllPlayerSurfaceState();
 	FlushRenderingCommands();
 }
 
@@ -6428,6 +6533,27 @@ void AFM27LiveBridgeActor::ApplyPitchSurfaceAndCondition()
 	PushOne(PitchSurfaceMid);
 	PushOne(TurfShellsMid);
 	PushOne(TurfClumpMid);
+	for (UMaterialInstanceDynamic* KitMid : KitShirtMats)
+	{
+		if (IsValid(KitMid))
+		{
+			KitMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+			KitMid->SetScalarParameterValue(TEXT("WeatherWetness"), LastEffectiveWetness);
+		}
+	}
+	for (UMaterialInstanceDynamic* KitMid : KitShortsMats)
+	{
+		if (IsValid(KitMid))
+		{
+			KitMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+			KitMid->SetScalarParameterValue(TEXT("WeatherWetness"), LastEffectiveWetness);
+		}
+	}
+	if (IsValid(PlayerBootsMid))
+	{
+		PlayerBootsMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+		PlayerBootsMid->SetScalarParameterValue(TEXT("WeatherWetness"), LastEffectiveWetness);
+	}
 
 	const float ShellZ = GetSurfaceShellHeightScale(EffSurface);
 	const bool bShowShells = !bHideDefaultPitchActive && (ShellZ > 0.01f);
@@ -8359,6 +8485,7 @@ void AFM27LiveBridgeActor::AdvanceAtmosphereForTest(float TotalSeconds, int32 St
 		UpdateCrowdAtmosphere(Dt);
 		UpdateReactiveStadiumSystems(Dt);
 		UpdateTurfDebris(Dt);
+		UpdateBreathVapor(Dt);
 	}
 }
 
@@ -9381,4 +9508,398 @@ FString AFM27LiveBridgeActor::GetEntityMotionStats(int32 EntityIndex) const
 		S.LastLeanPitchDeg, S.LastLeanRollDeg,
 		S.LastHeadLookYawDeg, S.LastHeadLookPitchDeg,
 		(EntityIndex < static_cast<int32>(UE_ARRAY_COUNT(EntityMountedRealFaceId)) && EntityMountedRealFaceId[EntityIndex] > 0) ? 1 : 0);
+}
+
+// ============================================================================
+// Phase 4B: Per-Player Kit/Boot Stains, Sweat Sheen, GPU Kit Flutter & Cold Breath
+// ============================================================================
+
+float AFM27LiveBridgeActor::GetEffectiveAmbientTemperatureC() const
+{
+	if (bHasManualTempOverride)
+	{
+		return AmbientTemperatureC;
+	}
+	if (EffectiveWeatherMode == 5) // Snow preset defaults cold
+	{
+		return FMath::Min(AmbientTemperatureC, 0.5f);
+	}
+	return AmbientTemperatureC;
+}
+
+void AFM27LiveBridgeActor::InitializeBreathVapor()
+{
+	if (IsValid(BreathVaporISM))
+	{
+		return;
+	}
+	if (!WeatherParticleMeshAsset)
+	{
+		WeatherParticleMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Meshes/SM_WeatherParticleQuad.SM_WeatherParticleQuad"));
+	}
+	if (!TurfMistBaseMaterial)
+	{
+		TurfMistBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_TurfMist.M_Gate3_TurfMist"));
+	}
+	if (!WeatherParticleMeshAsset || !TurfMistBaseMaterial)
+	{
+		return;
+	}
+	BreathVaporISM = NewObject<UInstancedStaticMeshComponent>(this, TEXT("BreathVaporISM"));
+	if (!BreathVaporISM)
+	{
+		return;
+	}
+	BreathVaporISM->SetupAttachment(GetRootComponent());
+	BreathVaporISM->SetAbsolute(true, true, true);
+	BreathVaporISM->SetStaticMesh(WeatherParticleMeshAsset);
+	BreathVaporISM->SetMaterial(0, TurfMistBaseMaterial);
+	BreathVaporISM->SetNumCustomDataFloats(4);
+	BreathVaporISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BreathVaporISM->SetCastShadow(false);
+	BreathVaporISM->bReceivesDecals = false;
+	BreathVaporISM->bAffectDynamicIndirectLighting = false;
+	BreathVaporISM->bVisibleInRayTracing = false;
+	BreathVaporISM->SetMobility(EComponentMobility::Movable);
+	BreathVaporISM->RegisterComponent();
+	BreathParticles.Reserve(MaxBreathParticles);
+	bBreathHadInstances = false;
+}
+
+void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut)
+{
+	if (EntityIndex < 0 || EntityIndex >= static_cast<int32>(FM27_MAX_ENTITIES))
+	{
+		return;
+	}
+	UFM27PoseableMeshComponent* PoseComp = EntityPoseComps.IsValidIndex(EntityIndex) ? EntityPoseComps[EntityIndex] : nullptr;
+	if (!IsValid(PoseComp))
+	{
+		return;
+	}
+
+	const float LowStain = bEnablePlayerKitStains ? FMath::Clamp(EntityLowerStain[EntityIndex], 0.0f, 1.0f) : 0.0f;
+	const float UppStain = bEnablePlayerKitStains ? FMath::Clamp(EntityUpperStain[EntityIndex], 0.0f, 1.0f) : 0.0f;
+	const float Sweat = bEnablePlayerSweat ? FMath::Clamp(FMath::Max(EntityExertion[EntityIndex], LastEffectiveWetness * 0.55f), 0.0f, 1.0f) : 0.0f;
+
+	float AirX = 0.0f;
+	float AirY = 0.0f;
+	float FlutterAmp = 0.0f;
+	if (bEnableKitFlutter && !bTeleportCut)
+	{
+		if (ManualKitFlutterOverride >= 0.0f)
+		{
+			FlutterAmp = FMath::Clamp(ManualKitFlutterOverride, 0.0f, 1.0f);
+			AirX = static_cast<float>(ManualKitAirflowOverride.X);
+			AirY = static_cast<float>(ManualKitAirflowOverride.Y);
+		}
+		else
+		{
+			const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
+			const float WindSpdCm = FMath::Clamp((ManualWindStrengthOverride >= 0.0f ? ManualWindStrengthOverride : CachedWindStrength), 0.1f, 1.0f) * 320.0f;
+			const float WindX = FMath::Cos(WindRad) * WindSpdCm;
+			const float WindY = FMath::Sin(WindRad) * WindSpdCm;
+			AirX = FMath::Clamp(WindX - static_cast<float>(EntityVelCmPerSec[EntityIndex].X), -900.0f, 900.0f);
+			AirY = FMath::Clamp(WindY - static_cast<float>(EntityVelCmPerSec[EntityIndex].Y), -900.0f, 900.0f);
+			const float RelAirSpeed = FMath::Sqrt(AirX * AirX + AirY * AirY);
+			FlutterAmp = FMath::Clamp((RelAirSpeed - 85.0f) / 620.0f, 0.0f, 1.0f);
+		}
+	}
+
+	PoseComp->SetCustomPrimitiveDataFloat(0, LowStain);
+	PoseComp->SetCustomPrimitiveDataFloat(1, UppStain);
+	PoseComp->SetCustomPrimitiveDataFloat(2, Sweat);
+	PoseComp->SetCustomPrimitiveDataFloat(3, AirX);
+	PoseComp->SetCustomPrimitiveDataFloat(4, AirY);
+	PoseComp->SetCustomPrimitiveDataFloat(5, EntityStainSeed[EntityIndex]);
+	PoseComp->SetCustomPrimitiveDataFloat(6, EntityStainSide[EntityIndex]);
+	PoseComp->SetCustomPrimitiveDataFloat(7, FlutterAmp);
+
+	// Sync per-player athletic sweat sheen onto body skin, neck, and RealFaces head MIDs
+	if (EntitySkinMats.IsValidIndex(EntityIndex) && IsValid(EntitySkinMats[EntityIndex]))
+	{
+		const float EffRgh = FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.34f, Sweat));
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), EffRgh);
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.52f, FMath::Max(LastEffectiveWetness * 0.5f, Sweat)));
+	}
+	if (EntityNeckMats.IsValidIndex(EntityIndex) && IsValid(EntityNeckMats[EntityIndex]))
+	{
+		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.45f, Sweat)));
+		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+	}
+	if (EntityRealFaceComps.IsValidIndex(EntityIndex) && IsValid(EntityRealFaceComps[EntityIndex]))
+	{
+		if (UMaterialInstanceDynamic* RFMid = Cast<UMaterialInstanceDynamic>(EntityRealFaceComps[EntityIndex]->GetMaterial(0)))
+		{
+			RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.45f, Sweat)));
+			RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+		}
+	}
+}
+
+void AFM27LiveBridgeActor::ResetAllPlayerSurfaceState()
+{
+	for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+	{
+		EntityLowerStain[i] = 0.0f;
+		EntityUpperStain[i] = 0.0f;
+		EntityExertion[i] = 0.0f;
+		EntityStainSide[i] = 0.0f;
+		EntityLastSlideStainSec[i] = -10.0;
+		EntityNextBreathSec[i] = 0.15f + static_cast<float>(i % 7) * 0.22f;
+		PushPlayerSurfaceCustomData(i, true);
+	}
+	BreathParticles.Reset();
+	if (IsValid(BreathVaporISM) && bBreathHadInstances)
+	{
+		BreathVaporISM->ClearInstances();
+		bBreathHadInstances = false;
+	}
+}
+
+void AFM27LiveBridgeActor::UpdateBreathVapor(float DeltaTime)
+{
+	const float Dt = FMath::Clamp(DeltaTime, 0.001f, 0.08f);
+	const float TempC = GetEffectiveAmbientTemperatureC();
+	const bool bColdEnough = bEnableColdBreathVapor && (TempC < 5.0f);
+
+	if (bColdEnough && !IsValid(BreathVaporISM))
+	{
+		InitializeBreathVapor();
+	}
+
+	auto NextRng01 = [&]() -> float
+	{
+		DebrisRngState = DebrisRngState * 1664525u + 1013904223u;
+		return static_cast<float>((DebrisRngState >> 8) & 0x00FFFFFFu) / 16777215.0f;
+	};
+
+	const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
+	const float WindSpd = FMath::Clamp((ManualWindStrengthOverride >= 0.0f ? ManualWindStrengthOverride : CachedWindStrength), 0.15f, 1.0f) * 85.0f;
+	const FVector WindDrift(FMath::Cos(WindRad) * WindSpd, FMath::Sin(WindRad) * WindSpd, 0.0);
+
+	// 1. Emit breath puffs from visible on-pitch players' mouths when cold (< 5 C)
+	if (bColdEnough && IsValid(BreathVaporISM))
+	{
+		const float ColdFactor = FMath::Clamp((5.0f - TempC) / 7.5f, 0.25f, 1.0f);
+		for (int32 i = 0; i < EntityActors.Num() && i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+		{
+			AActor* Act = EntityActors[i];
+			UFM27PoseableMeshComponent* PoseComp = EntityPoseComps.IsValidIndex(i) ? EntityPoseComps[i] : nullptr;
+			if (!IsValid(Act) || Act->IsHidden() || !IsValid(PoseComp))
+			{
+				continue;
+			}
+			EntityNextBreathSec[i] -= Dt;
+			if (EntityNextBreathSec[i] > 0.0f)
+			{
+				continue;
+			}
+			const float SpdNorm = FMath::Clamp(static_cast<float>(EntityVelCmPerSec[i].Size2D()) / 650.0f, 0.0f, 1.0f);
+			const float Exert = FMath::Max(EntityExertion[i], SpdNorm);
+			EntityNextBreathSec[i] = FMath::Lerp(2.35f, 1.05f, Exert) * (0.82f + 0.36f * NextRng01());
+
+			const FFM27Retargeter& ActiveRet = (EntityIsFemale[i] && bFemaleRigReady) ? FemaleRetargeter : Retargeter;
+			const FTransform HeadWorldXform = PoseComp->GetSocketTransform(TEXT("head"), RTS_World);
+			FVector HeadFwdWorld = HeadWorldXform.GetRotation().RotateVector(ActiveRet.GetHeadForwardLocal());
+			if (!HeadFwdWorld.Normalize())
+			{
+				HeadFwdWorld = Act->GetActorForwardVector();
+			}
+			const FVector MouthPos = HeadWorldXform.GetLocation() + HeadFwdWorld * 12.5 - FVector(0.0, 0.0, 5.5);
+
+			for (int32 p = 0; p < 3; ++p)
+			{
+				if (BreathParticles.Num() >= MaxBreathParticles)
+				{
+					BreathParticles.RemoveAtSwap(0, EAllowShrinking::No);
+				}
+				FFM27DebrisParticle Puff;
+				const float Jitter = 2.5f;
+				Puff.Pos = MouthPos
+					+ HeadFwdWorld * (2.0 + static_cast<double>(p) * 3.2)
+					+ FVector((NextRng01() - 0.5f) * Jitter, (NextRng01() - 0.5f) * Jitter, (NextRng01() - 0.5f) * 1.8f);
+				Puff.Vel = HeadFwdWorld * (38.0 + 24.0 * NextRng01())
+					+ EntityVelCmPerSec[i] * 0.25
+					+ WindDrift * 0.45
+					+ FVector((NextRng01() - 0.5f) * 14.0, (NextRng01() - 0.5f) * 14.0, 22.0 + 18.0 * NextRng01());
+				Puff.Rot = FRotator((NextRng01() - 0.5f) * 30.0f, NextRng01() * 360.0f, (NextRng01() - 0.5f) * 20.0f);
+				Puff.AngVelDeg = FVector((NextRng01() - 0.5f) * 25.0, (NextRng01() - 0.5f) * 25.0, (NextRng01() - 0.5f) * 45.0);
+				// SM_WeatherParticleQuad is 1 cm -> scale 9..14 cm expanding to ~32 cm wispy vapor cloud
+				const float BaseSz = 9.0f + 5.0f * NextRng01() + 3.0f * ColdFactor;
+				Puff.BaseScale = FVector(BaseSz);
+				Puff.Life = static_cast<float>(p) * 0.06f;
+				Puff.MaxLife = 0.85f + 0.45f * NextRng01();
+				Puff.GravityZ = 18.0f; // Gentle warm breath buoyancy
+				Puff.Drag = 2.6f;
+				Puff.Bounce = 0.0f;
+				Puff.ExpandRate = 2.4f;
+				Puff.CustomData[0] = 0.86f;
+				Puff.CustomData[1] = 0.90f;
+				Puff.CustomData[2] = 0.96f;
+				Puff.CustomData[3] = FMath::Lerp(0.28f, 0.58f, ColdFactor);
+				BreathParticles.Add(Puff);
+			}
+		}
+	}
+
+	if (!IsValid(BreathVaporISM))
+	{
+		return;
+	}
+	if (BreathParticles.Num() == 0)
+	{
+		if (bBreathHadInstances)
+		{
+			BreathVaporISM->ClearInstances();
+			bBreathHadInstances = false;
+		}
+		return;
+	}
+
+	// 2. Integrate active breath puffs & upload transforms + custom data
+	const float DragMul = FMath::Exp(-2.6f * Dt);
+	for (int32 i = BreathParticles.Num() - 1; i >= 0; --i)
+	{
+		FFM27DebrisParticle& P = BreathParticles[i];
+		P.Life += Dt;
+		if (P.Life >= P.MaxLife)
+		{
+			BreathParticles.RemoveAtSwap(i, EAllowShrinking::No);
+			continue;
+		}
+		P.Vel = P.Vel * DragMul + (WindDrift * 0.7 + FVector(0.0, 0.0, P.GravityZ)) * Dt;
+		P.Pos += P.Vel * Dt;
+		P.Rot.Pitch += P.AngVelDeg.X * Dt;
+		P.Rot.Yaw += P.AngVelDeg.Z * Dt;
+		P.Rot.Roll += P.AngVelDeg.Y * Dt;
+	}
+
+	BreathVaporISM->ClearInstances();
+	if (BreathParticles.Num() == 0)
+	{
+		bBreathHadInstances = false;
+		return;
+	}
+
+	TArray<FTransform> Xforms;
+	Xforms.Reserve(BreathParticles.Num());
+	for (const FFM27DebrisParticle& P : BreathParticles)
+	{
+		const float LifeFrac = FMath::Clamp(P.Life / FMath::Max(P.MaxLife, 0.05f), 0.0f, 1.0f);
+		const float ScaleGrow = 1.0f + LifeFrac * P.ExpandRate;
+		Xforms.Emplace(P.Rot.Quaternion(), P.Pos, P.BaseScale * ScaleGrow);
+	}
+	BreathVaporISM->AddInstances(Xforms, false, true);
+	for (int32 i = 0; i < BreathParticles.Num(); ++i)
+	{
+		const FFM27DebrisParticle& P = BreathParticles[i];
+		const float LifeFrac = FMath::Clamp(P.Life / FMath::Max(P.MaxLife, 0.05f), 0.0f, 1.0f);
+		const float Fade = FMath::Sin(LifeFrac * PI) * (1.0f - 0.35f * LifeFrac);
+		BreathVaporISM->SetCustomDataValue(i, 0, P.CustomData[0], false);
+		BreathVaporISM->SetCustomDataValue(i, 1, P.CustomData[1], false);
+		BreathVaporISM->SetCustomDataValue(i, 2, P.CustomData[2], false);
+		BreathVaporISM->SetCustomDataValue(i, 3, P.CustomData[3] * Fade, false);
+	}
+	BreathVaporISM->MarkRenderStateDirty();
+	bBreathHadInstances = true;
+}
+
+void AFM27LiveBridgeActor::SetAmbientTemperatureForTest(float TempC)
+{
+	AmbientTemperatureC = FMath::Clamp(TempC, -30.0f, 45.0f);
+	bHasManualTempOverride = true;
+	if (AmbientTemperatureC < 5.0f)
+	{
+		for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+		{
+			EntityNextBreathSec[i] = 0.02f * static_cast<float>(i % 5);
+		}
+	}
+	else
+	{
+		BreathParticles.Reset();
+		if (IsValid(BreathVaporISM) && bBreathHadInstances)
+		{
+			BreathVaporISM->ClearInstances();
+			bBreathHadInstances = false;
+		}
+	}
+}
+
+void AFM27LiveBridgeActor::TriggerPlayerSlideStainForTest(int32 EntityIndex, float LowerAmt, float UpperAmt, float SideSign)
+{
+	if (EntityIndex < 0 || EntityIndex >= static_cast<int32>(FM27_MAX_ENTITIES))
+	{
+		return;
+	}
+	EntityLowerStain[EntityIndex] = FMath::Clamp(LowerAmt, 0.0f, 1.0f);
+	EntityUpperStain[EntityIndex] = FMath::Clamp(UpperAmt, 0.0f, 1.0f);
+	EntityStainSide[EntityIndex] = FMath::Clamp(SideSign, -1.0f, 1.0f);
+	PushPlayerSurfaceCustomData(EntityIndex, false);
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+}
+
+void AFM27LiveBridgeActor::SeedPlayerExertionForTest(float ExertionLevel, float LowerStainLevel, float UpperStainLevel)
+{
+	for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+	{
+		const float Var = 0.72f + 0.56f * FMath::Frac(EntityStainSeed[i] * 0.37f + static_cast<float>(i) * 0.19f);
+		EntityExertion[i] = FMath::Clamp(ExertionLevel, 0.0f, 1.0f);
+		EntityLowerStain[i] = FMath::Clamp(LowerStainLevel * Var, 0.0f, 1.0f);
+		EntityUpperStain[i] = FMath::Clamp(UpperStainLevel * Var, 0.0f, 1.0f);
+		EntityStainSide[i] = (i & 1) ? 0.85f : -0.85f;
+		PushPlayerSurfaceCustomData(i, false);
+	}
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+}
+
+void AFM27LiveBridgeActor::SetKitFlutterOverrideForTest(float FlutterAmp, float AirflowX, float AirflowY)
+{
+	ManualKitFlutterOverride = FlutterAmp;
+	ManualKitAirflowOverride = FVector2D(AirflowX, AirflowY);
+	for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+	{
+		PushPlayerSurfaceCustomData(i, false);
+	}
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+}
+
+void AFM27LiveBridgeActor::ClearPlayerSurfaceStateForTest()
+{
+	ManualKitFlutterOverride = -1.0f;
+	bHasManualTempOverride = false;
+	AmbientTemperatureC = 14.0f;
+	ResetAllPlayerSurfaceState();
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+}
+
+FString AFM27LiveBridgeActor::GetPlayerSurfaceStats(int32 EntityIndex) const
+{
+	if (EntityIndex < 0 || EntityIndex >= static_cast<int32>(FM27_MAX_ENTITIES))
+	{
+		return TEXT("invalid=1");
+	}
+	return FString::Printf(
+		TEXT("idx=%d low_stain=%.2f upp_stain=%.2f exert=%.2f seed=%.2f side=%.2f temp_c=%.1f breath_puffs=%d"),
+		EntityIndex,
+		EntityLowerStain[EntityIndex],
+		EntityUpperStain[EntityIndex],
+		EntityExertion[EntityIndex],
+		EntityStainSeed[EntityIndex],
+		EntityStainSide[EntityIndex],
+		GetEffectiveAmbientTemperatureC(),
+		BreathParticles.Num());
 }

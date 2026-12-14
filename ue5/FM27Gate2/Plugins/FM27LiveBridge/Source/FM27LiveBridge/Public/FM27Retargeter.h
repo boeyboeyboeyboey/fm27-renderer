@@ -129,6 +129,7 @@ public:
 	double GetMannyPelvisZCm() const { return MannyPelvisZCm; }
 	double GetMannyRestFootZCm() const { return MannyRestFootZCm; }
 	double GetMannyRestBallZCm() const { return MannyRestBallZCm; }
+	FVector GetHeadForwardLocal() const { return HeadForwardLocal; }
 	double GetMannyEstimatedHeightM() const { return MannyEstHeightM; }
 	FQuat  GetBindOffset(int32 OutIndex) const { return (OutIndex >= 0 && OutIndex < FM27_MANNY_BODY_BONE_COUNT) ? BindOffsets[OutIndex] : FQuat::Identity; }
 
@@ -168,6 +169,7 @@ private:
 	// for the neck lean limit in ConvertEntityFrame.
 	FVector ChestNeckDirLocal[3]{};
 	FVector ChestForwardLocal = FVector(0.0, 1.0, 0.0);
+	FVector HeadForwardLocal = FVector(0.0, 1.0, 0.0);
 	double  MannyPelvisZCm = 95.89678;
 	double  MannyRestFootZCm = 11.2;
 	double  MannyRestBallZCm = 2.6;
