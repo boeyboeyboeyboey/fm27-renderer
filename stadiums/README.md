@@ -5,9 +5,10 @@ Place custom `.glb` or `.gltf` stadiums here for automatic runtime loading in Un
 ## Lookup order in UE5 (`FM27LiveBridge`)
 
 1. `stadiums/config.json` (optional map of FM27 `HomeTeamId` string or `"default"` -> relative folder or `.glb` path).
-2. `stadiums/<HomeTeamId>/stadium.glb` (plus optional `stadiums/<HomeTeamId>/stadium.json`).
-3. `stadiums/default/stadium.glb` (plus optional `stadiums/default/stadium.json`).
-4. Built-in default UE5 modular stadium bowl (`DefaultStadiumRoot`).
+2. `stadiums/<StadiumId>/stadium.glb` (plus optional `stadiums/<StadiumId>/stadium.json`).
+3. `stadiums/<HomeTeamId>/stadium.glb` (plus optional `stadiums/<HomeTeamId>/stadium.json`).
+4. `stadiums/default/stadium.glb` (plus optional `stadiums/default/stadium.json`).
+5. Built-in default UE5 modular stadium bowl (`DefaultStadiumRoot`).
 
 ## Optional `stadium.json` schema
 
@@ -22,9 +23,13 @@ Place custom `.glb` or `.gltf` stadiums here for automatic runtime loading in Un
   "hide_default_goals": false,
   "reverse_tangents": false,
   "broadcast_distance_offset_cm": 0,
-  "broadcast_height_offset_cm": 0
+  "broadcast_height_offset_cm": 0,
+  "roof_cutaway_y_cm": -3350,
+  "roof_cutaway_min_z_cm": 1150
 }
 ```
+
+`roof_cutaway_y_cm` and `roof_cutaway_min_z_cm` are optional Phase 3C South TV-gantry roof cutaway hints emitted automatically by `stadium_pack_checks.py` and `stadium_to_glb.py` when a low or overhanging South roof blocks the broadcast sightline (omitted when the UE defaults `-3350` / `1150` suffice). Pass `--no-phase3-hints` to `stadium_to_glb.py` to skip hint analysis. To audit or refresh `roof_cutaway_*` hints across an existing converted library offline, run `python src/fm27_to_ue5/refresh_stadiums_phase3.py --write`.
 
 `native_pitch_half_extents_cm` can shrink the visible native turf for a stadium that supplies opaque surrounding ground. It takes two numbers in `[X, Y]` order, measured in centimetres from midfield. Volos uses `[5720, 3790]`. An omitted or invalid setting keeps the full native footprint. The collider and goals stay in place.
 
