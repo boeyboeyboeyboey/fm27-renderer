@@ -29,7 +29,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, require, reseed
+from verify_common import Checks, apply_disabled_features, require, reseed, free_memory
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -201,6 +201,7 @@ def main() -> None:
     try:
         bridge.set_use_tv_gantry_camera(True)
         bridge.reset_broadcast_camera()
+        free_memory()
         if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "5114336")):
             raise RuntimeError("Failed loading Emirates 5114336")
         bridge.poll_and_apply_now(0.033)

@@ -29,7 +29,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed  # noqa: E402
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed, free_memory  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -173,6 +173,7 @@ def main() -> None:
         time.sleep(0.04)
 
     # Load Emirates (5114336) for realistic broadcast context
+    free_memory()
     if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "5114336")):
         raise RuntimeError("Failed loading stadium 5114336")
 

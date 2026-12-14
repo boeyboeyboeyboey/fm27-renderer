@@ -28,7 +28,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed  # noqa: E402
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed, free_memory  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -170,6 +170,7 @@ def main() -> None:
     bridge.clear_recorded_test_slots()
     bridge.record_last_slot_for_test()
 
+    free_memory()
     if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "5114336")):
         raise RuntimeError("Failed loading stadium 5114336")
 
@@ -347,6 +348,10 @@ def main() -> None:
 
     bridge.set_kit_flutter_override_for_test(0.95, 680.0, -420.0)
     capture("07_flutter_on", hem_cam, hem_tgt, 34.0)
+    # The flutter wave is driven by the material Time node, so one capture can land near a zero crossing.
+    # A second capture ~0.35 s later gives the pixel check a max over two phases (R2 baseline: 6.5 vs 3.2 MAD).
+    time.sleep(0.35)
+    capture("07b_flutter_on_later", hem_cam, hem_tgt, 34.0)
 
     # 8. Cold-weather volumetric lit breath vapor (-1.5 C night close-up on RealFaces subject)
     bridge.set_lighting_preset(3)  # Night Floodlights (crisp backlit breath contrast!)

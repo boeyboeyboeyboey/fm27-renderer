@@ -33,7 +33,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, require, reseed
+from verify_common import Checks, apply_disabled_features, require, reseed, free_memory
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -308,6 +308,7 @@ def main() -> None:
             if not (stadium_dir / "stadium.glb").exists():
                 raise RuntimeError(f"Missing stadium {stadium_dir}")
             bridge.reset_broadcast_camera()
+            free_memory()
             if not bridge.load_custom_stadium_for_test(str(stadium_dir)):
                 raise RuntimeError(f"Failed loading stadium {stadium_dir}")
             # Poll once per stadium so all lighting/weather presets share one exact pixel-aligned pose.

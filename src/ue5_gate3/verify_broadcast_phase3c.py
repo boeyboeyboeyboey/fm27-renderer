@@ -30,7 +30,7 @@ except NameError:  # __file__ can be missing inside UE's embedded Python
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, require, reseed
+from verify_common import Checks, apply_disabled_features, require, reseed, free_memory
 
 ROOT = Path(__file__).resolve().parents[2]
 REFRESH_CLI = ROOT / "src" / "fm27_to_ue5" / "refresh_stadiums_phase3.py"
@@ -181,6 +181,7 @@ def _run(checks: Checks) -> dict:
     lc = lambda r, g, b: unreal.LinearColor(r, g, b, 1.0)
 
     def load_stadium(path: Path, label: str) -> None:
+        free_memory()
         ok = bool(bridge.load_custom_stadium_for_test(str(path)))
         checks.check(f"load:{label}", ok, value=str(path.name), expect="load_custom_stadium_for_test returned True")
         require(ok, f"Failed loading stadium {label}")

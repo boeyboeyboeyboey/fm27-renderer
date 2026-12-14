@@ -14,6 +14,8 @@ try:
     def _log(msg):
         unreal.log(msg)
 except ImportError:
+    unreal = None
+
     def _log(msg):
         print(msg)
 
@@ -110,3 +112,10 @@ def reseed(bridge, seed=1234):
         fn(seed)
         return True
     return False
+
+
+def free_memory():
+    """Run UE garbage collection. Harnesses run inside one script call, so the world never ticks and GC never
+    runs on its own: every stadium a harness loads stays resident until this is called (R2 OOM fix)."""
+    if unreal is not None:
+        unreal.SystemLibrary.collect_garbage()
