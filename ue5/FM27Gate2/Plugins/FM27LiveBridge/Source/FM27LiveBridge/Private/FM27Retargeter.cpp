@@ -204,6 +204,9 @@ bool FFM27Retargeter::InitializeFromSkeletalMesh(USkeletalMesh* MannyMesh)
 	}
 
 	MannyPelvisZCm = MannyCsPos[MannyBoneIndices[1]].Z; // pelvis
+	MannyRestFootZCm = 0.5 * (MannyCsPos[MannyBoneIndices[20]].Z + MannyCsPos[MannyBoneIndices[24]].Z);
+	MannyRestBallZCm = 0.5 * (MannyCsPos[MannyBoneIndices[21]].Z + MannyCsPos[MannyBoneIndices[25]].Z);
+	ChestForwardLocal = MannyCsRot[MannyBoneIndices[6]].Inverse().RotateVector(FVector(0.0, 1.0, 0.0)).GetSafeNormal();
 	const double HeadZCm = MannyCsPos[MannyBoneIndices[9]].Z; // head
 	MannyEstHeightM = (HeadZCm + 15.0) / 100.0;
 
@@ -453,4 +456,586 @@ void FFM27Retargeter::ConvertEntityFrame(
 	OutUeScale = (HeightMetres > 0.5f && HeightMetres < 2.5f)
 		? static_cast<float>(static_cast<double>(HeightMetres) / MannyEstHeightM)
 		: 1.0f;
+}
+
+void FFM27Retargeter::ApplyMotionPolish(
+	const FFM27MotionPolishConfig& Config,
+	float DeltaTime,
+	bool bForceTeleportSnap,
+	bool bBallValid,
+	const FVector& BallWorldPosCm,
+	float UeScale,
+	FFM27EntityPoseState& InOutState,
+	FVector& InOutRootPosCm,
+	FQuat& InOutRootRot,
+	FTransform InOutLocalTransforms[FM27_MANNY_BODY_BONE_COUNT]) const
+{
+	const double SafeScale = FMath::Clamp(static_cast<double>(UeScale), 0.5, 2.0);
+	const double SafeDt = FMath::Clamp(static_cast<double>(DeltaTime), 0.001, 0.25);
+
+	const FVector RawRootPosCm = InOutRootPosCm;
+	const FQuat RawRootRot = InOutRootRot.GetNormalized();
+
+	// 1. Teleport / cut / first-frame detection
+	const double RawDispCm = InOutState.bHasFilteredPose ? FVector::Dist(RawRootPosCm, InOutState.PrevRawRootPosCm) : 0.0;
+	const bool bTeleportReset = bForceTeleportSnap || !InOutState.bHasFilteredPose || (RawDispCm > 180.0);
+	InOutState.bWasTeleportReset = bTeleportReset;
+
+	if (bTeleportReset)
+	{
+		InOutState.FilteredRootPosCm = RawRootPosCm;
+		InOutState.FilteredRootRot = RawRootRot;
+		InOutState.FilteredPelvisPos = InOutLocalTransforms[1].GetLocation();
+		for (int32 b = 0; b < FM27_MANNY_BODY_BONE_COUNT; ++b)
+		{
+			InOutState.FilteredLocalRot[b] = InOutLocalTransforms[b].GetRotation().GetNormalized();
+		}
+		InOutState.PrevRawRootPosCm = RawRootPosCm;
+		InOutState.SmoothedVelCmPerSec = FVector::ZeroVector;
+		InOutState.SmoothedAccelCmPerSec2 = FVector::ZeroVector;
+		InOutState.FilteredPelvisDropCm = 0.0f;
+		InOutState.FilteredLookYawRad = 0.0f;
+		InOutState.FilteredLookPitchRad = 0.0f;
+		InOutState.LastLeanPitchDeg = 0.0f;
+		InOutState.LastLeanRollDeg = 0.0f;
+		InOutState.LastHeadLookYawDeg = 0.0f;
+		InOutState.LastHeadLookPitchDeg = 0.0f;
+		for (int32 f = 0; f < 2; ++f)
+		{
+			InOutState.bFootLocked[f] = false;
+			InOutState.FootLockBlend[f] = 0.0f;
+			InOutState.FootLockCooldownSec[f] = 0.0f;
+			InOutState.bHasPrevFootWorld[f] = false;
+			InOutState.LastFootSlipRawCm[f] = 0.0f;
+			InOutState.LastFootSlipFinalCm[f] = 0.0f;
+		}
+		InOutState.bHasFilteredPose = true;
+	}
+	else
+	{
+		// 2. Smooth velocity & horizontal acceleration (clamped to physically plausible athletics bounds)
+		FVector RawVel = (RawRootPosCm - InOutState.PrevRawRootPosCm) / SafeDt;
+		const double RawSpeed = RawVel.Size();
+		if (RawSpeed > 1250.0)
+		{
+			RawVel *= (1250.0 / RawSpeed);
+		}
+		const FVector PrevSmoothedVel = InOutState.SmoothedVelCmPerSec;
+		const double VelAlpha = 1.0 - FMath::Exp(-SafeDt / 0.055);
+		InOutState.SmoothedVelCmPerSec = FMath::Lerp(PrevSmoothedVel, RawVel, VelAlpha);
+
+		FVector RawAccel = (InOutState.SmoothedVelCmPerSec - PrevSmoothedVel) / SafeDt;
+		RawAccel.Z = 0.0;
+		const double AccelMag = RawAccel.Size();
+		if (AccelMag > 850.0)
+		{
+			RawAccel *= (850.0 / AccelMag);
+		}
+		const double AccelAlpha = 1.0 - FMath::Exp(-SafeDt / 0.085);
+		InOutState.SmoothedAccelCmPerSec2 = FMath::Lerp(InOutState.SmoothedAccelCmPerSec2, RawAccel, AccelAlpha);
+		InOutState.PrevRawRootPosCm = RawRootPosCm;
+
+		// 3. Velocity-aware temporal pose smoothing (smooths 22-27 Hz tick jitter; tightens on kicks/turns)
+		if (Config.bEnableTemporalSmoothing)
+		{
+			const double SpeedCm = InOutState.SmoothedVelCmPerSec.Size2D();
+			const double TauPos = FMath::Lerp(0.024, 0.006, FMath::Clamp(SpeedCm / 650.0, 0.0, 1.0));
+			const double AlphaPos = 1.0 - FMath::Exp(-SafeDt / TauPos);
+			InOutState.FilteredRootPosCm = FMath::Lerp(InOutState.FilteredRootPosCm, RawRootPosCm, AlphaPos);
+
+			const FQuat MatchedRoot = HemisphereMatch(RawRootRot, InOutState.FilteredRootRot);
+			const double RootAngSpeed = MatchedRoot.AngularDistance(InOutState.FilteredRootRot) / SafeDt;
+			const double TauRootRot = FMath::Lerp(0.032, 0.008, FMath::Clamp((RootAngSpeed - 1.5) / 5.0, 0.0, 1.0));
+			InOutState.FilteredRootRot = FQuat::Slerp(
+				InOutState.FilteredRootRot,
+				MatchedRoot,
+				static_cast<float>(1.0 - FMath::Exp(-SafeDt / TauRootRot))).GetNormalized();
+
+			InOutState.FilteredPelvisPos = FMath::Lerp(
+				InOutState.FilteredPelvisPos,
+				InOutLocalTransforms[1].GetLocation(),
+				AlphaPos);
+			InOutLocalTransforms[1].SetLocation(InOutState.FilteredPelvisPos);
+
+			for (int32 b = 1; b < FM27_MANNY_BODY_BONE_COUNT; ++b)
+			{
+				const FQuat TargetQ = HemisphereMatch(InOutLocalTransforms[b].GetRotation().GetNormalized(), InOutState.FilteredLocalRot[b]);
+				const double AngRate = TargetQ.AngularDistance(InOutState.FilteredLocalRot[b]) / SafeDt;
+				const double TauBone = FMath::Lerp(0.036, 0.008, FMath::Clamp((AngRate - 2.5) / 6.0, 0.0, 1.0));
+				const float AlphaBone = static_cast<float>(1.0 - FMath::Exp(-SafeDt / TauBone));
+				InOutState.FilteredLocalRot[b] = FQuat::Slerp(InOutState.FilteredLocalRot[b], TargetQ, AlphaBone).GetNormalized();
+				InOutLocalTransforms[b].SetRotation(InOutState.FilteredLocalRot[b]);
+			}
+
+			InOutRootPosCm = InOutState.FilteredRootPosCm;
+			InOutRootRot = InOutState.FilteredRootRot;
+		}
+		else
+		{
+			InOutState.FilteredRootPosCm = RawRootPosCm;
+			InOutState.FilteredRootRot = RawRootRot;
+			InOutState.FilteredPelvisPos = InOutLocalTransforms[1].GetLocation();
+			for (int32 b = 0; b < FM27_MANNY_BODY_BONE_COUNT; ++b)
+			{
+				InOutState.FilteredLocalRot[b] = InOutLocalTransforms[b].GetRotation().GetNormalized();
+			}
+		}
+	}
+
+	// Helper: Forward Kinematics in Manny component space (matches UPoseableMeshComponent::FillComponentSpaceTransforms)
+	FTransform Cs[FM27_MANNY_BODY_BONE_COUNT];
+	auto ComputeFK = [&](int32 StartIdx, int32 EndIdx)
+	{
+		for (int32 b = StartIdx; b <= EndIdx; ++b)
+		{
+			const int32 ParentIdx = MappedBones[b].ParentOutIndex;
+			if (ParentIdx < 0)
+			{
+				Cs[b] = InOutLocalTransforms[b];
+			}
+			else
+			{
+				Cs[b] = InOutLocalTransforms[b] * Cs[ParentIdx];
+			}
+		}
+	};
+	ComputeFK(0, FM27_MANNY_BODY_BONE_COUNT - 1);
+
+	// Exact PoseComp->GetComponentTransform() equivalent: RelRot(0, -90, 0) * ActorTransform(RootRot, RootPos, UeScale)
+	const FQuat QCompRel = Q_UE5_YAW_POS90.Inverse();
+	const FTransform CompToWorld = FTransform(QCompRel) * FTransform(InOutRootRot, InOutRootPosCm, FVector(SafeScale));
+
+	const double PelvisWorldZ = CompToWorld.TransformPosition(Cs[1].GetLocation()).Z;
+	const double RestAnkleWorldZ = MannyRestFootZCm * SafeScale + 0.4; // +0.4 cm turf stud clearance
+	const double RestBallWorldZ = MannyRestBallZCm * SafeScale + 0.2;
+
+	// Measure raw foot world positions before IK (used for stance detection + telemetry)
+	static constexpr int32 FootBoneIdx[2] = { 20, 24 };
+	static constexpr int32 BallBoneIdx[2] = { 21, 25 };
+	FVector RawFootWorld[2];
+	FVector RawBallWorld[2];
+	double RawSoleZ[2];
+	for (int32 f = 0; f < 2; ++f)
+	{
+		RawFootWorld[f] = CompToWorld.TransformPosition(Cs[FootBoneIdx[f]].GetLocation());
+		RawBallWorld[f] = CompToWorld.TransformPosition(Cs[BallBoneIdx[f]].GetLocation());
+		RawSoleZ[f] = FMath::Min(RawFootWorld[f].Z - RestAnkleWorldZ, RawBallWorld[f].Z - RestBallWorldZ);
+		InOutState.LastFootRawSoleZCm[f] = static_cast<float>(RawSoleZ[f]);
+		InOutState.LastFootSlipRawCm[f] = InOutState.bHasPrevFootWorld[f]
+			? static_cast<float>(FVector::Dist2D(RawFootWorld[f], InOutState.PrevRawFootWorldCm[f]))
+			: 0.0f;
+	}
+
+	// 4. Inertial torso lean & cornering bank (spine_01..03)
+	if (Config.bEnableInertialTorsoLean && !bTeleportReset)
+	{
+		const double Speed2D = InOutState.SmoothedVelCmPerSec.Size2D();
+		const double UprightFade = FMath::Clamp((PelvisWorldZ - 60.0) / 14.0, 0.0, 1.0);
+		const double SpeedFade = FMath::Clamp((Speed2D - 90.0) / 130.0, 0.0, 1.0);
+		const double LeanWeight = UprightFade * SpeedFade;
+
+		if (LeanWeight > 0.01)
+		{
+			const FVector AccelCs = CompToWorld.InverseTransformVectorNoScale(InOutState.SmoothedAccelCmPerSec2);
+			const FVector VelCs = CompToWorld.InverseTransformVectorNoScale(InOutState.SmoothedVelCmPerSec);
+			const double MaxPitchRad = FMath::DegreesToRadians(static_cast<double>(Config.MaxLeanPitchDeg));
+			const double MaxRollRad = FMath::DegreesToRadians(static_cast<double>(Config.MaxLeanRollDeg));
+
+			// Manny +Y is forward; +X/-X is lateral. Steady forward sprint lean + acceleration tilt + turn bank.
+			const double SteadySprintRad = FMath::Clamp((VelCs.Y - 340.0) / 560.0, 0.0, 1.0) * FMath::DegreesToRadians(3.0);
+			const double PitchRad = FMath::Clamp((AccelCs.Y / 650.0) * MaxPitchRad + SteadySprintRad, -MaxPitchRad * 0.75, MaxPitchRad) * LeanWeight;
+			const double RollRad = FMath::Clamp((AccelCs.X / 550.0) * MaxRollRad, -MaxRollRad, MaxRollRad) * LeanWeight;
+
+			const FVector TiltTarget(RollRad, PitchRad, 0.0);
+			const double TiltMag = TiltTarget.Size();
+			if (TiltMag > 1e-4)
+			{
+				const FVector LeanAxis = FVector::CrossProduct(FVector::UpVector, TiltTarget / TiltMag).GetSafeNormal();
+				static constexpr double SpineWeights[3] = { 0.40, 0.35, 0.25 };
+				for (int32 s = 0; s < 3; ++s)
+				{
+					const int32 BoneIdx = 2 + s; // spine_01, spine_02, spine_03
+					const int32 ParentIdx = MappedBones[BoneIdx].ParentOutIndex;
+					ComputeFK(BoneIdx, BoneIdx);
+					const FQuat DeltaQ(LeanAxis, TiltMag * SpineWeights[s]);
+					const FQuat NewCsRot = (DeltaQ * Cs[BoneIdx].GetRotation()).GetNormalized();
+					const FQuat NewLocalRot = (Cs[ParentIdx].GetRotation().Inverse() * NewCsRot).GetNormalized();
+					InOutLocalTransforms[BoneIdx].SetRotation(NewLocalRot);
+				}
+				// Recompute upper spine, neck, head, and arms inheriting the lean cleanly
+				ComputeFK(2, 17);
+				InOutState.LastLeanPitchDeg = static_cast<float>(FMath::RadiansToDegrees(PitchRad));
+				InOutState.LastLeanRollDeg = static_cast<float>(FMath::RadiansToDegrees(RollRad));
+			}
+			else
+			{
+				InOutState.LastLeanPitchDeg = 0.0f;
+				InOutState.LastLeanRollDeg = 0.0f;
+			}
+		}
+		else
+		{
+			InOutState.LastLeanPitchDeg = 0.0f;
+			InOutState.LastLeanRollDeg = 0.0f;
+		}
+	}
+	else
+	{
+		InOutState.LastLeanPitchDeg = 0.0f;
+		InOutState.LastLeanRollDeg = 0.0f;
+	}
+
+	// 5. Subtle head & neck ball-tracking (neck_01, neck_02, head — safe for RealFaces 7-joint neck skin)
+	if (Config.bEnableHeadBallTracking)
+	{
+		double TargetYawRad = 0.0;
+		double TargetPitchRad = 0.0;
+
+		if (bBallValid && PelvisWorldZ >= 66.0)
+		{
+			const FVector ChestUpCs = Cs[6].GetRotation().RotateVector(ChestNeckDirLocal[0]);
+			const double ChestLeanDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(ChestUpCs.Z, -1.0, 1.0)));
+			const FVector HeadWorld = CompToWorld.TransformPosition(Cs[9].GetLocation());
+			const FVector ToBallWorld = BallWorldPosCm - HeadWorld;
+			const double BallDistCm = ToBallWorld.Size();
+
+			const double MaxLookDist = FMath::Max(1000.0, static_cast<double>(Config.MaxHeadLookDistCm));
+			if (ChestLeanDeg < 30.0 && BallDistCm >= 80.0 && BallDistCm <= MaxLookDist)
+			{
+				const FVector ChestFwdRaw = Cs[6].GetRotation().RotateVector(ChestForwardLocal);
+				FVector ChestFwd2D(ChestFwdRaw.X, ChestFwdRaw.Y, 0.0);
+				if (!ChestFwd2D.Normalize())
+				{
+					ChestFwd2D = FVector(0.0, 1.0, 0.0);
+				}
+				const FVector ToBallCs = CompToWorld.InverseTransformVectorNoScale(ToBallWorld);
+				FVector BallDir2D(ToBallCs.X, ToBallCs.Y, 0.0);
+				const double BallHoriz = BallDir2D.Size();
+				if (BallHoriz > 1e-3)
+				{
+					BallDir2D /= BallHoriz;
+					const double SinYaw = FVector::CrossProduct(ChestFwd2D, BallDir2D).Z;
+					const double CosYaw = FVector::DotProduct(ChestFwd2D, BallDir2D);
+					const double RelYawRad = FMath::Atan2(SinYaw, CosYaw);
+					const double AbsYawDeg = FMath::RadiansToDegrees(FMath::Abs(RelYawRad));
+					if (AbsYawDeg <= 75.0)
+					{
+						const double YawConeFade = 1.0 - FMath::Clamp((AbsYawDeg - 58.0) / 17.0, 0.0, 1.0);
+						const double LeanFade = 1.0 - FMath::Clamp((ChestLeanDeg - 20.0) / 10.0, 0.0, 1.0);
+						const double DistFade = 1.0 - FMath::Clamp((BallDistCm - (MaxLookDist - 600.0)) / 600.0, 0.0, 1.0);
+						const double LookWeight = YawConeFade * LeanFade * DistFade;
+
+						const double MaxYawRad = FMath::DegreesToRadians(static_cast<double>(Config.MaxHeadLookYawDeg));
+						const double MaxUpRad = FMath::DegreesToRadians(static_cast<double>(Config.MaxHeadLookPitchUpDeg));
+						const double MaxDownRad = FMath::DegreesToRadians(static_cast<double>(Config.MaxHeadLookPitchDownDeg));
+						const double RelPitchRad = FMath::Atan2(ToBallCs.Z, BallHoriz);
+
+						TargetYawRad = FMath::Clamp(RelYawRad * 0.55, -MaxYawRad, MaxYawRad) * LookWeight;
+						TargetPitchRad = FMath::Clamp(RelPitchRad * 0.45, -MaxDownRad, MaxUpRad) * LookWeight;
+					}
+				}
+			}
+		}
+
+		const double LookAlpha = bTeleportReset ? 1.0 : (1.0 - FMath::Exp(-SafeDt / 0.14));
+		InOutState.FilteredLookYawRad = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.FilteredLookYawRad), TargetYawRad, LookAlpha));
+		InOutState.FilteredLookPitchRad = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.FilteredLookPitchRad), TargetPitchRad, LookAlpha));
+
+		if (FMath::Abs(InOutState.FilteredLookYawRad) > 1e-4f || FMath::Abs(InOutState.FilteredLookPitchRad) > 1e-4f)
+		{
+			const FVector ChestFwdRaw = Cs[6].GetRotation().RotateVector(ChestForwardLocal);
+			FVector LookFwd2D(ChestFwdRaw.X, ChestFwdRaw.Y, 0.0);
+			if (!LookFwd2D.Normalize())
+			{
+				LookFwd2D = FVector(0.0, 1.0, 0.0);
+			}
+			// Cross(Fwd, Up) rotates +Fwd toward +Up for positive pitch angle
+			const FVector PitchAxis = FVector::CrossProduct(LookFwd2D, FVector::UpVector).GetSafeNormal();
+			static constexpr double NeckWeights[3] = { 0.30, 0.30, 0.40 };
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const int32 BoneIdx = 7 + k; // neck_01, neck_02, head
+				const int32 ParentIdx = MappedBones[BoneIdx].ParentOutIndex;
+				ComputeFK(BoneIdx, BoneIdx);
+				const FQuat QYaw(FVector::UpVector, static_cast<double>(InOutState.FilteredLookYawRad) * NeckWeights[k]);
+				const FQuat QPitch(PitchAxis, static_cast<double>(InOutState.FilteredLookPitchRad) * NeckWeights[k]);
+				const FQuat NewCsRot = (QYaw * QPitch * Cs[BoneIdx].GetRotation()).GetNormalized();
+				const FQuat NewLocalRot = (Cs[ParentIdx].GetRotation().Inverse() * NewCsRot).GetNormalized();
+				InOutLocalTransforms[BoneIdx].SetRotation(NewLocalRot);
+			}
+			ComputeFK(7, 9);
+		}
+
+		InOutState.LastHeadLookYawDeg = static_cast<float>(FMath::RadiansToDegrees(static_cast<double>(InOutState.FilteredLookYawRad)));
+		InOutState.LastHeadLookPitchDeg = static_cast<float>(FMath::RadiansToDegrees(static_cast<double>(InOutState.FilteredLookPitchRad)));
+	}
+	else
+	{
+		InOutState.LastHeadLookYawDeg = 0.0f;
+		InOutState.LastHeadLookPitchDeg = 0.0f;
+	}
+
+	// 6. Ground-contact foot-locking + analytic 2-bone leg IK (thigh -> calf -> foot)
+	if (!Config.bEnableFootLockingIK)
+	{
+		InOutState.FilteredPelvisDropCm = 0.0f;
+		for (int32 f = 0; f < 2; ++f)
+		{
+			InOutState.bFootLocked[f] = false;
+			InOutState.FootLockBlend[f] = 0.0f;
+			InOutState.FootLockCooldownSec[f] = 0.0f;
+			InOutState.bLastFootInStance[f] = false;
+		}
+	}
+	else
+	{
+		static constexpr int32 HipIdxArr[2] = { 18, 22 };
+		static constexpr int32 KneeIdxArr[2] = { 19, 23 };
+		static constexpr int32 AnkleIdxArr[2] = { 20, 24 };
+
+		const bool bUpright = (PelvisWorldZ >= 58.0);
+		FVector TargetFootWorld[2] = { RawFootWorld[0], RawFootWorld[1] };
+		bool bNeedIK[2] = { false, false };
+
+		for (int32 f = 0; f < 2; ++f)
+		{
+			InOutState.FootLockCooldownSec[f] = FMath::Max(0.0f, InOutState.FootLockCooldownSec[f] - static_cast<float>(SafeDt));
+
+			// Preserve toe clearance on toe-down push-offs so clamping the ankle never plunges ball_l/r underground
+			const double AnkleAboveBallCm = FMath::Max(
+				0.0,
+				(RawFootWorld[f].Z - RestAnkleWorldZ) - (RawBallWorld[f].Z - RestBallWorldZ));
+			const double SafeAnkleGroundZ = RestAnkleWorldZ + AnkleAboveBallCm;
+
+			const double FootVz = InOutState.bHasPrevFootWorld[f]
+				? (RawFootWorld[f].Z - InOutState.PrevRawFootWorldCm[f].Z) / SafeDt
+				: 0.0;
+			const double FootSpeedXY = InOutState.bHasPrevFootWorld[f]
+				? (FVector::Dist2D(RawFootWorld[f], InOutState.PrevRawFootWorldCm[f]) / SafeDt)
+				: 0.0;
+			// Require low vertical AND low horizontal foot speed so low-skimming swing feet never false-lock
+			const bool bInStanceWindow = bUpright && (RawSoleZ[f] <= 6.5) && (FootVz < 55.0) && (FootSpeedXY <= 165.0);
+			InOutState.bLastFootInStance[f] = bInStanceWindow;
+
+			if (!InOutState.bFootLocked[f])
+			{
+				if (bInStanceWindow && InOutState.FootLockCooldownSec[f] <= 0.0f)
+				{
+					InOutState.bFootLocked[f] = true;
+					InOutState.LockedFootWorldCm[f] = FVector(RawFootWorld[f].X, RawFootWorld[f].Y, SafeAnkleGroundZ);
+				}
+			}
+			else
+			{
+				const double DriftCm = FVector::Dist2D(InOutState.LockedFootWorldCm[f], RawFootWorld[f]);
+				if (!bUpright || RawSoleZ[f] > 10.0 || FootVz > 110.0)
+				{
+					InOutState.bFootLocked[f] = false;
+				}
+				else if (DriftCm > static_cast<double>(Config.MaxFootLockDriftCm))
+				{
+					// Release hysteresis prevents immediate next-frame snap re-lock on fast mismatches
+					InOutState.bFootLocked[f] = false;
+					InOutState.FootLockCooldownSec[f] = 0.14f;
+				}
+				else
+				{
+					InOutState.LockedFootWorldCm[f].Z = SafeAnkleGroundZ;
+				}
+			}
+
+			const double TargetBlend = InOutState.bFootLocked[f] ? 1.0 : 0.0;
+			const double BlendTau = InOutState.bFootLocked[f] ? 0.022 : 0.065;
+			const double BlendAlpha = bTeleportReset ? 1.0 : (1.0 - FMath::Exp(-SafeDt / BlendTau));
+			InOutState.FootLockBlend[f] = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.FootLockBlend[f]), TargetBlend, BlendAlpha));
+
+			const double W = static_cast<double>(InOutState.FootLockBlend[f]);
+			if (W > 0.01)
+			{
+				FVector AnchorXY = InOutState.LockedFootWorldCm[f];
+				FVector DeltaXY = AnchorXY - RawFootWorld[f];
+				DeltaXY.Z = 0.0;
+				const double DeltaLen = DeltaXY.Size();
+				if (DeltaLen > static_cast<double>(Config.MaxFootLockDriftCm))
+				{
+					AnchorXY = RawFootWorld[f] + DeltaXY * (static_cast<double>(Config.MaxFootLockDriftCm) / DeltaLen);
+				}
+				TargetFootWorld[f].X = FMath::Lerp(RawFootWorld[f].X, AnchorXY.X, W);
+				TargetFootWorld[f].Y = FMath::Lerp(RawFootWorld[f].Y, AnchorXY.Y, W);
+				TargetFootWorld[f].Z = FMath::Max(SafeAnkleGroundZ, FMath::Lerp(RawFootWorld[f].Z, SafeAnkleGroundZ, W));
+				bNeedIK[f] = true;
+			}
+			else if (bUpright && RawSoleZ[f] < 0.0)
+			{
+				// Never allow upright boots to sink below the grass plane even outside full XY lock
+				TargetFootWorld[f].Z = RawFootWorld[f].Z - RawSoleZ[f];
+				bNeedIK[f] = true;
+			}
+		}
+
+		// Optional pelvis drop (0..-MaxPelvisDropCm) when a locked stance foot would otherwise over-extend the leg
+		double DesiredPelvisDropCm = 0.0;
+		for (int32 f = 0; f < 2; ++f)
+		{
+			if (!bNeedIK[f])
+			{
+				continue;
+			}
+			const FVector HipPosCs = Cs[HipIdxArr[f]].GetLocation();
+			const FVector KneePosCs = Cs[KneeIdxArr[f]].GetLocation();
+			const FVector AnklePosCs = Cs[AnkleIdxArr[f]].GetLocation();
+			const double L1 = FVector::Dist(HipPosCs, KneePosCs);
+			const double L2 = FVector::Dist(KneePosCs, AnklePosCs);
+			const double MaxSafeReachCs = (L1 + L2) * 0.982;
+			const FVector TargetCs = CompToWorld.InverseTransformPosition(TargetFootWorld[f]);
+			const double ReqDistCs = FVector::Dist(HipPosCs, TargetCs);
+			if (ReqDistCs > MaxSafeReachCs)
+			{
+				const double ExcessWorldCm = (ReqDistCs - MaxSafeReachCs) * SafeScale;
+				DesiredPelvisDropCm = FMath::Max(DesiredPelvisDropCm, ExcessWorldCm);
+			}
+		}
+		DesiredPelvisDropCm = FMath::Clamp(DesiredPelvisDropCm, 0.0, static_cast<double>(Config.MaxPelvisDropCm));
+		const double DropAlpha = bTeleportReset ? 1.0 : (1.0 - FMath::Exp(-SafeDt / 0.045));
+		InOutState.FilteredPelvisDropCm = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.FilteredPelvisDropCm), DesiredPelvisDropCm, DropAlpha));
+		if (InOutState.FilteredPelvisDropCm > 0.05f)
+		{
+			FVector PelvisLoc = InOutLocalTransforms[1].GetLocation();
+			PelvisLoc.Z -= static_cast<double>(InOutState.FilteredPelvisDropCm) / SafeScale;
+			InOutLocalTransforms[1].SetLocation(PelvisLoc);
+			ComputeFK(1, FM27_MANNY_BODY_BONE_COUNT - 1);
+
+			// Re-check any unlocked upright leg so pelvis drop never pushes a low swing foot below Z=0
+			if (bUpright)
+			{
+				for (int32 f = 0; f < 2; ++f)
+				{
+					if (!bNeedIK[f])
+					{
+						const FVector PostFootW = CompToWorld.TransformPosition(Cs[FootBoneIdx[f]].GetLocation());
+						const FVector PostBallW = CompToWorld.TransformPosition(Cs[BallBoneIdx[f]].GetLocation());
+						const double PostSoleZ = FMath::Min(PostFootW.Z - RestAnkleWorldZ, PostBallW.Z - RestBallWorldZ);
+						if (PostSoleZ < 0.0)
+						{
+							TargetFootWorld[f] = FVector(PostFootW.X, PostFootW.Y, PostFootW.Z - PostSoleZ);
+							bNeedIK[f] = true;
+						}
+					}
+				}
+			}
+		}
+
+		// Solve analytic 2-bone IK per leg in Manny component space
+		for (int32 f = 0; f < 2; ++f)
+		{
+			if (!bNeedIK[f])
+			{
+				continue;
+			}
+			const int32 HipIdx = HipIdxArr[f];
+			const int32 KneeIdx = KneeIdxArr[f];
+			const int32 AnkleIdx = AnkleIdxArr[f];
+
+			const FVector HipPos = Cs[HipIdx].GetLocation();
+			const FVector KneePos = Cs[KneeIdx].GetLocation();
+			const FVector AnklePos = Cs[AnkleIdx].GetLocation();
+			const double L1 = FVector::Dist(HipPos, KneePos);
+			const double L2 = FVector::Dist(KneePos, AnklePos);
+			if (L1 < 5.0 || L2 < 5.0)
+			{
+				continue;
+			}
+
+			const double MinReach = FMath::Abs(L1 - L2) + 2.0;
+			const double MaxReach = (L1 + L2) * 0.992;
+
+			// Clamp XY target horizontally on the ground plane inside leg reach so a lagging XY anchor
+			// slides horizontally on turf rather than lifting the boot upward into the air!
+			FVector TargetCs = CompToWorld.InverseTransformPosition(TargetFootWorld[f]);
+			const double Dz = TargetCs.Z - HipPos.Z;
+			const double MaxHorizSq = MaxReach * MaxReach - Dz * Dz;
+			if (MaxHorizSq > 4.0)
+			{
+				FVector Horiz(TargetCs.X - HipPos.X, TargetCs.Y - HipPos.Y, 0.0);
+				const double HorizLenSq = Horiz.SizeSquared();
+				if (HorizLenSq > MaxHorizSq)
+				{
+					Horiz *= FMath::Sqrt(MaxHorizSq / HorizLenSq);
+					TargetCs.X = HipPos.X + Horiz.X;
+					TargetCs.Y = HipPos.Y + Horiz.Y;
+				}
+			}
+
+			FVector ToTarget = TargetCs - HipPos;
+			double Dist = ToTarget.Size();
+			if (Dist < 1e-3)
+			{
+				continue;
+			}
+			const FVector TargetDir = ToTarget / Dist;
+			Dist = FMath::Clamp(Dist, MinReach, MaxReach);
+			const FVector ClampedTargetCs = HipPos + TargetDir * Dist;
+
+			// Forward knee fallback direction (player's Manny +Y projected orthogonal to TargetDir)
+			FVector FwdFallback = Cs[1].GetRotation().RotateVector(FVector(0.0, 1.0, 0.0));
+			FwdFallback = FwdFallback - FVector::DotProduct(FwdFallback, TargetDir) * TargetDir;
+			const bool bHasFwdFallback = FwdFallback.Normalize(1e-3);
+
+			// Pole vector from incoming FM27 knee bend direction, guarded against near-straight-leg backward jitter
+			const FVector OrigUpper = KneePos - HipPos;
+			const FVector OrigChain = (AnklePos - HipPos).GetSafeNormal();
+			FVector Pole = OrigUpper - FVector::DotProduct(OrigUpper, OrigChain) * OrigChain;
+			Pole = Pole - FVector::DotProduct(Pole, TargetDir) * TargetDir;
+			const double PoleLen = Pole.Size();
+			if (PoleLen < 1.5 || (bHasFwdFallback && PoleLen < 4.5 && FVector::DotProduct(Pole, FwdFallback) < 0.0))
+			{
+				if (!bHasFwdFallback)
+				{
+					continue;
+				}
+				Pole = FwdFallback;
+			}
+			else
+			{
+				Pole /= PoleLen;
+			}
+
+			const double CosAlpha = FMath::Clamp((L1 * L1 + Dist * Dist - L2 * L2) / (2.0 * L1 * Dist), -1.0, 1.0);
+			const double SinAlpha = FMath::Sqrt(FMath::Max(0.0, 1.0 - CosAlpha * CosAlpha));
+			const FVector NewKneePos = HipPos + TargetDir * (L1 * CosAlpha) + Pole * (L1 * SinAlpha);
+
+			const FVector OldUpperDir = OrigUpper.GetSafeNormal();
+			const FVector NewUpperDir = (NewKneePos - HipPos).GetSafeNormal();
+			const FQuat QHipDelta = FQuat::FindBetweenNormals(OldUpperDir, NewUpperDir);
+
+			const FQuat NewHipCsRot = (QHipDelta * Cs[HipIdx].GetRotation()).GetNormalized();
+			const FVector OldLowerDirAfterHip = QHipDelta.RotateVector((AnklePos - KneePos).GetSafeNormal());
+			const FVector NewLowerDir = (ClampedTargetCs - NewKneePos).GetSafeNormal();
+			const FQuat QKneeDelta = FQuat::FindBetweenNormals(OldLowerDirAfterHip, NewLowerDir);
+			const FQuat NewKneeCsRot = (QKneeDelta * QHipDelta * Cs[KneeIdx].GetRotation()).GetNormalized();
+
+			// Keep original ankle orientation in component space during stance so foot stays flat on grass
+			const FQuat NewAnkleCsRot = Cs[AnkleIdx].GetRotation();
+
+			InOutLocalTransforms[HipIdx].SetRotation((Cs[1].GetRotation().Inverse() * NewHipCsRot).GetNormalized());
+			InOutLocalTransforms[KneeIdx].SetRotation((NewHipCsRot.Inverse() * NewKneeCsRot).GetNormalized());
+			InOutLocalTransforms[AnkleIdx].SetRotation((NewKneeCsRot.Inverse() * NewAnkleCsRot).GetNormalized());
+		}
+		ComputeFK(18, 25);
+	}
+
+	// Record final foot grounding & slip telemetry
+	for (int32 f = 0; f < 2; ++f)
+	{
+		const FVector FinalFootWorld = CompToWorld.TransformPosition(Cs[FootBoneIdx[f]].GetLocation());
+		const FVector FinalBallWorld = CompToWorld.TransformPosition(Cs[BallBoneIdx[f]].GetLocation());
+		const double FinalSoleZ = FMath::Min(FinalFootWorld.Z - RestAnkleWorldZ, FinalBallWorld.Z - RestBallWorldZ);
+		InOutState.LastFootFinalSoleZCm[f] = static_cast<float>(FinalSoleZ);
+		InOutState.LastFootSlipFinalCm[f] = InOutState.bHasPrevFootWorld[f]
+			? static_cast<float>(FVector::Dist2D(FinalFootWorld, InOutState.PrevFinalFootWorldCm[f]))
+			: 0.0f;
+		InOutState.PrevRawFootWorldCm[f] = RawFootWorld[f];
+		InOutState.PrevFinalFootWorldCm[f] = FinalFootWorld;
+		InOutState.bHasPrevFootWorld[f] = true;
+	}
 }

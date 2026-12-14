@@ -3359,6 +3359,9 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		EntityLastKitPair[i] = -1;
 		EntityMountedRealFaceId[i] = -1;
 		EntityNeckBandShown[i] = -1;
+		EntityIsGoalkeeper[i] = false;
+		bHasEntityPrevPos[i] = false;
+		EntityVelCmPerSec[i] = FVector::ZeroVector;
 		UpdateRealFaceEyes(i, false);
 	}
 	if (BallActor)
@@ -3366,6 +3369,10 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		BallActor->SetActorHiddenInGame(true);
 	}
 	bHasPrevBallPos = false;
+	bHasLastFrameMatchTime = false;
+	bLastFrameIsReplay = false;
+	bHasLastAppliedFrameSeq = false;
+	LastAppliedFrameSeq = 0;
 	VisibleEntityCount = 0;
 }
 
@@ -4889,9 +4896,11 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		}
 
 		int32 KitIdx = 4; // Official fallback
+		EntityIsGoalkeeper[i] = false;
 		if (Desc.Kind == EFM27EntityKindCode::Player)
 		{
 			const bool bGK = (Desc.Flags & EFM27EntityDescFlags::IsGoalkeeper) != 0;
+			EntityIsGoalkeeper[i] = bGK;
 			if (Desc.TeamIndex == 0)
 			{
 				KitIdx = bGK ? 1 : 0;
@@ -5276,6 +5285,29 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		}
 	}
 	const double FrameNowSec = FPlatformTime::Seconds();
+	const bool bDuplicateFrameSeq = bHasLastAppliedFrameSeq && (Slot.FrameSeq == LastAppliedFrameSeq);
+	const bool bCurrentIsReplay = (Slot.FrameFlags & EFM27FrameFlags::IsReplay) != 0u;
+	const float MatchDt = bHasLastFrameMatchTime ? (Slot.MatchTime - LastFrameMatchTime) : 0.0f;
+	const bool bGlobalTimeCut = !bDuplicateFrameSeq && bHasLastFrameMatchTime && (
+		(MatchDt < -0.05f)
+		|| (MatchDt > 0.60f)
+		|| (bCurrentIsReplay != bLastFrameIsReplay));
+	const float PoseDt = (!bGlobalTimeCut && !bDuplicateFrameSeq && bHasLastFrameMatchTime && MatchDt > 0.002f && MatchDt < 0.25f)
+		? MatchDt
+		: FMath::Clamp(DeltaTime, 0.004f, 0.25f);
+	if (bGlobalTimeCut)
+	{
+		bHasPrevBallPos = false;
+	}
+	if (!bDuplicateFrameSeq)
+	{
+		LastFrameMatchTime = Slot.MatchTime;
+		bLastFrameIsReplay = bCurrentIsReplay;
+		bHasLastFrameMatchTime = true;
+		LastAppliedFrameSeq = Slot.FrameSeq;
+		bHasLastAppliedFrameSeq = true;
+	}
+
 	int32 WearDirtyMinY = LiveWearHeight;
 	int32 WearDirtyMaxY = -1;
 
@@ -5418,17 +5450,115 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			UeScale,
 			LocalTransforms);
 
-		if (Act->IsHidden())
+		const bool bWasHidden = Act->IsHidden();
+		const FVector RawRootPosBeforePolish = RootPosCm;
+		const bool bBallValidNow = (Slot.FrameFlags & EFM27FrameFlags::BallValid) != 0u;
+		const bool bForceSnap = bGlobalTimeCut || bWasHidden || !bHasEntityPrevPos[i];
+
+		FFM27MotionPolishConfig PolishCfg;
+		PolishCfg.bEnableTemporalSmoothing = bEnableMotionPolish && bEnableTemporalPoseSmoothing && !bDuplicateFrameSeq;
+		PolishCfg.bEnableFootLockingIK = bEnableMotionPolish && bEnableFootLockingIK;
+		PolishCfg.bEnableInertialTorsoLean = bEnableMotionPolish && bEnableInertialTorsoLean;
+		PolishCfg.bEnableHeadBallTracking = bEnableMotionPolish && bEnableHeadBallTracking;
+		// Goalkeepers track long plays across the half (55 m vs 38 m for outfielders)
+		PolishCfg.MaxHeadLookDistCm = EntityIsGoalkeeper[i] ? 5500.0f : 3800.0f;
+
+		FFM27EntityPoseState WorkingState = EntityPoseStates[i];
+		FFM27EntityPoseState& TargetPoseState = bDuplicateFrameSeq ? WorkingState : EntityPoseStates[i];
+
+		ActiveRetargeter.ApplyMotionPolish(
+			PolishCfg,
+			PoseDt,
+			bForceSnap,
+			bBallValidNow,
+			LatestBallPosCm,
+			UeScale,
+			TargetPoseState,
+			RootPosCm,
+			RootRot,
+			LocalTransforms);
+
+		if (bDuplicateFrameSeq && !bEnableMotionPolish)
+		{
+			// Allow read-back of RAW pose stats during A/B re-apply without mutating live smoothing/velocity/telemetry
+			EntityPoseStates[i].LastFootRawSoleZCm[0] = TargetPoseState.LastFootRawSoleZCm[0];
+			EntityPoseStates[i].LastFootRawSoleZCm[1] = TargetPoseState.LastFootRawSoleZCm[1];
+			EntityPoseStates[i].LastFootFinalSoleZCm[0] = TargetPoseState.LastFootFinalSoleZCm[0];
+			EntityPoseStates[i].LastFootFinalSoleZCm[1] = TargetPoseState.LastFootFinalSoleZCm[1];
+			EntityPoseStates[i].bFootLocked[0] = false;
+			EntityPoseStates[i].bFootLocked[1] = false;
+			EntityPoseStates[i].LastLeanPitchDeg = 0.0f;
+			EntityPoseStates[i].LastLeanRollDeg = 0.0f;
+			EntityPoseStates[i].LastHeadLookYawDeg = 0.0f;
+			EntityPoseStates[i].LastHeadLookPitchDeg = 0.0f;
+		}
+
+		const FFM27EntityPoseState& PostState = TargetPoseState;
+		if (!bDuplicateFrameSeq)
+		{
+			if (PostState.bWasTeleportReset)
+			{
+				++MotionPolishTeleportResets;
+			}
+			else
+			{
+				++MotionPolishSamples;
+				MotionPolishMaxLeanDeg = FMath::Max(
+					MotionPolishMaxLeanDeg,
+					FMath::Sqrt(static_cast<double>(PostState.LastLeanPitchDeg * PostState.LastLeanPitchDeg + PostState.LastLeanRollDeg * PostState.LastLeanRollDeg)));
+				MotionPolishMaxHeadLookDeg = FMath::Max(
+					MotionPolishMaxHeadLookDeg,
+					static_cast<double>(FMath::Abs(PostState.LastHeadLookYawDeg)));
+				for (int32 f = 0; f < 2; ++f)
+				{
+					if (PostState.LastFootRawSoleZCm[f] < -0.25f)
+					{
+						++MotionPolishRawSubgroundSamples;
+					}
+					if (PostState.LastFootFinalSoleZCm[f] < -0.25f)
+					{
+						++MotionPolishFinalSubgroundSamples;
+					}
+					if (PostState.bLastFootInStance[f])
+					{
+						++MotionPolishStanceSamples;
+						if (PostState.bFootLocked[f])
+						{
+							++MotionPolishLockedSamples;
+						}
+						MotionPolishSumRawAbsSoleZ += FMath::Abs(static_cast<double>(PostState.LastFootRawSoleZCm[f]));
+						MotionPolishSumFinalAbsSoleZ += FMath::Abs(static_cast<double>(PostState.LastFootFinalSoleZCm[f]));
+						MotionPolishSumRawStanceSlip += static_cast<double>(PostState.LastFootSlipRawCm[f]);
+						MotionPolishSumFinalStanceSlip += static_cast<double>(PostState.LastFootSlipFinalCm[f]);
+					}
+				}
+			}
+		}
+
+		if (bWasHidden)
 		{
 			Act->SetActorHiddenInGame(false);
 		}
-		if (bHasEntityPrevPos[i])
+		if (!bDuplicateFrameSeq)
 		{
-			const double SafeEntDt = FMath::Max(static_cast<double>(DeltaTime), 0.004);
-			EntityVelCmPerSec[i] = (RootPosCm - EntityPrevPosCm[i]) / SafeEntDt;
+			if (bHasEntityPrevPos[i] && !PostState.bWasTeleportReset)
+			{
+				const double SafeEntDt = FMath::Max(static_cast<double>(PoseDt), 0.004);
+				FVector ComputedVel = (RawRootPosBeforePolish - EntityPrevPosCm[i]) / SafeEntDt;
+				const double MaxPlausibleSpeed = 1250.0;
+				if (ComputedVel.Size() > MaxPlausibleSpeed)
+				{
+					ComputedVel = ComputedVel.GetSafeNormal() * MaxPlausibleSpeed;
+				}
+				EntityVelCmPerSec[i] = ComputedVel;
+			}
+			else
+			{
+				EntityVelCmPerSec[i] = FVector::ZeroVector;
+			}
+			EntityPrevPosCm[i] = RawRootPosBeforePolish;
+			bHasEntityPrevPos[i] = true;
 		}
-		EntityPrevPosCm[i] = RootPosCm;
-		bHasEntityPrevPos[i] = true;
 		Act->SetActorLocationAndRotation(RootPosCm, RootRot, false);
 		Act->SetActorScale3D(FVector(UeScale, UeScale, UeScale));
 		PoseComp->ApplyMappedLocalTransforms(ActiveRetargeter.GetMannyBoneIndices(), LocalTransforms, FM27_MANNY_BODY_BONE_COUNT, true);
@@ -5495,6 +5625,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			// UPoseableMeshComponent::RefreshBoneTransforms does not refresh its followers; push the new leader pose here.
 			if (USkeletalMeshComponent* RealFaceComp = EntityRealFaceComps[i])
 			{
+				RealFaceComp->UpdateComponentToWorld();
 				RealFaceComp->UpdateBounds();
 				RealFaceComp->MarkRenderTransformDirty();
 				RealFaceComp->MarkRenderDynamicDataDirty();
@@ -9117,4 +9248,137 @@ FString AFM27LiveBridgeActor::GetReactiveStadiumStats() const
 		TEXT("led_panels=%d bounce_lights=%d glb_screens=%d hidden_glb_ads=%d event=%d winter_ball=%s"),
 		LedPerimeterActors.Num(), LedBounceLights.Num(), SkinnedGlbJumbotronCount, HiddenGlbAdboardCount,
 		ActiveBoardEventMode, bIsWinterBall ? TEXT("yes") : TEXT("no"));
+}
+
+void AFM27LiveBridgeActor::SetMotionPolishOptionsForTest(bool bEnableAll, bool bSmooth, bool bFootIK, bool bTorsoLean, bool bHeadTrack)
+{
+	bEnableMotionPolish = bEnableAll;
+	bEnableTemporalPoseSmoothing = bSmooth;
+	bEnableFootLockingIK = bFootIK;
+	bEnableInertialTorsoLean = bTorsoLean;
+	bEnableHeadBallTracking = bHeadTrack;
+}
+
+void AFM27LiveBridgeActor::ResetMotionPolishTelemetryForTest()
+{
+	MotionPolishSamples = 0;
+	MotionPolishStanceSamples = 0;
+	MotionPolishLockedSamples = 0;
+	MotionPolishRawSubgroundSamples = 0;
+	MotionPolishFinalSubgroundSamples = 0;
+	MotionPolishTeleportResets = 0;
+	MotionPolishSumRawAbsSoleZ = 0.0;
+	MotionPolishSumFinalAbsSoleZ = 0.0;
+	MotionPolishSumRawStanceSlip = 0.0;
+	MotionPolishSumFinalStanceSlip = 0.0;
+	MotionPolishMaxLeanDeg = 0.0;
+	MotionPolishMaxHeadLookDeg = 0.0;
+}
+
+bool AFM27LiveBridgeActor::ReapplyLastFrameForTest(float DeltaTime)
+{
+	if (!bHasLastSlot || !LastAppliedSlot.IsValid() || !Reader.HasValidMeta())
+	{
+		return false;
+	}
+	ApplyFrame(*LastAppliedSlot, Reader.GetCachedMeta(), FMath::Clamp(DeltaTime, 0.004f, 0.1f));
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+	return true;
+}
+
+void AFM27LiveBridgeActor::ClearRecordedTestSlots()
+{
+	RecordedTestSlots.Reset();
+}
+
+int32 AFM27LiveBridgeActor::RecordLastSlotForTest()
+{
+	if (!bHasLastSlot || !LastAppliedSlot.IsValid())
+	{
+		return RecordedTestSlots.Num();
+	}
+	RecordedTestSlots.Add(*LastAppliedSlot);
+	return RecordedTestSlots.Num();
+}
+
+bool AFM27LiveBridgeActor::ApplyRecordedTestSlotForTest(int32 Index, float DeltaTime)
+{
+	if (!RecordedTestSlots.IsValidIndex(Index) || !Reader.HasValidMeta())
+	{
+		return false;
+	}
+	if (!LastAppliedSlot.IsValid())
+	{
+		LastAppliedSlot = MakeUnique<FFM27FrameSlot>();
+	}
+	*LastAppliedSlot = RecordedTestSlots[Index];
+	bHasLastSlot = true;
+	ApplyFrame(*LastAppliedSlot, Reader.GetCachedMeta(), FMath::Clamp(DeltaTime, 0.004f, 0.1f));
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
+	return true;
+}
+
+FString AFM27LiveBridgeActor::GetMotionPolishTelemetrySummary() const
+{
+	const double DenStance = FMath::Max(1.0, static_cast<double>(MotionPolishStanceSamples));
+	const double RawSoleErr = MotionPolishSumRawAbsSoleZ / DenStance;
+	const double FinalSoleErr = MotionPolishSumFinalAbsSoleZ / DenStance;
+	const double RawSlip = MotionPolishSumRawStanceSlip / DenStance;
+	const double FinalSlip = MotionPolishSumFinalStanceSlip / DenStance;
+	const double SlipRedPct = (RawSlip > 1e-4) ? ((RawSlip - FinalSlip) / RawSlip * 100.0) : 0.0;
+	const double LockedPct = (MotionPolishStanceSamples > 0)
+		? (100.0 * static_cast<double>(MotionPolishLockedSamples) / static_cast<double>(MotionPolishStanceSamples))
+		: 0.0;
+	return FString::Printf(
+		TEXT("samples=%lld stance=%lld locked_pct=%.1f raw_subground=%lld final_subground=%lld raw_sole_err_cm=%.2f final_sole_err_cm=%.2f raw_slip_cm=%.2f final_slip_cm=%.2f slip_reduction_pct=%.1f max_lean_deg=%.2f max_head_look_deg=%.2f teleport_resets=%lld"),
+		MotionPolishSamples,
+		MotionPolishStanceSamples,
+		LockedPct,
+		MotionPolishRawSubgroundSamples,
+		MotionPolishFinalSubgroundSamples,
+		RawSoleErr,
+		FinalSoleErr,
+		RawSlip,
+		FinalSlip,
+		SlipRedPct,
+		MotionPolishMaxLeanDeg,
+		MotionPolishMaxHeadLookDeg,
+		MotionPolishTeleportResets);
+}
+
+FVector AFM27LiveBridgeActor::GetEntityWorldLocationCm(int32 EntityIndex) const
+{
+	if (EntityActors.IsValidIndex(EntityIndex) && IsValid(EntityActors[EntityIndex]) && !EntityActors[EntityIndex]->IsHidden())
+	{
+		return EntityActors[EntityIndex]->GetActorLocation();
+	}
+	return FVector::ZeroVector;
+}
+
+FString AFM27LiveBridgeActor::GetEntityMotionStats(int32 EntityIndex) const
+{
+	if (!EntityActors.IsValidIndex(EntityIndex) || !IsValid(EntityActors[EntityIndex]) || EntityActors[EntityIndex]->IsHidden())
+	{
+		return TEXT("hidden=1");
+	}
+	const FFM27EntityPoseState& S = EntityPoseStates[EntityIndex];
+	const FVector Pos = EntityActors[EntityIndex]->GetActorLocation();
+	const double Speed = EntityVelCmPerSec[EntityIndex].Size2D();
+	return FString::Printf(
+		TEXT("hidden=0 idx=%d pos=(%.1f,%.1f,%.1f) spd=%.1f rawSole=(%.2f,%.2f) finalSole=(%.2f,%.2f) locked=(%d,%d) lean=(%.2f,%.2f) look=(%.2f,%.2f) rf=%d"),
+		EntityIndex,
+		Pos.X, Pos.Y, Pos.Z,
+		Speed,
+		S.LastFootRawSoleZCm[0], S.LastFootRawSoleZCm[1],
+		S.LastFootFinalSoleZCm[0], S.LastFootFinalSoleZCm[1],
+		S.bFootLocked[0] ? 1 : 0, S.bFootLocked[1] ? 1 : 0,
+		S.LastLeanPitchDeg, S.LastLeanRollDeg,
+		S.LastHeadLookYawDeg, S.LastHeadLookPitchDeg,
+		(EntityIndex < static_cast<int32>(UE_ARRAY_COUNT(EntityMountedRealFaceId)) && EntityMountedRealFaceId[EntityIndex] > 0) ? 1 : 0);
 }

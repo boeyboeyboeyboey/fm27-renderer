@@ -539,6 +539,49 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
 	int32 GetLastCalibratedStadiumMaterialCount() const { return LastCalibratedStadiumMaterialCount; }
 
+	// --- Phase 4A: In-motion realism & player physicality controls & telemetry ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableMotionPolish = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableTemporalPoseSmoothing = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableFootLockingIK = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableInertialTorsoLean = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableHeadBallTracking = true;
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	void SetMotionPolishOptionsForTest(bool bEnableAll, bool bSmooth, bool bFootIK, bool bTorsoLean, bool bHeadTrack);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	void ResetMotionPolishTelemetryForTest();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	bool ReapplyLastFrameForTest(float DeltaTime);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	void ClearRecordedTestSlots();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	int32 RecordLastSlotForTest();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	bool ApplyRecordedTestSlotForTest(int32 Index, float DeltaTime);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
+	FString GetMotionPolishTelemetrySummary() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
+	FVector GetEntityWorldLocationCm(int32 EntityIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
+	FString GetEntityMotionStats(int32 EntityIndex) const;
+
 	/** Read-only access for HUD rendering. */
 	bool ShouldDrawHud() const { return bShowHud; }
 
@@ -1097,6 +1140,25 @@ private:
 	FVector              EntityPrevPosCm[FM27_MAX_ENTITIES]{};
 	FVector              EntityVelCmPerSec[FM27_MAX_ENTITIES]{};
 	bool                 bHasEntityPrevPos[FM27_MAX_ENTITIES]{};
+	bool                 EntityIsGoalkeeper[FM27_MAX_ENTITIES]{};
+	bool                 bHasLastFrameMatchTime = false;
+	float                LastFrameMatchTime = 0.0f;
+	bool                 bLastFrameIsReplay = false;
+	bool                 bHasLastAppliedFrameSeq = false;
+	uint64               LastAppliedFrameSeq = 0;
+	TArray<FFM27FrameSlot> RecordedTestSlots;
+	int64                MotionPolishSamples = 0;
+	int64                MotionPolishStanceSamples = 0;
+	int64                MotionPolishLockedSamples = 0;
+	int64                MotionPolishRawSubgroundSamples = 0;
+	int64                MotionPolishFinalSubgroundSamples = 0;
+	int64                MotionPolishTeleportResets = 0;
+	double               MotionPolishSumRawAbsSoleZ = 0.0;
+	double               MotionPolishSumFinalAbsSoleZ = 0.0;
+	double               MotionPolishSumRawStanceSlip = 0.0;
+	double               MotionPolishSumFinalStanceSlip = 0.0;
+	double               MotionPolishMaxLeanDeg = 0.0;
+	double               MotionPolishMaxHeadLookDeg = 0.0;
 	FVector              BallVelCmPerSec = FVector::ZeroVector;
 	FVector              LastPrecipCamLoc = FVector::ZeroVector;
 	FVector              LastPrecipCamFwd = FVector(0.0, 0.93, -0.36);
