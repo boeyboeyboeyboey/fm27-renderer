@@ -11,7 +11,13 @@ import unittest
 
 import numpy as np
 
-from .stadium_pack_checks import _field_spec, _sightline_volume, assess_stadium
+from .stadium_pack_checks import (
+    _field_spec,
+    _sightline_volume,
+    analyze_stadium_phase3,
+    assess_stadium,
+)
+from .refresh_stadiums_phase3 import run_audit
 
 
 def _report(glb_size, world_vertices, center, y_long, name):
@@ -361,6 +367,156 @@ class StadiumPackChecksTests(unittest.TestCase):
         spec, evidence = assess_stadium(self.path, report, allow_best_effort_camera=True)
         self.assertEqual(evidence["camera"]["clearance"], "best_effort_minimum_obstruction")
         self.assertIn("broadcast_height_offset_cm", spec)
+
+    def test_phase3_low_south_roof_emits_custom_min_z_hint(self):
+        # Low South stand roof slab at Y=-4400..-3600, Z=800 (below default 1150 cm cutaway).
+        tris = [
+            (-2000, -4400, 800), (2000, -4400, 800), (2000, -3600, 800),
+            (-2000, -4400, 800), (2000, -3600, 800), (-2000, -3600, 800),
+        ]
+        report = self.export(tris, name="south_roof")
+        hints, p3 = analyze_stadium_phase3(self.path, report["spec"])
+        self.assertNotIn("roof_cutaway_y_cm", hints)
+        self.assertIn("roof_cutaway_min_z_cm", hints)
+        self.assertLess(hints["roof_cutaway_min_z_cm"], 1150.0)
+        self.assertGreaterEqual(hints["roof_cutaway_min_z_cm"], 500.0)
+        self.assertTrue(p3["uses_custom_roof_cutaway"])
+        self.assertGreater(p3["south_low_roof_area_m2"], 10.0)
+
+    def test_phase3_closed_dome_and_west_end_roof_do_not_trigger_south_overhang(self):
+        # High closed dome roof at Z=3200 (> camera frustum upper ray) should NOT trigger overhang.
+        dome = [
+            (-3000, -3000, 3200), (3000, -3000, 3200), (3000, -1800, 3200),
+            (-3000, -3000, 3200), (3000, -1800, 3200), (-3000, -1800, 3200),
+        ]
+        report = self.export(dome, name="dome_roof")
+        hints, p3 = analyze_stadium_phase3(self.path, report["spec"])
+        self.assertEqual(hints, {})
+        self.assertFalse(p3["uses_custom_roof_cutaway"])
+
+        # West end-stand shed roof behind the West goal line (X=-6400..-5600) must NOT trigger South Y cut.
+        west_shed = [
+            (-6400, -3000, 900), (-5600, -3000, 900), (-5600, 500, 900),
+            (-6400, -3000, 900), (-5600, 500, 900), (-6400, 500, 900),
+        ]
+        report2 = self.export(west_shed, name="west_shed_roof")
+        hints2, _p3_2 = analyze_stadium_phase3(self.path, report2["spec"])
+        self.assertEqual(hints2, {})
+
+    def test_phase3_deep_south_overhang_over_pitch_emits_custom_y_hint(self):
+        # Cantilevered South roof overhanging playing pitch at Y=-3200..-2400, Z=1600.
+        overhang = [
+            (-2500, -3200, 1600), (2500, -3200, 1600), (2500, -2400, 1600),
+            (-2500, -3200, 1600), (2500, -2400, 1600), (-2500, -2400, 1600),
+        ]
+        report = self.export(overhang, name="south_overhang")
+        hints, p3 = analyze_stadium_phase3(self.path, report["spec"])
+        self.assertIn("roof_cutaway_y_cm", hints)
+        self.assertGreater(hints["roof_cutaway_y_cm"], -3350.0)
+        self.assertLessEqual(hints["roof_cutaway_y_cm"], -1400.0)
+        self.assertGreater(p3["south_overhang_area_m2"], 10.0)
+
+    def test_phase3_sloped_and_vertical_ribbon_c_sections_measure_seats(self):
+        # Sloped C_front1_C1-HardcoreHome seating deck on North stand (Y=4500..5500, Z=200..800)
+        sloped = [
+            (-4000, 4500, 200), (4000, 4500, 200), (4000, 5500, 800),
+            (-4000, 4500, 200), (4000, 5500, 800), (-4000, 5500, 800),
+        ]
+        report = self.export(sloped, name="C_front1_C1-HardcoreHome")
+        _hints, p3 = analyze_stadium_phase3(self.path, report["spec"])
+        self.assertEqual(p3["seat_mode"], "c_section")
+        self.assertTrue(p3["seat_coverage_ok"])
+        self.assertGreater(p3["estimated_spectators"], 1000)
+
+        # Pure vertical PES crowd ribbon quad (abs(nz) == 0, like 450553 / 70061165)
+        vertical_rows = []
+        for row in range(6):
+            y = 4500 + row * 95
+            z0 = 100 + row * 45
+            z1 = z0 + 70
+            vertical_rows.extend([
+                (-4000, y, z0), (4000, y, z0), (4000, y, z1),
+                (-4000, y, z0), (4000, y, z1), (-4000, y, z1),
+            ])
+        report2 = self.export(vertical_rows, name="C_front1_C1-HardcoreHome")
+        _hints2, p3_2 = analyze_stadium_phase3(self.path, report2["spec"])
+        self.assertEqual(p3_2["seat_mode"], "c_section_vertical_ribbon")
+        self.assertTrue(p3_2["seat_coverage_ok"])
+        self.assertGreater(p3_2["estimated_spectators"], 500)
+
+    def test_phase3_outlier_bounds_vs_mountain_backdrop(self):
+        # 10 km mountain backdrop (1,000,000 cm) passes the 20 km threshold.
+        mountain = [(900000, 900000, 500), (950000, 900000, 500), (925000, 950000, 2000)]
+        report_ok = self.export(mountain, name="cm041_mntn001_0")
+        _h1, p3_ok = analyze_stadium_phase3(self.path, report_ok["spec"])
+        self.assertTrue(p3_ok["bounds_ok"])
+
+        # 1,000 km stray mesh (like 838's 1e9 m artifact) is flagged as an outlier.
+        stray = [(1e8, 0, 100), (1e8 + 100, 0, 100), (1e8, 100, 200)]
+        report_bad = self.export(stray, name="st009_sc2020_front_others_7")
+        _h2, p3_bad = analyze_stadium_phase3(self.path, report_bad["spec"])
+        self.assertFalse(p3_bad["bounds_ok"])
+        self.assertEqual(len(p3_bad["outlier_bounds_meshes"]), 1)
+
+    def test_phase3_refresh_cli_writes_and_updates_hints_atomically(self):
+        tris = [
+            (-2000, -4400, 800), (2000, -4400, 800), (2000, -3600, 800),
+            (-2000, -4400, 800), (2000, -3600, 800), (-2000, -3600, 800),
+        ]
+        report = self.export(tris, name="south_roof")
+        json_path = self.path.parent / "stadium.json"
+        json_path.write_text(json.dumps(report["spec"], indent=2) + "\n", encoding="utf-8")
+
+        dry = run_audit([self.path.parent], root_for_rel=self.path.parent.parent, write_hints=False)
+        self.assertEqual(dry["summary"]["specs_changed_count"], 1)
+        self.assertEqual(dry["summary"]["specs_written_count"], 0)
+        self.assertNotIn("roof_cutaway_min_z_cm", json.loads(json_path.read_text(encoding="utf-8")))
+
+        written = run_audit([self.path.parent], root_for_rel=self.path.parent.parent, write_hints=True)
+        self.assertEqual(written["summary"]["specs_written_count"], 1)
+        saved = json.loads(json_path.read_text(encoding="utf-8"))
+        self.assertIn("roof_cutaway_min_z_cm", saved)
+        self.assertLess(saved["roof_cutaway_min_z_cm"], 1150.0)
+
+        # Re-running is idempotent (0 further writes)
+        second = run_audit([self.path.parent], root_for_rel=self.path.parent.parent, write_hints=True)
+        self.assertEqual(second["summary"]["specs_changed_count"], 0)
+        self.assertEqual(second["summary"]["specs_written_count"], 0)
+
+    def test_phase3_fallback_stand_requires_pitch_facing_slope(self):
+        # Back-facing slope on North stand (tilted away from pitch: Z drops as Y increases -> HorizN points +Y away from pitch)
+        back_facing = [
+            (-3000, 4500, 900), (3000, 4500, 900), (3000, 5500, 300),
+            (-3000, 4500, 900), (3000, 5500, 300), (-3000, 5500, 300),
+        ]
+        rep_back = self.export(back_facing, name="north_rear_slope")
+        _h1, p3_back = analyze_stadium_phase3(self.path, rep_back["spec"])
+        self.assertEqual(p3_back["seat_mode"], "fallback_stand")
+        self.assertEqual(p3_back["usable_seat_area_m2"], 0.0)
+        self.assertFalse(p3_back["seat_coverage_ok"])
+
+        # Pitch-facing slope on North stand (Z rises as Y increases -> HorizN points -Y toward pitch)
+        pitch_facing = [
+            (-3000, 4500, 300), (3000, 4500, 300), (3000, 5500, 900),
+            (-3000, 4500, 300), (3000, 5500, 900), (-3000, 5500, 900),
+        ]
+        rep_front = self.export(pitch_facing, name="north_tier_seating")
+        _h2, p3_front = analyze_stadium_phase3(self.path, rep_front["spec"])
+        self.assertEqual(p3_front["seat_mode"], "fallback_stand")
+        self.assertGreater(p3_front["usable_seat_area_m2"], 50.0)
+        self.assertGreater(p3_front["estimated_spectators"], 100)
+
+    def test_phase3_assess_stadium_recomputes_cutaway_post_quarter_turn(self):
+        # Pre-rotation mesh sits on +X (East), which after +90 deg Z quarter-turn lands on +Y (North),
+        # so any stale pre-rotation roof_cutaway_* hint must be popped cleanly post-rotation.
+        report = self.export([(7100, -500, 500), (7100, 500, 500), (7100, 0, 1000)], y_long=True)
+        report["spec"]["roof_cutaway_y_cm"] = -1800.0
+        report["spec"]["roof_cutaway_min_z_cm"] = 650.0
+        spec, evidence = assess_stadium(self.path, report)
+        self.assertEqual(spec["rotation_deg"], [0, 0, 90])
+        self.assertNotIn("roof_cutaway_y_cm", spec)
+        self.assertNotIn("roof_cutaway_min_z_cm", spec)
+        self.assertFalse(evidence["phase3"]["uses_custom_roof_cutaway"])
 
 
 if __name__ == "__main__":

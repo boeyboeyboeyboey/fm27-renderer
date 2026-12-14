@@ -14,6 +14,22 @@ struct FFM27MappedBoneDesc
 	int32        LiveSlotIndex;  // 0..34 inside FFM27EntityFrame, or -1 for synthetic spine_04
 };
 
+struct FFM27MotionPolishConfig
+{
+	bool  bEnableTemporalSmoothing = true;
+	bool  bEnableFootLockingIK = true;
+	bool  bEnableInertialTorsoLean = true;
+	bool  bEnableHeadBallTracking = true;
+	float MaxFootLockDriftCm = 28.0f;
+	float MaxPelvisDropCm = 8.0f;
+	float MaxLeanPitchDeg = 6.0f;
+	float MaxLeanRollDeg = 7.0f;
+	float MaxHeadLookYawDeg = 22.0f;
+	float MaxHeadLookPitchUpDeg = 18.0f;
+	float MaxHeadLookPitchDownDeg = 12.0f;
+	float MaxHeadLookDistCm = 3800.0f;
+};
+
 struct FFM27EntityPoseState
 {
 	bool  bHasPrevFrame = false;
@@ -21,14 +37,80 @@ struct FFM27EntityPoseState
 	FQuat PrevLocalRot[FM27_MANNY_BODY_BONE_COUNT];
 	FQuat PrevRootRot = FQuat::Identity;
 
+	// Phase 4A: temporal smoothing, inertial lean, foot-locking IK, and head ball-tracking state
+	bool    bHasFilteredPose = false;
+	FVector FilteredRootPosCm = FVector::ZeroVector;
+	FQuat   FilteredRootRot = FQuat::Identity;
+	FVector FilteredPelvisPos = FVector::ZeroVector;
+	FQuat   FilteredLocalRot[FM27_MANNY_BODY_BONE_COUNT];
+
+	FVector PrevRawRootPosCm = FVector::ZeroVector;
+	FVector SmoothedVelCmPerSec = FVector::ZeroVector;
+	FVector SmoothedAccelCmPerSec2 = FVector::ZeroVector;
+
+	bool    bFootLocked[2] = { false, false };
+	FVector LockedFootWorldCm[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	FVector PrevRawFootWorldCm[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	FVector PrevFinalFootWorldCm[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	bool    bHasPrevFootWorld[2] = { false, false };
+	float   FootLockBlend[2] = { 0.0f, 0.0f };
+	float   FootLockCooldownSec[2] = { 0.0f, 0.0f };
+	float   FilteredPelvisDropCm = 0.0f;
+
+	float   FilteredLookYawRad = 0.0f;
+	float   FilteredLookPitchRad = 0.0f;
+
+	// Per-frame telemetry for QA verification
+	float   LastFootRawSoleZCm[2] = { 0.0f, 0.0f };
+	float   LastFootFinalSoleZCm[2] = { 0.0f, 0.0f };
+	float   LastFootSlipRawCm[2] = { 0.0f, 0.0f };
+	float   LastFootSlipFinalCm[2] = { 0.0f, 0.0f };
+	bool    bLastFootInStance[2] = { false, false };
+	float   LastLeanPitchDeg = 0.0f;
+	float   LastLeanRollDeg = 0.0f;
+	float   LastHeadLookYawDeg = 0.0f;
+	float   LastHeadLookPitchDeg = 0.0f;
+	bool    bWasTeleportReset = false;
+
 	void Reset()
 	{
 		bHasPrevFrame = false;
 		PrevRootRot = FQuat::Identity;
+		bHasFilteredPose = false;
+		FilteredRootPosCm = FVector::ZeroVector;
+		FilteredRootRot = FQuat::Identity;
+		FilteredPelvisPos = FVector::ZeroVector;
+		PrevRawRootPosCm = FVector::ZeroVector;
+		SmoothedVelCmPerSec = FVector::ZeroVector;
+		SmoothedAccelCmPerSec2 = FVector::ZeroVector;
+		FilteredPelvisDropCm = 0.0f;
+		FilteredLookYawRad = 0.0f;
+		FilteredLookPitchRad = 0.0f;
+		LastLeanPitchDeg = 0.0f;
+		LastLeanRollDeg = 0.0f;
+		LastHeadLookYawDeg = 0.0f;
+		LastHeadLookPitchDeg = 0.0f;
+		bWasTeleportReset = false;
+		for (int32 f = 0; f < 2; ++f)
+		{
+			bFootLocked[f] = false;
+			LockedFootWorldCm[f] = FVector::ZeroVector;
+			PrevRawFootWorldCm[f] = FVector::ZeroVector;
+			PrevFinalFootWorldCm[f] = FVector::ZeroVector;
+			bHasPrevFootWorld[f] = false;
+			FootLockBlend[f] = 0.0f;
+			FootLockCooldownSec[f] = 0.0f;
+			LastFootRawSoleZCm[f] = 0.0f;
+			LastFootFinalSoleZCm[f] = 0.0f;
+			LastFootSlipRawCm[f] = 0.0f;
+			LastFootSlipFinalCm[f] = 0.0f;
+			bLastFootInStance[f] = false;
+		}
 		for (int32 i = 0; i < FM27_MANNY_BODY_BONE_COUNT; ++i)
 		{
 			PrevCsRot[i] = FQuat::Identity;
 			PrevLocalRot[i] = FQuat::Identity;
+			FilteredLocalRot[i] = FQuat::Identity;
 		}
 	}
 };
@@ -45,6 +127,9 @@ public:
 
 	const int32* GetMannyBoneIndices() const { return MannyBoneIndices; }
 	double GetMannyPelvisZCm() const { return MannyPelvisZCm; }
+	double GetMannyRestFootZCm() const { return MannyRestFootZCm; }
+	double GetMannyRestBallZCm() const { return MannyRestBallZCm; }
+	FVector GetHeadForwardLocal() const { return HeadForwardLocal; }
 	double GetMannyEstimatedHeightM() const { return MannyEstHeightM; }
 	FQuat  GetBindOffset(int32 OutIndex) const { return (OutIndex >= 0 && OutIndex < FM27_MANNY_BODY_BONE_COUNT) ? BindOffsets[OutIndex] : FQuat::Identity; }
 
@@ -61,6 +146,18 @@ public:
 		float& OutUeScale,
 		FTransform OutLocalTransforms[FM27_MANNY_BODY_BONE_COUNT]) const;
 
+	void ApplyMotionPolish(
+		const FFM27MotionPolishConfig& Config,
+		float DeltaTime,
+		bool bForceTeleportSnap,
+		bool bBallValid,
+		const FVector& BallWorldPosCm,
+		float UeScale,
+		FFM27EntityPoseState& InOutState,
+		FVector& InOutRootPosCm,
+		FQuat& InOutRootRot,
+		FTransform InOutLocalTransforms[FM27_MANNY_BODY_BONE_COUNT]) const;
+
 	static const FFM27MappedBoneDesc MappedBones[FM27_MANNY_BODY_BONE_COUNT];
 
 private:
@@ -71,6 +168,10 @@ private:
 	// Bone-space unit directions (Manny rest) of spine_05 -> neck_01, neck_01 -> neck_02 and neck_02 -> head,
 	// for the neck lean limit in ConvertEntityFrame.
 	FVector ChestNeckDirLocal[3]{};
+	FVector ChestForwardLocal = FVector(0.0, 1.0, 0.0);
+	FVector HeadForwardLocal = FVector(0.0, 1.0, 0.0);
 	double  MannyPelvisZCm = 95.89678;
+	double  MannyRestFootZCm = 11.2;
+	double  MannyRestBallZCm = 2.6;
 	double  MannyEstHeightM = 1.77575;
 };

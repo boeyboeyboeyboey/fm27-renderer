@@ -11,8 +11,10 @@ class ADirectionalLight;
 class AExponentialHeightFog;
 class APointLight;
 class APostProcessVolume;
+class ARectLight;
 class ASkyLight;
 class USkyAtmosphereComponent;
+class UVolumetricCloudComponent;
 class ASphereReflectionCapture;
 class ASpotLight;
 class AStaticMeshActor;
@@ -21,6 +23,7 @@ class UFM27RealFaceLoadTask;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UMaterialParameterCollection;
 class USceneComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -93,8 +96,168 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<AStaticMeshActor> PitchSurfaceActor;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<AStaticMeshActor> TurfShellsActor;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UStaticMesh> TurfClumpMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UMaterialInterface> TurfClumpBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UStaticMesh> TurfDebrisMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UMaterialInterface> TurfDebrisBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	TObjectPtr<UMaterialInterface> TurfMistBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> StadiumPbrMaskedMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> StadiumPbrTwoSidedMaskedMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialParameterCollection> StadiumMpcAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdSpectatorMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdSpectatorBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdFlagMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdFlagBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdGiantBannerMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdGiantBannerBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UStaticMesh> CrowdConfettiMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdConfettiBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdFlareCoreBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	TObjectPtr<UMaterialInterface> CrowdFlareSmokeBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UStaticMesh> LedPerimeterMeshAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> LedPerimeterBaseMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	TObjectPtr<UMaterialInterface> JumbotronBaseMaterial;
+
+	/** Enable animated match-reactive pitchside LED adboards, dynamic jumbotrons, and MegaLights bounce. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	bool bEnableReactiveLEDs = true;
+
+	/** FM27 MatchBallData.IsWinterBall: swaps to high-visibility winter match ball texture. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	bool bIsWinterBall = false;
+
+	/** Enable NOAA physical solar elevation/azimuth driven by MatchStadiumLocationSetup. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	bool bUsePhysicalSunPosition = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumLatitudeDeg = 51.5549f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumLongitudeDeg = -0.1084f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumOrientationDeg = 90.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float StadiumAltitudeM = 40.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	int32 SolarDayOfYear = 172;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float SolarTimeZoneHours = 0.0f;
+
+	/** Enable automatic 25k-60k GPU-instanced 3D VAT crowds extracted from stadium seat tiers. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	bool bEnable3DCrowds = true;
+
+	/** Enable shadow-preserving broadcast-camera South roof cutaway via MPC_Gate3_Stadium. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Stadium")
+	bool bEnableRoofCutaway = true;
+
+	/** FM27 SI.Match.CrowdMood (0..68) for Home sections. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0", ClampMax = "68"))
+	int32 HomeCrowdMood = 0;
+
+	/** FM27 SI.Match.CrowdMood (0..68) for Away sections. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0", ClampMax = "68"))
+	int32 AwayCrowdMood = 0;
+
+	/** FM27 HomeTargetAttendance (0..1) controlling early departures during late blowouts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HomeTargetAttendance = 0.96f;
+
+	/** Away attendance fraction (0..1). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AwayTargetAttendance = 0.94f;
+
+	/** Share of Home spectators wearing club kit/scarf vs dark casual outerwear. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float HomeFansKitPercentage = 0.48f;
+
+	/** Share of Away spectators wearing away kit/scarf vs casual outerwear. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float AwayFansKitPercentage = 0.56f;
+
+	/** FM27 SI.Match.CrowdTendencyFlags bitmask: Flares=1, Confetti=2, Flags=4, GiantFlags=8, Banners=32. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Crowd")
+	int32 CrowdTendencyFlagsMask = 4;
+
+	/** Wind direction in UE world yaw degrees (0=+X East, 90=+Y North) for flare smoke and confetti drift. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Visuals")
+	float WindDirectionDeg = 28.0f;
+
+	/** Enable real 3D instanced grass blade clumps around active play / close-ups. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	bool bEnable3DTurfClumps = true;
+
+	/** Enable live 90-minute player footstep/slide wear and grass-bend texture updates. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	bool bEnableLiveMatchWear = true;
+
+	/** Enable reactive 3D surface-aware debris bursts on slide tackles, sharp cuts, and ball ground impacts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf")
+	bool bEnableTurfDebris = true;
+
+	/** 0=Auto (Grass=1 until v3 bridge streams FM27 PitchSurface), 1=Grass, 2=3G SyntheticSoft, 3=4G SyntheticHard, 4=GravelClaySand, 5=Gravel, 6=Clay, 7=Sand, 8=Hybrid GrassSyntheticMix. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf", meta = (ClampMin = "0", ClampMax = "8"))
+	int32 PitchSurfaceOverride = 0;
+
+	/** <0=Auto (190 with gentle match-minute degradation), 0..200 = FM27 PitchCondition (Terrible=0, VeryPoor=30, Poor=50, Ok=80, Good=130, VeryGood=170, Perfect=200). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf", meta = (ClampMin = "-1.0", ClampMax = "200.0"))
+	float PitchConditionOverride = -1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bUseFM27LiveCamera = false;
+
+	/** true: Mode 0 uses TV Gantry framing (52 mm telephoto from South gantry with shadow-preserving near-roof hide). false: legacy 35 mm wide view with stadium.json camera offsets. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Camera")
+	bool bUseTvGantryCamera = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	bool bShowOfficials = false;
@@ -176,6 +339,9 @@ public:
 	void ResetBroadcastCamera();
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
+	void SetUseTvGantryCamera(bool bEnable);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Camera")
 	void ApplyFreeCameraInput(float ForwardAxis, float RightAxis, float UpAxis, float YawDeltaDeg, float PitchDeltaDeg, float ZoomDeltaMm, bool bFastBoost, float DeltaTime);
 
 	UFUNCTION(BlueprintPure, Category = "FM27|Camera")
@@ -225,6 +391,102 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	void TriggerGoalNetImpactForTest(const FVector& WorldPosCm, const FVector& PushDir);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void SeedMatchWearForTest(float MatchMinutes = 70.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void ResetMatchWear();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void FocusTurfClumpsAt(const FVector& WorldPosCm);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void SetPitchSurfaceType(int32 SurfaceType);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void SetPitchConditionRating(float Rating0To200);
+
+	/** BurstKind: 0=Auto from active surface/wetness, 1=Grass mud/turf clods, 2=Wet water splash, 3=3G black rubber crumb, 4=Clay/Gravel/Sand dust & grit. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void TriggerReactiveDebrisBurstForTest(const FVector& WorldPosCm, const FVector& DirCm, int32 BurstKind = 0, int32 Count = 36);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
+	void ClearTurfDebris();
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Turf")
+	int32 GetEffectivePitchSurfaceType() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Turf")
+	float GetEffectivePitchConditionRating() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Turf")
+	int32 GetActiveTurfDebrisCount() const { return TurfDebrisParticles.Num() + TurfMistParticles.Num(); }
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdMoods(int32 InHomeMood, int32 InAwayMood);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdAttendance(float InHomeAttendance01, float InAwayAttendance01);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdTendencyFlags(int32 FlagsMask);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void SetCrowdTeamColors(const FLinearColor& HomePrimary, const FLinearColor& HomeSecondary, const FLinearColor& AwayPrimary, const FLinearColor& AwaySecondary);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetWindDirectionDeg(float InYawDeg, float InStrength01 = 0.45f);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void TriggerCrowdConfettiBurst(int32 Count = 900);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
+	void AdvanceAtmosphereForTest(float TotalSeconds = 4.0f, int32 Steps = 24);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	void SetRoofCutawayOverride(bool bEnabled, float CutYCm = -3350.0f, float MinZCm = 1150.0f);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Crowd")
+	int32 GetSpawnedCrowdCount() const { return SpawnedCrowdTotalCount; }
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Crowd")
+	FString GetSpawnedCrowdStats() const;
+
+	/** EventMode: 0=Normal, 1=Goal, 2=VAR Check, 3=Yellow Card, 4=Red Card, 5=Substitution. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	void SetMatchBoardEvent(
+		int32 EventMode,
+		int32 InHomeScore = 0,
+		int32 InAwayScore = 0,
+		int32 InClockMin = 45,
+		int32 InClockSec = 0,
+		const FString& InHomeCode = TEXT("HOM"),
+		const FString& InAwayCode = TEXT("AWY"));
+
+	/** ContactId matches SI.Match.Anim.BallContactID: 1=Crossbar, 2=Post, 5=AdHoarding, 6=CornerFlag. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Physics")
+	void TriggerBallContactForTest(int32 ContactId, const FVector& WorldPosCm, const FVector& BallVelCm);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetStadiumLocationAndSolarTime(
+		float InLatDeg,
+		float InLonDeg,
+		float InPitchOrientationDeg,
+		float InAltitudeM,
+		int32 InDayOfYear,
+		float InLocalHour,
+		float InTimeZoneHours,
+		bool bEnablePhysicalSun = true);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
+	void SetIsWinterBall(bool bWinter);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Visuals")
+	FString GetPhysicalSunSummary() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
+	FString GetReactiveStadiumStats() const;
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	bool TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg);
@@ -276,6 +538,89 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
 	int32 GetLastCalibratedStadiumMaterialCount() const { return LastCalibratedStadiumMaterialCount; }
+
+	// --- Phase 4A: In-motion realism & player physicality controls & telemetry ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableMotionPolish = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableTemporalPoseSmoothing = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableFootLockingIK = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableInertialTorsoLean = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnableHeadBallTracking = true;
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	void SetMotionPolishOptionsForTest(bool bEnableAll, bool bSmooth, bool bFootIK, bool bTorsoLean, bool bHeadTrack);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	void ResetMotionPolishTelemetryForTest();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	bool ReapplyLastFrameForTest(float DeltaTime);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	void ClearRecordedTestSlots();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	int32 RecordLastSlotForTest();
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	bool ApplyRecordedTestSlotForTest(int32 Index, float DeltaTime);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
+	FString GetMotionPolishTelemetrySummary() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
+	FVector GetEntityWorldLocationCm(int32 EntityIndex) const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
+	FString GetEntityMotionStats(int32 EntityIndex) const;
+
+	// --- Phase 4B: Per-player kit/boot stains, sweat sheen, GPU kit flutter, and cold breath vapor ---
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnablePlayerKitStains = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnablePlayerSweat = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnableKitFlutter = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	bool bEnableColdBreathVapor = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
+	float AmbientTemperatureC = 14.0f;
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SetAmbientTemperatureForTest(float TempC);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void TriggerPlayerSlideStainForTest(int32 EntityIndex, float LowerAmt, float UpperAmt, float SideSign);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SeedPlayerExertionForTest(float ExertionLevel, float LowerStainLevel, float UpperStainLevel);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SetKitFlutterOverrideForTest(float FlutterAmp, float AirflowX, float AirflowY);
+
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void ClearPlayerSurfaceStateForTest();
+
+	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
+	float GetEffectiveAmbientTemperatureC() const;
+
+	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
+	int32 GetActiveBreathParticleCount() const { return BreathParticles.Num(); }
+
+	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
+	FString GetPlayerSurfaceStats(int32 EntityIndex) const;
 
 	/** Read-only access for HUD rendering. */
 	bool ShouldDrawHud() const { return bShowHud; }
@@ -473,6 +818,117 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PitchSurfaceMid;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TurfShellsMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> TurfClumpISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TurfClumpMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> TurfDebrisISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> TurfMistISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> BreathVaporISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> LiveWearTex;
+
+	struct FFM27DebrisParticle
+	{
+		FVector Pos = FVector::ZeroVector;
+		FVector Vel = FVector::ZeroVector;
+		FRotator Rot = FRotator::ZeroRotator;
+		FVector AngVelDeg = FVector::ZeroVector;
+		FVector BaseScale = FVector(1.0);
+		float Life = 0.0f;
+		float MaxLife = 0.5f;
+		float GravityZ = -980.0f;
+		float Drag = 1.4f;
+		float Bounce = 0.25f;
+		float ExpandRate = 0.0f;
+		float CustomData[4] = { 0.05f, 0.04f, 0.02f, 0.82f };
+	};
+	static constexpr int32 MaxTurfDebrisParticles = 384;
+	static constexpr int32 MaxTurfMistParticles = 256;
+	static constexpr int32 MaxBreathParticles = 192;
+	TArray<FFM27DebrisParticle> TurfDebrisParticles;
+	TArray<FFM27DebrisParticle> TurfMistParticles;
+	TArray<FFM27DebrisParticle> BreathParticles;
+	bool bTurfDebrisHadInstances = false;
+	bool bTurfMistHadInstances = false;
+	bool bBreathHadInstances = false;
+	bool bHasManualTempOverride = false;
+	float ManualKitFlutterOverride = -1.0f;
+	FVector2D ManualKitAirflowOverride = FVector2D::ZeroVector;
+	float EntityLowerStain[FM27_MAX_ENTITIES]{};
+	float EntityUpperStain[FM27_MAX_ENTITIES]{};
+	float EntityExertion[FM27_MAX_ENTITIES]{};
+	float EntityStainSeed[FM27_MAX_ENTITIES]{};
+	float EntityStainSide[FM27_MAX_ENTITIES]{};
+	double EntityLastSlideStainSec[FM27_MAX_ENTITIES]{};
+	float EntityNextBreathSec[FM27_MAX_ENTITIES]{};
+	void InitializeBreathVapor();
+	void UpdateBreathVapor(float DeltaTime);
+	void PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut);
+	void ResetAllPlayerSurfaceState();
+	bool bHideDefaultPitchActive = false;
+	float LastMatchClockMinutes = 0.0f;
+	double LastBallVelZ = 0.0;
+	double LastBallImpactDebrisSec = -10.0;
+	double EntityLastDebrisSec[FM27_MAX_ENTITIES]{};
+	uint32 DebrisRngState = 0x20261214u;
+
+	static constexpr int32 LiveWearWidth = 2048;
+	static constexpr int32 LiveWearHeight = 1024;
+	TArray<FColor> LiveWearPixels;
+	int32 LiveWearRelaxCursor = 0;
+	uint32 LastWearMatchGeneration = 0;
+	FVector2D LastTurfClumpCenterCm = FVector2D(1e9, 1e9);
+	bool bTurfClumpsPopulated = false;
+	FVector InitialTurfShellsLoc = FVector::ZeroVector;
+	FVector InitialTurfShellsScale = FVector(150.0, 106.0, 1.0);
+	bool bInitialTurfShellsCached = false;
+
+	static float GetSurfaceWearDurabilityFactor(int32 SurfaceType);
+	static float GetSurfaceShellHeightScale(int32 SurfaceType);
+	static bool DoesSurfaceHave3DBlades(int32 SurfaceType);
+	float NextDebrisRand01();
+	void ApplyPitchSurfaceAndCondition();
+	void InitializeTurfDebris();
+	void EmitReactiveDebrisBurst(
+		const FVector& WorldPosCm,
+		const FVector& DirCm,
+		int32 BurstKind,
+		int32 Count,
+		float SpeedScale,
+		bool bPreStepForSnapshot,
+		bool bStampScar,
+		int32* InOutDirtyMinY = nullptr,
+		int32* InOutDirtyMaxY = nullptr);
+	void UpdateTurfDebris(float DeltaTime);
+	void UploadTurfDebrisInstances();
+
+	void InitializeLiveWearTexture();
+	void BindLiveWearTextureToTurfMids();
+	void StampLiveWearDisc(
+		const FVector& WorldPosCm,
+		const FVector2D& BendDir,
+		float RadiusCm,
+		float TrampleStrength,
+		float PermanentWearStrength,
+		int32& InOutDirtyMinY,
+		int32& InOutDirtyMaxY);
+	void UploadLiveWearRows(int32 MinY, int32 MaxY);
+	void InitializeTurfClumps();
+	FVector GetTurfClumpFocusPos() const;
+	void UpdateTurfClumpGrid(const FVector& FocusPosCm, bool bForceRebuild = false);
+
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UStaticMeshComponent> NativePitchVisual;
 
@@ -497,6 +953,13 @@ private:
 	// Env_SkyAtmosphere, greyed for day overcast. Level defaults are cached on first use and restored otherwise.
 	UPROPERTY(Transient)
 	TObjectPtr<USkyAtmosphereComponent> SkyAtmosphereComp;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVolumetricCloudComponent> VolumetricCloudComp;
+
+	TSet<TWeakObjectPtr<UStaticMeshComponent>> HiddenNearSideStadiumComps;
+	void UpdateNearSideStadiumObstruction(const FVector& CamPos, const FRotator& CamRot, const FVector& LookPt, float FocalMm, bool bAllowHide);
+	void RestoreHiddenNearSideStadiumComps();
 
 	bool bSkyAtmoDefaultsCached = false;
 	float SkyAtmoDefaultRayleighScale = 0.0331f;
@@ -530,6 +993,178 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> WeatherSprayMid;
+
+	// --- Phase 3A: Automatic 3D VAT crowds, supporter flags/banners/confetti/flares, and roof cutaway ---
+	struct FCrowdFlareEmitter
+	{
+		FVector PosCm = FVector::ZeroVector;
+		FLinearColor Color = FLinearColor(0.95f, 0.12f, 0.08f, 1.0f);
+		float Phase = 0.0f;
+		float EmitAccum = 0.0f;
+	};
+
+	struct FCrowdSmokePuff
+	{
+		FVector PosCm = FVector::ZeroVector;
+		FVector VelCm = FVector::ZeroVector;
+		FLinearColor Color = FLinearColor(0.92f, 0.22f, 0.14f, 1.0f);
+		float Age = 0.0f;
+		float MaxAge = 6.5f;
+		float StartScale = 1.6f;
+		float EndScale = 7.5f;
+		float PeakOpacity = 0.58f;
+		float YawDeg = 0.0f;
+	};
+
+	struct FCrowdConfettiPiece
+	{
+		FVector PosCm = FVector::ZeroVector;
+		FVector VelCm = FVector::ZeroVector;
+		FLinearColor Color = FLinearColor::White;
+		float Age = 0.0f;
+		float MaxAge = 7.5f;
+		float Phase = 0.0f;
+		float TumbleRate = 4.0f;
+	};
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdSpectatorISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrowdSpectatorMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlagISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrowdFlagMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdGiantBannerISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrowdGiantBannerMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdConfettiISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlareCoreISM;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlareSmokeISM;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<APointLight>> CrowdFlareLights;
+
+	TArray<FCrowdFlareEmitter> CrowdFlareEmitters;
+	TArray<FCrowdSmokePuff> CrowdSmokePuffs;
+	TArray<FCrowdConfettiPiece> CrowdConfettiPieces;
+	TArray<FVector> CachedFlagAnchorPos;
+	TArray<float> CachedFlagAnchorYaw;
+	TArray<uint8> CachedFlagAnchorIsAway;
+	TArray<FTransform> CachedBannerAnchorXforms;
+	TArray<FVector> CachedFlareAnchorPos;
+	bool bCrowdSmokeHadInstances = false;
+	bool bCrowdConfettiHadInstances = false;
+
+	FLinearColor CrowdHomePrimary = FLinearColor(0.76f, 0.06f, 0.08f, 1.0f);
+	FLinearColor CrowdHomeSecondary = FLinearColor(0.95f, 0.95f, 0.96f, 1.0f);
+	FLinearColor CrowdAwayPrimary = FLinearColor(0.08f, 0.28f, 0.72f, 1.0f);
+	FLinearColor CrowdAwaySecondary = FLinearColor(0.96f, 0.88f, 0.18f, 1.0f);
+	float CrowdAnimTime = 0.0f;
+	float RoofCutawayYCm = -3350.0f;
+	float RoofCutawayMinZCm = 1150.0f;
+	float RoofHighCutawayYCm = -950.0f;
+	float RoofHighCutawayMinZCm = 4350.0f;
+	float ManualWindStrengthOverride = -1.0f;
+	int32 SpawnedCrowdTotalCount = 0;
+	int32 SpawnedCrowdHomeCount = 0;
+	int32 SpawnedCrowdAwayCount = 0;
+	int32 SpawnedCrowdFlagCount = 0;
+	int32 SpawnedCrowdBannerCount = 0;
+	bool bCrowdUsedCSectionMeshes = false;
+
+	void InitializeCrowdComponents();
+	void RebuildStadiumCrowds(AActor* TargetStadiumActor);
+	void ClearStadiumCrowds();
+	void RebuildCrowdTendencyProps();
+	void UpdateCrowdShaderParams();
+	void UpdateCrowdAtmosphere(float DeltaTime);
+	void UpdateStadiumRoofCutawayMpc(bool bAllowCutaway);
+
+	// --- Phase 3B: Reactive LED perimeter/jumbotrons, BallContact furniture physics, NOAA sun, IsWinterBall ---
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BallMid;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> GoalPostMids;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CornerFlagPoleMids[4];
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CornerFlagClothMids[4];
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> LedPerimeterMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> JumbotronMid;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> JumbotronTex;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AStaticMeshActor>> LedPerimeterActors;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AStaticMeshActor> FasciaScoreboardActor;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ARectLight>> LedBounceLights;
+
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> HiddenGlbAdboardComps;
+	TArray<FColor> JumbotronPixels;
+	float LedAnimTime = 0.0f;
+	int32 ActiveBoardEventMode = 0;
+	float ActiveBoardEventTimer = 0.0f;
+	int32 BoardHomeScore = 0;
+	int32 BoardAwayScore = 0;
+	int32 BoardClockMin = 0;
+	int32 BoardClockSec = 0;
+	FString BoardHomeCode = TEXT("HOM");
+	FString BoardAwayCode = TEXT("AWY");
+	int32 SkinnedGlbJumbotronCount = 0;
+	int32 HiddenGlbAdboardCount = 0;
+
+	// Pitch-furniture physics state
+	FVector PostHitPosCm = FVector(5250.0, 0.0, 244.0);
+	FVector PostHitDirCm = FVector(1.0, 0.0, 0.0);
+	float PostHitAge = 10.0f;
+	float PostHitAmpCm = 0.0f;
+
+	FVector CornerFlagHitDir[4] = { FVector(1,0,0), FVector(1,0,0), FVector(1,0,0), FVector(1,0,0) };
+	float CornerFlagHitAge[4] = { 10.0f, 10.0f, 10.0f, 10.0f };
+	float CornerFlagHitAmpCm[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+	FVector HoardingHitPosCm = FVector(0.0, 3650.0, 50.0);
+	float HoardingHitAge = 10.0f;
+	double LastAutoContactSec = -10.0;
+
+	// NOAA physical sun cache
+	float LastComputedSunElevationDeg = 46.0f;
+	float LastComputedSunAzimuthDeg = 180.0f;
+	FRotator LastComputedSunRot = FRotator(-46.0, 32.0, 0.0);
+	float LastAutoExposureBias = -13.6f;
+
+	void InitializeReactiveStadiumSystems();
+	void DestroyReactiveStadiumSystems();
+	void SyncStadiumAdboardsAndScreens(AActor* TargetStadiumActor);
+	void RenderJumbotronTexture();
+	void UpdateReactiveStadiumSystems(float DeltaTime);
+	void ApplyBallWinterState();
+	bool ComputePhysicalSolarState(float LocalHour, FRotator& OutKeyRot, float& OutElevDeg, float& OutAzDeg) const;
 
 	TArray<FFM27EntityPoseState> EntityPoseStates;
 	int32                EntityLastUniqueIds[FM27_MAX_ENTITIES]{};
@@ -565,6 +1200,25 @@ private:
 	FVector              EntityPrevPosCm[FM27_MAX_ENTITIES]{};
 	FVector              EntityVelCmPerSec[FM27_MAX_ENTITIES]{};
 	bool                 bHasEntityPrevPos[FM27_MAX_ENTITIES]{};
+	bool                 EntityIsGoalkeeper[FM27_MAX_ENTITIES]{};
+	bool                 bHasLastFrameMatchTime = false;
+	float                LastFrameMatchTime = 0.0f;
+	bool                 bLastFrameIsReplay = false;
+	bool                 bHasLastAppliedFrameSeq = false;
+	uint64               LastAppliedFrameSeq = 0;
+	TArray<FFM27FrameSlot> RecordedTestSlots;
+	int64                MotionPolishSamples = 0;
+	int64                MotionPolishStanceSamples = 0;
+	int64                MotionPolishLockedSamples = 0;
+	int64                MotionPolishRawSubgroundSamples = 0;
+	int64                MotionPolishFinalSubgroundSamples = 0;
+	int64                MotionPolishTeleportResets = 0;
+	double               MotionPolishSumRawAbsSoleZ = 0.0;
+	double               MotionPolishSumFinalAbsSoleZ = 0.0;
+	double               MotionPolishSumRawStanceSlip = 0.0;
+	double               MotionPolishSumFinalStanceSlip = 0.0;
+	double               MotionPolishMaxLeanDeg = 0.0;
+	double               MotionPolishMaxHeadLookDeg = 0.0;
 	FVector              BallVelCmPerSec = FVector::ZeroVector;
 	FVector              LastPrecipCamLoc = FVector::ZeroVector;
 	FVector              LastPrecipCamFwd = FVector(0.0, 0.93, -0.36);
@@ -578,7 +1232,8 @@ private:
 	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night
 	int32   EffectiveWeatherMode = 1;  // 1=Clear, 2=Overcast, 3=Rain, 4=HeavyRain, 5=Snow
 	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly
-	float   BroadcastFocalMm = 35.0f;
+	bool    bPrevUseTvGantryCamera = true;
+	float   BroadcastFocalMm = 50.0f;
 	float   BroadcastHeightOffsetCm = 0.0f;
 	float   BroadcastDistOffsetCm = 0.0f;
 	FVector2D StadiumBroadcastCameraOffsetCm = FVector2D::ZeroVector; // distance away from pitch, height

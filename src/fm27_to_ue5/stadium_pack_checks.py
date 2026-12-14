@@ -57,6 +57,30 @@ BOX_CORNERS = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1
 YAW_90 = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
 GLTF_TO_UE_CM = np.array([[0, 0, -100], [100, 0, 0], [0, 100, 0]])
 
+# Phase 3C deterministic offline geometry analysis constants (mirroring FM27LiveBridgeActor.cpp).
+PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM = -3350.0
+PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM = 1150.0
+PHASE3_ROOF_CUTAWAY_Y_RANGE_CM = (-6000.0, -1200.0)
+PHASE3_ROOF_CUTAWAY_MIN_Z_RANGE_CM = (450.0, 4500.0)
+PHASE3_HIGH_CUTAWAY_Z_CM = 4350.0
+PHASE3_MAX_REASONABLE_COORD_CM = 2_000_000.0  # 20 km keeps 5-15 km mountain backdrops, catches 100 km+ stray meshes
+PHASE3_MIN_SEAT_AREA_M2 = 150.0
+PHASE3_MAX_CROWD_SPECTATORS = 60_000
+PHASE3_SQM_PER_SPECTATOR = 0.48
+PHASE3_MIN_BLOCKER_AREA_CM2 = 15_000.0  # 1.5 m^2 ignores stray fixtures/flags
+PHASE3_SEAT_EXCLUDED_MATS = (
+    "roof", "clng", "cover", "stfr", "iron", "glas",
+    "sgbd", "elbd", "bandera", "ad_", "bill_",
+)
+PHASE3_SEAT_EXCLUDED_NAMES = (
+    "roof", "wall", "fascia", "tower", "dugout", "apron",
+    "flood", "pylon", "bank", "adboard", "pitch", "glass",
+    "truss", "light",
+)
+PHASE3_SCREEN_TOKENS = ("elbd", "scoreboard", "jumbotron")
+PHASE3_ADBOARD_MAT_TOKENS = ("sgbd", "adboar")
+PHASE3_ADBOARD_NAME_TOKENS = ("ad_st", "ad_banner")
+
 
 def _bounds(renderer: dict) -> np.ndarray:
     bounds = np.asarray(renderer["source_world_bounds_ue_cm"], dtype=float)
@@ -297,6 +321,7 @@ class _GlbGeometry:
             raise ValueError(f"Declared GLB buffer length or padding disagrees with BIN in {glb_path}")
         scene = _item(self.doc["scene"], self.doc["scenes"], "scene")
         self.transforms: dict[int, np.ndarray] = {}
+        self.node_names: dict[int, str] = {}
         self.nodes = self.doc["nodes"]
         for node in scene["nodes"]:
             self._visit_node(node, np.eye(4), np.eye(4), np.ones(3), set())
@@ -331,6 +356,7 @@ class _GlbGeometry:
                     or not np.allclose(matrix[:3, 3], runtime[:3, 3], rtol=0, atol=0.001)):
                 raise ValueError(f"GLB mesh {mesh} changes under UE FTransform scale composition")
             self.transforms[mesh] = runtime
+            self.node_names[mesh] = str(node.get("name") or self.doc["meshes"][mesh].get("name") or "")
         for child in node.get("children", ()):
             self._visit_node(child, matrix, rigid, combined_scale, parents | {index})
 
@@ -390,11 +416,406 @@ class _GlbGeometry:
             raise ValueError(f"GLB mesh {index} has no triangles")
         return np.stack([low, high]), triangle_count
 
+    def mesh_material_names(self, index: int) -> list[str]:
+        materials = self.doc.get("materials", ())
+        names: list[str] = []
+        for primitive in self.doc["meshes"][index].get("primitives", ()):
+            mat_idx = primitive.get("material")
+            if isinstance(mat_idx, int) and 0 <= mat_idx < len(materials):
+                names.append(str(materials[mat_idx].get("name") or ""))
+        return names
+
     def triangles(self, index: int, yaw: np.ndarray, offset: np.ndarray):
         basis, position = self._ue_transform(index, yaw, offset)
         for _position_accessor, local, indices in self._primitives(index):
             for start in range(0, len(indices), TRIANGLE_BATCH):
                 yield local[indices[start:start + TRIANGLE_BATCH]] @ basis.T + position
+
+
+def _is_crowd_seat_node_name(name: str) -> bool:
+    lower = name.lower()
+    if lower.startswith(("c_front", "c_back", "c_left", "c_right")):
+        return True
+    if lower.startswith("c_") and ("home" in lower or "away" in lower or "_c" in lower):
+        return True
+    return False
+
+
+def _rotation_z_matrix(yaw_deg: float) -> np.ndarray:
+    rad = math.radians(float(yaw_deg))
+    c, s = math.cos(rad), math.sin(rad)
+    if abs(c) < 1e-12:
+        c = 0.0
+    if abs(s) < 1e-12:
+        s = 0.0
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+
+
+def _spec_transform(spec: dict) -> tuple[np.ndarray, np.ndarray]:
+    rot = spec.get("rotation_deg", [0.0, 0.0, 0.0])
+    yaw_deg = float(rot[2]) if isinstance(rot, (list, tuple)) and len(rot) == 3 else 0.0
+    scale = float(spec.get("scale", 1.0))
+    if not math.isfinite(scale) or scale <= 0.0:
+        raise ValueError(f"Invalid stadium scale {scale!r}")
+    offset = np.asarray(spec.get("offset_cm", [0.0, 0.0, 0.0]), dtype=float)
+    if offset.shape != (3,) or not np.isfinite(offset).all():
+        raise ValueError(f"Invalid stadium offset_cm {spec.get('offset_cm')!r}")
+    return _rotation_z_matrix(yaw_deg) * scale, offset
+
+
+def _round_up_50(value: float) -> float:
+    return float(math.ceil(value / 50.0) * 50.0)
+
+
+def _round_down_50(value: float) -> float:
+    return float(math.floor(value / 50.0) * 50.0)
+
+
+def _weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> float:
+    order = np.argsort(values)
+    v = values[order]
+    w = weights[order]
+    cum = np.cumsum(w)
+    total = float(cum[-1])
+    if total <= 0.0:
+        return float(v[0])
+    idx = int(np.searchsorted(cum, q * total, side="left"))
+    return float(v[min(idx, len(v) - 1)])
+
+
+def analyze_phase3_geometry(
+    glb: _GlbGeometry,
+    yaw: np.ndarray,
+    offset: np.ndarray,
+    *,
+    scale: float = 1.0,
+) -> tuple[dict, dict]:
+    """Deterministically measure Phase 3 crowd, roof-cutaway, screen, and bounds metrics.
+
+    Mirrors FM27LiveBridgeActor.cpp rules 1:1 with zero human or LLM input.
+    Returns (spec_hints, report_dict), where spec_hints only includes non-default
+    roof_cutaway_y_cm / roof_cutaway_min_z_cm overrides when required by geometry.
+    """
+    scaled_yaw = np.asarray(yaw, dtype=float) * float(scale)
+    offset_arr = np.asarray(offset, dtype=float)
+
+    outlier_meshes: list[dict] = []
+    max_abs_coord_cm = 0.0
+    priority_seat_meshes: list[tuple[int, str]] = []
+    fallback_seat_meshes: list[tuple[int, str]] = []
+    roof_candidate_meshes: list[tuple[int, str, np.ndarray]] = []
+    has_away_section = False
+    glb_screen_meshes = 0
+    glb_pitchside_adboard_meshes = 0
+
+    for mesh_index in sorted(glb.transforms):
+        mesh_name = str(glb.doc["meshes"][mesh_index].get("name") or "")
+        node_name = glb.node_names.get(mesh_index, mesh_name)
+        tag = node_name or mesh_name
+        lower_tag = tag.lower()
+        lower_mesh = mesh_name.lower()
+        mat_names = glb.mesh_material_names(mesh_index)
+        lower_mats = [m.lower() for m in mat_names]
+
+        bounds, _tri_count = glb.mesh_bounds(mesh_index, scaled_yaw, offset_arr)
+        mesh_max_abs = float(np.abs(bounds).max())
+        if mesh_max_abs > max_abs_coord_cm:
+            max_abs_coord_cm = mesh_max_abs
+        if not np.isfinite(bounds).all() or mesh_max_abs > PHASE3_MAX_REASONABLE_COORD_CM:
+            outlier_meshes.append({
+                "mesh": tag,
+                "max_abs_coord_cm": round(mesh_max_abs, 2),
+                "world_bounds_cm": bounds.round(2).tolist(),
+            })
+            continue
+
+        # Screen & low pitchside adboard detection (mirrors SyncStadiumAdboardsAndScreens)
+        is_screen = (
+            any(tok in lower_tag or tok in lower_mesh for tok in PHASE3_SCREEN_TOKENS)
+            or any(tok in m for m in lower_mats for tok in PHASE3_SCREEN_TOKENS)
+        )
+        if is_screen and float(bounds[1, 2]) > 450.0:
+            glb_screen_meshes += 1
+
+        is_adboard = (
+            lower_tag.startswith("adboard_")
+            or any(tok in lower_tag or tok in lower_mesh for tok in PHASE3_ADBOARD_NAME_TOKENS)
+            or any(
+                any(tok in m for tok in PHASE3_ADBOARD_MAT_TOKENS) or m.startswith("ads")
+                for m in lower_mats
+            )
+        )
+        near_pitch_perimeter = (
+            float(bounds[0, 2]) < 150.0 and float(bounds[1, 2]) < 210.0
+            and float(bounds[1, 0]) > -6050.0 and float(bounds[0, 0]) < 6050.0
+            and float(bounds[1, 1]) > -4250.0 and float(bounds[0, 1]) < 4250.0
+        )
+        if is_adboard and near_pitch_perimeter:
+            glb_pitchside_adboard_meshes += 1
+
+        # Seat-tier classification (mirrors RebuildStadiumCrowds)
+        has_audi_seat = any("audi_seat" in m for m in lower_mats)
+        is_priority_seat = (
+            _is_crowd_seat_node_name(tag)
+            or _is_crowd_seat_node_name(mesh_name)
+            or has_audi_seat
+        )
+        if is_priority_seat:
+            priority_seat_meshes.append((mesh_index, tag))
+            if "away" in lower_tag or "away" in lower_mesh:
+                has_away_section = True
+        else:
+            excluded_mat = any(
+                tok in m for m in lower_mats for tok in PHASE3_SEAT_EXCLUDED_MATS
+            )
+            excluded_name = any(
+                tok in lower_tag or tok in lower_mesh for tok in PHASE3_SEAT_EXCLUDED_NAMES
+            )
+            if not excluded_mat and not excluded_name:
+                fallback_seat_meshes.append((mesh_index, tag))
+
+        # South TV-gantry overhead blocker candidates (exclude seating bowls & low adboards)
+        if not is_priority_seat and not (is_adboard and near_pitch_perimeter):
+            if (
+                float(bounds[1, 0]) >= -5800.0 and float(bounds[0, 0]) <= 5800.0
+                and float(bounds[1, 1]) >= -6250.0 and float(bounds[0, 1]) <= -1400.0
+                and float(bounds[1, 2]) >= 520.0 and float(bounds[0, 2]) <= PHASE3_HIGH_CUTAWAY_Z_CM
+            ):
+                roof_candidate_meshes.append((mesh_index, tag, bounds))
+
+    # 1. Measure usable seat area & estimated spectator capacity (mirrors RebuildStadiumCrowds)
+    used_c_section = len(priority_seat_meshes) > 0
+    selected_seat_meshes = priority_seat_meshes if used_c_section else fallback_seat_meshes
+    usable_seat_area_cm2 = 0.0
+    vertical_ribbon_area_cm2 = 0.0
+    for mesh_index, _tag in selected_seat_meshes:
+        for tris in glb.triangles(mesh_index, scaled_yaw, offset_arr):
+            v0, v1, v2 = tris[:, 0], tris[:, 1], tris[:, 2]
+            centroids = (v0 + v1 + v2) * (1.0 / 3.0)
+            in_bowl = (
+                (np.abs(centroids[:, 0]) <= 15200.0)
+                & (np.abs(centroids[:, 1]) <= 13200.0)
+                & (centroids[:, 2] >= 8.0)
+                & (centroids[:, 2] <= 5400.0)
+                & ((np.abs(centroids[:, 0]) > 5320.0) | (np.abs(centroids[:, 1]) > 3520.0))
+            )
+            if not in_bowl.any():
+                continue
+            sub_v0, sub_v1, sub_v2 = v0[in_bowl], v1[in_bowl], v2[in_bowl]
+            sub_c = centroids[in_bowl]
+            cross = np.cross(sub_v1 - sub_v0, sub_v2 - sub_v0)
+            twice_area = np.linalg.norm(cross, axis=1)
+            valid_area = twice_area > 40.0
+            if not valid_area.any():
+                continue
+            vcross = cross[valid_area]
+            vta = twice_area[valid_area]
+            # Orient normals upward (N.Z >= 0), matching FM27LiveBridgeActor.cpp:7406-7410
+            normals = vcross / vta[:, None]
+            flip = normals[:, 2] < 0.0
+            if flip.any():
+                normals[flip] = -normals[flip]
+            nz = normals[:, 2]
+            if used_c_section:
+                good = nz >= 0.55
+                if good.any():
+                    usable_seat_area_cm2 += float(0.5 * vta[good].sum())
+                vert = nz < 0.25
+                if vert.any():
+                    vv0 = sub_v0[valid_area][vert]
+                    vv1 = sub_v1[valid_area][vert]
+                    vv2 = sub_v2[valid_area][vert]
+                    e01 = np.hypot(vv1[:, 0] - vv0[:, 0], vv1[:, 1] - vv0[:, 1])
+                    e12 = np.hypot(vv2[:, 0] - vv1[:, 0], vv2[:, 1] - vv1[:, 1])
+                    e20 = np.hypot(vv0[:, 0] - vv2[:, 0], vv0[:, 1] - vv2[:, 1])
+                    span_cm = np.maximum(np.maximum(e01, e12), e20)
+                    # Vertical PES crowd ribbon quad (SpanCm >= 25.0, matching FM27LiveBridgeActor.cpp:7420)
+                    valid_span = span_cm >= 25.0
+                    if valid_span.any():
+                        vertical_ribbon_area_cm2 += float((span_cm[valid_span] * 42.5).sum())
+            else:
+                good = (nz >= 0.55) & (nz <= 0.985)
+                if good.any():
+                    # Match C++ pitch-facing horizontal normal filter (DotProduct(HorizN, ToPitch) >= 0.45)
+                    gc = sub_c[valid_area][good]
+                    gn = normals[good]
+                    tp_x = np.clip(gc[:, 0], -3200.0, 3200.0) - gc[:, 0]
+                    tp_y = -gc[:, 1]
+                    tp_len = np.hypot(tp_x, tp_y)
+                    hn_len = np.hypot(gn[:, 0], gn[:, 1])
+                    valid_dir = (tp_len > 1e-6) & (hn_len > 1e-6)
+                    if valid_dir.any():
+                        dot = (
+                            (gn[valid_dir, 0] / hn_len[valid_dir]) * (tp_x[valid_dir] / tp_len[valid_dir])
+                            + (gn[valid_dir, 1] / hn_len[valid_dir]) * (tp_y[valid_dir] / tp_len[valid_dir])
+                        )
+                        facing = dot >= 0.45
+                        if facing.any():
+                            usable_seat_area_cm2 += float(0.5 * vta[good][valid_dir][facing].sum())
+
+    seat_mode = "c_section" if used_c_section else "fallback_stand"
+    if used_c_section and usable_seat_area_cm2 < 10_000.0 and vertical_ribbon_area_cm2 >= 10_000.0:
+        usable_seat_area_cm2 = vertical_ribbon_area_cm2
+        seat_mode = "c_section_vertical_ribbon"
+
+    usable_seat_area_m2 = usable_seat_area_cm2 / 10_000.0
+    estimated_spectators = min(
+        PHASE3_MAX_CROWD_SPECTATORS,
+        int(round(usable_seat_area_m2 / PHASE3_SQM_PER_SPECTATOR)),
+    )
+
+    # 2. Measure South TV-gantry overhead sightline blockers for automatic roof cutaway hints
+    overhang_y_vals: list[np.ndarray] = []
+    overhang_y_areas: list[np.ndarray] = []
+    low_z_vals: list[np.ndarray] = []
+    low_z_areas: list[np.ndarray] = []
+    low_z_ys: list[np.ndarray] = []
+    total_south_blocker_area_cm2 = 0.0
+
+    for mesh_index, _tag, _bounds in roof_candidate_meshes:
+        for tris in glb.triangles(mesh_index, scaled_yaw, offset_arr):
+            v0, v1, v2 = tris[:, 0], tris[:, 1], tris[:, 2]
+            c = (v0 + v1 + v2) * (1.0 / 3.0)
+            cx, cy, cz = c[:, 0], c[:, 1], c[:, 2]
+            in_box = (
+                (np.abs(cx) <= 5800.0)
+                & (cy >= -6250.0)
+                & (cy <= -1400.0)
+                & (cz >= 520.0)
+                & (cz <= 3100.0)
+            )
+            if not in_box.any():
+                continue
+            sub_tris = tris[in_box]
+            sub_cx = cx[in_box]
+            sub_cy = cy[in_box]
+            sub_cz = cz[in_box]
+            # Vertical broadcast TV gantry frustum envelope from Cam=(-5850..-6250, 2250):
+            # - lower ray to near South touchline (-3400, 0)
+            # - upper ray (+6.8 deg max elevation over far stands) keeps closed dome roofs (>=28m) untouched.
+            z_lower = np.maximum(520.0, 2250.0 * np.maximum(0.0, -3400.0 - sub_cy) / 2850.0)
+            z_upper = 2450.0 + np.maximum(0.0, sub_cy + 5850.0) * 0.12
+            blocks_ray = (sub_cz >= (z_lower - 50.0)) & (sub_cz <= z_upper)
+            if not blocks_ray.any():
+                continue
+            b_tris = sub_tris[blocks_ray]
+            b_cx = sub_cx[blocks_ray]
+            b_cy = sub_cy[blocks_ray]
+            b_cz = sub_cz[blocks_ray]
+            cross = np.cross(b_tris[:, 1] - b_tris[:, 0], b_tris[:, 2] - b_tris[:, 0])
+            areas = 0.5 * np.linalg.norm(cross, axis=1)
+            nz_area = areas > 1.0
+            if not nz_area.any():
+                continue
+            b_tris = b_tris[nz_area]
+            b_cx = b_cx[nz_area]
+            b_cy = b_cy[nz_area]
+            b_cz = b_cz[nz_area]
+            areas = areas[nz_area]
+            total_south_blocker_area_cm2 += float(areas.sum())
+
+            # Deep South overhang jutting North past default -3350 cm strictly inside pitch width (|X|<=5150)
+            # so West/East goal-end stand roofs behind the goal lines never trigger South Y overhang cuts.
+            overhang_mask = (
+                (np.abs(b_cx) <= 5150.0)
+                & (b_cy > PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM)
+                & (b_cz >= 650.0)
+            )
+            if overhang_mask.any():
+                overhang_y_vals.append(b_tris[overhang_mask, :, 1].max(axis=1))
+                overhang_y_areas.append(areas[overhang_mask])
+
+            # Low South roof / fascia hanging below default 1150 cm cutoff (+50 cm margin)
+            low_mask = b_cz < (PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM + 50.0)
+            if low_mask.any():
+                low_z_vals.append(b_tris[low_mask, :, 2].min(axis=1))
+                low_z_areas.append(areas[low_mask])
+                low_z_ys.append(b_cy[low_mask])
+
+    cutaway_y = PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM
+    overhang_area_cm2 = float(sum(a.sum() for a in overhang_y_areas)) if overhang_y_areas else 0.0
+    if overhang_area_cm2 >= PHASE3_MIN_BLOCKER_AREA_CM2:
+        all_oy = np.concatenate(overhang_y_vals)
+        all_oa = np.concatenate(overhang_y_areas)
+        y98 = _weighted_quantile(all_oy, all_oa, 0.98)
+        cutaway_y = min(
+            -1400.0,
+            max(PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM, _round_up_50(y98 + 150.0)),
+        )
+
+    cutaway_min_z = PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM
+    low_area_cm2 = 0.0
+    if low_z_vals:
+        all_lz = np.concatenate(low_z_vals)
+        all_la = np.concatenate(low_z_areas)
+        all_ly = np.concatenate(low_z_ys)
+        in_cut_y = all_ly <= cutaway_y
+        if in_cut_y.any():
+            low_area_cm2 = float(all_la[in_cut_y].sum())
+            if low_area_cm2 >= PHASE3_MIN_BLOCKER_AREA_CM2:
+                z02 = _weighted_quantile(all_lz[in_cut_y], all_la[in_cut_y], 0.02)
+                if z02 < PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM + 20.0:
+                    cutaway_min_z = max(
+                        500.0,
+                        min(PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM, _round_down_50(z02 - 100.0)),
+                    )
+
+    # Clamp to C++ FM27LiveBridgeActor.cpp bounds
+    cutaway_y = float(np.clip(cutaway_y, *PHASE3_ROOF_CUTAWAY_Y_RANGE_CM))
+    cutaway_min_z = float(np.clip(cutaway_min_z, *PHASE3_ROOF_CUTAWAY_MIN_Z_RANGE_CM))
+
+    hints: dict = {}
+    if cutaway_y != PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM:
+        hints["roof_cutaway_y_cm"] = cutaway_y
+    if cutaway_min_z != PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM:
+        hints["roof_cutaway_min_z_cm"] = cutaway_min_z
+
+    # 3. Material PBR texture coverage summary
+    materials = glb.doc.get("materials", ())
+    mat_total = len(materials)
+    mat_with_normal = sum(1 for m in materials if "normalTexture" in m)
+    mat_with_mr = sum(
+        1 for m in materials
+        if "metallicRoughnessTexture" in (m.get("pbrMetallicRoughness") or {})
+    )
+
+    report = {
+        "bounds_ok": len(outlier_meshes) == 0,
+        "max_abs_coord_cm": round(max_abs_coord_cm, 2),
+        "outlier_bounds_meshes": outlier_meshes,
+        "seat_mode": seat_mode,
+        "seat_mesh_count": len(selected_seat_meshes),
+        "usable_seat_area_m2": round(usable_seat_area_m2, 1),
+        "estimated_spectators": estimated_spectators,
+        "has_away_section": has_away_section,
+        "seat_coverage_ok": usable_seat_area_m2 >= PHASE3_MIN_SEAT_AREA_M2,
+        "south_blocker_area_m2": round(total_south_blocker_area_cm2 / 10_000.0, 1),
+        "south_overhang_area_m2": round(overhang_area_cm2 / 10_000.0, 1),
+        "south_low_roof_area_m2": round(low_area_cm2 / 10_000.0, 1),
+        "roof_cutaway_y_cm": cutaway_y,
+        "roof_cutaway_min_z_cm": cutaway_min_z,
+        "uses_custom_roof_cutaway": bool(hints),
+        "glb_screen_meshes": glb_screen_meshes,
+        "glb_pitchside_adboard_meshes": glb_pitchside_adboard_meshes,
+        "uses_fascia_fallback_scoreboard": glb_screen_meshes == 0,
+        "material_count": mat_total,
+        "materials_with_normal_map": mat_with_normal,
+        "materials_with_mr_map": mat_with_mr,
+    }
+    return hints, report
+
+
+def analyze_stadium_phase3(glb_path: Path, spec: dict) -> tuple[dict, dict]:
+    """Run deterministic Phase 3 geometry analysis on a standalone stadium.glb + stadium.json."""
+    yaw_scaled, offset = _spec_transform(spec)
+    try:
+        with glb_path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            glb = _GlbGeometry(data, len(data), glb_path)
+            return analyze_phase3_geometry(glb, yaw_scaled, offset, scale=1.0)
+    except OSError as exc:
+        raise ValueError(f"Could not read stadium GLB {glb_path.name!r}: {exc}") from exc
+    except (KeyError, IndexError, OverflowError, RecursionError, TypeError, struct.error) as exc:
+        raise ValueError(f"Invalid GLB structure for {glb_path}: {exc}") from exc
 
 
 def _prism(half_x: float, half_y: float, min_z: float, max_z: float) -> np.ndarray:
@@ -635,6 +1056,15 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path, *, allow_best_eff
         pitch["low_boundary_detail_meshes"] = details
     pitch["coplanar_native_apron"] = _coplanar_apron(glb, renderers, yaw, offset)
 
+    # Deterministic Phase 3C offline geometry audit & South roof cutaway hints
+    # Recompute post-rotation so 90-degree rotated grounds never carry stale pre-rotation hints.
+    phase3_hints, phase3_report = analyze_phase3_geometry(
+        glb, yaw, offset, scale=float(spec.get("scale", 1.0)),
+    )
+    spec.pop("roof_cutaway_y_cm", None)
+    spec.pop("roof_cutaway_min_z_cm", None)
+    spec.update(phase3_hints)
+
     dkey, hkey = "broadcast_distance_offset_cm", "broadcast_height_offset_cm"
     preferred = (spec.get(dkey, 0), spec.get(hkey, 0))
     if not (-2200 <= preferred[0] <= 3500 and -1850 <= preferred[1] <= 2750):
@@ -676,6 +1106,7 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path, *, allow_best_eff
                 "framing_probe": "Steady-state 9x9 ball positions plus tracking clamp transitions at 35 mm and 16:9",
                 "candidate_attempts": attempts,
             },
+            "phase3": phase3_report,
         }
 
     if allow_best_effort_camera:
@@ -702,6 +1133,7 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path, *, allow_best_eff
                     "framing_probe": "Steady-state 9x9 ball positions plus tracking clamp transitions at 35 mm and 16:9",
                     "candidate_attempts": attempts,
                 },
+                "phase3": phase3_report,
             }
 
     blockers = {attempt["blocker"]["mesh"]: attempt["blocker"]["world_bounds_cm"]

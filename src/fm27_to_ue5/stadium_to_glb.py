@@ -1655,6 +1655,7 @@ def main():
     parser.add_argument("--hide-default-pitch", action="store_true", help="Hide the native UE pitch when the imported pitch is retained")
     parser.add_argument("--broadcast-distance-offset-cm", type=float, default=0.0, help="Broadcast TV distance adjustment. Negative moves toward the pitch.")
     parser.add_argument("--broadcast-height-offset-cm", type=float, default=0.0, help="Broadcast TV camera height adjustment")
+    parser.add_argument("--no-phase3-hints", action="store_true", help="Skip deterministic offline Phase 3 roof-cutaway and crowd-coverage analysis")
     parser.add_argument("--report", type=Path, help="Optional machine-readable conversion report")
     args = parser.parse_args()
     if not -2200.0 <= args.broadcast_distance_offset_cm <= 3500.0:
@@ -1681,7 +1682,20 @@ def main():
         spec["broadcast_height_offset_cm"] = args.broadcast_height_offset_cm
     output = glb.to_bytes(roots)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    (args.output_dir / "stadium.glb").write_bytes(output)
+    glb_path = args.output_dir / "stadium.glb"
+    glb_path.write_bytes(output)
+    phase3_report = None
+    if not args.no_phase3_hints:
+        try:
+            try:
+                from .stadium_pack_checks import analyze_stadium_phase3
+            except ImportError:
+                from stadium_pack_checks import analyze_stadium_phase3
+            phase3_hints, phase3_report = analyze_stadium_phase3(glb_path, spec)
+            spec.update(phase3_hints)
+        except Exception as exc:
+            print(f"WARNING: Phase 3 geometry analysis failed: {exc}", file=sys.stderr)
+            phase3_report = {"error": str(exc)}
     (args.output_dir / "stadium.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
     stats = {
         "source": args.source.name, "member": args.member, "center_on": args.center_on, "spec": spec,
@@ -1690,6 +1704,8 @@ def main():
         "tangent_fallback_vertices": sum(mesh.get("tangent_fallback_vertices", 0) for mesh in meshes),
         "material_warning_count": sum(len(material["warnings"]) for material in glb.material_report),
     }
+    if phase3_report is not None:
+        stats["phase3"] = phase3_report
     if glb.pitch_reference:
         stats["pitch_reference"] = glb.pitch_reference
     if args.report:
