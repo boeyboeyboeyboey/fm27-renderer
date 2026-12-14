@@ -16,11 +16,21 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE's embedded Python
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -29,6 +39,15 @@ OUT_DIR = ROOT / "recordings" / "ue5" / "qa_broadcast_phase3a" / TAG
 WIDTH = int(os.environ.get("FM27_PHASE3A_W", "1600"))
 HEIGHT = int(os.environ.get("FM27_PHASE3A_H", "900"))
 LUMEN_WARMUP_FRAMES = int(os.environ.get("FM27_LUMEN_WARMUP", "14"))
+# FM27_DISABLE_FEATURES=cutaway must also win over the explicit set_roof_cutaway_override(True, ...) calls below.
+CUTAWAY_ON = "cutaway" not in disabled_features()
+MAX_CROWD = 60000  # automatic spectator cap (Camp Nou / Allianz hit it)
+
+
+def stat_int(summary: str, key: str) -> int:
+    """Read one integer field from a get_spawned_crowd_stats() summary; -1 when absent."""
+    m = re.search(rf"\b{key}=(\d+)", summary)
+    return int(m.group(1)) if m else -1
 
 
 def write_png_and_stats(out_path: Path, pixels: list[unreal.Color]) -> dict[str, float]:
@@ -102,6 +121,10 @@ def main() -> None:
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
 
+    checks = Checks()
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
+
     frames_applied = 0
     for _ in range(90):
         if bridge.poll_and_apply_now(0.033):
@@ -109,6 +132,7 @@ def main() -> None:
             if frames_applied >= 3:
                 break
         time.sleep(0.03)
+    require(frames_applied >= 3, f"Phase3A: only {frames_applied}/3 replay frames applied (is replay_streamer.py running?)")
     unreal.log(f"Phase3A QA: applied {frames_applied} replay frames (visible={bridge.get_visible_on_pitch_count()})")
 
     rt = unreal.RenderingLibrary.create_render_target2d(
@@ -142,6 +166,7 @@ def main() -> None:
         count = int(bridge.get_spawned_crowd_count())
         summary = str(bridge.get_spawned_crowd_stats())
         stadium_stats[sid] = {"spawned_crowd_count": count, "summary": summary}
+        checks.check(f"crowds:count:{sid}", 0 < count <= MAX_CROWD, value=count, expect=f"0 < count <= {MAX_CROWD}")
         unreal.log(f"Phase3A Stadium {sid}: {summary}")
 
     def capture(name: str, cam_pos=None, cam_target=None, fov_deg: float | None = None, warmup: int = LUMEN_WARMUP_FRAMES) -> None:
@@ -183,7 +208,7 @@ def main() -> None:
 
     load_stadium("5114336")
     bridge.set_use_tv_gantry_camera(True)
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+    bridge.set_roof_cutaway_override(CUTAWAY_ON, -3350.0, 1150.0)
     bridge.set_lighting_preset(1)
     bridge.set_weather_preset(1)
     bridge.set_crowd_team_colors(lc(0.78, 0.05, 0.07), lc(0.95, 0.95, 0.96), lc(0.06, 0.25, 0.72), lc(0.96, 0.85, 0.14))
@@ -191,6 +216,7 @@ def main() -> None:
     bridge.set_crowd_moods(3, 0)  # IdleHappy / IdleNeutral
     bridge.set_crowd_tendency_flags(4 | 8)  # Flags + GiantFlags
     bridge.advance_atmosphere_for_test(1.5, 10)
+    reseed(bridge)
     capture("01_emirates_day_crowds", cam_pos=gantry_mid_cam, cam_target=gantry_mid_tgt, fov_deg=39.6)
     capture("11_emirates_attendance_96pct", cam_pos=gantry_mid_cam, cam_target=gantry_mid_tgt, fov_deg=39.6)
 
@@ -216,7 +242,7 @@ def main() -> None:
 
     # ---- 2. Anfield (676): Day Clear + Night Rain Pyro ----
     load_stadium("676")
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+    bridge.set_roof_cutaway_override(CUTAWAY_ON, -3350.0, 1150.0)
     bridge.set_lighting_preset(1)
     bridge.set_weather_preset(1)
     bridge.set_crowd_team_colors(lc(0.76, 0.04, 0.06), lc(0.95, 0.94, 0.92), lc(0.08, 0.36, 0.78), lc(0.96, 0.96, 0.98))
@@ -249,7 +275,7 @@ def main() -> None:
     capture("07_leicester_cutaway_OFF_before", cam_pos=gantry_mid_cam, cam_target=gantry_mid_tgt, fov_deg=39.6)
 
     # Second: cutaway ON (unobstructed broadcast sightline while preserving roof shadows)
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+    bridge.set_roof_cutaway_override(CUTAWAY_ON, -3350.0, 1150.0)
     capture("03_leicester_day_cutaway", cam_pos=gantry_mid_cam, cam_target=gantry_mid_tgt, fov_deg=39.6)
 
     # Third: Leicester architectural close-up showing triplanar PBR micro-detail on BaseColor-only geometry
@@ -257,7 +283,7 @@ def main() -> None:
 
     # ---- 4. Camp Nou (1040): 60k automatic cap ----
     load_stadium("1040")
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+    bridge.set_roof_cutaway_override(CUTAWAY_ON, -3350.0, 1150.0)
     bridge.set_lighting_preset(1)
     bridge.set_weather_preset(1)
     bridge.set_crowd_team_colors(lc(0.05, 0.16, 0.56), lc(0.68, 0.06, 0.18), lc(0.92, 0.92, 0.94), lc(0.10, 0.12, 0.18))
@@ -269,7 +295,7 @@ def main() -> None:
 
     # ---- 5. La Bombonera (102443): Golden Hour + Night Derby Pyro ----
     load_stadium("102443")
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+    bridge.set_roof_cutaway_override(CUTAWAY_ON, -3350.0, 1150.0)
     bridge.set_lighting_preset(2)  # Golden Hour
     bridge.set_weather_preset(1)
     bridge.set_crowd_team_colors(lc(0.05, 0.18, 0.54), lc(0.96, 0.78, 0.05), lc(0.84, 0.06, 0.08), lc(0.96, 0.96, 0.96))
@@ -290,7 +316,7 @@ def main() -> None:
 
     # ---- 6. Allianz Arena (8700726): Night Floodlights ----
     load_stadium("8700726")
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+    bridge.set_roof_cutaway_override(CUTAWAY_ON, -3350.0, 1150.0)
     bridge.set_lighting_preset(3)
     bridge.set_weather_preset(1)
     bridge.set_crowd_team_colors(lc(0.82, 0.05, 0.09), lc(0.96, 0.96, 0.97), lc(0.94, 0.80, 0.06), lc(0.05, 0.05, 0.06))
@@ -300,14 +326,37 @@ def main() -> None:
     bridge.advance_atmosphere_for_test(1.5, 10)
     capture("06_allianz_night_crowds", cam_pos=gantry_mid_cam, cam_target=gantry_mid_tgt, fov_deg=39.6)
 
+    # ---- Tendency props: stats must show each prop family exactly when its flag bit was set ----
+    # (bit 1 Flares -> flares + smoke, bit 2 Confetti, bit 8 GiantFlags -> banners). The plain-Flags bit (4) is not
+    # countable: "flags=110" is the same number with the mask at 0, so only pixels could show it.
+    def crowd_stat(shot: str, key: str) -> int:
+        return stat_int(results[shot]["crowd_stats"], key)
+
+    checks.check("tendency:giant_flags_present:01", crowd_stat("01_emirates_day_crowds", "banners") > 0,
+                 value=crowd_stat("01_emirates_day_crowds", "banners"), expect="banners > 0 with mask 4|8")
+    checks.check("tendency:giant_flags_absent:08", crowd_stat("08_emirates_crowd_midshot", "banners") == 0,
+                 value=crowd_stat("08_emirates_crowd_midshot", "banners"), expect="banners == 0 with mask 4")
+    checks.check("tendency:confetti:09", crowd_stat("09_emirates_goal_celebration_closeup", "confetti") > 0,
+                 value=crowd_stat("09_emirates_goal_celebration_closeup", "confetti"), expect="confetti > 0 with mask 4|2")
+    checks.check("tendency:flares:14", crowd_stat("14_anfield_night_rain_pyro", "flares") > 0,
+                 value=crowd_stat("14_anfield_night_rain_pyro", "flares"), expect="flares > 0 with mask 1|4")
+    checks.check("tendency:smoke:14", crowd_stat("14_anfield_night_rain_pyro", "smoke") > 0,
+                 value=crowd_stat("14_anfield_night_rain_pyro", "smoke"), expect="smoke > 0 after 6 s of flares")
+    pyro13 = {k: crowd_stat("13_bombonera_night_derby_flares", k) for k in ("flares", "smoke", "confetti", "banners")}
+    checks.check("tendency:all_props:13", all(v > 0 for v in pyro13.values()), value=pyro13,
+                 expect="flares, smoke, confetti, banners all > 0 with mask 1|2|4|8")
+
+    # Attendance only drives a shader parameter (HomeAttendanceFrac): the spawn total is identical at 96% and 52%, so
+    # no count check can see it. It is checked in pixels (broadcast_checks/phase3a.py: attendance_stands_differ).
+
     report = {
         "tag": TAG,
         "resolution": [WIDTH, HEIGHT],
         "stadium_stats": stadium_stats,
         "captures": results,
     }
-    (OUT_DIR / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     unreal.log(f"Phase 3A verification COMPLETE -> {OUT_DIR} ({len(results)} captures)")
+    checks.finish(report, OUT_DIR / "report.json")
 
 
 if __name__ == "__main__":

@@ -17,10 +17,19 @@ import os
 from pathlib import Path
 import re
 import struct
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -109,6 +118,13 @@ def parse_entity_stats(line: str) -> dict | None:
     }
 
 
+def parse_telemetry(summary: str) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for key, val in re.findall(r"([A-Za-z_]+)=(-?[\d.]+)", summary):
+        out[key] = float(val)
+    return out
+
+
 def step_live_frames(bridge, count: int, dt: float = 0.033) -> int:
     applied = 0
     deadline = time.time() + max(15.0, count * 0.15)
@@ -138,8 +154,20 @@ def main() -> None:
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
 
+    checks = Checks()
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
+    dis = disabled_features()
+
+    def polish_on() -> None:
+        # set_motion_polish_options_for_test() overwrites all five bridge flags, so a plain (True x5) call would
+        # silently undo FM27_DISABLE_FEATURES. Pass the disabled-aware values instead.
+        bridge.set_motion_polish_options_for_test(
+            "polish" not in dis, "smoothing" not in dis, "footik" not in dis, "lean" not in dis, "headlook" not in dis
+        )
+
     # Wait for initial frames & async RealFaces loads to mount cleanly
-    step_live_frames(bridge, 10, 0.033)
+    require(step_live_frames(bridge, 10, 0.033) >= 10, "Phase4A: fewer than 10 live frames applied during init; is replay_streamer running?")
     for _ in range(45):
         bridge.poll_and_apply_now(0.033)
         time.sleep(0.04)
@@ -198,9 +226,9 @@ def main() -> None:
         return out
 
     # ---- 1. Enable MotionPolish ON and stream 60 frames to settle ----
-    bridge.set_motion_polish_options_for_test(True, True, True, True, True)
+    polish_on()
     bridge.reset_motion_polish_telemetry_for_test()
-    step_live_frames(bridge, 60, 0.033)
+    require(step_live_frames(bridge, 60, 0.033) >= 60, "Phase4A: fewer than 60 live frames applied in the settle phase")
     ents = scan_visible_entities()
     if not ents:
         raise RuntimeError("No visible entities after streaming 60 frames")
@@ -212,6 +240,7 @@ def main() -> None:
         subg = (1.0 if min(e["raw_sole"]) < -0.2 else 0.0) * 3.0
         return locked_any * 4.0 + subg + max(0.0, err_imp) + min(e["spd"] / 300.0, 1.5)
 
+    reseed(bridge)  # immediately before the first capture
     boot_ent = max(ents, key=boot_score)
     bx, by, _bz = boot_ent["pos"]
     boot_cam = (bx - 165.0, by - 165.0, 52.0)
@@ -257,8 +286,8 @@ def main() -> None:
         return None, 0.0
 
     # ---- 2. Re-enable MotionPolish ON, stream 35 more frames for unoccluded RealFaces head-tracking + torso lean A/B ----
-    bridge.set_motion_polish_options_for_test(True, True, True, True, True)
-    step_live_frames(bridge, 35, 0.033)
+    polish_on()
+    require(step_live_frames(bridge, 35, 0.033) >= 35, "Phase4A: fewer than 35 live frames applied before the head/lean A/B")
     ents2 = scan_visible_entities()
     ball_loc = bridge.get_latest_ball_location_cm()
 
@@ -290,7 +319,7 @@ def main() -> None:
     s_hr["entity_raw_stats"] = str(bridge.get_entity_motion_stats(head_ent["idx"]))
 
     # ---- 3. True consecutive 4-frame sequential motion strip (buffered live slots so DX12 capture stalls never skip frames!) ----
-    bridge.set_motion_polish_options_for_test(True, True, True, True, True)
+    polish_on()
     bridge.clear_recorded_test_slots()
     buf_count = 0
     buf_deadline = time.time() + 15.0
@@ -368,6 +397,7 @@ def main() -> None:
     # ---- 4. 150-frame live telemetry sweep + Emirates TV Gantry broadcast capture ----
     bridge.reset_motion_polish_telemetry_for_test()
     applied_sweep = step_live_frames(bridge, 150, 0.033)
+    require(applied_sweep >= 150, f"Phase4A: telemetry sweep applied only {applied_sweep}/150 live frames")
     telemetry_summary = str(bridge.get_motion_polish_telemetry_summary())
     unreal.log(f"Phase4A 150-frame telemetry (applied={applied_sweep}): {telemetry_summary}")
 
@@ -378,12 +408,45 @@ def main() -> None:
     s_bc["sweep_frames_applied"] = applied_sweep
 
     actor_sub.destroy_actor(cap)
+
+    # ---- Checks that only exist inside UE (telemetry numbers, runner displacement). Pixel checks run outside UE
+    # from broadcast_checks/phase4a.py. Each check names the FM27_DISABLE_FEATURES entry that should make it fail. ----
+    tel = parse_telemetry(telemetry_summary)
+
+    def tget(key: str) -> float:
+        return tel.get(key, float("nan"))
+
+    checks.check("telemetry:samples", tget("samples") >= 500, tget("samples"), ">= 500 sampled entity-frames in the 150-frame sweep")
+    checks.check(
+        "telemetry:final_subground<=raw", tget("final_subground") <= tget("raw_subground"),
+        [tget("raw_subground"), tget("final_subground")], "final sub-ground count <= raw count",
+    )
+    checks.check(
+        "telemetry:sole_error_bound",
+        tget("final_sole_err_cm") <= 1.0 and tget("final_sole_err_cm") <= 0.5 * tget("raw_sole_err_cm"),
+        [tget("raw_sole_err_cm"), tget("final_sole_err_cm")],
+        "final sole error <= 1.0 cm and <= 0.5 x raw (fails with FM27_DISABLE_FEATURES=footik: final == raw)",
+    )
+    checks.check("telemetry:locked_pct", 40.0 <= tget("locked_pct") <= 100.0, tget("locked_pct"), "40..100 % of stance samples locked (fails with footik: 0)")
+    checks.check(
+        "telemetry:slip_reduction", tget("slip_reduction_pct") >= 15.0 and tget("final_slip_cm") < tget("raw_slip_cm"),
+        [tget("raw_slip_cm"), tget("final_slip_cm"), tget("slip_reduction_pct")],
+        "slip reduction >= 15 % and final slip < raw slip (fails with footik)",
+    )
+    checks.check("telemetry:max_lean_deg", tget("max_lean_deg") >= 3.0, tget("max_lean_deg"), ">= 3.0 deg (fails with lean)")
+    checks.check("telemetry:max_head_look_deg", tget("max_head_look_deg") >= 8.0, tget("max_head_look_deg"), ">= 8.0 deg (fails with headlook)")
+
+    strip_pos = [results[f"0{5 + i}_strip_f{i}"]["entity"]["pos"] for i in range(4)]
+    strip_dist = math.hypot(strip_pos[3][0] - strip_pos[0][0], strip_pos[3][1] - strip_pos[0][1])
+    checks.check("strip:runner_displacement_cm", strip_dist >= 60.0, round(strip_dist, 1), ">= 60 cm between strip frames f0 and f3 (subject really moves)")
+
     out_report = {
         "telemetry_summary": telemetry_summary,
         "sweep_frames_applied": applied_sweep,
         "captures": results,
+        "motion_metrics": {},  # reserved: knee/leg motion metrics are added here by a later change
     }
-    (OUT_DIR / "report.json").write_text(json.dumps(out_report, indent=2) + "\n", encoding="utf-8")
+    checks.finish(out_report, OUT_DIR / "report.json")
     unreal.log("Phase 4A DX12 verification COMPLETE!")
 
 

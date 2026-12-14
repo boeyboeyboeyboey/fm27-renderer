@@ -613,6 +613,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
 	void ClearPlayerSurfaceStateForTest();
 
+	/** Reseed the debris and breath effect RNGs so harness captures are repeatable. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Test")
+	void ReseedEffectRngs(int32 Seed);
+
 	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
 	float GetEffectiveAmbientTemperatureC() const;
 
@@ -883,6 +887,7 @@ private:
 	double LastBallImpactDebrisSec = -10.0;
 	double EntityLastDebrisSec[FM27_MAX_ENTITIES]{};
 	uint32 DebrisRngState = 0x20261214u;
+	uint32 BreathRngState = 0x5EED2026u;
 
 	static constexpr int32 LiveWearWidth = 2048;
 	static constexpr int32 LiveWearHeight = 1024;

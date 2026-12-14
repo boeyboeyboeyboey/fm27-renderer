@@ -16,10 +16,19 @@ import os
 from pathlib import Path
 import re
 import struct
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -135,6 +144,10 @@ def main() -> None:
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
 
+    checks = Checks()
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
+
     # Verify live ApplyFrame exertion/stain accumulation across 25 live streamed frames before freezing A/B slot
     bridge.clear_player_surface_state_for_test()
     bridge.set_pitch_surface_type(1)
@@ -147,6 +160,7 @@ def main() -> None:
             applied += 1
         else:
             time.sleep(0.01)
+    require(applied >= 25, f"Phase4B: only {applied}/25 live frames applied; is replay_streamer running?")
     for _ in range(45):
         bridge.poll_and_apply_now(0.033)
         time.sleep(0.035)
@@ -231,6 +245,17 @@ def main() -> None:
 
     results: dict[str, dict] = {}
 
+    def set_sweat_enabled(flag: bool) -> None:
+        # UE may expose the bool as b_enable_player_sweat or enable_player_sweat; try both, fail loudly if neither works.
+        last_exc = None
+        for prop in ("b_enable_player_sweat", "enable_player_sweat"):
+            try:
+                bridge.set_editor_property(prop, flag)
+                return
+            except Exception as exc:
+                last_exc = exc
+        raise RuntimeError(f"Cannot set the bridge sweat flag: {last_exc}")
+
     def capture(name: str, cam_pos: tuple[float, float, float], cam_target: tuple[float, float, float], fov_deg: float, warmup: int = LUMEN_WARMUP_FRAMES) -> dict:
         sync_capture_ppv(cc, ppv)
         cap.set_actor_location_and_rotation(unreal.Vector(*cam_pos), look_at_rotator(cam_pos, cam_target), False, False)
@@ -254,6 +279,7 @@ def main() -> None:
     bridge.clear_player_surface_state_for_test()
     bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)
     bridge.advance_atmosphere_for_test(0.25, 4)
+    reseed(bridge)  # immediately before the first capture
     capture("01_kit_clean_grass", full_cam, full_tgt, 42.0)
 
     # 2. Wet Grass 75-min + slide tackle mud & grass skid stains
@@ -283,6 +309,13 @@ def main() -> None:
     bridge.advance_atmosphere_for_test(0.25, 4)
     capture("04_kit_3g_rubber_crumb", full_cam, full_tgt, 42.0)
 
+    # 4b. Stain control: identical light, weather, pitch, pose and exertion as 04, stains zeroed. Only the stains
+    # differ, so 04 vs 11 isolates FM27_DISABLE_FEATURES=stains (the 01..04 pairs also differ in weather/pitch light).
+    bridge.seed_player_exertion_for_test(0.75, 0.0, 0.0)
+    bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)
+    bridge.advance_atmosphere_for_test(0.25, 4)
+    capture("11_kit_stain_control_clean", full_cam, full_tgt, 42.0)
+
     # ---- Sheet 2: Sweat sheen, GPU aerodynamic kit flutter A/B, and cold-weather breath vapor ----
     # 5. Night floodlights athletic sweat sheen (darkened jersey sweat patch + forearm/face specular, safe nape)
     bridge.set_lighting_preset(3)  # Night Floodlights
@@ -295,6 +328,15 @@ def main() -> None:
     bridge.set_ambient_temperature_for_test(12.0)  # Warm night -> 0 breath
     bridge.advance_atmosphere_for_test(0.25, 4)
     capture("05_night_sweat_sheen", upper_cam, upper_tgt, 34.0)
+
+    # 5b. Sweat control: same shot with sweat forced off at runtime. The kit-flutter setter re-pushes every
+    # player's surface data (it is the cheapest public re-push); flutter stays 0 here.
+    sweat_default = "sweat" not in disabled_features()
+    set_sweat_enabled(False)
+    bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)
+    capture("12_night_sweat_off", upper_cam, upper_tgt, 34.0)
+    set_sweat_enabled(sweat_default)
+    bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)
 
     # 6 & 7. GPU Aerodynamic Kit Flutter A/B (Day Clear, exact same hem close-up: OFF vs ON)
     bridge.set_lighting_preset(1)
@@ -339,6 +381,17 @@ def main() -> None:
     capture("10_wet_rain_broadcast_stained", gantry_cam, gantry_tgt, 39.6)
 
     actor_sub.destroy_actor(cap)
+
+    # ---- Checks that only exist inside UE (particle counts). Pixel checks run outside UE from
+    # broadcast_checks/phase4b.py. Warm controls: 01 (14 C), 05 (12 C) and 10 (11 C) are all above the 5 C vapor limit. ----
+    breath = {name: int(r["breath_puffs"]) for name, r in results.items()}
+    checks.check("breath:cold_night_minus1c_gt0", breath["08_cold_breath_night_minus1c"] >= 9, breath["08_cold_breath_night_minus1c"],
+                 ">= 9 active puffs at -1.5 C (66 on run3; fails with FM27_DISABLE_FEATURES=breath: 0)")
+    checks.check("breath:cold_snow_gt0", breath["09_cold_snow_broadcast"] >= 9, breath["09_cold_snow_broadcast"],
+                 ">= 9 active puffs in the snow shot at 0.5 C (29 on run3; fails with breath)")
+    warm = {n: breath[n] for n in ("01_kit_clean_grass", "05_night_sweat_sheen", "10_wet_rain_broadcast_stained")}
+    checks.check("breath:warm_controls_zero", all(v == 0 for v in warm.values()), warm, "0 puffs in the 14 C, 12 C and 11 C shots")
+
     out_report = {
         "subject": subject,
         "az_deg": az_deg,
@@ -346,7 +399,7 @@ def main() -> None:
         "live_accum_sample_after": live_accum_after[:4],
         "captures": results,
     }
-    (OUT_DIR / "report.json").write_text(json.dumps(out_report, indent=2) + "\n", encoding="utf-8")
+    checks.finish(out_report, OUT_DIR / "report.json")
     unreal.log("Phase 4B DX12 verification COMPLETE!")
 
 

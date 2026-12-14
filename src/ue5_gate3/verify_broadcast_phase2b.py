@@ -17,10 +17,19 @@ import math
 import os
 from pathlib import Path
 import struct
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, require, reseed
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -79,6 +88,20 @@ def look_at_rotator(cam_pos: tuple[float, float, float], target: tuple[float, fl
     return unreal.Rotator(0.0, pitch, yaw)
 
 
+def set_surface(bridge: unreal.FM27LiveBridgeActor, checks: Checks, surf_id: int) -> None:
+    """set_pitch_surface_type plus a check that the effective getter returns what was set."""
+    bridge.set_pitch_surface_type(surf_id)
+    got = int(bridge.get_effective_pitch_surface_type())
+    checks.check(f"surface-getter:{surf_id}", got == surf_id, value=got, expect=str(surf_id))
+
+
+def set_condition(bridge: unreal.FM27LiveBridgeActor, checks: Checks, rating: float) -> None:
+    """set_pitch_condition_rating plus a check that the effective getter returns what was set."""
+    bridge.set_pitch_condition_rating(rating)
+    got = float(bridge.get_effective_pitch_condition_rating())
+    checks.check(f"condition-getter:{rating:g}", abs(got - rating) <= 0.5, value=round(got, 2), expect=f"{rating:g} +-0.5")
+
+
 def sync_capture_ppv(cc: unreal.SceneCaptureComponent2D, ppv: unreal.PostProcessVolume) -> None:
     cc.set_editor_property("post_process_settings", ppv.get_editor_property("settings"))
     cc.set_editor_property("post_process_blend_weight", 1.0)
@@ -101,6 +124,9 @@ def main() -> None:
 
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
+    checks = Checks()
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
 
     frames_applied = 0
     deadline = time.time() + 25.0
@@ -108,6 +134,7 @@ def main() -> None:
         if bridge.poll_and_apply_now(0.033):
             frames_applied += 1
         time.sleep(0.03)
+    require(frames_applied >= 24, f"Only {frames_applied}/24 streamed frames applied; is replay_streamer.py running?")
 
     rf_deadline = time.time() + 30.0
     while time.time() < rf_deadline:
@@ -148,6 +175,7 @@ def main() -> None:
         "tag": TAG,
         "resolution": [WIDTH, HEIGHT],
         "frames_applied": frames_applied,
+        "harness_r2": True,
         "shots": {},
     }
 
@@ -187,10 +215,11 @@ def main() -> None:
         # =====================================================================
         # Group A: 7-Tier PitchCondition Hotspot Wear Progression on Grass (1)
         # =====================================================================
-        bridge.set_pitch_surface_type(1)
+        set_surface(bridge, checks, 1)
         bridge.set_lighting_preset(1)
         bridge.set_weather_preset(1)
 
+        reseed(bridge)
         for cond_val, label in (
             (200.0, "wear_grass_perfect_200"),
             (130.0, "wear_grass_good_130"),
@@ -198,7 +227,7 @@ def main() -> None:
             (50.0, "wear_grass_poor_50"),
             (0.0, "wear_grass_terrible_0"),
         ):
-            bridge.set_pitch_condition_rating(cond_val)
+            set_condition(bridge, checks, cond_val)
             snap(label, b_loc, b_rot, b_hfov)
 
         # Terrible (0) Day Rain mudbath (broadcast)
@@ -217,30 +246,30 @@ def main() -> None:
         # =====================================================================
         bridge.set_lighting_preset(1)
         bridge.set_weather_preset(1)
-        bridge.set_pitch_condition_rating(50.0)
+        set_condition(bridge, checks, 50.0)
 
         for surf_id, label in (
             (8, "durability_hybrid_poor_50"),
             (2, "durability_3g_poor_50"),
             (3, "durability_4g_poor_50"),
         ):
-            bridge.set_pitch_surface_type(surf_id)
+            set_surface(bridge, checks, surf_id)
             snap(label, b_loc, b_rot, b_hfov)
 
         # =====================================================================
         # Group C: All Non-Grass FM27 Surfaces + 3G Rubber-Crumb Close-Up
         # =====================================================================
         # 3G SyntheticSoft (2) 3.2 m close-up showing black SBR rubber-crumb pellets
-        bridge.set_pitch_surface_type(2)
-        bridge.set_pitch_condition_rating(170.0)
+        set_surface(bridge, checks, 2)
+        set_condition(bridge, checks, 170.0)
         cu3g_target = (-3610.0, -430.0, 5.0)
         cu3g_pos = (-3440.0, -710.0, 74.0)
         bridge.focus_turf_clumps_at(unreal.Vector(cu3g_target[0], cu3g_target[1], 0.0))
         snap("surface_3g_closeup", unreal.Vector(*cu3g_pos), look_at_rotator(cu3g_pos, cu3g_target), cu_hfov)
 
         # Clay (6) dry broadcast, close-up, and Day Rain wet puddles
-        bridge.set_pitch_surface_type(6)
-        bridge.set_pitch_condition_rating(120.0)
+        set_surface(bridge, checks, 6)
+        set_condition(bridge, checks, 120.0)
         bridge.set_weather_preset(1)
         snap("surface_clay_dry", b_loc, b_rot, b_hfov)
         snap("surface_clay_closeup", unreal.Vector(*cu3g_pos), look_at_rotator(cu3g_pos, cu3g_target), cu_hfov)
@@ -249,13 +278,13 @@ def main() -> None:
 
         # Gravel (5), Sand (7), GravelClaySand (4) dry broadcast
         bridge.set_weather_preset(1)
-        bridge.set_pitch_condition_rating(120.0)
+        set_condition(bridge, checks, 120.0)
         for surf_id, label in (
             (5, "surface_gravel_dry"),
             (7, "surface_sand_dry"),
             (4, "surface_gravelclaysand_dry"),
         ):
-            bridge.set_pitch_surface_type(surf_id)
+            set_surface(bridge, checks, surf_id)
             snap(label, b_loc, b_rot, b_hfov)
 
         # =====================================================================
@@ -276,16 +305,21 @@ def main() -> None:
         for label, surf_id, cond_val, wx_preset, burst_kind, count in debris_specs:
             bridge.clear_turf_debris()
             bridge.reset_match_wear()
-            bridge.set_pitch_surface_type(surf_id)
-            bridge.set_pitch_condition_rating(cond_val)
+            set_surface(bridge, checks, surf_id)
+            set_condition(bridge, checks, cond_val)
             bridge.set_lighting_preset(1)
             bridge.set_weather_preset(wx_preset)
             bridge.focus_turf_clumps_at(burst_pos)
+            if burst_kind == 1:
+                # Pre-burst twin of the grass shot (same pose, no particles): the pixel check diffs the two.
+                snap("debris_pre_burst_grass_slide_clods", unreal.Vector(*deb_pos), deb_rot, cu_hfov)
             bridge.trigger_reactive_debris_burst_for_test(burst_pos, burst_dir, burst_kind, count)
+            active_now = int(bridge.get_active_turf_debris_count())
+            checks.check(f"debris-active:{label}", active_now > 0, value=active_now, expect="> 0 right after the burst (FM27_DISABLE_FEATURES=debris gives 0)")
             snap(label, unreal.Vector(*deb_pos), deb_rot, cu_hfov, {"burst_kind": burst_kind})
 
         bridge.clear_turf_debris()
-        (OUT_DIR / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        checks.finish(report, str(OUT_DIR / "report.json"))
         unreal.log(f"[Phase2B] VERIFY COMPLETE -> {OUT_DIR}")
     except Exception:
         unreal.log_error("[Phase2B] Verification failed:\n" + traceback.format_exc())

@@ -13,15 +13,26 @@ Captures 12 1600x900 DX12 HWRT Lumen + VSM + MegaLights renders verifying:
 
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE's embedded Python
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -30,6 +41,62 @@ OUT_DIR = ROOT / "recordings" / "ue5" / "qa_broadcast_phase3b" / TAG
 WIDTH = int(os.environ.get("FM27_PHASE3B_W", "1600"))
 HEIGHT = int(os.environ.get("FM27_PHASE3B_H", "900"))
 LUMEN_WARMUP_FRAMES = int(os.environ.get("FM27_LUMEN_WARMUP", "14"))
+# FM27_DISABLE_FEATURES=sun must also win over the explicit bEnablePhysicalSun argument below.
+SUN_ON = "sun" not in disabled_features()
+SUN_YEAR = 2027  # day-of-year 355 is 21 Dec; the year only moves the result by a few hundredths of a degree
+SUN_TOLERANCE_DEG = 1.0
+
+
+def noaa_solar_elevation_deg(lat_deg: float, lon_deg: float, year: int, day_of_year: int, local_hour: float, tz_hours: float) -> float:
+    """Geometric solar elevation from the NOAA General Solar Position spreadsheet (Meeus) algorithm.
+
+    Written independently of FM27LiveBridgeActor::ComputePhysicalSolarState (which uses the NOAA Fourier-series
+    approximation): Julian day -> Julian century -> mean/true longitude, declination, equation of time -> hour angle.
+    No refraction and no altitude dip. Stdlib only.
+    """
+    date = datetime.date(year, 1, 1) + datetime.timedelta(days=int(day_of_year) - 1)
+    y, m, d = date.year, date.month, date.day
+    if m <= 2:
+        y -= 1
+        m += 12
+    a = y // 100
+    b = 2 - a + a // 4
+    jd0 = math.floor(365.25 * (y + 4716)) + math.floor(30.6001 * (m + 1)) + d + b - 1524.5
+    ut_hours = local_hour - tz_hours
+    t = (jd0 + ut_hours / 24.0 - 2451545.0) / 36525.0
+    l0 = (280.46646 + t * (36000.76983 + t * 0.0003032)) % 360.0
+    m_anom = 357.52911 + t * (35999.05029 - 0.0001537 * t)
+    e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
+    mr = math.radians(m_anom)
+    c = (math.sin(mr) * (1.914602 - t * (0.004817 + 0.000014 * t))
+         + math.sin(2 * mr) * (0.019993 - 0.000101 * t) + math.sin(3 * mr) * 0.000289)
+    omega = 125.04 - 1934.136 * t
+    app_long = (l0 + c) - 0.00569 - 0.00478 * math.sin(math.radians(omega))
+    mean_obliq = 23.0 + (26.0 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60.0) / 60.0
+    obliq = mean_obliq + 0.00256 * math.cos(math.radians(omega))
+    decl = math.degrees(math.asin(math.sin(math.radians(obliq)) * math.sin(math.radians(app_long))))
+    vy = math.tan(math.radians(obliq / 2.0)) ** 2
+    l0r = math.radians(l0)
+    eq_time_min = 4.0 * math.degrees(
+        vy * math.sin(2 * l0r) - 2 * e * math.sin(mr) + 4 * e * vy * math.sin(mr) * math.cos(2 * l0r)
+        - 0.5 * vy * vy * math.sin(4 * l0r) - 1.25 * e * e * math.sin(2 * mr))
+    true_solar_min = (ut_hours * 60.0 + eq_time_min + 4.0 * lon_deg) % 1440.0
+    hour_angle = true_solar_min / 4.0 - 180.0
+    lat = math.radians(lat_deg)
+    dr = math.radians(decl)
+    cos_zen = math.sin(lat) * math.sin(dr) + math.cos(lat) * math.cos(dr) * math.cos(math.radians(hour_angle))
+    return 90.0 - math.degrees(math.acos(max(-1.0, min(1.0, cos_zen))))
+
+
+def stat_field(summary: str, key: str, as_float: bool = False):
+    """Read key=value from a get_reactive_stadium_stats() / get_physical_sun_summary() string; None when absent."""
+    m = re.search(rf"\b{key}=(-?[0-9.]+|[a-z]+)", summary)
+    if not m:
+        return None
+    raw = m.group(1)
+    if as_float:
+        return float(raw)
+    return int(raw) if re.fullmatch(r"-?\d+", raw) else raw
 
 
 def write_png_and_stats(out_path: Path, pixels: list[unreal.Color]) -> dict[str, float]:
@@ -103,6 +170,10 @@ def main() -> None:
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
 
+    checks = Checks()
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
+
     frames_applied = 0
     for _ in range(90):
         if bridge.poll_and_apply_now(0.033):
@@ -110,6 +181,7 @@ def main() -> None:
             if frames_applied >= 3:
                 break
         time.sleep(0.03)
+    require(frames_applied >= 3, f"Phase3B: only {frames_applied}/3 replay frames applied (is replay_streamer.py running?)")
     unreal.log(f"Phase3B QA: applied {frames_applied} replay frames (visible={bridge.get_visible_on_pitch_count()})")
 
     rt = unreal.RenderingLibrary.create_render_target2d(
@@ -156,6 +228,31 @@ def main() -> None:
     def lc(r: float, g: float, b: float) -> unreal.LinearColor:
         return unreal.LinearColor(r, g, b, 1.0)
 
+    def check_led_stats(name: str, expected_event: int, screens: bool) -> None:
+        """The stats string must show the LED rig exists and the board event that was triggered."""
+        stats = results[name]["reactive_stats"]
+        panels = stat_field(stats, "led_panels")
+        lights = stat_field(stats, "bounce_lights")
+        event = stat_field(stats, "event")
+        checks.check(f"leds:panels:{name}", isinstance(panels, int) and panels > 0, value=panels, expect="led_panels > 0 (fails with leds off)")
+        checks.check(f"leds:bounce_lights:{name}", isinstance(lights, int) and lights > 0, value=lights, expect="bounce_lights > 0 (fails with leds off)")
+        checks.check(f"leds:event:{name}", event == expected_event, value=event, expect=f"event == {expected_event}")
+        if screens:
+            n_screens = stat_field(stats, "glb_screens")
+            checks.check(f"jumbotron:glb_screens:{name}", isinstance(n_screens, int) and n_screens > 0, value=n_screens, expect="glb_screens > 0")
+
+    def check_sun(name: str, lat: float, lon: float, day: int, local_hour: float, tz: float) -> None:
+        """Summary elevation must match an independent NOAA calculation for the same inputs (+-1.0 deg)."""
+        summary = results[name]["sun_summary"]
+        enabled = stat_field(summary, "enabled")
+        elev = stat_field(summary, "elev", as_float=True)
+        expected = noaa_solar_elevation_deg(lat, lon, SUN_YEAR, day, local_hour, tz)
+        checks.check(f"sun:enabled:{name}", enabled == "yes", value=enabled, expect="enabled=yes (fails with sun off)")
+        delta = None if elev is None else round(elev - expected, 2)
+        checks.check(f"sun:elevation:{name}", delta is not None and abs(delta) <= SUN_TOLERANCE_DEG,
+                     value={"summary_elev": elev, "noaa_elev": round(expected, 2), "delta": delta},
+                     expect=f"|summary - NOAA| <= {SUN_TOLERANCE_DEG} deg")
+
     # Clean Hybrid pitch
     bridge.set_pitch_surface_type(8)
     bridge.set_pitch_condition_rating(190.0)
@@ -179,19 +276,23 @@ def main() -> None:
     bridge.set_crowd_moods(3, 0)
     bridge.set_match_board_event(0, 1, 1, 67, 14, "ARS", "CHE")
     bridge.advance_atmosphere_for_test(1.2, 8)
+    reseed(bridge)
     capture("01_night_rain_normal_led", led_cam, led_tgt, 38.0)
+    check_led_stats("01_night_rain_normal_led", 0, screens=True)
 
     # 2. GOAL! LED + jumbotron + crimson/gold MegaLights bounce on wet pitch
     bridge.set_crowd_moods(53, 57)
     bridge.set_match_board_event(1, 2, 1, 68, 2, "ARS", "CHE")
     bridge.advance_atmosphere_for_test(0.35, 6)
     capture("02_night_rain_goal_led", led_cam, led_tgt, 38.0)
+    check_led_stats("02_night_rain_goal_led", 1, screens=True)
 
     # 3. VAR CHECK LED + purple/amber jumbotron + amber MegaLights bounce
     bridge.set_crowd_moods(38, 38)
     bridge.set_match_board_event(2, 2, 1, 69, 45, "ARS", "CHE")
     bridge.advance_atmosphere_for_test(0.4, 6)
     capture("03_night_rain_var_check", led_cam, led_tgt, 38.0)
+    check_led_stats("03_night_rain_var_check", 2, screens=True)
 
     # 4. Anfield Night Rain RED CARD crimson strobe LED + scoreboard
     load_stadium("676")
@@ -203,6 +304,7 @@ def main() -> None:
     bridge.set_match_board_event(4, 3, 0, 78, 30, "LIV", "MCI")
     bridge.advance_atmosphere_for_test(0.3, 6)
     capture("04_night_red_card_and_sub", led_cam, led_tgt, 38.0)
+    check_led_stats("04_night_red_card_and_sub", 4, screens=False)
 
     # =========================================================================
     # Sheet 2: BallContact Pitch-Furniture Physics
@@ -246,12 +348,15 @@ def main() -> None:
     # =========================================================================
     # Sheet 3: NOAA Physical Sun (Northern Winter vs Southern Summer) & IsWinterBall
     # =========================================================================
-    # 9. Emirates (51.55 N, -0.11 E) Winter Solstice (Day 355), 14:40 GMT -> ~11 deg low grazing winter sun!
+    # 9. Emirates (51.55 N, -0.11 E) Winter Solstice (Day 355), 15:00 GMT -> ~5 deg low grazing winter sun!
+    #    R2: the call used 14.65 (sun ~7.4 deg) while the label and wiki say 15:00; it now uses 15.0, which lowers the
+    #    sun by about 2 deg and changes this image versus the old runs.
     bridge.set_weather_preset(1)
     bridge.set_match_board_event(0, 1, 0, 34, 10, "ARS", "TOT")
-    bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 355, 14.65, 0.0, True)
+    bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 355, 15.0, 0.0, SUN_ON)
     bridge.advance_atmosphere_for_test(0.5, 4)
     capture("09_sun_emirates_winter_15h", (0.0, -5850.0, 2250.0), (0.0, 900.0, 180.0), 39.6)
+    check_sun("09_sun_emirates_winter_15h", 51.5549, -0.1084, 355, 15.0, 0.0)
 
     # 10. La Bombonera (-34.64 S, -58.36 W) Southern Hemisphere Summer (Day 355), 16:00 ART (UTC-3) -> high sun from NORTH-WEST!
     load_stadium("102443")
@@ -259,9 +364,10 @@ def main() -> None:
     bridge.set_crowd_team_colors(lc(0.05, 0.18, 0.54), lc(0.96, 0.78, 0.05), lc(0.84, 0.06, 0.08), lc(0.96, 0.96, 0.96))
     bridge.set_match_board_event(0, 2, 0, 58, 40, "BOC", "RIV")
     bridge.set_weather_preset(1)
-    bridge.set_stadium_location_and_solar_time(-34.6356, -58.3648, 90.0, 12.0, 355, 16.0, -3.0, True)
+    bridge.set_stadium_location_and_solar_time(-34.6356, -58.3648, 90.0, 12.0, 355, 16.0, -3.0, SUN_ON)
     bridge.advance_atmosphere_for_test(0.5, 4)
     capture("10_sun_bombonera_summer_16h", (1600.0, -5650.0, 2150.0), (2600.0, 1000.0, 260.0), 42.0)
+    check_sun("10_sun_bombonera_summer_16h", -34.6356, -58.3648, 355, 16.0, -3.0)
 
     # 11 & 12. MatchBall Classic vs Hi-Vis Winter Ball close-up on 3D grass blades
     load_stadium("5114336")
@@ -281,14 +387,18 @@ def main() -> None:
 
     bridge.set_is_winter_ball(True)
     capture("12_matchball_winter_closeup", ball_cam, ball_tgt, 26.0)
+    checks.check("winter_ball:off:11", stat_field(results["11_matchball_summer_closeup"]["reactive_stats"], "winter_ball") == "no",
+                 value=stat_field(results["11_matchball_summer_closeup"]["reactive_stats"], "winter_ball"), expect="winter_ball=no")
+    checks.check("winter_ball:on:12", stat_field(results["12_matchball_winter_closeup"]["reactive_stats"], "winter_ball") == "yes",
+                 value=stat_field(results["12_matchball_winter_closeup"]["reactive_stats"], "winter_ball"), expect="winter_ball=yes")
 
     report = {
         "tag": TAG,
         "resolution": [WIDTH, HEIGHT],
         "captures": results,
     }
-    (OUT_DIR / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     unreal.log(f"Phase 3B verification COMPLETE -> {OUT_DIR} ({len(results)} captures)")
+    checks.finish(report, OUT_DIR / "report.json")
 
 
 if __name__ == "__main__":

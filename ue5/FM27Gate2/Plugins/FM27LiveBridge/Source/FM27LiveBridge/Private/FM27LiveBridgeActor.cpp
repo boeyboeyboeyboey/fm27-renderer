@@ -3338,6 +3338,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 #endif
 
 	bRigInitialized = true;
+	ReseedEffectRngs(0);
 	RefreshHudStatusString(nullptr);
 	return true;
 }
@@ -5330,6 +5331,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			ClearTurfDebris();
 		}
 		LastWearMatchGeneration = Meta.MatchGeneration;
+		ReseedEffectRngs(static_cast<int32>(Meta.MatchGeneration));
 	}
 	const int32 EffectiveSurface = GetEffectivePitchSurfaceType();
 	const float SurfaceWearFactor = GetSurfaceWearDurabilityFactor(EffectiveSurface);
@@ -9670,8 +9672,8 @@ void AFM27LiveBridgeActor::UpdateBreathVapor(float DeltaTime)
 
 	auto NextRng01 = [&]() -> float
 	{
-		DebrisRngState = DebrisRngState * 1664525u + 1013904223u;
-		return static_cast<float>((DebrisRngState >> 8) & 0x00FFFFFFu) / 16777215.0f;
+		BreathRngState = BreathRngState * 1664525u + 1013904223u;
+		return static_cast<float>((BreathRngState >> 8) & 0x00FFFFFFu) / 16777215.0f;
 	};
 
 	const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
@@ -9872,6 +9874,12 @@ void AFM27LiveBridgeActor::SetKitFlutterOverrideForTest(float FlutterAmp, float 
 	{
 		World->SendAllEndOfFrameUpdates();
 	}
+}
+
+void AFM27LiveBridgeActor::ReseedEffectRngs(int32 Seed)
+{
+	DebrisRngState = HashCombine(GetTypeHash(Seed), 0x20261214u) | 1u;
+	BreathRngState = HashCombine(GetTypeHash(Seed), 0x5EED2026u) | 1u;
 }
 
 void AFM27LiveBridgeActor::ClearPlayerSurfaceStateForTest()

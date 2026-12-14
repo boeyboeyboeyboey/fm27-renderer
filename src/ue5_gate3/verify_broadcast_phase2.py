@@ -18,10 +18,19 @@ import math
 import os
 from pathlib import Path
 import struct
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, require, reseed
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -113,6 +122,15 @@ def _find_puddle_peak(x_min: float, x_max: float, y_min: float, y_max: float) ->
     return (best[1], best[2], best[0])
 
 
+def find_turf_clump_ism(bridge: unreal.FM27LiveBridgeActor):
+    """The 3D grass clump instanced mesh the bridge creates at runtime, or None."""
+    try:
+        comps = bridge.get_components_by_class(unreal.InstancedStaticMeshComponent)
+    except Exception:
+        return None
+    return next((c for c in comps if c.get_name() == "TurfClump3D_ISM"), None)
+
+
 def sync_capture_ppv(cc: unreal.SceneCaptureComponent2D, ppv: unreal.PostProcessVolume) -> None:
     cc.set_editor_property("post_process_settings", ppv.get_editor_property("settings"))
     cc.set_editor_property("post_process_blend_weight", 1.0)
@@ -137,6 +155,9 @@ def main() -> None:
 
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
+    checks = Checks()
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
 
     # Apply ~24 live frames so players run and stamp live boot trails onto LiveWearTex.
     frames_applied = 0
@@ -145,6 +166,7 @@ def main() -> None:
         if bridge.poll_and_apply_now(0.033):
             frames_applied += 1
         time.sleep(0.03)
+    require(frames_applied >= 24, f"Only {frames_applied}/24 streamed frames applied; is replay_streamer.py running?")
 
     rf_deadline = time.time() + 30.0
     while time.time() < rf_deadline:
@@ -185,6 +207,7 @@ def main() -> None:
         "tag": TAG,
         "resolution": [WIDTH, HEIGHT],
         "frames_applied": frames_applied,
+        "harness_r2": True,
         "shots": {},
     }
 
@@ -214,7 +237,10 @@ def main() -> None:
         b_rot = cam_actor.get_actor_rotation()
         b_hfov = float(cine.get_horizontal_field_of_view())
 
-        # 1. Fresh pitch (only live streamed trails)
+        # 1. Fresh pitch. The 24 live frames above stamped boot trails into LiveWearTex, so wipe it and
+        # capture straight away with no frame applied in between. (Before R2 this capture was not clean.)
+        bridge.reset_match_wear()
+        reseed(bridge)
         bridge.set_lighting_preset(1)
         bridge.set_weather_preset(1)
         snap("emirates_day_clear_fresh", b_loc, b_rot, b_hfov)
@@ -250,6 +276,18 @@ def main() -> None:
         bridge.set_lighting_preset(1)
         bridge.set_weather_preset(1)
         snap("emirates_closeup_boots_worn75_day", unreal.Vector(*cu_pos), look_at_rotator(cu_pos, cu_target), cu_hfov)
+
+        # Same pose with the 3D clump mesh hidden: the pixel check needs a pair that only differs by clumps.
+        clump_ism = find_turf_clump_ism(bridge)
+        checks.check("clump-ism-found", clump_ism is not None, value=str(clump_ism), expect="TurfClump3D_ISM present")
+        if clump_ism is not None:
+            clumps_visible = bool(clump_ism.is_visible())
+            clump_instances = int(clump_ism.get_instance_count())
+            checks.check("clump-ism-visible", clumps_visible, value=clumps_visible, expect="True (FM27_DISABLE_FEATURES=clumps hides it)")
+            checks.check("clump-ism-instances", clump_instances > 0, value=clump_instances, expect="> 0 near the close-up focus")
+            clump_ism.set_visibility(False, False)
+            snap("emirates_closeup_boots_worn75_day_noclumps", unreal.Vector(*cu_pos), look_at_rotator(cu_pos, cu_target), cu_hfov)
+            clump_ism.set_visibility(clumps_visible, False)
 
         # Low-angle rain puddle close-up aimed squarely at the mirror puddle visible in run6 (-2980, -2520)
         px, py = -2980.0, -2520.0
@@ -294,7 +332,7 @@ def main() -> None:
         bridge.set_weather_preset(1)
         snap("anfield_night_clear", a_loc, a_rot, a_hfov)
 
-        (OUT_DIR / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        checks.finish(report, str(OUT_DIR / "report.json"))
         unreal.log(f"[Phase2] VERIFY COMPLETE -> {OUT_DIR}")
     except Exception:
         unreal.log_error("[Phase2] Verification failed:\n" + traceback.format_exc())

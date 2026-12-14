@@ -301,7 +301,19 @@ def build_meta_block(
     return mb
 
 
-def build_frame_slot(clip, frame_idx: int, frame_seq: int, match_generation: int = 1) -> FrameSlot:
+def next_frame_index(idx: int, frame_total: int, hold_idx: int = -1) -> Tuple[int, bool]:
+    """Return (next_idx, wrapped). hold_idx >= 0 pins the output to that frame forever."""
+    if hold_idx >= 0:
+        return hold_idx, False
+    nxt = idx + 1
+    if nxt >= frame_total:
+        return 0, True
+    return nxt, False
+
+
+def build_frame_slot(
+    clip, frame_idx: int, frame_seq: int, match_generation: int = 1, zero_velocity: bool = False
+) -> FrameSlot:
     slot = FrameSlot()
     slot.slot_seq = 2 * frame_seq
     slot.frame_seq = frame_seq
@@ -329,7 +341,10 @@ def build_frame_slot(clip, frame_idx: int, frame_seq: int, match_generation: int
         slot.ball.rot[i] = float(brot[i])
 
     flags = int(LiveFrameFlags.BALL_VALID | LiveFrameFlags.CAMERA_VALID | LiveFrameFlags.CAMERA_FROM_CINEMACHINE)
-    if frame_idx > 0:
+    if zero_velocity:
+        # Held frame: no motion, so the velocity stays zero and BALL_VEL_VALID is cleared.
+        pass
+    elif frame_idx > 0:
         dt = float(clip.match_times[frame_idx] - clip.match_times[frame_idx - 1])
         if 1e-4 < dt < 0.25:
             vel = (bpos - clip.ball_pos[frame_idx - 1]) / dt
@@ -428,13 +443,19 @@ def stream_clip(
     fog_override: float | None = None,
     wind_override: float | None = None,
     time_of_day_override: float | None = None,
+    hold_frame: int = -1,
 ) -> int:
     clip = read_fm27_clip(
         clip_base.with_suffix(".meta.json"),
         clip_base.with_suffix(".frames.bin"),
     )
     frame_total = int(clip.match_times.shape[0])
-    mm = mmap.mmap(-1, TOTAL_BYTES, tagname=map_name, access=mmap.ACCESS_WRITE)
+    if hold_frame != -1 and not (0 <= hold_frame < frame_total):
+        raise SystemExit(
+            f"error: --hold-frame {hold_frame} is out of range; the clip has {frame_total} frames "
+            f"(valid 0..{frame_total - 1}, or -1 to disable)"
+        )
+    mm =mmap.mmap(-1, TOTAL_BYTES, tagname=map_name, access=mmap.ACCESS_WRITE)
     try:
         mm[:] = b"\x00" * TOTAL_BYTES
 
@@ -476,7 +497,9 @@ def stream_clip(
         next_tick = start
         seq = 0
         completed_loops = 0
-        idx = 0
+        idx = hold_frame if hold_frame >= 0 else 0
+        if hold_frame >= 0:
+            print(f"Holding clip frame {hold_frame} of {frame_total} (zero ball velocity, seq still advancing)")
 
         while True:
             now = time.perf_counter()
@@ -489,7 +512,9 @@ def stream_clip(
             slot_idx = (seq - 1) % RING_SLOT_COUNT
             slot_off = RING_OFFSET + slot_idx * SLOT_BYTES
 
-            slot = build_frame_slot(clip, idx, seq, match_generation=1)
+            slot = build_frame_slot(
+                clip, idx, seq, match_generation=1, zero_velocity=hold_frame >= 0
+            )
             raw_slot = bytearray(bytes(slot))
 
             # Seqlock write: odd -> payload -> even -> header
@@ -502,9 +527,8 @@ def stream_clip(
             hdr.last_heartbeat_ms = int(time.monotonic() * 1000)
             mm[0 : ctypes.sizeof(GlobalHeader)] = bytes(hdr)
 
-            idx += 1
-            if idx >= frame_total:
-                idx = 0
+            idx, wrapped = next_frame_index(idx, frame_total, hold_frame)
+            if wrapped:
                 completed_loops += 1
 
             next_tick += interval
@@ -557,6 +581,12 @@ def main() -> int:
     parser.add_argument("--fog", type=float, default=None, help="Optional FogDensity override [0..1]")
     parser.add_argument("--wind", type=float, default=None, help="Optional WindStrength override")
     parser.add_argument("--time-of-day", type=float, default=None, help="Optional TimeOfDay override (hours 0..24)")
+    parser.add_argument(
+        "--hold-frame",
+        type=int,
+        default=-1,
+        help="Keep streaming this clip frame index forever (zero ball velocity) for deterministic captures; -1 disables",
+    )
     args = parser.parse_args()
 
     uid_overrides: dict[int, int] = {}
@@ -588,6 +618,7 @@ def main() -> int:
         fog_override=args.fog,
         wind_override=args.wind,
         time_of_day_override=args.time_of_day,
+        hold_frame=args.hold_frame,
     )
     print(f"Streamed {sent} frames to {args.map_name}")
     return 0

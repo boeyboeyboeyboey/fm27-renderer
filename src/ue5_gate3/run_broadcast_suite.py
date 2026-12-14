@@ -1,0 +1,367 @@
+"""Run the broadcast verify suite phase by phase, grade each phase, and write a summary.
+
+Runs under system Python (stdlib, plus broadcast_checks for image grading). UE's embedded
+Python has no numpy or PIL. Contract: src/ue5_gate3/SUITE_API.md, section "Runner".
+
+Windows only. Outputs:
+  recordings/ue5/qa_broadcast_<phase>/<tag>/  (harness output, streamer.log, verify.log, suite_checks.json)
+  recordings/ue5/suite/<tag>/summary.json and summary.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
+UE = Path("E:/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe")
+UPROJECT = ROOT / "ue5" / "FM27Gate2" / "FM27Gate2.uproject"
+STREAMER = ROOT / "src" / "fm27_to_ue5" / "replay_streamer.py"
+RECORDINGS = ROOT / "recordings" / "ue5"
+
+PHASES = ["phase1", "phase2", "phase2b", "phase3a", "phase3b", "phase3c", "phase4a", "phase4b"]
+STREAMER_ARGS = [
+    "--fps", "16.5",
+    "--loops", "0",
+    "--duration", "0",
+    "--override-unique-ids", "0=14060325,1=14124634,12=14136117,13=14148163",
+]
+STREAMER_START_WAIT_S = 2.0
+STREAMER_STOP_WAIT_S = 5.0
+TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+# ---------- paths and commands ----------
+
+def harness_path(phase: str) -> Path:
+    return ROOT / "src" / "ue5_gate3" / f"verify_broadcast_{phase}.py"
+
+
+def out_dir(phase: str, tag: str) -> Path:
+    return RECORDINGS / f"qa_broadcast_{phase}" / tag
+
+
+def golden_dir(phase: str, golden_name: str) -> Path:
+    return RECORDINGS / "golden" / golden_name / phase
+
+
+def suite_dir(tag: str) -> Path:
+    return RECORDINGS / "suite" / tag
+
+
+def tag_env_name(phase: str) -> str:
+    return f"FM27_{phase.upper()}_TAG"
+
+
+def streamer_command(phase: str, hold_frame: int, live_phases: set[str]) -> list[str]:
+    cmd = [sys.executable, str(STREAMER), *STREAMER_ARGS]
+    if phase not in live_phases:
+        cmd += ["--hold-frame", str(hold_frame)]
+    return cmd
+
+
+def ue_command(phase: str, out: Path) -> list[str]:
+    return [
+        str(UE),
+        str(UPROJECT),
+        f"-ExecutePythonScript={harness_path(phase).as_posix()}",
+        "-dx12",
+        "-unattended",
+        "-nosplash",
+        "-nopause",
+        "-NoSound",
+        f"-abslog={out / 'verify.log'}",
+    ]
+
+
+def phase_env(phase: str, tag: str, disable_features: str | None) -> dict[str, str]:
+    env = dict(os.environ)
+    env[tag_env_name(phase)] = tag
+    if disable_features:
+        env["FM27_DISABLE_FEATURES"] = disable_features
+    return env
+
+
+def format_cmd(cmd: list[str]) -> str:
+    return subprocess.list2cmdline(cmd)
+
+
+# ---------- process handling ----------
+
+def start_streamer(cmd: list[str], out: Path):
+    log = open(out / "streamer.log", "wb")
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
+    return proc, log
+
+
+def stop_process(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=STREAMER_STOP_WAIT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    try:
+        proc.wait(timeout=STREAMER_STOP_WAIT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float):
+    """Returns (exit_code or None, timed_out)."""
+    log = open(out / "ue_stdout.log", "wb")
+    try:
+        proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            return proc.wait(timeout=timeout_s), False
+        except subprocess.TimeoutExpired:
+            kill_tree(proc)
+            return None, True
+    finally:
+        log.close()
+
+
+def tail(path: Path, n: int = 5) -> str:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        return f"(no log: {exc})"
+    return " | ".join(lines[-n:]) or "(empty log)"
+
+
+# ---------- grading ----------
+
+def check(name: str, ok: bool, value=None, expect: str = "") -> dict:
+    return {"name": name, "ok": bool(ok), "value": value, "expect": expect}
+
+
+def grade_log(out: Path, checks: list[dict]) -> None:
+    log = out / "verify.log"
+    if not log.exists():
+        checks.append(check("log-exists", False, str(log)))
+        return
+    checks.append(check("log-exists", True, str(log)))
+    text = log.read_text(encoding="utf-8", errors="replace")
+    checks.append(check("log-no-traceback", "Traceback" not in text))
+    checks.append(check("log-no-checks-failed", "CHECKS FAILED" not in text))
+
+
+def grade_report(out: Path, checks: list[dict]) -> None:
+    rp = out / "report.json"
+    if not rp.exists():
+        checks.append(check("report-exists", False, str(rp)))
+        return
+    checks.append(check("report-exists", True, str(rp)))
+    try:
+        report = json.loads(rp.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        checks.append(check("report-readable", False, str(exc)))
+        return
+    n_failed = int(report.get("checks_failed", 0) or 0)
+    checks.append(check("report-checks-failed-0", n_failed == 0, n_failed, "0"))
+    for item in report.get("checks", []):
+        checks.append(check(
+            f"report:{item.get('name')}",
+            item.get("ok", False),
+            item.get("value"),
+            item.get("expect", ""),
+        ))
+
+
+def grade_images(phase: str, out: Path, checks: list[dict]) -> None:
+    try:
+        import broadcast_checks  # system Python; numpy + PIL live here, not in UE
+        results = broadcast_checks.run_phase_checks(phase, str(out))
+    except Exception as exc:  # missing numpy/PIL or a broken phase module
+        checks.append(check("image-checks-error", False, f"{type(exc).__name__}: {exc}"))
+        return
+    checks.extend(results or [])
+
+
+def grade_golden(mode: str, phase: str, out: Path, args, checks: list[dict]) -> None:
+    if mode == "off":
+        return
+    gdir = golden_dir(phase, args.golden_name)
+    try:
+        import broadcast_checks
+        if mode == "record":
+            if any(not c["ok"] for c in checks):
+                checks.append(check("golden-record", False, "skipped: phase failed, golden not written"))
+                return
+            gdir.mkdir(parents=True, exist_ok=True)
+            broadcast_checks.golden_record(str(out), str(gdir))
+            checks.append(check("golden-record", True, str(gdir)))
+            return
+        if not gdir.is_dir():
+            checks.append(check("golden-dir-missing", False, str(gdir)))
+            return
+        checks.extend(broadcast_checks.golden_compare(str(out), str(gdir), args.mad_max, args.frac_max))
+    except Exception as exc:
+        checks.append(check("golden-error", False, f"{type(exc).__name__}: {exc}"))
+
+
+# ---------- per phase ----------
+
+def reason_text(c: dict) -> str:
+    if c.get("value") in (None, ""):
+        return c["name"]
+    return f"{c['name']} ({str(c['value'])[:200]})"
+
+
+def run_phase(phase: str, args) -> dict:
+    out = out_dir(phase, args.tag)
+    out.mkdir(parents=True, exist_ok=True)
+    for stale in ("report.json", "verify.log"):  # a stale report must not pass a new run
+        (out / stale).unlink(missing_ok=True)
+
+    checks: list[dict] = []
+    ue_rc = None
+    started = time.time()
+    streamer_proc = None
+    streamer_log = None
+    live = set(args.live_phases)
+    try:
+        streamer_proc, streamer_log = start_streamer(streamer_command(phase, args.hold_frame, live), out)
+        time.sleep(STREAMER_START_WAIT_S)
+        if streamer_proc.poll() is not None:
+            checks.append(check(
+                "streamer-running", False,
+                f"exit {streamer_proc.returncode}: {tail(out / 'streamer.log')}",
+            ))
+        else:
+            checks.append(check("streamer-running", True))
+            ue_rc, timed_out = run_ue(
+                ue_command(phase, out),
+                phase_env(phase, args.tag, args.disable_features),
+                out,
+                args.timeout_min * 60.0,
+            )
+            if timed_out:
+                checks.append(check("ue-finished", False, f"timeout after {args.timeout_min} min"))
+            else:
+                grade_log(out, checks)
+                grade_report(out, checks)
+                grade_images(phase, out, checks)
+                grade_golden(args.golden, phase, out, args, checks)
+    except Exception as exc:
+        checks.append(check("runner-error", False, f"{type(exc).__name__}: {exc}"))
+    finally:
+        if streamer_proc is not None:
+            stop_process(streamer_proc)
+        if streamer_log is not None:
+            streamer_log.close()
+
+    (out / "suite_checks.json").write_text(json.dumps(checks, indent=2), encoding="utf-8")
+    failed = [c for c in checks if not c["ok"]]
+    return {
+        "phase": phase,
+        "status": "FAIL" if failed else "PASS",
+        "duration_s": round(time.time() - started, 1),
+        "reasons": [reason_text(c) for c in failed],
+        "counts": {"checks": len(checks), "failed": len(failed)},
+        "ue_exit_code": ue_rc,
+        "out_dir": str(out),
+    }
+
+
+# ---------- dry run, summary, main ----------
+
+def print_dry_run(args) -> None:
+    for phase in args.phases:
+        out = out_dir(phase, args.tag)
+        print(f"== {phase}")
+        print(f"  env: {tag_env_name(phase)}={args.tag}"
+              + (f" FM27_DISABLE_FEATURES={args.disable_features}" if args.disable_features else ""))
+        print(f"  streamer: {format_cmd(streamer_command(phase, args.hold_frame, set(args.live_phases)))}")
+        print(f"  ue: {format_cmd(ue_command(phase, out))}")
+        print(f"  harness output: {out}")
+        print(f"  golden: {args.golden} {golden_dir(phase, args.golden_name) if args.golden != 'off' else '-'}")
+    print(f"suite output: {suite_dir(args.tag)}")
+
+
+def write_summary(args, results: list[dict]) -> Path:
+    sdir = suite_dir(args.tag)
+    sdir.mkdir(parents=True, exist_ok=True)
+    payload = {"tag": args.tag, "golden": args.golden, "golden_name": args.golden_name, "phases": results}
+    (sdir / "summary.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    lines = [
+        f"# Broadcast suite {args.tag}",
+        "",
+        "| Phase | Status | Duration (s) | Failed checks |",
+        "|---|---|---|---|",
+    ]
+    for r in results:
+        failed = "; ".join(r["reasons"]).replace("|", "/") or "-"
+        lines.append(f"| {r['phase']} | {r['status']} | {r['duration_s']} | {failed} |")
+    (sdir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    return sdir
+
+
+def tag_arg(value: str) -> str:
+    if not TAG_RE.match(value):
+        raise argparse.ArgumentTypeError("tag may only use letters, digits, '.', '_' and '-'")
+    return value
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Run and grade the broadcast verify suite.")
+    p.add_argument("--tag", required=True, type=tag_arg)
+    p.add_argument("--phases", default=",".join(PHASES), help="comma separated, default all")
+    p.add_argument("--golden", choices=["record", "compare", "off"], default="off")
+    p.add_argument("--golden-name", default="baseline")
+    p.add_argument("--hold-frame", type=int, default=496)
+    p.add_argument("--live-phases", default="", help="comma separated phases that stream live (no hold frame)")
+    p.add_argument("--disable-features", default=None, help="comma separated, passed as FM27_DISABLE_FEATURES")
+    p.add_argument("--mad-max", type=float, default=2.0)
+    p.add_argument("--frac-max", type=float, default=0.01)
+    p.add_argument("--timeout-min", type=float, default=25.0)
+    p.add_argument("--dry-run", action="store_true", help="print the commands per phase and exit 0")
+    args = p.parse_args(argv)
+
+    args.phases = [s.strip() for s in args.phases.split(",") if s.strip()]
+    args.live_phases = [s.strip() for s in args.live_phases.split(",") if s.strip()]
+    for name in args.phases + args.live_phases:
+        if name not in PHASES:
+            p.error(f"unknown phase: {name} (valid: {', '.join(PHASES)})")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.dry_run:
+        print_dry_run(args)
+        return 0
+
+    missing = [str(x) for x in (UE, UPROJECT, STREAMER) if not Path(x).exists()]
+    if missing:
+        print(f"missing paths: {', '.join(missing)}", file=sys.stderr)
+        return 2
+
+    results = []
+    for phase in args.phases:
+        print(f"[{phase}] running", flush=True)
+        result = run_phase(phase, args)
+        print(f"[{phase}] {result['status']} ({result['duration_s']} s)", flush=True)
+        results.append(result)
+
+    write_summary(args, results)
+    return 1 if any(r["status"] == "FAIL" for r in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

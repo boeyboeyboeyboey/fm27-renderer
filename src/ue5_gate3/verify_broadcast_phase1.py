@@ -21,10 +21,19 @@ import math
 import os
 from pathlib import Path
 import struct
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, require, reseed
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -85,6 +94,33 @@ def look_at_rotator(cam_pos: tuple[float, float, float], target: tuple[float, fl
     return unreal.Rotator(0.0, pitch, yaw)
 
 
+def count_mounted_real_faces(actor_sub: unreal.EditorActorSubsystem) -> int:
+    """Count RealFaceHead skeletal components that have a head mesh assigned (mounted RealFaces).
+
+    The bridge has no public getter for this, so read the per-entity components. Returns -1 when the
+    component API is unusable so the check reads as a failure, not a quiet zero.
+    """
+    mounted = 0
+    seen = 0
+    for actor in actor_sub.get_all_level_actors():
+        try:
+            comps = actor.get_components_by_class(unreal.SkeletalMeshComponent)
+        except Exception:
+            continue
+        for comp in comps:
+            if comp.get_name() != "RealFaceHead":
+                continue
+            seen += 1
+            for prop in ("skinned_asset", "skeletal_mesh_asset", "skeletal_mesh"):
+                try:
+                    if comp.get_editor_property(prop) is not None:
+                        mounted += 1
+                    break
+                except Exception:
+                    continue
+    return mounted if seen > 0 else -1
+
+
 def sync_capture_ppv(cc: unreal.SceneCaptureComponent2D, ppv: unreal.PostProcessVolume) -> None:
     s = ppv.get_editor_property("settings")
     cc.set_editor_property("post_process_settings", s)
@@ -121,6 +157,9 @@ def main() -> None:
 
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
+    checks = Checks()
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
 
     # Wait for streamed frames from replay_streamer.py so 22 players + ball are populated.
     frames_applied = 0
@@ -130,6 +169,7 @@ def main() -> None:
             frames_applied += 1
         time.sleep(0.03)
     unreal.log(f"[Phase1] Streamed frames applied: {frames_applied}")
+    require(frames_applied >= 12, f"Only {frames_applied}/12 streamed frames applied; is replay_streamer.py running?")
 
     # Wait for async RealFaces loads to finish cleanly.
     rf_deadline = time.time() + 30.0
@@ -140,6 +180,8 @@ def main() -> None:
         bridge.poll_and_apply_now(0.033)
         time.sleep(0.05)
     unreal.log(f"[Phase1] Pending RealFaces loads after wait: {bridge.get_pending_real_face_load_count()}")
+    realfaces_mounted = count_mounted_real_faces(actor_sub)
+    checks.check("realfaces-mounted", realfaces_mounted > 0, value=realfaces_mounted, expect="> 0 RealFaceHead meshes mounted")
 
     cine = cam_actor.get_cine_camera_component()
     filmback = cine.get_editor_property("filmback")
@@ -191,6 +233,8 @@ def main() -> None:
         "resolution": [WIDTH, HEIGHT],
         "actor_counts": actor_counts,
         "frames_applied": frames_applied,
+        "realfaces_mounted": realfaces_mounted,
+        "skip_pathtracer": SKIP_PATHTRACER,
         "shots": {},
     }
 
@@ -270,6 +314,7 @@ def main() -> None:
             bridge.poll_and_apply_now(0.033)
             unreal.log(f"[Phase1] Loaded stadium {label} ({team_id})")
 
+            reseed(bridge)
             for mode_name, lighting, weather, do_pt in modes:
                 bridge.set_lighting_preset(lighting)
                 bridge.set_weather_preset(weather)
@@ -289,7 +334,7 @@ def main() -> None:
             stands_hfov = math.degrees(2.0 * math.atan(sensor_w / (2.0 * 35.0)))
             snap_lumen(f"{label}_day_clear_stands", unreal.Vector(*stands_pos), look_at_rotator(stands_pos, stands_target), stands_hfov)
 
-        (OUT_DIR / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        checks.finish(report, str(OUT_DIR / "report.json"))
         unreal.log(f"[Phase1] VERIFY COMPLETE -> {OUT_DIR}")
     except Exception:
         unreal.log_error("[Phase1] Verification failed:\n" + traceback.format_exc())

@@ -10,16 +10,27 @@ oddball stadiums discovered by the 394-stadium offline audit (zero manual tuning
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
+import sys
 import time
 import traceback
 import unreal
 import zlib
+
+try:
+    _HERE = Path(__file__).resolve().parent
+except NameError:  # __file__ can be missing inside UE's embedded Python
+    _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from verify_common import Checks, apply_disabled_features, require, reseed
 
 ROOT = Path(__file__).resolve().parents[2]
 REFRESH_CLI = ROOT / "src" / "fm27_to_ue5" / "refresh_stadiums_phase3.py"
@@ -30,6 +41,13 @@ OUT_DIR = ROOT / "recordings" / "ue5" / "qa_broadcast_phase3c" / TAG
 WIDTH = int(os.environ.get("FM27_PHASE3C_W", "1600"))
 HEIGHT = int(os.environ.get("FM27_PHASE3C_H", "900"))
 LUMEN_WARMUP_FRAMES = int(os.environ.get("FM27_LUMEN_WARMUP", "14"))
+DEFAULT_CUTAWAY_MIN_Z_CM = 1150.0  # refresh_stadiums_phase3.py default; auto hints must be below it
+# Minimum spawned spectators per stadium: about 40% of run2 (10547 / 2839 / 31020), so an empty or collapsed
+# vertical-ribbon / C-section crowd fails.
+MIN_CROWD = {"677": 4000, "450553": 1100, "70061165": 12000}
+# Phase 3C rewrites these stadium.json files (the harness pops cutaway keys; refresh_stadiums_phase3.py --write-hints
+# writes them back). Their exact bytes are restored in main().
+TOUCHED_STADIUMS = ("677", "450553", "70061165")
 
 
 def write_png_and_stats(out_path: Path, pixels: list[unreal.Color]) -> dict[str, float]:
@@ -86,6 +104,31 @@ def sync_capture_ppv(cc: unreal.SceneCaptureComponent2D, ppv: unreal.PostProcess
 
 
 def main() -> None:
+    """Snapshot every stadium.json this harness can touch, run, then restore the exact bytes (CRLF included)."""
+    checks = Checks()
+    snapshots: dict[Path, bytes] = {}
+    for sid in TOUCHED_STADIUMS:
+        path = ROOT / "stadiums" / sid / "stadium.json"
+        if path.is_file():
+            snapshots[path] = path.read_bytes()
+    results: dict = {}
+    try:
+        results = _run(checks)
+    finally:
+        for path, original in snapshots.items():
+            ok = False
+            try:
+                if path.read_bytes() != original:
+                    path.write_bytes(original)
+                ok = path.read_bytes() == original
+            except OSError as exc:
+                unreal.log_error(f"Phase3C: could not restore {path}: {exc}")
+            checks.check(f"restore:{path.parent.name}/stadium.json", ok,
+                         value=hashlib.sha256(original).hexdigest()[:16], expect="file is byte-identical to its pre-run bytes")
+    checks.finish(results, OUT_DIR / "report.json")
+
+
+def _run(checks: Checks) -> dict:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -103,6 +146,12 @@ def main() -> None:
     if not bridge.initialize_live_rig():
         raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
 
+    apply_disabled_features(bridge, checks)
+    reseed(bridge)
+    python_exe = shutil.which("python")
+    checks.check("cli:python_found", python_exe is not None, value=python_exe, expect="shutil.which('python') resolves")
+    require(python_exe, "python not found on PATH; refresh_stadiums_phase3.py cannot run")
+
     frames_applied = 0
     for _ in range(90):
         if bridge.poll_and_apply_now(0.033):
@@ -110,6 +159,7 @@ def main() -> None:
             if frames_applied >= 3:
                 break
         time.sleep(0.03)
+    require(frames_applied >= 3, f"Phase3C: only {frames_applied}/3 replay frames applied (is replay_streamer.py running?)")
     unreal.log(f"Phase3C QA: applied {frames_applied} replay frames (visible={bridge.get_visible_on_pitch_count()})")
 
     rt = unreal.RenderingLibrary.create_render_target2d(
@@ -129,6 +179,27 @@ def main() -> None:
 
     results: dict[str, dict] = {}
     lc = lambda r, g, b: unreal.LinearColor(r, g, b, 1.0)
+
+    def load_stadium(path: Path, label: str) -> None:
+        ok = bool(bridge.load_custom_stadium_for_test(str(path)))
+        checks.check(f"load:{label}", ok, value=str(path.name), expect="load_custom_stadium_for_test returned True")
+        require(ok, f"Failed loading stadium {label}")
+
+    def check_crowd(name: str, sid: str) -> None:
+        count = results[name]["crowd_count"]
+        checks.check(f"crowd:count:{name}", count >= MIN_CROWD[sid], value=count, expect=f">= {MIN_CROWD[sid]} spawned spectators")
+
+    def check_hint(sid: str, audit: dict, on_disk: dict) -> None:
+        """Auto hint must be reported by the audit and written to stadium.json, below the default cutaway height."""
+        record = audit["stadiums"][0]
+        hints = record.get("hints") or {}
+        checks.check(f"audit:ok:{sid}", record.get("status") == "ok", value=record.get("status"), expect="status == ok")
+        reported = hints.get("roof_cutaway_min_z_cm")
+        written = on_disk.get("roof_cutaway_min_z_cm")
+        checks.check(f"hints:reported:{sid}", isinstance(reported, (int, float)) and 0.0 < reported < DEFAULT_CUTAWAY_MIN_Z_CM,
+                     value=reported, expect=f"0 < roof_cutaway_min_z_cm < {DEFAULT_CUTAWAY_MIN_Z_CM}")
+        checks.check(f"hints:written:{sid}", written == reported and written is not None,
+                     value={"stadium_json": written, "audit": reported}, expect="stadium.json holds the audit hint")
 
     gantry_mid_cam = (0.0, -5850.0, 2250.0)
     gantry_mid_tgt = (0.0, 1200.0, 280.0)
@@ -175,10 +246,11 @@ def main() -> None:
     spec_677.pop("roof_cutaway_min_z_cm", None)
     j677.write_text(json.dumps(spec_677, indent=2) + "\n", encoding="utf-8")
 
-    if not bridge.load_custom_stadium_for_test(str(d677)):
-        raise RuntimeError("Failed loading stadium 677 (before)")
+    load_stadium(d677, "677-before")
     bridge.advance_atmosphere_for_test(0.25, 4)
+    reseed(bridge)
     capture("01_kenilworth_677_before_default_cutaway", cam_pos=gantry_south_cam, cam_target=gantry_south_tgt)
+    check_crowd("01_kenilworth_677_before_default_cutaway", "677")
 
     # 2. Run Phase 3C offline CLI hint writer on 677 and reload cleanly
     def run_refresh_cli(sid: str) -> dict:
@@ -186,7 +258,7 @@ def main() -> None:
         env = dict(os.environ)
         env["PYTHONPATH"] = str(ROOT / "src")
         cmd = [
-            "python",
+            python_exe,
             str(REFRESH_CLI),
             "--stadiums-dir",
             str(ROOT / "stadiums"),
@@ -204,33 +276,35 @@ def main() -> None:
     audit_677 = run_refresh_cli("677")
     spec_677_after = json.loads(j677.read_text(encoding="utf-8"))
     unreal.log(f"Phase3C 677 after refresh: {spec_677_after}")
-    if not bridge.load_custom_stadium_for_test(str(d677)):
-        raise RuntimeError("Failed loading stadium 677 (after)")
+    check_hint("677", audit_677, spec_677_after)
+    load_stadium(d677, "677-after")
     bridge.advance_atmosphere_for_test(0.25, 4)
     capture("02_kenilworth_677_after_phase3c_auto_cutaway", cam_pos=gantry_south_cam, cam_target=gantry_south_tgt)
     results["02_kenilworth_677_after_phase3c_auto_cutaway"]["auto_hints"] = audit_677["stadiums"][0]["hints"]
+    check_crowd("02_kenilworth_677_after_phase3c_auto_cutaway", "677")
 
     # 3. Vertical-ribbon C_* stadium 450553 (auto cutaway + C++ vertical ribbon crowd fallback)
     d450 = ROOT / "stadiums" / "450553"
     audit_450 = run_refresh_cli("450553")
+    check_hint("450553", audit_450, json.loads((d450 / "stadium.json").read_text(encoding="utf-8")))
     bridge.set_crowd_team_colors(lc(0.82, 0.12, 0.14), lc(0.95, 0.95, 0.96), lc(0.08, 0.28, 0.72), lc(0.95, 0.85, 0.12))
-    if not bridge.load_custom_stadium_for_test(str(d450)):
-        raise RuntimeError("Failed loading stadium 450553")
+    load_stadium(d450, "450553")
     bridge.advance_atmosphere_for_test(0.25, 4)
     capture("03_vertical_ribbon_450553")
     results["03_vertical_ribbon_450553"]["auto_hints"] = audit_450["stadiums"][0]["hints"]
+    check_crowd("03_vertical_ribbon_450553", "450553")
 
     # 4. Vertical-ribbon C_* stadium 70061165 (C++ vertical ribbon crowd fallback ~38k seats)
     d700 = ROOT / "stadiums" / "70061165"
     bridge.set_crowd_team_colors(lc(0.10, 0.36, 0.82), lc(0.96, 0.96, 0.98), lc(0.86, 0.10, 0.14), lc(0.95, 0.95, 0.95))
-    if not bridge.load_custom_stadium_for_test(str(d700)):
-        raise RuntimeError("Failed loading stadium 70061165")
+    load_stadium(d700, "70061165")
     bridge.advance_atmosphere_for_test(0.25, 4)
     capture("04_vertical_ribbon_70061165")
+    check_crowd("04_vertical_ribbon_70061165", "70061165")
 
     actor_sub.destroy_actor(cap)
-    (OUT_DIR / "report.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     unreal.log("Phase 3C oddball DX12 verification COMPLETE!")
+    return results
 
 
 if __name__ == "__main__":
