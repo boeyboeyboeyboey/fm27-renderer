@@ -12,7 +12,7 @@ should read the measured values from the first new run and set threshold = 40 % 
 
 import os
 
-from . import check, crop, load_png, luma, mad
+from . import block_mad, check, crop, load_png, luma, mad
 
 KIT_RECT = (0.35, 0.00, 0.65, 0.95)      # full-body shot (42 deg, 420 cm): subject is centred, ~30 % of frame width
 HEM_RECT = (0.35, 0.30, 0.65, 0.70)      # hem close-up (34 deg, 235 cm): shorts/shirt hem sits in the frame centre
@@ -23,6 +23,9 @@ STAND_BAND = (0.00, 0.00, 1.00, 0.30)    # top 30 % of frame: stands, roof edge 
 # night preset in ApplyLightingAndWeather is exposure-normalised (see the report). The check is advisory (ok=True, the
 # real verdict is in value["would_pass"]) until the lighting is fixed; set FM27_ENFORCE_NIGHT_DARK=1 to gate on it.
 NIGHT_MAX_RATIO = 0.60
+# Night captures carry per-frame grain (r2sweatoff: plain MAD 4.28 between two sweat-off captures, spread evenly
+# over the frame), so sweat uses 16 px block means: sweat on 1.63 (r2sweat), sweat off 0.64 (r2sweatoff).
+SWEAT_BLOCK_MAD_MIN = 1.1
 
 
 def _load(run_dir, name):
@@ -69,17 +72,19 @@ def run(run_dir, report):
         out.append(check("stains:stained_vs_clean", m >= 3.0, round(m, 2),
                          "MAD in the central 30 % x 95 % kit region >= 3.0 (uncalibrated: noise-floor minimum)"))
 
-    # Sweat: 05 (exertion 0.95, sweat on) vs 12 (sweat off). Fails with FM27_DISABLE_FEATURES=sweat (12 == 05).
-    a, b = _load(run_dir, "05_night_sweat_sheen.png"), _load(run_dir, "12_night_sweat_off.png")
-    if b is None and legacy:
-        out.append(check("sweat:on_vs_off", True, "skipped: run predates 12_night_sweat_off.png",
-                         "MAD in UPPER_RECT >= 3.0 (uncalibrated)"))
+    # Sweat: 05c (clear night, exertion 0.95, sweat on) vs 12 (same, sweat off). Fails with
+    # FM27_DISABLE_FEATURES=sweat (12 == 05c). The pair used rain until r2mut2 showed rain particles alone give MAD
+    # 3.85, so it moved to clear weather. SWEAT_MAD_MIN is calibrated on r2sweat (on) / r2sweatoff (off).
+    a, b = _load(run_dir, "05c_night_clear_sweat_on.png"), _load(run_dir, "12_night_sweat_off.png")
+    if a is None and legacy:
+        out.append(check("sweat:on_vs_off", True, "skipped: run predates 05c_night_clear_sweat_on.png",
+                         f"16 px block MAD in UPPER_RECT >= {SWEAT_BLOCK_MAD_MIN}"))
     elif a is None or b is None:
-        out.append(check("sweat:on_vs_off", False, "missing 05/12", "captures present"))
+        out.append(check("sweat:on_vs_off", False, "missing 05c/12", "captures present"))
     else:
-        m = mad(a, b, UPPER_RECT)
-        out.append(check("sweat:on_vs_off", m >= 3.0, round(m, 2),
-                         "MAD in the upper-body region (42 % x 90 %) >= 3.0 (uncalibrated: noise-floor minimum)"))
+        m = block_mad(a, b, UPPER_RECT, 16)
+        out.append(check("sweat:on_vs_off", m >= SWEAT_BLOCK_MAD_MIN, round(m, 2),
+                         f"16 px block MAD in the upper-body region (42 % x 90 %) >= {SWEAT_BLOCK_MAD_MIN}"))
 
     # Night vs day: stand/sky band luma. Pairs share a camera type: upper-body night shots (05, 08) vs the full-body
     # day shot 01 (all show the stands in the top 30 %), and the two gantry shots 09 (night snow) vs 10 (day rain).

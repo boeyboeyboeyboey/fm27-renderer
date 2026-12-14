@@ -185,6 +185,7 @@ def _run(checks: Checks) -> dict:
         ok = bool(bridge.load_custom_stadium_for_test(str(path)))
         checks.check(f"load:{label}", ok, value=str(path.name), expect="load_custom_stadium_for_test returned True")
         require(ok, f"Failed loading stadium {label}")
+        free_memory()  # the old stadium is unreferenced only after the load
 
     def check_crowd(name: str, sid: str) -> None:
         count = results[name]["crowd_count"]

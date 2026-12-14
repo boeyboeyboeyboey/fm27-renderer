@@ -210,6 +210,7 @@ def main() -> None:
         free_memory()
         if not bridge.load_custom_stadium_for_test(st_dir):
             raise RuntimeError(f"Failed loading stadium {st_dir}")
+        free_memory()  # the old stadium is unreferenced only after the load
         loaded_stadium = sid
         unreal.log(f"Phase3B Stadium {sid}: {bridge.get_reactive_stadium_stats()}")
 

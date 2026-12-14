@@ -45,8 +45,8 @@ Per-phase modules `broadcast_checks/phase1.py` ... `phase4b.py` each define `run
 ## Runner: `src/ue5_gate3/run_broadcast_suite.py` (system Python)
 
 `python src/ue5_gate3/run_broadcast_suite.py --tag <tag> [--phases phase1,phase2,...] [--golden record|compare|off]
-[--golden-name baseline] [--hold-frame 496] [--live-phases phase4a] [--disable-features a,b] [--mad-max 2.0]
-[--frac-max 0.01] [--timeout-min 25]`
+[--golden-name baseline] [--hold-frame 496] [--live-phases phase4a] [--disable-features a,b] [--mad-max 2.6]
+[--frac-max 0.03] [--timeout-min 25]`
 
 Per phase: start `replay_streamer.py` (held frame unless the phase is in `--live-phases`), run the harness in
 `UnrealEditor-Cmd.exe ... -ExecutePythonScript=<harness> -dx12 -unattended -nosplash -nopause -NoSound -abslog=<log>`
@@ -54,3 +54,11 @@ with env `FM27_<PHASE>_TAG=<tag>`, stop the streamer, then grade:
 log has no `Traceback` and no `CHECKS FAILED`; `report.json` exists with `checks_failed == 0`; image checks pass;
 golden compare passes (or golden recorded). Writes `recordings/ue5/suite/<tag>/summary.json` and `summary.md`;
 exit code 1 when any phase fails.
+
+- Goldens are skipped for `--live-phases` (live frames are timing-dependent); their telemetry checks still gate.
+- Default `--mad-max 2.6` / `--frac-max 0.03` sit just above the measured run-to-run noise (r2noise: worst MAD 2.05 on
+  the phase3a crowd celebration close-up, worst changed fraction 0.020 on phase2b rain shots).
+- Memory guard: while UE runs, the runner polls commit headroom (free commit plus page-file drive free space minus
+  5 GB) every 2 s and kills its own UE process when it stays below 1.5 GB for two polls (`ue-finished` fails with
+  "killed by memory guard"). `ue_memory.txt` in the phase output records the minimum free commit and headroom.
+- Harnesses call `verify_common.free_memory()` (UE garbage collection) before and after every stadium switch.

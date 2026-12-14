@@ -36,6 +36,17 @@ STREAMER_ARGS = [
 STREAMER_START_WAIT_S = 2.0
 STREAMER_STOP_WAIT_S = 5.0
 TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+# Memory guard: on 14 Dec 2026 a phase3a run pushed Windows to its commit limit and the Claude desktop app died
+# (its log stops 8 s before Windows logged resource exhaustion naming UnrealEditor-Cmd at 35 GB). If available
+# commit stays below this for MEM_GUARD_POLLS polls, the runner kills its own UE process instead.
+# Windows grows the system-managed page file (C:, 13.8 GB at boot) when commit runs low, so free commit alone
+# under-reads: phase1 peaked at 46.4 GiB commit vs a 45.5 GiB boot limit and finished fine, while a guard on
+# free commit alone killed it at 0.82 GB. Headroom = free commit + (page-file drive free space - margin).
+MEM_GUARD_MIN_FREE_GB = 1.5
+PAGEFILE_DRIVE = os.environ.get("FM27_PAGEFILE_DRIVE", "C:\\")
+PAGEFILE_DISK_MARGIN_GB = 5.0
+MEM_GUARD_POLLS = 2
+MEM_GUARD_POLL_S = 2.0
 
 
 # ---------- paths and commands ----------
@@ -120,16 +131,72 @@ def kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
 
 
+def free_commit_gb() -> float | None:
+    """Available commit (commit limit minus committed bytes) in GB, or None when it cannot be read."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    class MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+        ]
+
+    st = MEMORYSTATUSEX()
+    st.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+        return None
+    return st.ullAvailPageFile / 1e9
+
+
+def commit_headroom_gb() -> tuple[float, float] | None:
+    """(free commit GB, headroom GB including page-file growth room), or None when unreadable."""
+    free = free_commit_gb()
+    if free is None:
+        return None
+    try:
+        import shutil
+        growth = max(0.0, shutil.disk_usage(PAGEFILE_DRIVE).free / 1e9 - PAGEFILE_DISK_MARGIN_GB)
+    except OSError:
+        growth = 0.0
+    return free, free + growth
+
+
 def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float):
-    """Returns (exit_code or None, timed_out)."""
+    """Returns (exit_code or None, stop_reason): stop_reason is None, "timeout" or "memory"."""
     log = open(out / "ue_stdout.log", "wb")
     try:
         proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
-        try:
-            return proc.wait(timeout=timeout_s), False
-        except subprocess.TimeoutExpired:
-            kill_tree(proc)
-            return None, True
+        deadline = time.monotonic() + timeout_s
+        low_polls = 0
+        min_free = None
+        min_headroom = None
+        while True:
+            try:
+                rc = proc.wait(timeout=MEM_GUARD_POLL_S)
+                (out / "ue_memory.txt").write_text(
+                    f"min_free_commit_gb={min_free} min_headroom_gb={min_headroom}\n", encoding="utf-8")
+                return rc, None
+            except subprocess.TimeoutExpired:
+                pass
+            if time.monotonic() >= deadline:
+                kill_tree(proc)
+                return None, "timeout"
+            mem = commit_headroom_gb()
+            if mem is not None:
+                free, headroom = mem
+                min_free = free if min_free is None else min(min_free, free)
+                min_headroom = headroom if min_headroom is None else min(min_headroom, headroom)
+                low_polls = low_polls + 1 if headroom < MEM_GUARD_MIN_FREE_GB else 0
+                if low_polls >= MEM_GUARD_POLLS:
+                    kill_tree(proc)
+                    (out / "ue_memory.txt").write_text(
+                        f"killed: free commit {free:.2f} GB, headroom {headroom:.2f} GB\n", encoding="utf-8")
+                    return None, "memory"
     finally:
         log.close()
 
@@ -194,6 +261,11 @@ def grade_images(phase: str, out: Path, checks: list[dict]) -> None:
 def grade_golden(mode: str, phase: str, out: Path, args, checks: list[dict]) -> None:
     if mode == "off":
         return
+    if phase in set(args.live_phases):
+        # Live phases capture whichever streamed frame arrives, so pixels differ run to run (r2noise phase4a: MAD
+        # 36-62 on every shot). Their per-feature telemetry checks still run; goldens are skipped.
+        checks.append(check("golden-skipped-live", True, "live phase: frames are timing-dependent"))
+        return
     gdir = golden_dir(phase, args.golden_name)
     try:
         import broadcast_checks
@@ -243,14 +315,16 @@ def run_phase(phase: str, args) -> dict:
             ))
         else:
             checks.append(check("streamer-running", True))
-            ue_rc, timed_out = run_ue(
+            ue_rc, stop_reason = run_ue(
                 ue_command(phase, out),
                 phase_env(phase, args.tag, args.disable_features),
                 out,
                 args.timeout_min * 60.0,
             )
-            if timed_out:
+            if stop_reason == "timeout":
                 checks.append(check("ue-finished", False, f"timeout after {args.timeout_min} min"))
+            elif stop_reason == "memory":
+                checks.append(check("ue-finished", False, f"killed by memory guard: commit headroom < {MEM_GUARD_MIN_FREE_GB} GB"))
             else:
                 grade_log(out, checks)
                 grade_report(out, checks)
@@ -327,8 +401,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--hold-frame", type=int, default=496)
     p.add_argument("--live-phases", default="", help="comma separated phases that stream live (no hold frame)")
     p.add_argument("--disable-features", default=None, help="comma separated, passed as FM27_DISABLE_FEATURES")
-    p.add_argument("--mad-max", type=float, default=2.0)
-    p.add_argument("--frac-max", type=float, default=0.01)
+    # Calibrated on r2noise (held frame, same build, goldens from r2base3): worst MAD 2.05 (phase3a crowd
+    # celebration close-up, time-driven crowd animation), worst changed-pixel fraction 0.020 (phase2b rain shots,
+    # random rain particles); every other image well inside. Defaults sit just above that noise.
+    p.add_argument("--mad-max", type=float, default=2.6)
+    p.add_argument("--frac-max", type=float, default=0.03)
     p.add_argument("--timeout-min", type=float, default=25.0)
     p.add_argument("--dry-run", action="store_true", help="print the commands per phase and exit 0")
     args = p.parse_args(argv)

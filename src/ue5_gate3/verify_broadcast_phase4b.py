@@ -249,7 +249,7 @@ def main() -> None:
     def set_sweat_enabled(flag: bool) -> None:
         # UE may expose the bool as b_enable_player_sweat or enable_player_sweat; try both, fail loudly if neither works.
         last_exc = None
-        for prop in ("b_enable_player_sweat", "enable_player_sweat"):
+        for prop in ("enable_player_sweat", "b_enable_player_sweat"):
             try:
                 bridge.set_editor_property(prop, flag)
                 return
@@ -330,8 +330,15 @@ def main() -> None:
     bridge.advance_atmosphere_for_test(0.25, 4)
     capture("05_night_sweat_sheen", upper_cam, upper_tgt, 34.0)
 
-    # 5b. Sweat control: same shot with sweat forced off at runtime. The kit-flutter setter re-pushes every
+    # 5b. Sweat A/B pair under CLEAR night weather: rain particles differ between captures, and in rain the
+    # sweat-off pair still differed by MAD 3.85 with sweat disabled (r2mut2), the same as the real sweat effect.
+    # 05c = sweat on, 12 = same shot with sweat forced off at runtime. The kit-flutter setter re-pushes every
     # player's surface data (it is the cheapest public re-push); flutter stays 0 here.
+    bridge.set_weather_preset(1)  # Clear
+    bridge.seed_player_exertion_for_test(0.95, 0.55, 0.45)
+    bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)
+    bridge.advance_atmosphere_for_test(0.25, 4)
+    capture("05c_night_clear_sweat_on", upper_cam, upper_tgt, 34.0)
     sweat_default = "sweat" not in disabled_features()
     set_sweat_enabled(False)
     bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)

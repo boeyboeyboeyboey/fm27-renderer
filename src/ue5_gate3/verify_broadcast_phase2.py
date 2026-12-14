@@ -233,6 +233,7 @@ def main() -> None:
         free_memory()
         if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "5114336")):
             raise RuntimeError("Failed loading Emirates 5114336")
+        free_memory()  # the old stadium is unreferenced only after the load
         bridge.poll_and_apply_now(0.033)
         b_loc = cam_actor.get_actor_location()
         b_rot = cam_actor.get_actor_rotation()
@@ -326,6 +327,7 @@ def main() -> None:
         free_memory()
         if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "676")):
             raise RuntimeError("Failed loading Anfield 676")
+        free_memory()  # the old stadium is unreferenced only after the load
         bridge.poll_and_apply_now(0.033)
         a_loc = cam_actor.get_actor_location()
         a_rot = cam_actor.get_actor_rotation()

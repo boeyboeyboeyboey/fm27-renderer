@@ -102,7 +102,10 @@ def count_mounted_real_faces(actor_sub: unreal.EditorActorSubsystem) -> int:
     """
     mounted = 0
     seen = 0
-    for actor in actor_sub.get_all_level_actors():
+    # The bridge spawns its entity actors RF_Transient; get_all_level_actors() returned none of them (seen=0 in
+    # r2base3), so iterate the editor world through GameplayStatics instead.
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):
         try:
             comps = actor.get_components_by_class(unreal.SkeletalMeshComponent)
         except Exception:
@@ -111,13 +114,16 @@ def count_mounted_real_faces(actor_sub: unreal.EditorActorSubsystem) -> int:
             if comp.get_name() != "RealFaceHead":
                 continue
             seen += 1
-            for prop in ("skinned_asset", "skeletal_mesh_asset", "skeletal_mesh"):
+            asset = None
+            try:
+                asset = comp.get_skinned_asset()
+            except Exception:
                 try:
-                    if comp.get_editor_property(prop) is not None:
-                        mounted += 1
-                    break
+                    asset = comp.get_editor_property("skeletal_mesh_asset")
                 except Exception:
-                    continue
+                    asset = None
+            if asset is not None:
+                mounted += 1
     return mounted if seen > 0 else -1
 
 
@@ -311,6 +317,7 @@ def main() -> None:
             free_memory()
             if not bridge.load_custom_stadium_for_test(str(stadium_dir)):
                 raise RuntimeError(f"Failed loading stadium {stadium_dir}")
+            free_memory()  # the old stadium is unreferenced only after the load
             # Poll once per stadium so all lighting/weather presets share one exact pixel-aligned pose.
             bridge.poll_and_apply_now(0.033)
             unreal.log(f"[Phase1] Loaded stadium {label} ({team_id})")

@@ -439,7 +439,9 @@ def main() -> None:
 
     strip_pos = [results[f"0{5 + i}_strip_f{i}"]["entity"]["pos"] for i in range(4)]
     strip_dist = math.hypot(strip_pos[3][0] - strip_pos[0][0], strip_pos[3][1] - strip_pos[0][1])
-    checks.check("strip:runner_displacement_cm", strip_dist >= 60.0, round(strip_dist, 1), ">= 60 cm between strip frames f0 and f3 (subject really moves)")
+    # Live frames: 3 data frames (~0.18 s at 16.5 Hz) gave 53-100 cm across R2 runs; 30 cm (~1.7 m/s) still
+    # proves the subject moves without failing on a jogging runner.
+    checks.check("strip:runner_displacement_cm", strip_dist >= 30.0, round(strip_dist, 1), ">= 30 cm between strip frames f0 and f3 (subject really moves)")
 
     out_report = {
         "telemetry_summary": telemetry_summary,

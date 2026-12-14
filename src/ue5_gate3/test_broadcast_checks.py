@@ -33,6 +33,21 @@ class MetricTests(unittest.TestCase):
         self.assertAlmostEqual(mad(a, b, rect=(0, 0, 0.5, 1)), 0.0, places=5)
         self.assertAlmostEqual(mad(a, b, rect=(0.5, 0, 1, 1)), 30.0, places=5)
 
+    def test_block_mad_cancels_grain_keeps_patches(self):
+        from broadcast_checks import block_mad
+        a = np.zeros((32, 32, 3), dtype=np.float32)
+        grain = a.copy()
+        grain[::2, ::2, :] = 40.0  # checkerboard-like grain, mean 10 per 16 px block
+        grain2 = a.copy()
+        grain2[1::2, 1::2, :] = 40.0  # same density, different pixels
+        self.assertGreater(mad(grain, grain2), 15.0)
+        self.assertAlmostEqual(block_mad(grain, grain2, block=16), 0.0, places=5)
+        patch = a.copy()
+        patch[:16, :16, :] = 20.0  # one coherent 16 px patch
+        self.assertAlmostEqual(block_mad(a, patch, block=16), 5.0, places=5)
+        with self.assertRaises(ValueError):
+            block_mad(a[:8, :8], a[:8, :8], block=16)
+
     def test_frac_changed_full_and_rect(self):
         a = np.zeros((4, 4, 3), dtype=np.float32)
         b = a.copy()

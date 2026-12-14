@@ -163,6 +163,7 @@ def main() -> None:
         ok = bridge.load_custom_stadium_for_test(st_dir)
         if not ok:
             raise RuntimeError(f"Failed loading stadium {st_dir}")
+        free_memory()  # the old stadium is unreferenced only after the load
         loaded_stadium = sid
         count = int(bridge.get_spawned_crowd_count())
         summary = str(bridge.get_spawned_crowd_stats())
