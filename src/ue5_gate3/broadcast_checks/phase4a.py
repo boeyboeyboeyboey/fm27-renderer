@@ -31,13 +31,37 @@ def _missing(name, what):
     return check(name, False, value=what, expect="capture present")
 
 
+# R3 thresholds, set before the first real run (no measured baseline yet): revise them from the first report.json
+KNEE_ONSET_MAX_DEG = 4.0
+RELEASE_GAP_MEAN_CM = 6.0
+
+
 def _motion_metric_checks(report):
-    """Reserved for knee/leg motion metrics. The harness writes report["motion_metrics"] = {}; a later change fills it
-    in and adds its checks here. Returns [] while the dict is empty."""
+    """Knee pop at foot-lock onset and foot drag after release, from the harness's 150-frame telemetry sweep.
+    report["motion_metrics"] is filled by verify_broadcast_phase4a.py. Returns [] while the dict is empty."""
     metrics = report.get("motion_metrics") or {}
     if not metrics:
         return []
-    return []
+    out = []
+    onsets = metrics.get("knee_onsets", 0) or 0
+    max_deg = metrics.get("max_knee_onset_deg")
+    out.append(check(
+        "motion:knee_onset_max_deg",
+        onsets >= 1 and max_deg is not None and max_deg <= KNEE_ONSET_MAX_DEG,
+        {"max_deg": max_deg, "mean_deg": metrics.get("mean_knee_onset_deg"), "onsets": onsets},
+        "max knee flex change the foot-lock IK makes on a lock-onset frame (final vs incoming flex) <= %.1f deg over >= 1 onset "
+        "(threshold not yet calibrated against a real run)" % KNEE_ONSET_MAX_DEG,
+    ))
+    samples = metrics.get("release_gap_samples", 0) or 0
+    mean_cm = metrics.get("mean_release_gap_cm")
+    out.append(check(
+        "motion:release_gap_mean_cm",
+        samples >= 1 and mean_cm is not None and mean_cm <= RELEASE_GAP_MEAN_CM,
+        {"mean_cm": mean_cm, "max_cm": metrics.get("max_release_gap_cm"), "samples": samples},
+        "mean horizontal gap between rendered and raw foot over the first 3 frames after a lock release <= %.1f cm over >= 1 sample "
+        "(threshold not yet calibrated against a real run)" % RELEASE_GAP_MEAN_CM,
+    ))
+    return out
 
 
 def run(run_dir, report):

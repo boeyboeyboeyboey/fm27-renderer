@@ -3355,6 +3355,14 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		{
 			EntityPoseStates[i].Reset();
 		}
+		if (EntityInterpCurr.IsValidIndex(i) && EntityInterpPrev.IsValidIndex(i))
+		{
+			EntityInterpCurr[i].bValid = false;
+			EntityInterpPrev[i].bValid = false;
+		}
+		bInterpBallHasPrev = false;
+		bInterpBallHasCurr = false;
+		DeferredBallEvents.Reset();
 		if (EntityRealFaceComps.IsValidIndex(i) && EntityRealFaceComps[i])
 		{
 			EntityRealFaceComps[i]->SetVisibility(false, false);
@@ -5369,6 +5377,29 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		bHasLastFrameMatchTime = true;
 		LastAppliedFrameSeq = Slot.FrameSeq;
 		bHasLastAppliedFrameSeq = true;
+
+		// Render-rate interpolation timing: data-frame interval from the writer timestamps (fallback: EMA of arrival deltas)
+		static constexpr double InterpMinIntervalSec = 1.0 / 120.0;
+		static constexpr double InterpMaxIntervalSec = 0.25;
+		if (bHasInterpArrival)
+		{
+			const double ArrivalDelta = FMath::Clamp(FrameNowSec - InterpLastFrameStartSec, InterpMinIntervalSec, InterpMaxIntervalSec);
+			InterpArrivalEmaSec = FMath::Lerp(InterpArrivalEmaSec, ArrivalDelta, 0.2);
+		}
+		double NewIntervalSec = InterpArrivalEmaSec;
+		if (bHasInterpPrevTimestamp)
+		{
+			const double TimestampDeltaSec = static_cast<double>(Slot.TimestampUs - InterpPrevTimestampUs) * 1.0e-6;
+			if (TimestampDeltaSec > 0.0)
+			{
+				NewIntervalSec = TimestampDeltaSec;
+			}
+		}
+		InterpFrameIntervalSec = FMath::Clamp(NewIntervalSec, InterpMinIntervalSec, InterpMaxIntervalSec);
+		InterpPrevTimestampUs = Slot.TimestampUs;
+		bHasInterpPrevTimestamp = true;
+		InterpLastFrameStartSec = FrameNowSec;
+		// InterpCurrFrameArrivalSec / bHasInterpArrival are stamped at the end of ApplyFrame, after the per-entity work
 	}
 
 	int32 WearDirtyMinY = LiveWearHeight;
@@ -5394,7 +5425,26 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				{
 					PushDir = FVector((LatestBallPosCm.X < 0.0) ? -1.0 : 1.0, 0.0, 0.0);
 				}
-				TriggerGoalNetImpactForTest(LatestBallPosCm, PushDir);
+				bool bNetAlreadyPending = false;
+				for (const FFM27DeferredBallEvent& Pending : DeferredBallEvents)
+				{
+					bNetAlreadyPending = bNetAlreadyPending || (Pending.ContactId == 0);
+				}
+				if (ShouldDeferBallEvents())
+				{
+					if (!bNetAlreadyPending)
+					{
+						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
+						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.ContactId = 0;
+						Ev.PosCm = LatestBallPosCm;
+						Ev.Vec = PushDir;
+					}
+				}
+				else
+				{
+					TriggerGoalNetImpactForTest(LatestBallPosCm, PushDir);
+				}
 			}
 			// Reactive ball-ground bounce impact burst (splash/clods/rubber crumb/dust depending on surface & rain)
 			if (bEnableTurfDebris
@@ -5420,25 +5470,69 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				if (FMath::Abs(AbsX - 5250.0) < 30.0 && AbsY <= 385.0 && FMath::Abs(LatestBallPosCm.Z - 244.0) < 30.0)
 				{
 					LastAutoContactSec = FrameNowSec;
-					TriggerBallContactForTest(1, LatestBallPosCm, BallVelCmPerSec);
+					if (ShouldDeferBallEvents())
+					{
+						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
+						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.ContactId = 1;
+						Ev.PosCm = LatestBallPosCm;
+						Ev.Vec = BallVelCmPerSec;
+					}
+					else
+					{
+						TriggerBallContactForTest(1, LatestBallPosCm, BallVelCmPerSec);
+					}
 				}
 				else if (FMath::Abs(AbsX - 5250.0) < 30.0 && FMath::Abs(AbsY - 366.0) < 30.0 && LatestBallPosCm.Z <= 255.0)
 				{
 					LastAutoContactSec = FrameNowSec;
-					TriggerBallContactForTest(2, LatestBallPosCm, BallVelCmPerSec);
+					if (ShouldDeferBallEvents())
+					{
+						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
+						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.ContactId = 2;
+						Ev.PosCm = LatestBallPosCm;
+						Ev.Vec = BallVelCmPerSec;
+					}
+					else
+					{
+						TriggerBallContactForTest(2, LatestBallPosCm, BallVelCmPerSec);
+					}
 				}
 				// Corner flag impact check
 				else if (FMath::Abs(AbsX - 5250.0) < 42.0 && FMath::Abs(AbsY - 3400.0) < 42.0 && LatestBallPosCm.Z <= 168.0)
 				{
 					LastAutoContactSec = FrameNowSec;
-					TriggerBallContactForTest(6, LatestBallPosCm, BallVelCmPerSec);
+					if (ShouldDeferBallEvents())
+					{
+						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
+						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.ContactId = 6;
+						Ev.PosCm = LatestBallPosCm;
+						Ev.Vec = BallVelCmPerSec;
+					}
+					else
+					{
+						TriggerBallContactForTest(6, LatestBallPosCm, BallVelCmPerSec);
+					}
 				}
 				// Perimeter adboard impact check (North/East/West only — South side has no LED panels)
 				else if ((LatestBallPosCm.Y > 3610.0 && LatestBallPosCm.Y < 3720.0 && AbsX < 5550.0 && LatestBallPosCm.Z < 110.0)
 					|| (AbsX > 5510.0 && AbsX < 5640.0 && AbsY < 3620.0 && LatestBallPosCm.Z < 110.0))
 				{
 					LastAutoContactSec = FrameNowSec;
-					TriggerBallContactForTest(5, LatestBallPosCm, BallVelCmPerSec);
+					if (ShouldDeferBallEvents())
+					{
+						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
+						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.ContactId = 5;
+						Ev.PosCm = LatestBallPosCm;
+						Ev.Vec = BallVelCmPerSec;
+					}
+					else
+					{
+						TriggerBallContactForTest(5, LatestBallPosCm, BallVelCmPerSec);
+					}
 				}
 			}
 			LastBallVelZ = BallVelCmPerSec.Z;
@@ -5461,7 +5555,31 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			const FQuat BallQuat = FFM27Retargeter::UnityQuatToUE5(Slot.Ball.Rot);
 			BallActor->SetActorLocationAndRotation(LatestBallPosCm, BallQuat, false);
 			BallActor->SetActorScale3D(FVector(0.22, 0.22, 0.22));
+			if (!bDuplicateFrameSeq)
+			{
+				if (bInterpBallHasCurr)
+				{
+					InterpBallPrevPos = InterpBallCurrPos;
+					InterpBallPrevRot = InterpBallCurrRot;
+					bInterpBallHasPrev = true;
+				}
+				InterpBallCurrPos = LatestBallPosCm;
+				InterpBallCurrRot = BallQuat;
+				bInterpBallHasCurr = true;
+				if (!bInterpBallHasPrev || bGlobalTimeCut || FVector::Dist(InterpBallPrevPos, InterpBallCurrPos) > 300.0)
+				{
+					InterpBallPrevPos = InterpBallCurrPos;
+					InterpBallPrevRot = InterpBallCurrRot;
+					bInterpBallHasPrev = true;
+				}
+			}
+			InterpBallAppliedAlpha = -1.0f;
 		}
+	}
+	else if (!bDuplicateFrameSeq)
+	{
+		bInterpBallHasPrev = false;
+		bInterpBallHasCurr = false;
 	}
 
 	FTransform LocalTransforms[FM27_MANNY_BODY_BONE_COUNT];
@@ -5486,6 +5604,11 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 
 		if (!bShouldShow)
 		{
+			if (EntityInterpCurr.IsValidIndex(i) && EntityInterpPrev.IsValidIndex(i))
+			{
+				EntityInterpCurr[i].bValid = false;
+				EntityInterpPrev[i].bValid = false;
+			}
 			if (!Act->IsHidden())
 			{
 				Act->SetActorHiddenInGame(true);
@@ -5600,6 +5723,20 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 						MotionPolishSumRawStanceSlip += static_cast<double>(PostState.LastFootSlipRawCm[f]);
 						MotionPolishSumFinalStanceSlip += static_cast<double>(PostState.LastFootSlipFinalCm[f]);
 					}
+					if (PostState.bLastKneeOnsetValid[f])
+					{
+						const double OnsetDeg = static_cast<double>(PostState.LastKneeOnsetChangeDeg[f]);
+						++MotionPolishKneeOnsetCount;
+						MotionPolishSumKneeOnsetDeg += OnsetDeg;
+						MotionPolishMaxKneeOnsetDeg = FMath::Max(MotionPolishMaxKneeOnsetDeg, OnsetDeg);
+					}
+					if (PostState.bLastReleaseGapValid[f])
+					{
+						const double GapCm = static_cast<double>(PostState.LastReleaseGapCm[f]);
+						++MotionPolishReleaseGapSamples;
+						MotionPolishSumReleaseGapCm += GapCm;
+						MotionPolishMaxReleaseGapCm = FMath::Max(MotionPolishMaxReleaseGapCm, GapCm);
+					}
 				}
 			}
 		}
@@ -5631,6 +5768,11 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		Act->SetActorLocationAndRotation(RootPosCm, RootRot, false);
 		Act->SetActorScale3D(FVector(UeScale, UeScale, UeScale));
 		PoseComp->ApplyMappedLocalTransforms(ActiveRetargeter.GetMannyBoneIndices(), LocalTransforms, FM27_MANNY_BODY_BONE_COUNT, true);
+		if (!bDuplicateFrameSeq)
+		{
+			StoreInterpSnapshot(static_cast<int32>(i), RootPosCm, RootRot, UeScale, LocalTransforms, EntityIsFemale[i] && bFemaleRigReady, PostState.bWasTeleportReset);
+		}
+		EntityInterpAppliedAlpha[i] = -1.0f;
 		if (bEnableLiveMatchWear || bEnableTurfDebris || bEnablePlayerKitStains || bEnablePlayerSweat)
 		{
 			const TArray<FTransform>& CsTransforms = PoseComp->GetComponentSpaceTransforms();
@@ -5772,12 +5914,18 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			UploadLiveWearRows(WearDirtyMinY, WearDirtyMaxY);
 		}
 	}
-	UpdateBroadcastCamera(Slot, LatestBallPosCm, DeltaTime);
+	UpdateBroadcastCamera(Slot, GetCameraBallPosCm(!bDuplicateFrameSeq), DeltaTime);
 	UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 	if (LastAppliedSlot.IsValid())
 	{
 		FMemory::Memcpy(LastAppliedSlot.Get(), &Slot, sizeof(FFM27FrameSlot));
 		bHasLastSlot = true;
+	}
+	if (!bDuplicateFrameSeq)
+	{
+		// Interpolation alpha is measured from here: the per-entity work above can take a visible fraction of a data interval
+		InterpCurrFrameArrivalSec = FPlatformTime::Seconds();
+		bHasInterpArrival = true;
 	}
 }
 
@@ -5929,7 +6077,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	else if (bHasLastSlot && LastAppliedSlot.IsValid() && BroadcastCamera && CameraMode != 1)
 	{
 		// Keep Broadcast TV smoothing or Free-Fly active during FM27 UI pauses or sub-60Hz periods.
-		UpdateBroadcastCamera(*LastAppliedSlot, LatestBallPosCm, DeltaTime);
+		UpdateBroadcastCamera(*LastAppliedSlot, GetCameraBallPosCm(false), DeltaTime);
 		UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 	}
 	else if (CameraMode == 2)
@@ -6007,6 +6155,211 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	bIsInsideActorTick = true;
 	PollAndApplyNow(DeltaTime);
 	bIsInsideActorTick = false;
+
+	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
+	TickPoseInterpolation();
+	FlushDeferredBallEvents();
+}
+
+bool AFM27LiveBridgeActor::ShouldDeferBallEvents() const
+{
+	const UWorld* World = GetWorld();
+	return bEnablePoseInterpolation && World && World->IsGameWorld();
+}
+
+FVector AFM27LiveBridgeActor::GetCameraBallPosCm(bool bFrameJustApplied) const
+{
+	// Camera tracks the drawn (interpolated) ball in game worlds; editor/harness runs keep the raw data-frame ball
+	if (!ShouldDeferBallEvents() || !bInterpBallHasPrev || !bInterpBallHasCurr)
+	{
+		return LatestBallPosCm;
+	}
+	double Alpha = 0.0;
+	if (!bFrameJustApplied)
+	{
+		Alpha = FMath::Clamp((FPlatformTime::Seconds() - InterpCurrFrameArrivalSec) / FMath::Max(InterpFrameIntervalSec, 1.0e-3), 0.0, 1.0);
+	}
+	return FMath::Lerp(InterpBallPrevPos, InterpBallCurrPos, Alpha);
+}
+
+void AFM27LiveBridgeActor::FlushDeferredBallEvents()
+{
+	if (DeferredBallEvents.IsEmpty())
+	{
+		return;
+	}
+	const bool bFlushAll = !ShouldDeferBallEvents();
+	const double NowSec = FPlatformTime::Seconds();
+	TArray<FFM27DeferredBallEvent> Due;
+	for (int32 k = DeferredBallEvents.Num() - 1; k >= 0; --k)
+	{
+		if (bFlushAll || DeferredBallEvents[k].FireAtSec <= NowSec)
+		{
+			Due.Insert(DeferredBallEvents[k], 0);
+			DeferredBallEvents.RemoveAt(k);
+		}
+	}
+	for (const FFM27DeferredBallEvent& Ev : Due)
+	{
+		if (Ev.ContactId == 0)
+		{
+			TriggerGoalNetImpactForTest(Ev.PosCm, Ev.Vec);
+		}
+		else
+		{
+			TriggerBallContactForTest(Ev.ContactId, Ev.PosCm, Ev.Vec);
+		}
+	}
+}
+
+void AFM27LiveBridgeActor::StoreInterpSnapshot(
+	int32 EntityIndex,
+	const FVector& RootPosCm,
+	const FQuat& RootRot,
+	float UeScale,
+	const FTransform* LocalTransforms,
+	bool bFemaleRig,
+	bool bTeleport)
+{
+	if (EntityInterpCurr.Num() != static_cast<int32>(FM27_MAX_ENTITIES) || EntityInterpPrev.Num() != static_cast<int32>(FM27_MAX_ENTITIES))
+	{
+		EntityInterpCurr.SetNum(static_cast<int32>(FM27_MAX_ENTITIES));
+		EntityInterpPrev.SetNum(static_cast<int32>(FM27_MAX_ENTITIES));
+	}
+	if (!EntityInterpCurr.IsValidIndex(EntityIndex) || !LocalTransforms)
+	{
+		return;
+	}
+	FFM27InterpPose& Curr = EntityInterpCurr[EntityIndex];
+	FFM27InterpPose& Prev = EntityInterpPrev[EntityIndex];
+	if (Curr.bValid)
+	{
+		Prev = Curr;
+	}
+	Curr.bValid = true;
+	Curr.bFemaleRig = bFemaleRig;
+	Curr.UeScale = UeScale;
+	Curr.RootPosCm = RootPosCm;
+	Curr.RootRot = RootRot;
+	for (int32 b = 0; b < FM27_MANNY_BODY_BONE_COUNT; ++b)
+	{
+		Curr.Local[b] = LocalTransforms[b];
+	}
+	// Teleports, first frames and jumps over 3 m must not be blended across: hold the new pose in both slots
+	if (!Prev.bValid || bTeleport || FVector::Dist(Prev.RootPosCm, Curr.RootPosCm) > 300.0)
+	{
+		Prev = Curr;
+	}
+}
+
+void AFM27LiveBridgeActor::ApplyInterpolatedPoses(double Alpha)
+{
+	const double A = FMath::Clamp(Alpha, 0.0, 1.0);
+	auto SlerpShortest = [](const FQuat& Q0, const FQuat& Q1, double T) -> FQuat
+	{
+		const FQuat Q1Near = ((Q0 | Q1) < 0.0) ? FQuat(-Q1.X, -Q1.Y, -Q1.Z, -Q1.W) : Q1;
+		return FQuat::Slerp(Q0, Q1Near, T).GetNormalized();
+	};
+
+	if (EntityInterpCurr.Num() == static_cast<int32>(FM27_MAX_ENTITIES) && EntityInterpPrev.Num() == static_cast<int32>(FM27_MAX_ENTITIES))
+	{
+		FTransform Blend[FM27_MANNY_BODY_BONE_COUNT];
+		for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+		{
+			const FFM27InterpPose& P = EntityInterpPrev[i];
+			const FFM27InterpPose& C = EntityInterpCurr[i];
+			if (!P.bValid || !C.bValid || !EntityActors.IsValidIndex(i) || !EntityPoseComps.IsValidIndex(i))
+			{
+				continue;
+			}
+			AActor* Act = EntityActors[i];
+			UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[i];
+			if (!IsValid(Act) || !IsValid(PoseComp) || Act->IsHidden())
+			{
+				continue;
+			}
+			if (A >= 1.0 && EntityInterpAppliedAlpha[i] >= 1.0f)
+			{
+				continue; // already showing the latest data frame
+			}
+
+			FVector Loc;
+			FQuat Rot;
+			double Scale;
+			if (A <= 0.0)
+			{
+				Loc = P.RootPosCm; Rot = P.RootRot; Scale = P.UeScale;
+				for (int32 b = 0; b < FM27_MANNY_BODY_BONE_COUNT; ++b) { Blend[b] = P.Local[b]; }
+			}
+			else if (A >= 1.0)
+			{
+				Loc = C.RootPosCm; Rot = C.RootRot; Scale = C.UeScale;
+				for (int32 b = 0; b < FM27_MANNY_BODY_BONE_COUNT; ++b) { Blend[b] = C.Local[b]; }
+			}
+			else
+			{
+				Loc = FMath::Lerp(P.RootPosCm, C.RootPosCm, A);
+				Rot = SlerpShortest(P.RootRot, C.RootRot, A);
+				Scale = FMath::Lerp(static_cast<double>(P.UeScale), static_cast<double>(C.UeScale), A);
+				for (int32 b = 0; b < FM27_MANNY_BODY_BONE_COUNT; ++b)
+				{
+					Blend[b] = FTransform(
+						SlerpShortest(P.Local[b].GetRotation(), C.Local[b].GetRotation(), A),
+						FMath::Lerp(P.Local[b].GetTranslation(), C.Local[b].GetTranslation(), A),
+						FMath::Lerp(P.Local[b].GetScale3D(), C.Local[b].GetScale3D(), A));
+				}
+			}
+
+			const FFM27Retargeter& ActiveRetargeter = C.bFemaleRig ? FemaleRetargeter : Retargeter;
+			Act->SetActorLocationAndRotation(Loc, Rot, false);
+			const FVector NewScale(Scale, Scale, Scale);
+			if (!Act->GetActorScale3D().Equals(NewScale, 1.0e-5))
+			{
+				Act->SetActorScale3D(NewScale);
+			}
+			PoseComp->ApplyMappedLocalTransforms(ActiveRetargeter.GetMannyBoneIndices(), Blend, FM27_MANNY_BODY_BONE_COUNT, true);
+			if (EntityMountedRealFaceId[i] > 0 && EntityRealFaceComps.IsValidIndex(i))
+			{
+				// Same follower refresh as ApplyFrame: UPoseableMeshComponent does not refresh its followers
+				if (USkeletalMeshComponent* RealFaceComp = EntityRealFaceComps[i])
+				{
+					RealFaceComp->UpdateComponentToWorld();
+					RealFaceComp->UpdateBounds();
+					RealFaceComp->MarkRenderTransformDirty();
+					RealFaceComp->MarkRenderDynamicDataDirty();
+				}
+			}
+			EntityInterpAppliedAlpha[i] = static_cast<float>(A);
+		}
+	}
+
+	if (IsValid(BallActor) && !BallActor->IsHidden() && bInterpBallHasPrev && bInterpBallHasCurr
+		&& !(A >= 1.0 && InterpBallAppliedAlpha >= 1.0f))
+	{
+		const FVector BallLoc = FMath::Lerp(InterpBallPrevPos, InterpBallCurrPos, A);
+		const FQuat BallRot = (A <= 0.0) ? InterpBallPrevRot : ((A >= 1.0) ? InterpBallCurrRot : SlerpShortest(InterpBallPrevRot, InterpBallCurrRot, A));
+		BallActor->SetActorLocationAndRotation(BallLoc, BallRot, false);
+		InterpBallAppliedAlpha = static_cast<float>(A);
+	}
+}
+
+void AFM27LiveBridgeActor::TickPoseInterpolation()
+{
+	if (!bEnablePoseInterpolation || !bHasInterpArrival)
+	{
+		return;
+	}
+	const double IntervalSec = FMath::Max(InterpFrameIntervalSec, 1.0e-3);
+	ApplyInterpolatedPoses((FPlatformTime::Seconds() - InterpCurrFrameArrivalSec) / IntervalSec);
+}
+
+void AFM27LiveBridgeActor::ApplyPoseInterpolationForTest(float Alpha)
+{
+	ApplyInterpolatedPoses(static_cast<double>(Alpha));
+	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
+	{
+		World->SendAllEndOfFrameUpdates();
+	}
 }
 
 void AFM27LiveBridgeActor::ToggleCameraMode()
@@ -9402,6 +9755,12 @@ void AFM27LiveBridgeActor::ResetMotionPolishTelemetryForTest()
 	MotionPolishSumFinalStanceSlip = 0.0;
 	MotionPolishMaxLeanDeg = 0.0;
 	MotionPolishMaxHeadLookDeg = 0.0;
+	MotionPolishKneeOnsetCount = 0;
+	MotionPolishSumKneeOnsetDeg = 0.0;
+	MotionPolishMaxKneeOnsetDeg = 0.0;
+	MotionPolishReleaseGapSamples = 0;
+	MotionPolishSumReleaseGapCm = 0.0;
+	MotionPolishMaxReleaseGapCm = 0.0;
 }
 
 bool AFM27LiveBridgeActor::ReapplyLastFrameForTest(float DeltaTime)
@@ -9465,7 +9824,7 @@ FString AFM27LiveBridgeActor::GetMotionPolishTelemetrySummary() const
 		? (100.0 * static_cast<double>(MotionPolishLockedSamples) / static_cast<double>(MotionPolishStanceSamples))
 		: 0.0;
 	return FString::Printf(
-		TEXT("samples=%lld stance=%lld locked_pct=%.1f raw_subground=%lld final_subground=%lld raw_sole_err_cm=%.2f final_sole_err_cm=%.2f raw_slip_cm=%.2f final_slip_cm=%.2f slip_reduction_pct=%.1f max_lean_deg=%.2f max_head_look_deg=%.2f teleport_resets=%lld"),
+		TEXT("samples=%lld stance=%lld locked_pct=%.1f raw_subground=%lld final_subground=%lld raw_sole_err_cm=%.2f final_sole_err_cm=%.2f raw_slip_cm=%.2f final_slip_cm=%.2f slip_reduction_pct=%.1f max_lean_deg=%.2f max_head_look_deg=%.2f teleport_resets=%lld knee_onsets=%lld max_knee_onset_deg=%.2f mean_knee_onset_deg=%.2f release_gap_samples=%lld max_release_gap_cm=%.2f mean_release_gap_cm=%.2f"),
 		MotionPolishSamples,
 		MotionPolishStanceSamples,
 		LockedPct,
@@ -9478,7 +9837,13 @@ FString AFM27LiveBridgeActor::GetMotionPolishTelemetrySummary() const
 		SlipRedPct,
 		MotionPolishMaxLeanDeg,
 		MotionPolishMaxHeadLookDeg,
-		MotionPolishTeleportResets);
+		MotionPolishTeleportResets,
+		MotionPolishKneeOnsetCount,
+		MotionPolishMaxKneeOnsetDeg,
+		MotionPolishSumKneeOnsetDeg / FMath::Max(1.0, static_cast<double>(MotionPolishKneeOnsetCount)),
+		MotionPolishReleaseGapSamples,
+		MotionPolishMaxReleaseGapCm,
+		MotionPolishSumReleaseGapCm / FMath::Max(1.0, static_cast<double>(MotionPolishReleaseGapSamples)));
 }
 
 FVector AFM27LiveBridgeActor::GetEntityWorldLocationCm(int32 EntityIndex) const

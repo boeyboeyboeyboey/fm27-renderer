@@ -407,6 +407,82 @@ def main() -> None:
     s_bc["telemetry_summary"] = telemetry_summary
     s_bc["sweep_frames_applied"] = applied_sweep
 
+    # ---- 5. Render-rate pose interpolation: two consecutive live frames, then alpha 0 / 0.5 / 1 on the same entity ----
+    require(step_live_frames(bridge, 2, 0.033) >= 2, "Phase4A: fewer than 2 live frames applied for the interpolation check")
+
+    def entity_locations() -> dict[int, tuple[float, float, float]]:
+        locs: dict[int, tuple[float, float, float]] = {}
+        for idx in range(50):
+            v = bridge.get_entity_world_location_cm(idx)
+            if v.x != 0.0 or v.y != 0.0 or v.z != 0.0:  # hidden entities report ZeroVector
+                locs[idx] = (float(v.x), float(v.y), float(v.z))
+        return locs
+
+    bridge.apply_pose_interpolation_for_test(0.0)
+    locs_a0 = entity_locations()
+    bridge.apply_pose_interpolation_for_test(1.0)
+    locs_a1 = entity_locations()
+    interp: dict = {"entities_visible": len(locs_a1)}
+    # Moving entity: largest 0 -> 1 step that is not a teleport (the interpolation holds teleports, so they show 0)
+    steps = {
+        i: math.dist(locs_a0[i], locs_a1[i])
+        for i in locs_a1
+        if i in locs_a0 and 0.0 < math.dist(locs_a0[i], locs_a1[i]) <= 300.0
+    }
+    if steps:
+        mover = max(steps, key=lambda i: steps[i])
+        bridge.apply_pose_interpolation_for_test(0.0)
+        p0 = entity_locations().get(mover, (0.0, 0.0, 0.0))
+        bridge.apply_pose_interpolation_for_test(0.5)
+        p5 = entity_locations().get(mover, (0.0, 0.0, 0.0))
+        bridge.apply_pose_interpolation_for_test(1.0)
+        p1 = entity_locations().get(mover, (0.0, 0.0, 0.0))
+        mid = tuple((a + b) * 0.5 for a, b in zip(p0, p1))
+        interp.update({
+            "entity": mover,
+            "loc_alpha0": [round(c, 2) for c in p0],
+            "loc_alpha05": [round(c, 2) for c in p5],
+            "loc_alpha1": [round(c, 2) for c in p1],
+            "step_0_to_1_cm": round(math.dist(p0, p1), 2),
+            "mid_error_cm": round(math.dist(p5, mid), 3),
+        })
+    # Ball: same alpha 0 / 0.5 / 1 sweep on the BallActor (only meaningful when the ball moved between the two frames)
+    ball_actor = bridge.get_editor_property("ball_actor")
+
+    def ball_loc() -> tuple[float, float, float]:
+        v = ball_actor.get_actor_location()
+        return (float(v.x), float(v.y), float(v.z))
+
+    ball_ok, ball_value = True, "ball static"
+    if ball_actor is not None:
+        bridge.apply_pose_interpolation_for_test(0.0)
+        bb0 = ball_loc()
+        bridge.apply_pose_interpolation_for_test(1.0)
+        bb1 = ball_loc()
+        bridge.apply_pose_interpolation_for_test(0.5)
+        bb5 = ball_loc()
+        bridge.apply_pose_interpolation_for_test(1.0)
+        ball_step = math.dist(bb0, bb1)
+        interp["ball_step_0_to_1_cm"] = round(ball_step, 2)
+        if ball_step > 5.0:
+            ball_mid_err = math.dist(bb5, tuple((a + b) * 0.5 for a, b in zip(bb0, bb1)))
+            interp["ball_mid_error_cm"] = round(ball_mid_err, 3)
+            ball_ok, ball_value = ball_mid_err <= 2.0, round(ball_mid_err, 3)
+    checks.check(
+        "interp:ball_midpoint", ball_ok, ball_value,
+        "alpha 0.5 ball location within 2 cm of the midpoint of the alpha 0 and alpha 1 locations when the ball moved > 5 cm (else skipped)",
+    )
+    checks.check(
+        "interp:step_between_frames",
+        bool(steps) and interp.get("step_0_to_1_cm", 0.0) > 5.0,
+        interp.get("step_0_to_1_cm"), "alpha 0 and alpha 1 locations of a moving entity differ by > 5 cm",
+    )
+    checks.check(
+        "interp:midpoint",
+        bool(steps) and interp.get("mid_error_cm", 1e9) <= 2.0,
+        interp.get("mid_error_cm"), "alpha 0.5 location within 2 cm of the midpoint of the alpha 0 and alpha 1 locations",
+    )
+
     actor_sub.destroy_actor(cap)
 
     # ---- Checks that only exist inside UE (telemetry numbers, runner displacement). Pixel checks run outside UE
@@ -444,7 +520,15 @@ def main() -> None:
         "telemetry_summary": telemetry_summary,
         "sweep_frames_applied": applied_sweep,
         "captures": results,
-        "motion_metrics": {},  # reserved: knee/leg motion metrics are added here by a later change
+        "motion_metrics": {
+            "knee_onsets": tget("knee_onsets"),
+            "max_knee_onset_deg": tget("max_knee_onset_deg"),
+            "mean_knee_onset_deg": tget("mean_knee_onset_deg"),
+            "release_gap_samples": tget("release_gap_samples"),
+            "max_release_gap_cm": tget("max_release_gap_cm"),
+            "mean_release_gap_cm": tget("mean_release_gap_cm"),
+            "interpolation": interp,
+        },
     }
     checks.finish(out_report, OUT_DIR / "report.json")
     unreal.log("Phase 4A DX12 verification COMPLETE!")

@@ -56,6 +56,10 @@ struct FFM27EntityPoseState
 	float   FootLockBlend[2] = { 0.0f, 0.0f };
 	float   FootLockCooldownSec[2] = { 0.0f, 0.0f };
 	float   FilteredPelvisDropCm = 0.0f;
+	// Offset (anchor - raw foot, world cm) captured when a foot lock releases; it decays with the release blend
+	FVector ReleaseOffsetCm[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	// Slower blend (tau 0.08 s rise) for pulling a newly locked foot's Z down to the ground; avoids a pelvis dip at lock onset
+	float   LockZBlend[2] = { 0.0f, 0.0f };
 
 	float   FilteredLookYawRad = 0.0f;
 	float   FilteredLookPitchRad = 0.0f;
@@ -71,6 +75,14 @@ struct FFM27EntityPoseState
 	float   LastHeadLookYawDeg = 0.0f;
 	float   LastHeadLookPitchDeg = 0.0f;
 	bool    bWasTeleportReset = false;
+
+	// R3 motion telemetry, refreshed every non-duplicate frame (the bridge actor accumulates it).
+	// Knee flex = angle between thigh (hip->knee) and calf (knee->ankle) in component space.
+	bool    bLastKneeOnsetValid[2] = { false, false };
+	float   LastKneeOnsetChangeDeg[2] = { 0.0f, 0.0f };
+	int32   ReleaseGapFramesLeft[2] = { 0, 0 };
+	bool    bLastReleaseGapValid[2] = { false, false };
+	float   LastReleaseGapCm[2] = { 0.0f, 0.0f };
 
 	void Reset()
 	{
@@ -100,6 +112,13 @@ struct FFM27EntityPoseState
 			bHasPrevFootWorld[f] = false;
 			FootLockBlend[f] = 0.0f;
 			FootLockCooldownSec[f] = 0.0f;
+			ReleaseOffsetCm[f] = FVector::ZeroVector;
+			LockZBlend[f] = 0.0f;
+			bLastKneeOnsetValid[f] = false;
+			LastKneeOnsetChangeDeg[f] = 0.0f;
+			ReleaseGapFramesLeft[f] = 0;
+			bLastReleaseGapValid[f] = false;
+			LastReleaseGapCm[f] = 0.0f;
 			LastFootRawSoleZCm[f] = 0.0f;
 			LastFootFinalSoleZCm[f] = 0.0f;
 			LastFootSlipRawCm[f] = 0.0f;

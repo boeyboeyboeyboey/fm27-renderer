@@ -34,6 +34,26 @@ class USkeleton;
 class UglTFRuntimeAsset;
 class FglTFRuntimeParser;
 
+/** One entity pose as passed to the actor and PoseComp by ApplyFrame (post motion polish); used for render-rate interpolation. */
+struct FFM27InterpPose
+{
+	bool       bValid = false;
+	bool       bFemaleRig = false;
+	float      UeScale = 1.0f;
+	FVector    RootPosCm = FVector::ZeroVector;
+	FQuat      RootRot = FQuat::Identity;
+	FTransform Local[FM27_MANNY_BODY_BONE_COUNT];
+};
+
+/** Ball-contact effect detected on a data frame, fired later so it lines up with the interpolated (delayed) drawn ball. */
+struct FFM27DeferredBallEvent
+{
+	double  FireAtSec = 0.0;
+	int32   ContactId = 0; // 0 = goal net impact (Vec = push dir); > 0 = TriggerBallContactForTest id (Vec = ball velocity)
+	FVector PosCm = FVector::ZeroVector;
+	FVector Vec = FVector::ZeroVector;
+};
+
 UCLASS(Blueprintable)
 class FM27LIVEBRIDGE_API AFM27LiveBridgeActor : public AActor
 {
@@ -555,6 +575,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
 	bool bEnableHeadBallTracking = true;
 
+	// Render-rate snapshot interpolation between the two latest data frames (one data interval of latency)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
+	bool bEnablePoseInterpolation = true;
+
+	// Applies the interpolated pose (the Tick post-pass code path) at the given alpha: 0 = previous data frame, 1 = latest
+	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
+	void ApplyPoseInterpolationForTest(float Alpha);
+
 	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
 	void SetMotionPolishOptionsForTest(bool bEnableAll, bool bSmooth, bool bFootIK, bool bTorsoLean, bool bHeadTrack);
 
@@ -647,6 +675,12 @@ private:
 	void RefreshCurrentCamera();
 	void SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm);
 	void HideAllEntities();
+	void StoreInterpSnapshot(int32 EntityIndex, const FVector& RootPosCm, const FQuat& RootRot, float UeScale, const FTransform* LocalTransforms, bool bFemaleRig, bool bTeleport);
+	void ApplyInterpolatedPoses(double Alpha);
+	void TickPoseInterpolation();
+	FVector GetCameraBallPosCm(bool bFrameJustApplied) const;
+	void FlushDeferredBallEvents();
+	bool ShouldDeferBallEvents() const;
 	void RefreshHudStatusString(const FFM27FrameSlot* LatestSlot);
 	void ApplyLightingAndWeather(
 		float TimeOfDay,
@@ -1224,6 +1258,32 @@ private:
 	double               MotionPolishSumFinalStanceSlip = 0.0;
 	double               MotionPolishMaxLeanDeg = 0.0;
 	double               MotionPolishMaxHeadLookDeg = 0.0;
+	int64                MotionPolishKneeOnsetCount = 0;
+	double               MotionPolishSumKneeOnsetDeg = 0.0;
+	double               MotionPolishMaxKneeOnsetDeg = 0.0;
+	int64                MotionPolishReleaseGapSamples = 0;
+	double               MotionPolishSumReleaseGapCm = 0.0;
+	double               MotionPolishMaxReleaseGapCm = 0.0;
+
+	// Render-rate pose interpolation: the two latest data-frame snapshots per entity (and the ball) plus frame timing
+	TArray<FFM27InterpPose> EntityInterpPrev;
+	TArray<FFM27InterpPose> EntityInterpCurr;
+	float                EntityInterpAppliedAlpha[FM27_MAX_ENTITIES]{}; // < 0: actor pose did not come from the interpolation pass
+	FVector              InterpBallPrevPos = FVector::ZeroVector;
+	FVector              InterpBallCurrPos = FVector::ZeroVector;
+	FQuat                InterpBallPrevRot = FQuat::Identity;
+	FQuat                InterpBallCurrRot = FQuat::Identity;
+	bool                 bInterpBallHasPrev = false;
+	bool                 bInterpBallHasCurr = false;
+	float                InterpBallAppliedAlpha = -1.0f;
+	bool                 bHasInterpArrival = false;
+	double               InterpLastFrameStartSec = 0.0;
+	TArray<FFM27DeferredBallEvent> DeferredBallEvents;
+	double               InterpCurrFrameArrivalSec = 0.0;
+	double               InterpFrameIntervalSec = 0.05;
+	double               InterpArrivalEmaSec = 0.05;
+	bool                 bHasInterpPrevTimestamp = false;
+	int64                InterpPrevTimestampUs = 0;
 	FVector              BallVelCmPerSec = FVector::ZeroVector;
 	FVector              LastPrecipCamLoc = FVector::ZeroVector;
 	FVector              LastPrecipCamFwd = FVector(0.0, 0.93, -0.36);

@@ -507,6 +507,9 @@ void FFM27Retargeter::ApplyMotionPolish(
 			InOutState.FootLockBlend[f] = 0.0f;
 			InOutState.FootLockCooldownSec[f] = 0.0f;
 			InOutState.bHasPrevFootWorld[f] = false;
+			InOutState.ReleaseOffsetCm[f] = FVector::ZeroVector;
+			InOutState.LockZBlend[f] = 0.0f;
+			InOutState.ReleaseGapFramesLeft[f] = 0;
 			InOutState.LastFootSlipRawCm[f] = 0.0f;
 			InOutState.LastFootSlipFinalCm[f] = 0.0f;
 		}
@@ -777,6 +780,19 @@ void FFM27Retargeter::ApplyMotionPolish(
 	}
 
 	// 6. Ground-contact foot-locking + analytic 2-bone leg IK (thigh -> calf -> foot)
+	bool bLockOnsetThisFrame[2] = { false, false };
+	// Knee flex = angle between thigh (hip->knee) and calf (knee->ankle) in component space, from the current Cs
+	auto KneeFlexDegOf = [&](int32 f) -> float
+	{
+		static constexpr int32 HipIdx[2] = { 18, 22 };
+		static constexpr int32 KneeIdx[2] = { 19, 23 };
+		static constexpr int32 AnkleIdx[2] = { 20, 24 };
+		const FVector ThighDir = (Cs[KneeIdx[f]].GetLocation() - Cs[HipIdx[f]].GetLocation()).GetSafeNormal();
+		const FVector CalfDir = (Cs[AnkleIdx[f]].GetLocation() - Cs[KneeIdx[f]].GetLocation()).GetSafeNormal();
+		return static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ThighDir, CalfDir), -1.0, 1.0))));
+	};
+	// Incoming (pre-foot-lock) flex, so the onset metric measures only what the foot-lock IK changed, not natural gait motion
+	const float RawKneeFlexDeg[2] = { KneeFlexDegOf(0), KneeFlexDegOf(1) };
 	if (!Config.bEnableFootLockingIK)
 	{
 		InOutState.FilteredPelvisDropCm = 0.0f;
@@ -786,6 +802,8 @@ void FFM27Retargeter::ApplyMotionPolish(
 			InOutState.FootLockBlend[f] = 0.0f;
 			InOutState.FootLockCooldownSec[f] = 0.0f;
 			InOutState.bLastFootInStance[f] = false;
+			InOutState.ReleaseGapFramesLeft[f] = 0;
+			InOutState.LockZBlend[f] = 0.0f;
 		}
 	}
 	else
@@ -797,6 +815,25 @@ void FFM27Retargeter::ApplyMotionPolish(
 		const bool bUpright = (PelvisWorldZ >= 58.0);
 		FVector TargetFootWorld[2] = { RawFootWorld[0], RawFootWorld[1] };
 		bool bNeedIK[2] = { false, false };
+
+		// Drift-clamped anchor minus raw foot (world cm), Z at the safe ankle ground height: the offset a releasing foot decays from
+		auto ComputeReleaseOffset = [&](int32 f, double SafeAnkleGroundZ) -> FVector
+		{
+			// Seed from the previously rendered foot: the release step is bounded by that offset and decays with W (the first frame still moves ~61% toward raw; interpolation spreads it over one interval)
+			if (InOutState.bHasPrevFootWorld[f])
+			{
+				return InOutState.PrevFinalFootWorldCm[f] - RawFootWorld[f];
+			}
+			FVector DeltaXY = InOutState.LockedFootWorldCm[f] - RawFootWorld[f];
+			DeltaXY.Z = 0.0;
+			const double DeltaLen = DeltaXY.Size();
+			const double MaxDrift = static_cast<double>(Config.MaxFootLockDriftCm);
+			if (DeltaLen > MaxDrift)
+			{
+				DeltaXY *= (MaxDrift / DeltaLen);
+			}
+			return FVector(DeltaXY.X, DeltaXY.Y, SafeAnkleGroundZ - RawFootWorld[f].Z);
+		};
 
 		for (int32 f = 0; f < 2; ++f)
 		{
@@ -824,6 +861,9 @@ void FFM27Retargeter::ApplyMotionPolish(
 				{
 					InOutState.bFootLocked[f] = true;
 					InOutState.LockedFootWorldCm[f] = FVector(RawFootWorld[f].X, RawFootWorld[f].Y, SafeAnkleGroundZ);
+					InOutState.ReleaseOffsetCm[f] = FVector::ZeroVector;
+					InOutState.ReleaseGapFramesLeft[f] = 0;
+					bLockOnsetThisFrame[f] = true;
 				}
 			}
 			else
@@ -831,11 +871,15 @@ void FFM27Retargeter::ApplyMotionPolish(
 				const double DriftCm = FVector::Dist2D(InOutState.LockedFootWorldCm[f], RawFootWorld[f]);
 				if (!bUpright || RawSoleZ[f] > 10.0 || FootVz > 110.0)
 				{
+					InOutState.ReleaseOffsetCm[f] = ComputeReleaseOffset(f, SafeAnkleGroundZ);
+					InOutState.ReleaseGapFramesLeft[f] = 3;
 					InOutState.bFootLocked[f] = false;
 				}
 				else if (DriftCm > static_cast<double>(Config.MaxFootLockDriftCm))
 				{
 					// Release hysteresis prevents immediate next-frame snap re-lock on fast mismatches
+					InOutState.ReleaseOffsetCm[f] = ComputeReleaseOffset(f, SafeAnkleGroundZ);
+					InOutState.ReleaseGapFramesLeft[f] = 3;
 					InOutState.bFootLocked[f] = false;
 					InOutState.FootLockCooldownSec[f] = 0.14f;
 				}
@@ -850,20 +894,36 @@ void FFM27Retargeter::ApplyMotionPolish(
 			const double BlendAlpha = bTeleportReset ? 1.0 : (1.0 - FMath::Exp(-SafeDt / BlendTau));
 			InOutState.FootLockBlend[f] = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.FootLockBlend[f]), TargetBlend, BlendAlpha));
 
+			const double ZBlendTau = InOutState.bFootLocked[f] ? 0.08 : 0.065;
+			const double ZBlendAlpha = bTeleportReset ? 1.0 : (1.0 - FMath::Exp(-SafeDt / ZBlendTau));
+			InOutState.LockZBlend[f] = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.LockZBlend[f]), TargetBlend, ZBlendAlpha));
+
 			const double W = static_cast<double>(InOutState.FootLockBlend[f]);
 			if (W > 0.01)
 			{
-				FVector AnchorXY = InOutState.LockedFootWorldCm[f];
-				FVector DeltaXY = AnchorXY - RawFootWorld[f];
-				DeltaXY.Z = 0.0;
-				const double DeltaLen = DeltaXY.Size();
-				if (DeltaLen > static_cast<double>(Config.MaxFootLockDriftCm))
+				if (InOutState.bFootLocked[f])
 				{
-					AnchorXY = RawFootWorld[f] + DeltaXY * (static_cast<double>(Config.MaxFootLockDriftCm) / DeltaLen);
+					FVector AnchorXY = InOutState.LockedFootWorldCm[f];
+					FVector DeltaXY = AnchorXY - RawFootWorld[f];
+					DeltaXY.Z = 0.0;
+					const double DeltaLen = DeltaXY.Size();
+					if (DeltaLen > static_cast<double>(Config.MaxFootLockDriftCm))
+					{
+						AnchorXY = RawFootWorld[f] + DeltaXY * (static_cast<double>(Config.MaxFootLockDriftCm) / DeltaLen);
+					}
+					TargetFootWorld[f].X = FMath::Lerp(RawFootWorld[f].X, AnchorXY.X, W);
+					TargetFootWorld[f].Y = FMath::Lerp(RawFootWorld[f].Y, AnchorXY.Y, W);
+					TargetFootWorld[f].Z = FMath::Max(SafeAnkleGroundZ, FMath::Lerp(RawFootWorld[f].Z, SafeAnkleGroundZ, static_cast<double>(InOutState.LockZBlend[f])));
 				}
-				TargetFootWorld[f].X = FMath::Lerp(RawFootWorld[f].X, AnchorXY.X, W);
-				TargetFootWorld[f].Y = FMath::Lerp(RawFootWorld[f].Y, AnchorXY.Y, W);
-				TargetFootWorld[f].Z = FMath::Max(SafeAnkleGroundZ, FMath::Lerp(RawFootWorld[f].Z, SafeAnkleGroundZ, W));
+				else
+				{
+					// Releasing: the raw foot leads and the captured release offset decays with W (no growing trailing gap)
+					const FVector& ReleaseOff = InOutState.ReleaseOffsetCm[f];
+					TargetFootWorld[f].X = RawFootWorld[f].X + ReleaseOff.X * W;
+					TargetFootWorld[f].Y = RawFootWorld[f].Y + ReleaseOff.Y * W;
+					const double ReleaseZ = RawFootWorld[f].Z + ReleaseOff.Z * W;
+					TargetFootWorld[f].Z = bUpright ? FMath::Max(SafeAnkleGroundZ, ReleaseZ) : ReleaseZ;
+				}
 				bNeedIK[f] = true;
 			}
 			else if (bUpright && RawSoleZ[f] < 0.0)
@@ -887,7 +947,9 @@ void FFM27Retargeter::ApplyMotionPolish(
 			const FVector AnklePosCs = Cs[AnkleIdxArr[f]].GetLocation();
 			const double L1 = FVector::Dist(HipPosCs, KneePosCs);
 			const double L2 = FVector::Dist(KneePosCs, AnklePosCs);
-			const double MaxSafeReachCs = (L1 + L2) * 0.982;
+			// A leg that arrives (nearly) straight keeps its incoming extension so IK engagement does not drop the pelvis
+			const double RawDistCs = FVector::Dist(HipPosCs, AnklePosCs);
+			const double MaxSafeReachCs = FMath::Max((L1 + L2) * 0.982, FMath::Min(RawDistCs, (L1 + L2) * 0.9995));
 			const FVector TargetCs = CompToWorld.InverseTransformPosition(TargetFootWorld[f]);
 			const double ReqDistCs = FVector::Dist(HipPosCs, TargetCs);
 			if (ReqDistCs > MaxSafeReachCs)
@@ -948,7 +1010,9 @@ void FFM27Retargeter::ApplyMotionPolish(
 			}
 
 			const double MinReach = FMath::Abs(L1 - L2) + 2.0;
-			const double MaxReach = (L1 + L2) * 0.992;
+			// Never pull in a leg that arrives straighter than 0.992: at engagement target == raw ankle, Dist == RawDist, so the knee holds
+			const double RawDist = FVector::Dist(HipPos, AnklePos);
+			const double MaxReach = FMath::Max((L1 + L2) * 0.992, FMath::Min(RawDist, (L1 + L2) * 0.9995));
 
 			// Clamp XY target horizontally on the ground plane inside leg reach so a lagging XY anchor
 			// slides horizontally on turf rather than lifting the boot upward into the air!
@@ -1028,6 +1092,8 @@ void FFM27Retargeter::ApplyMotionPolish(
 	// Record final foot grounding & slip telemetry
 	for (int32 f = 0; f < 2; ++f)
 	{
+		InOutState.bLastKneeOnsetValid[f] = false;
+		InOutState.bLastReleaseGapValid[f] = false;
 		const FVector FinalFootWorld = CompToWorld.TransformPosition(Cs[FootBoneIdx[f]].GetLocation());
 		const FVector FinalBallWorld = CompToWorld.TransformPosition(Cs[BallBoneIdx[f]].GetLocation());
 		const double FinalSoleZ = FMath::Min(FinalFootWorld.Z - RestAnkleWorldZ, FinalBallWorld.Z - RestBallWorldZ);
@@ -1038,5 +1104,23 @@ void FFM27Retargeter::ApplyMotionPolish(
 		InOutState.PrevRawFootWorldCm[f] = RawFootWorld[f];
 		InOutState.PrevFinalFootWorldCm[f] = FinalFootWorld;
 		InOutState.bHasPrevFootWorld[f] = true;
+
+		// Knee flex step at lock onset, and rendered-vs-raw horizontal gap in the first frames after a release
+		if (bLockOnsetThisFrame[f])
+		{
+			InOutState.bLastKneeOnsetValid[f] = true;
+			InOutState.LastKneeOnsetChangeDeg[f] = FMath::Abs(KneeFlexDegOf(f) - RawKneeFlexDeg[f]);
+		}
+
+		if (InOutState.bFootLocked[f])
+		{
+			InOutState.ReleaseGapFramesLeft[f] = 0;
+		}
+		else if (InOutState.ReleaseGapFramesLeft[f] > 0)
+		{
+			InOutState.bLastReleaseGapValid[f] = true;
+			InOutState.LastReleaseGapCm[f] = static_cast<float>(FVector::Dist2D(FinalFootWorld, RawFootWorld[f]));
+			--InOutState.ReleaseGapFramesLeft[f];
+		}
 	}
 }
