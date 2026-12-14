@@ -24,6 +24,8 @@ Env vars:
                            restarts the replay streamer from clip frame 0 and writes go, so before/after runs record
                            the same data window instead of wherever the live stream happened to be.
   FM27_CLIP_RUNNER         optional entity index to film (default: largest on-pitch displacement in the window)
+  FM27_CLIP_SKIP_FRAMES    with FM27_CLIP_SYNC_DIR: applied frames to skip after go before recording (default 0).
+                           Clip frame 0 is a placeholder slot, so the default window starts with players jumping in.
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ STEP_WARMUP = int(os.environ.get("FM27_CLIP_STEP_WARMUP", "2"))
 OUT_ROOT = Path(os.environ.get("FM27_CLIP_OUT_ROOT", "E:/Projects/fm27-renderer/recordings/ue5/motion_clips"))
 SYNC_DIR = os.environ.get("FM27_CLIP_SYNC_DIR", "")
 FORCED_RUNNER = int(os.environ.get("FM27_CLIP_RUNNER", "-1"))
+SKIP_FRAMES = int(os.environ.get("FM27_CLIP_SKIP_FRAMES", "0"))
 STADIUM_PATH = "E:/Projects/fm27-renderer/stadiums/5114336"
 BASE_FPS = 16.5
 ENTITY_SCAN = 50
@@ -186,6 +189,16 @@ def main() -> None:
                 raise RuntimeError(f"No go file in {sync} within 120 s")
             time.sleep(0.01)
         unreal.log("capture_motion_clip: sync go received, recording from the restarted stream")
+        skipped = 0
+        skip_until = time.time() + SKIP_FRAMES / 16.5 * 2.0 + 30.0
+        while skipped < SKIP_FRAMES:
+            if time.time() > skip_until:
+                raise RuntimeError(f"Skipped only {skipped}/{SKIP_FRAMES} frames before the deadline")
+            if bridge.poll_and_apply_now(0.033):
+                skipped += 1
+            else:
+                time.sleep(0.003)
+        unreal.log(f"capture_motion_clip: skipped {skipped} frames")
     bridge.clear_recorded_test_slots()
     recorded = 0
     deadline = time.time() + max(30.0, DATA_FRAMES * 0.5)
