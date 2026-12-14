@@ -30,7 +30,7 @@ except NameError:  # __file__ can be missing inside UE's embedded Python
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed, free_memory
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -159,9 +159,11 @@ def main() -> None:
         if loaded_stadium == sid:
             return
         st_dir = str(ROOT / "stadiums" / sid)
+        free_memory()
         ok = bridge.load_custom_stadium_for_test(st_dir)
         if not ok:
             raise RuntimeError(f"Failed loading stadium {st_dir}")
+        free_memory()  # the old stadium is unreferenced only after the load
         loaded_stadium = sid
         count = int(bridge.get_spawned_crowd_count())
         summary = str(bridge.get_spawned_crowd_stats())

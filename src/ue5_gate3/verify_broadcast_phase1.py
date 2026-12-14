@@ -33,7 +33,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, require, reseed
+from verify_common import Checks, apply_disabled_features, require, reseed, free_memory
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -102,7 +102,10 @@ def count_mounted_real_faces(actor_sub: unreal.EditorActorSubsystem) -> int:
     """
     mounted = 0
     seen = 0
-    for actor in actor_sub.get_all_level_actors():
+    # The bridge spawns its entity actors RF_Transient; get_all_level_actors() returned none of them (seen=0 in
+    # r2base3), so iterate the editor world through GameplayStatics instead.
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):
         try:
             comps = actor.get_components_by_class(unreal.SkeletalMeshComponent)
         except Exception:
@@ -111,13 +114,16 @@ def count_mounted_real_faces(actor_sub: unreal.EditorActorSubsystem) -> int:
             if comp.get_name() != "RealFaceHead":
                 continue
             seen += 1
-            for prop in ("skinned_asset", "skeletal_mesh_asset", "skeletal_mesh"):
+            asset = None
+            try:
+                asset = comp.get_skinned_asset()
+            except Exception:
                 try:
-                    if comp.get_editor_property(prop) is not None:
-                        mounted += 1
-                    break
+                    asset = comp.get_editor_property("skeletal_mesh_asset")
                 except Exception:
-                    continue
+                    asset = None
+            if asset is not None:
+                mounted += 1
     return mounted if seen > 0 else -1
 
 
@@ -308,8 +314,10 @@ def main() -> None:
             if not (stadium_dir / "stadium.glb").exists():
                 raise RuntimeError(f"Missing stadium {stadium_dir}")
             bridge.reset_broadcast_camera()
+            free_memory()
             if not bridge.load_custom_stadium_for_test(str(stadium_dir)):
                 raise RuntimeError(f"Failed loading stadium {stadium_dir}")
+            free_memory()  # the old stadium is unreferenced only after the load
             # Poll once per stadium so all lighting/weather presets share one exact pixel-aligned pose.
             bridge.poll_and_apply_now(0.033)
             unreal.log(f"[Phase1] Loaded stadium {label} ({team_id})")

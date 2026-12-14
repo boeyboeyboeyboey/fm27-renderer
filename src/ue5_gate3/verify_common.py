@@ -14,28 +14,47 @@ try:
     def _log(msg):
         unreal.log(msg)
 except ImportError:
+    unreal = None
+
     def _log(msg):
         print(msg)
 
 
+# C++ UPROPERTY names on AFM27LiveBridgeActor. UE Python renames bools (drops the b prefix, splits words), and the
+# first R2 map used guessed snake_case names that did not exist, so nothing was disabled (r2mut, 15 Dec 2026).
+# _resolve_prop() now finds the real Python name on the live object and the check reads the value back.
 FEATURE_PROPS = {
-    "wear": "b_enable_live_match_wear",
-    "clumps": "b_enable3d_turf_clumps",
-    "debris": "b_enable_turf_debris",
-    "crowds": "b_enable3d_crowds",
-    "cutaway": "b_enable_roof_cutaway",
-    "leds": "b_enable_reactive_le_ds",
-    "sun": "b_use_physical_sun_position",
-    "polish": "b_enable_motion_polish",
-    "smoothing": "b_enable_temporal_pose_smoothing",
-    "footik": "b_enable_foot_locking_ik",
-    "lean": "b_enable_inertial_torso_lean",
-    "headlook": "b_enable_head_ball_tracking",
-    "stains": "b_enable_player_kit_stains",
-    "sweat": "b_enable_player_sweat",
-    "flutter": "b_enable_kit_flutter",
-    "breath": "b_enable_cold_breath_vapor",
+    "wear": "bEnableLiveMatchWear",
+    "clumps": "bEnable3DTurfClumps",
+    "debris": "bEnableTurfDebris",
+    "crowds": "bEnable3DCrowds",
+    "cutaway": "bEnableRoofCutaway",
+    "leds": "bEnableReactiveLEDs",
+    "sun": "bUsePhysicalSunPosition",
+    "polish": "bEnableMotionPolish",
+    "smoothing": "bEnableTemporalPoseSmoothing",
+    "footik": "bEnableFootLockingIK",
+    "lean": "bEnableInertialTorsoLean",
+    "headlook": "bEnableHeadBallTracking",
+    "stains": "bEnablePlayerKitStains",
+    "sweat": "bEnablePlayerSweat",
+    "flutter": "bEnableKitFlutter",
+    "breath": "bEnableColdBreathVapor",
 }
+
+
+def _norm(name):
+    return name.replace("_", "").lower()
+
+
+def _resolve_prop(obj, cpp_name):
+    """Python attribute name on obj for a C++ UPROPERTY name, or the C++ name when no attribute matches."""
+    key = cpp_name[1:] if len(cpp_name) > 1 and cpp_name[0] == "b" and cpp_name[1].isupper() else cpp_name
+    wanted = {_norm(key), _norm(cpp_name)}
+    for attr in dir(obj):
+        if not attr.startswith("__") and _norm(attr) in wanted:
+            return attr
+    return cpp_name
 
 
 class Checks:
@@ -91,16 +110,14 @@ def apply_disabled_features(bridge, checks):
         if prop is None:
             continue
         ok = True
+        attr = _resolve_prop(bridge, prop)
         try:
-            setter = getattr(bridge, "set_editor_property", None)
-            if callable(setter):
-                setter(prop, False)
-            else:
-                setattr(bridge, prop, False)
+            bridge.set_editor_property(attr, False)
+            ok = bridge.get_editor_property(attr) is False
         except Exception as exc:  # a wrong property name must show as a failed check
             ok = False
             _log(f"disable:{name} error={exc}")
-        checks.check(f"disable:{name}", ok=ok, value=prop, expect="False")
+        checks.check(f"disable:{name}", ok=ok, value=f"{prop} -> {attr}", expect="property read back False")
 
 
 def reseed(bridge, seed=1234):
@@ -110,3 +127,10 @@ def reseed(bridge, seed=1234):
         fn(seed)
         return True
     return False
+
+
+def free_memory():
+    """Run UE garbage collection. Harnesses run inside one script call, so the world never ticks and GC never
+    runs on its own: every stadium a harness loads stays resident until this is called (R2 OOM fix)."""
+    if unreal is not None:
+        unreal.SystemLibrary.collect_garbage()

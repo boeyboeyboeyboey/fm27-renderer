@@ -28,7 +28,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed  # noqa: E402
+from verify_common import Checks, _resolve_prop, apply_disabled_features, disabled_features, require, reseed, free_memory  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -170,6 +170,7 @@ def main() -> None:
     bridge.clear_recorded_test_slots()
     bridge.record_last_slot_for_test()
 
+    free_memory()
     if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "5114336")):
         raise RuntimeError("Failed loading stadium 5114336")
 
@@ -246,15 +247,11 @@ def main() -> None:
     results: dict[str, dict] = {}
 
     def set_sweat_enabled(flag: bool) -> None:
-        # UE may expose the bool as b_enable_player_sweat or enable_player_sweat; try both, fail loudly if neither works.
-        last_exc = None
-        for prop in ("b_enable_player_sweat", "enable_player_sweat"):
-            try:
-                bridge.set_editor_property(prop, flag)
-                return
-            except Exception as exc:
-                last_exc = exc
-        raise RuntimeError(f"Cannot set the bridge sweat flag: {last_exc}")
+        # Resolve UE's Python name for bEnablePlayerSweat and read it back; fail loudly if it does not stick.
+        attr = _resolve_prop(bridge, "bEnablePlayerSweat")
+        bridge.set_editor_property(attr, flag)
+        if bridge.get_editor_property(attr) is not flag:
+            raise RuntimeError(f"Cannot set the bridge sweat flag ({attr})")
 
     def capture(name: str, cam_pos: tuple[float, float, float], cam_target: tuple[float, float, float], fov_deg: float, warmup: int = LUMEN_WARMUP_FRAMES) -> dict:
         sync_capture_ppv(cc, ppv)
@@ -329,8 +326,15 @@ def main() -> None:
     bridge.advance_atmosphere_for_test(0.25, 4)
     capture("05_night_sweat_sheen", upper_cam, upper_tgt, 34.0)
 
-    # 5b. Sweat control: same shot with sweat forced off at runtime. The kit-flutter setter re-pushes every
+    # 5b. Sweat A/B pair under CLEAR night weather: rain particles differ between captures, and in rain the
+    # sweat-off pair still differed by MAD 3.85 with sweat disabled (r2mut2), the same as the real sweat effect.
+    # 05c = sweat on, 12 = same shot with sweat forced off at runtime. The kit-flutter setter re-pushes every
     # player's surface data (it is the cheapest public re-push); flutter stays 0 here.
+    bridge.set_weather_preset(1)  # Clear
+    bridge.seed_player_exertion_for_test(0.95, 0.55, 0.45)
+    bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)
+    bridge.advance_atmosphere_for_test(0.25, 4)
+    capture("05c_night_clear_sweat_on", upper_cam, upper_tgt, 34.0)
     sweat_default = "sweat" not in disabled_features()
     set_sweat_enabled(False)
     bridge.set_kit_flutter_override_for_test(0.0, 0.0, 0.0)
@@ -347,6 +351,10 @@ def main() -> None:
 
     bridge.set_kit_flutter_override_for_test(0.95, 680.0, -420.0)
     capture("07_flutter_on", hem_cam, hem_tgt, 34.0)
+    # The flutter wave is driven by the material Time node, so one capture can land near a zero crossing.
+    # A second capture ~0.35 s later gives the pixel check a max over two phases (R2 baseline: 6.5 vs 3.2 MAD).
+    time.sleep(0.35)
+    capture("07b_flutter_on_later", hem_cam, hem_tgt, 34.0)
 
     # 8. Cold-weather volumetric lit breath vapor (-1.5 C night close-up on RealFaces subject)
     bridge.set_lighting_preset(3)  # Night Floodlights (crisp backlit breath contrast!)

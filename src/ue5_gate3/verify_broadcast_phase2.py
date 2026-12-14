@@ -30,7 +30,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, require, reseed
+from verify_common import Checks, apply_disabled_features, require, reseed, free_memory
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -230,12 +230,19 @@ def main() -> None:
 
         # --- Emirates (5114336) ---
         bridge.reset_broadcast_camera()
+        free_memory()
         if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "5114336")):
             raise RuntimeError("Failed loading Emirates 5114336")
+        free_memory()  # the old stadium is unreferenced only after the load
         bridge.poll_and_apply_now(0.033)
         b_loc = cam_actor.get_actor_location()
         b_rot = cam_actor.get_actor_rotation()
         b_hfov = float(cine.get_horizontal_field_of_view())
+        # R2: the gantry follows the ball, and on the held replay frame the ball is at midfield, which puts the
+        # goalmouth wear out of shot. Pin the fresh/worn pair to the run6 gantry pose over the left penalty area.
+        wear_cam = (-3600.0, -6200.0, 2250.0)
+        b_loc = unreal.Vector(*wear_cam)
+        b_rot = look_at_rotator(wear_cam, (-3900.0, -1500.0, 0.0))
 
         # 1. Fresh pitch. The 24 live frames above stamped boot trails into LiveWearTex, so wipe it and
         # capture straight away with no frame applied in between. (Before R2 this capture was not clean.)
@@ -317,8 +324,10 @@ def main() -> None:
         bridge.reset_broadcast_camera()
         bridge.reset_match_wear()
         bridge.seed_match_wear_for_test(60.0)
+        free_memory()
         if not bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "676")):
             raise RuntimeError("Failed loading Anfield 676")
+        free_memory()  # the old stadium is unreferenced only after the load
         bridge.poll_and_apply_now(0.033)
         a_loc = cam_actor.get_actor_location()
         a_rot = cam_actor.get_actor_rotation()

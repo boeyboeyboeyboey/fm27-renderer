@@ -81,6 +81,22 @@ def mad(a, b, rect=None):
     return float(np.abs(ra - rb).mean())
 
 
+def block_mad(a, b, rect=None, block=16):
+    """MAD between block-averaged images (block x block pixel means). Per-pixel render noise and film grain
+    average out; spatially coherent changes (a darker shirt, a specular patch) survive."""
+    ra, rb = _pair(a, b, rect)
+    h = (ra.shape[0] // block) * block
+    w = (ra.shape[1] // block) * block
+    if h == 0 or w == 0:
+        raise ValueError(f"region smaller than one {block}px block")
+
+    def pool(x):
+        x = x[:h, :w]
+        return x.reshape(h // block, block, w // block, block, *x.shape[2:]).mean(axis=(1, 3))
+
+    return float(np.abs(pool(ra) - pool(rb)).mean())
+
+
 def frac_changed(a, b, thresh=24, rect=None):
     """Fraction of pixels whose largest per-channel difference is above thresh."""
     ra, rb = _pair(a, b, rect)

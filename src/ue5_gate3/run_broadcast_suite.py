@@ -36,6 +36,19 @@ STREAMER_ARGS = [
 STREAMER_START_WAIT_S = 2.0
 STREAMER_STOP_WAIT_S = 5.0
 TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+# Memory guard: on 14 Dec 2026 a phase3a run pushed Windows to its commit limit and the Claude desktop app died
+# (its log stops 8 s before Windows logged resource exhaustion naming UnrealEditor-Cmd at 35 GB). The runner kills
+# its own UE process when either rule holds for MEM_GUARD_POLLS polls in a row:
+# 1. UE's own private commit exceeds UE_COMMIT_CAP_GB. Healthy peaks: phase1 ~20.7 GB (15 Dec samples), the incident
+#    run reached 35 GB. This is the main rule because system free commit is a poor signal here: Windows grows the
+#    system-managed page file on demand, so a healthy phase1 dipped to 0.27 GB free commit and finished fine.
+# 2. Last resort: system free commit < FREE_COMMIT_FLOOR_GB while the page-file drive has too little space left to grow.
+UE_COMMIT_CAP_GB = 28.0
+FREE_COMMIT_FLOOR_GB = 0.3
+PAGEFILE_DRIVE = os.environ.get("FM27_PAGEFILE_DRIVE", "C:\\")
+PAGEFILE_MIN_GROWTH_GB = 6.5
+MEM_GUARD_POLLS = 2
+MEM_GUARD_POLL_S = 2.0
 
 
 # ---------- paths and commands ----------
@@ -120,16 +133,113 @@ def kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
 
 
+def free_commit_gb() -> float | None:
+    """Available commit (commit limit minus committed bytes) in GB, or None when it cannot be read."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    class MEMORYSTATUSEX(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+        ]
+
+    st = MEMORYSTATUSEX()
+    st.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+        return None
+    return st.ullAvailPageFile / 1e9
+
+
+def process_commit_gb(pid: int) -> float | None:
+    """Private commit (PROCESS_MEMORY_COUNTERS_EX.PrivateUsage) of one process in GB, or None when unreadable."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class PMC(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    handle = k32.OpenProcess(0x1000 | 0x0010, False, pid)  # QUERY_LIMITED_INFORMATION | VM_READ
+    if not handle:
+        return None
+    try:
+        pmc = PMC()
+        pmc.cb = ctypes.sizeof(PMC)
+        if not ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
+            return None
+        return pmc.PrivateUsage / 1e9
+    finally:
+        k32.CloseHandle(handle)
+
+
+def memory_guard_reason(pid: int) -> tuple[str | None, float | None, float | None, float | None]:
+    """(kill reason or None, UE private commit GB, system free commit GB, page-file drive free GB)."""
+    ue = process_commit_gb(pid)
+    free = free_commit_gb()
+    try:
+        import shutil
+        disk = shutil.disk_usage(PAGEFILE_DRIVE).free / 1e9
+    except OSError:
+        disk = None
+    if ue is not None and ue > UE_COMMIT_CAP_GB:
+        return f"UE private commit {ue:.1f} GB > {UE_COMMIT_CAP_GB} GB", ue, free, disk
+    if free is not None and free < FREE_COMMIT_FLOOR_GB and (disk is None or disk < PAGEFILE_MIN_GROWTH_GB):
+        return f"free commit {free:.2f} GB with page-file drive at {disk} GB free", ue, free, disk
+    return None, ue, free, disk
+
+
 def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float):
-    """Returns (exit_code or None, timed_out)."""
+    """Returns (exit_code or None, stop_reason): stop_reason is None, "timeout" or "memory"."""
+    mem_file = out / "ue_memory.txt"
+    mem_file.unlink(missing_ok=True)
     log = open(out / "ue_stdout.log", "wb")
+    proc = None
     try:
         proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
-        try:
-            return proc.wait(timeout=timeout_s), False
-        except subprocess.TimeoutExpired:
+        deadline = time.monotonic() + timeout_s
+        bad_polls = 0
+        peak_ue = 0.0
+        min_free = None
+        while True:
+            try:
+                rc = proc.wait(timeout=MEM_GUARD_POLL_S)
+                mem_file.write_text(f"peak_ue_commit_gb={peak_ue:.2f} min_free_commit_gb={min_free}\n", encoding="utf-8")
+                return rc, None
+            except subprocess.TimeoutExpired:
+                pass
+            if time.monotonic() >= deadline:
+                kill_tree(proc)
+                return None, "timeout"
+            reason, ue, free, disk = memory_guard_reason(proc.pid)
+            if ue is not None:
+                peak_ue = max(peak_ue, ue)
+            if free is not None:
+                min_free = free if min_free is None else min(min_free, free)
+            bad_polls = bad_polls + 1 if reason else 0
+            if bad_polls >= MEM_GUARD_POLLS:
+                kill_tree(proc)
+                mem_file.write_text(f"killed: {reason} (page-file drive free {disk} GB)\n", encoding="utf-8")
+                return None, "memory"
+    except BaseException:
+        # Any error or Ctrl-C in the runner must not leave UE running.
+        if proc is not None and proc.poll() is None:
             kill_tree(proc)
-            return None, True
+        raise
     finally:
         log.close()
 
@@ -194,6 +304,11 @@ def grade_images(phase: str, out: Path, checks: list[dict]) -> None:
 def grade_golden(mode: str, phase: str, out: Path, args, checks: list[dict]) -> None:
     if mode == "off":
         return
+    if phase in set(args.live_phases):
+        # Live phases capture whichever streamed frame arrives, so pixels differ run to run (r2noise phase4a: MAD
+        # 36-62 on every shot). Their per-feature telemetry checks still run; goldens are skipped.
+        checks.append(check("golden-skipped-live", True, "live phase: frames are timing-dependent"))
+        return
     gdir = golden_dir(phase, args.golden_name)
     try:
         import broadcast_checks
@@ -243,14 +358,16 @@ def run_phase(phase: str, args) -> dict:
             ))
         else:
             checks.append(check("streamer-running", True))
-            ue_rc, timed_out = run_ue(
+            ue_rc, stop_reason = run_ue(
                 ue_command(phase, out),
                 phase_env(phase, args.tag, args.disable_features),
                 out,
                 args.timeout_min * 60.0,
             )
-            if timed_out:
+            if stop_reason == "timeout":
                 checks.append(check("ue-finished", False, f"timeout after {args.timeout_min} min"))
+            elif stop_reason == "memory":
+                checks.append(check("ue-finished", False, f"killed by memory guard: {tail(out / 'ue_memory.txt', 1)}"))
             else:
                 grade_log(out, checks)
                 grade_report(out, checks)
@@ -327,8 +444,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--hold-frame", type=int, default=496)
     p.add_argument("--live-phases", default="", help="comma separated phases that stream live (no hold frame)")
     p.add_argument("--disable-features", default=None, help="comma separated, passed as FM27_DISABLE_FEATURES")
-    p.add_argument("--mad-max", type=float, default=2.0)
-    p.add_argument("--frac-max", type=float, default=0.01)
+    # Calibrated on r2noise (held frame, same build, goldens from r2base3): worst MAD 2.05 (phase3a crowd
+    # celebration close-up, time-driven crowd animation), worst changed-pixel fraction 0.020 (phase2b rain shots,
+    # random rain particles); every other image well inside. Defaults sit just above that noise.
+    p.add_argument("--mad-max", type=float, default=2.6)
+    p.add_argument("--frac-max", type=float, default=0.03)
     p.add_argument("--timeout-min", type=float, default=25.0)
     p.add_argument("--dry-run", action="store_true", help="print the commands per phase and exit 0")
     args = p.parse_args(argv)
