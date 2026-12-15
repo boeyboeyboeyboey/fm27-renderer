@@ -297,6 +297,8 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "surf_agg_nrm": import_texture(GEN_DIR / "T_Surface_AggregateNrm.png", "T_Surface_AggregateNrm", "normal"),
         "vat_pos": import_texture(GEN_DIR / "T_Crowd_VAT_Pos.png", "T_Crowd_VAT_Pos", "vat"),
         "vat_nrm": import_texture(GEN_DIR / "T_Crowd_VAT_Nrm.png", "T_Crowd_VAT_Nrm", "vat"),
+        "skin_masks": import_texture(GEN_DIR / "T_BodySkin_Masks.png", "T_BodySkin_Masks", "linear"),
+        "skin_micro": import_texture(GEN_DIR / "T_SkinMicro_Normal.png", "T_SkinMicro_Normal", "normal"),
         "def_white": import_texture(GEN_DIR / "T_DefaultWhite_4x4.png", "T_DefaultWhite_4x4", "linear"),
         "def_white_col": import_texture(GEN_DIR / "T_DefaultWhite_4x4.png", "T_DefaultWhiteCol_4x4", "color"),
         "def_flat_nrm": import_texture(GEN_DIR / "T_DefaultFlatNormal_4x4.png", "T_DefaultFlatNormal_4x4", "normal"),
@@ -3073,6 +3075,12 @@ if (num > 0 && num < 100) {
     }
 }
 float3 art = saturate(lerp(KitCol, NumberColor, print));
+// Sock ribs, about 4.5 mm apart, gone before they get smaller than a pixel.
+float sockV = 1.0 - UV.y;
+float sock = step(abs(abs(UV.x - 0.5) - 0.38), 0.125) * step(0.30, sockV) * step(sockV, 0.60);
+float ribPhase = UV.x * 1024.0 / 3.0;
+float ribFade = saturate(1.4 - fwidth(ribPhase) * 2.2);
+art *= 1.0 - sock * ribFade * (0.16 + 0.16 * cos(ribPhase * 6.2832));
 // Kit art is drawn to look right on a screen. Under our exposure a mid-tone lights up about three times, so the same
 // value used as cloth colour turns neon. This is the inverse of that rise; white ends near 0.7, as real polyester.
 float3 cloth = art / (2.6 - 1.35 * art);
@@ -3448,8 +3456,9 @@ return float4(lerp(BaseRgh, 0.18, m), lerp(BaseSpec, 0.85, m), lerp(1.0, 0.86, m
     return mul_dark, outs[0], outs[1]
 
 
-def build_skin_material() -> unreal.Material:
-    """Subsurface human skin material for exposed arms, legs, and neck (with dynamic athletic sweat specular)."""
+def build_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    """Subsurface human skin for arms, legs and fallback heads: the player's tone with blotches, redder knees, elbows
+    and hands, a paler inner arm (T_BodySkin_Masks), pores, and the sweat layer."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_Skin"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
@@ -3470,13 +3479,61 @@ def build_skin_material() -> unreal.Material:
     s_spec.set_editor_property("parameter_name", "Specular")
     s_spec.set_editor_property("default_value", 0.36)
 
+    n_lpos_vs = mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -1000, 60)
+    n_lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -820, 60)
+    mel.connect_material_expressions(n_lpos_vs, "", n_lpos, "")
+    t_mask = make_tex_sample(mat, tex["skin_masks"], -820, -300, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    tone_hlsl = """
+float3 col = SkinCol;
+float dark = saturate(1.0 - dot(col, float3(0.2126, 0.7152, 0.0722)) * 2.6);
+float body = step(LPos.z, 140.0);   // the head shares this material but not the body's UV layout
+float blood = (Masks.r - 0.5) * lerp(0.35, 1.0, body);
+float pigment = (Masks.g - 0.5) * lerp(0.35, 1.0, body);
+float joints = Masks.b * body;
+float pale = MaskA * body;
+col *= 1.0 + float3(0.10, -0.12, -0.15) * blood * (1.0 - 0.5 * dark) + 0.16 * pigment;
+col *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.97, 0.80, 0.78), float3(0.78, 0.76, 0.76), dark), joints * 0.8);
+col = lerp(col, col * 1.25 + 0.012, pale * (0.30 + 0.55 * dark));
+return float4(max(col, 0.0), BaseRgh + joints * 0.06 - pigment * 0.10);
+"""
+    c_tone = make_custom_hlsl(
+        mat, "BodySkinTone", tone_hlsl,
+        [
+            ("SkinCol", v_skin, ""),
+            ("BaseRgh", s_rgh, ""),
+            ("Masks", t_mask, "RGB"),
+            ("MaskA", t_mask, "A"),
+            ("LPos", n_lpos, ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -560, -140,
+    )
+    tone_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -300, -220)
+    tone_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -300, -100)
+    for node, channels in ((tone_col, "rgb"), (tone_rgh, "a")):
+        for channel in "rgba":
+            node.set_editor_property(channel, channel in channels)
+        mel.connect_material_expressions(c_tone, "", node, "")
+
+    # Pores, about 1 mm: they break up the highlight in close shots and fade out through the mipmaps on the TV camera.
+    uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -820, 420)
+    uv_micro.set_editor_property("u_tiling", 24.0)
+    uv_micro.set_editor_property("v_tiling", 24.0)
+    t_micro = make_tex_sample(mat, tex["skin_micro"], -640, 420, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, uv_micro)
+    c_flat = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -640, 620)
+    c_flat.set_editor_property("constant", unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
+    n_micro = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -360, 460)
+    n_micro.set_editor_property("const_alpha", 0.45)
+    mel.connect_material_expressions(t_micro, "RGB", n_micro, "A")
+    mel.connect_material_expressions(c_flat, "", n_micro, "B")
+    mel.connect_material_property(n_micro, "", unreal.MaterialProperty.MP_NORMAL)
+
     mul_sss = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, 300)
     c_sss = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
     c_sss.set_editor_property("r", 0.32)
-    mel.connect_material_expressions(v_skin, "", mul_sss, "A")
+    mel.connect_material_expressions(tone_col, "", mul_sss, "A")
     mel.connect_material_expressions(c_sss, "", mul_sss, "B")
 
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, v_skin, s_rgh, s_spec, 0, -140)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, tone_col, tone_rgh, s_spec, 0, -140)
     mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
@@ -3518,6 +3575,42 @@ def build_boots_material() -> unreal.Material:
     n_lpos_vs = mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -820, 440)
     n_lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -640, 440)
     mel.connect_material_expressions(n_lpos_vs, "", n_lpos, "")
+
+    # Boot colour set per player (slot 9, chosen by the actor). 0 = BootColor, the plain black of the officials.
+    cpd_style = _make_cpd_scalar(mat, "BootStyle", 9, 0.0, -1000, 280)
+    boot_style_hlsl = """
+const float3 mainCol[10] = {
+    float3(0.030, 0.030, 0.036), float3(0.62, 0.63, 0.64), float3(0.58, 0.60, 0.60), float3(0.52, 0.66, 0.04),
+    float3(0.62, 0.05, 0.19), float3(0.62, 0.13, 0.02), float3(0.03, 0.10, 0.42), float3(0.10, 0.44, 0.50),
+    float3(0.030, 0.030, 0.034), float3(0.20, 0.06, 0.36)
+};
+const float3 trimCol[10] = {
+    float3(0.50, 0.50, 0.50), float3(0.035, 0.035, 0.040), float3(0.50, 0.03, 0.04), float3(0.030, 0.030, 0.034),
+    float3(0.030, 0.030, 0.034), float3(0.60, 0.60, 0.58), float3(0.58, 0.60, 0.60), float3(0.030, 0.035, 0.06),
+    float3(0.46, 0.30, 0.07), float3(0.50, 0.62, 0.06)
+};
+int style = (int)floor(BootStyle + 0.5);
+if (style < 1 || style > 10) {
+    return BootCol;
+}
+float3 base = mainCol[style - 1];
+float3 trim = trimCol[style - 1];
+// Bind pose in cm: z up from the sole, y forward. Sole plate, one rising side flash, and a darker knit collar.
+float aa = max(0.12, fwidth(LPos.z) * 0.8);
+float sole = 1.0 - smoothstep(1.5 - aa, 1.5 + aa, LPos.z);
+float along = saturate((LPos.y + 4.0) / 15.0);
+float centre = lerp(6.6, 2.6, pow(along, 0.7));
+float width = lerp(0.25, 1.1, saturate(1.0 - abs(along - 0.45) * 2.0));
+float flash = (1.0 - smoothstep(width - aa, width + aa, abs(LPos.z - centre))) * step(0.02, along) * step(along, 0.98);
+float collar = smoothstep(8.2 - aa, 8.2 + aa, LPos.z);
+float3 col = lerp(base, trim, max(sole, flash));
+return lerp(col, col * 0.62, collar);
+"""
+    c_style = make_custom_hlsl(
+        mat, "BootStyle", boot_style_hlsl,
+        [("BootCol", v_boot, ""), ("BootStyle", cpd_style, ""), ("LPos", n_lpos, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -460, -140,
+    )
     n_buv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -640, 520)
 
     boot_stain_hlsl = """
@@ -3585,7 +3678,7 @@ return float4(lerp(BaseCol, dirt * grain, m * 0.95), lerp(BaseRgh, dirtRgh, m * 
     c_bstain = make_custom_hlsl(
         mat, "BootSurfaceStain", boot_stain_hlsl,
         [
-            ("BaseCol", v_boot, ""),
+            ("BaseCol", c_style, ""),
             ("BaseRgh", s_rgh, ""),
             ("LowerStain", cpd_low, ""),
             ("StainSeed", cpd_seed, ""),
@@ -4901,7 +4994,7 @@ def main() -> None:
     m_crowd_flare_smoke = build_crowd_flare_smoke_material()
     m_kit = build_kit_material(tex)
     m_kit_cloth = build_kit_cloth_material(tex)
-    m_skin = build_skin_material()
+    m_skin = build_skin_material(tex)
     m_boots = build_boots_material()
     m_eyes = build_eye_material(import_eye_texture())
     m_lash = build_lash_material()

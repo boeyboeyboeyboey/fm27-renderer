@@ -2,6 +2,7 @@
 
 Run via UnrealEditor-Cmd.exe against a temporary project with MetaHumanCharacter enabled:
   UnrealEditor-Cmd.exe "<scratch>/MHExport.uproject" -ExecutePythonScript="E:/Projects/fm27-renderer/src/ue5_gate3/export_metahuman_bodies.py" -unattended -nop4 -nosplash -dx11
+Env: FM27_BODY_LABELS (comma list such as male_bt4, default all), FM27_BODY_OUT (other output folder).
 (-run=pythonscript does not run this script; see wiki/log.md 2026-12-02 update.
 -NullRHI asserts MeshObject in SkinnedMeshComponent.cpp:4987, so a real RHI such as -dx11 is required.)
 """
@@ -9,11 +10,30 @@ Run via UnrealEditor-Cmd.exe against a temporary project with MetaHumanCharacter
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 import unreal
 
-OUT_DIR = Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets")
+OUT_DIR = Path(os.environ.get("FM27_BODY_OUT") or r"E:\Projects\fm27-renderer\downloads\stage_b_assets")
+# Tape measurements in cm. The muscle/fat presets alone gave waists of 88 to 119 cm on a 180 cm man; these are
+# footballer sizes, with types 3 and 4 big and strong instead of fat.
+# label: (masculine/feminine, muscularity, chest, waist, hip, thigh, calf, bicep)
+FOOTBALLER_CM = {
+    "male_bt0":   (-1.3, -0.10,  94.0, 76.0,  93.0, 54.0, 37.0, 30.0),
+    "male_bt1":   (-1.3,  0.15,  97.0, 79.0,  95.0, 56.0, 38.0, 32.0),
+    "male_bt2":   (-1.4,  0.45, 100.0, 82.0,  98.0, 58.0, 39.0, 34.0),
+    "male_bt3":   (-1.5,  0.90, 106.0, 86.0, 101.0, 61.0, 40.5, 37.0),
+    "male_bt4":   (-1.5,  1.40, 114.0, 93.0, 106.0, 65.0, 42.0, 41.0),
+    "female_bt0": ( 1.2, -0.20,  83.0, 65.0,  89.0, 51.0, 34.0, 25.0),
+    "female_bt1": ( 1.2,  0.00,  85.0, 67.0,  91.0, 53.0, 35.0, 26.0),
+    "female_bt2": ( 1.2,  0.30,  88.0, 70.0,  94.0, 55.0, 36.0, 27.5),
+    "female_bt3": ( 1.2,  0.60,  91.0, 73.0,  97.0, 57.0, 37.0, 29.0),
+    "female_bt4": ( 1.2,  0.80,  94.0, 76.0, 100.0, 59.0, 38.0, 30.0),
+}
+# Kept from the preset body, so the RealFaces neck and the collar still meet the body where they did.
+KEEP_FROM_PRESET = ("neck", "neck_base", "neck_length", "shoulder_height")
+LABELS = [s.strip() for s in os.environ.get("FM27_BODY_LABELS", "").split(",") if s.strip()]
 
 
 def export_skel_mesh_fbx(asset_path: str, out_fbx: Path) -> bool:
@@ -72,6 +92,8 @@ def main() -> None:
                 ("female_bt4",  0.70, 168.0, 0.55,  0.25),
             )
             for label, sex_dir, height_cm, musc_frac, fat_dir in presets:
+                if LABELS and label not in LABELS:
+                    continue
                 pkg = "/Game/MHExportTmp"
                 name = f"MH_{label}"
                 asset_path = f"{pkg}/{name}.{name}"
@@ -116,6 +138,31 @@ def main() -> None:
                             )
                         sub.set_body_constraints(mh, list(cmap.values()))
                         sub.commit_body_state(mh)
+
+                        fitted = {
+                            str(c.name).lower().replace(" ", "_"): c
+                            for c in sub.get_body_constraints(mh, scale_measurement_ranges_with_height=True)
+                        }
+                        targets = dict(zip(
+                            ("masculine/feminine", "muscularity", "chest", "waist", "hip", "thigh", "calf", "bicep"),
+                            FOOTBALLER_CM[label],
+                        ))
+                        targets["height"] = height_cm
+                        for key in KEEP_FROM_PRESET:
+                            targets[key] = float(fitted[key].target_measurement)
+                        for key, constraint in fitted.items():
+                            constraint.is_active = key in targets
+                            if key in targets:
+                                constraint.target_measurement = max(
+                                    float(constraint.min_measurement),
+                                    min(float(constraint.max_measurement), float(targets[key])),
+                                )
+                        sub.set_body_constraints(mh, list(fitted.values()))
+                        sub.commit_body_state(mh)
+                        report[f"{label}_cm"] = {
+                            str(c.name).lower().replace(" ", "_"): round(float(c.target_measurement), 1)
+                            for c in sub.get_body_constraints(mh, scale_measurement_ranges_with_height=True)
+                        }
 
                         geo_params = unreal.MetaHumanGeometryExportParams()
                         geo_params.project_path = f"{pkg}/{label}_Geo"

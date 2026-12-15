@@ -836,6 +836,9 @@ private:
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UTexture2D>> LoadedKitTextureCache;
 
+	// Body skin tone of each loaded RealFace (the flat part of its neck picture), so arms and legs match the face.
+	TMap<int32, FLinearColor> RealFaceSkinToneCache;
+
 	// Average cloth colour behind the shirt number, per loaded kit texture.
 	TMap<const UTexture2D*, FLinearColor> KitBackPanelColors;
 
@@ -935,6 +938,7 @@ private:
 	float EntityExertion[FM27_MAX_ENTITIES]{};
 	float EntityStainSeed[FM27_MAX_ENTITIES]{};
 	float EntityShirtNumber[FM27_MAX_ENTITIES]{}; // printed on the back by the kit material; 0 = none
+	float EntityBootStyle[FM27_MAX_ENTITIES]{};   // colour set 1-10 in the boots material; 0 = plain black
 	float EntityStainSide[FM27_MAX_ENTITIES]{};
 	double EntityLastSlideStainSec[FM27_MAX_ENTITIES]{};
 	float EntityNextBreathSec[FM27_MAX_ENTITIES]{};

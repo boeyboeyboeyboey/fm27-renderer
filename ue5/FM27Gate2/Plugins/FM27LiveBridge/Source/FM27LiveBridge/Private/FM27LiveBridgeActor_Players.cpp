@@ -953,7 +953,17 @@ void AFM27LiveBridgeActor::CompleteRealFaceLoad(int32 UniqueId, UglTFRuntimeAsse
 		NeckImageIndex = Asset->GetNumImages() - 1;
 		FglTFRuntimeImagesConfig NeckImagesConfig;
 		NeckImagesConfig.bSRGB = true;
-		OutNeckTex = Asset->LoadImage(NeckImageIndex, NeckImagesConfig);
+		// Asset->LoadImage, with a look at the pixels: the top of the neck picture is the player's flat skin tone.
+		TSharedPtr<FglTFRuntimeParser> Parser = Asset->GetParser();
+		FglTFRuntimeMipMap Mip(-1);
+		if (Parser && Parser->LoadImage(NeckImageIndex, Mip.Pixels, Mip.Width, Mip.Height, Mip.PixelFormat, NeckImagesConfig) && Mip.Width > 0 && Mip.Height > 0)
+		{
+			if (Mip.PixelFormat == PF_B8G8R8A8 && Mip.Pixels.Num() >= 4)
+			{
+				RealFaceSkinToneCache.Add(UniqueId, FLinearColor::FromSRGBColor(FColor(Mip.Pixels[2], Mip.Pixels[1], Mip.Pixels[0])));
+			}
+			OutNeckTex = Parser->BuildTexture(Asset, { Mip }, NeckImagesConfig, FglTFRuntimeTextureSampler());
+		}
 	}
 	if (OutNeckTex)
 	{
@@ -1436,6 +1446,11 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 					}
 				}
 				EntityNeckMatUniqueId[EntityIdx] = Desc.UniqueId;
+				const FLinearColor* FaceTone = RealFaceSkinToneCache.Find(Desc.UniqueId);
+				if (FaceTone && EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
+				{
+					EntitySkinMats[EntityIdx]->SetVectorParameterValue(TEXT("SkinColor"), *FaceTone);
+				}
 			}
 			else
 			{
@@ -1656,6 +1671,9 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 
 		const bool bShowNum = (Desc.Kind == EFM27EntityKindCode::Player) && (Desc.ShirtNumber > 0) && (Desc.ShirtNumber < 100) && (KitIdx < 4);
 		EntityShirtNumber[i] = bShowNum ? static_cast<float>(Desc.ShirtNumber) : 0.0f;
+		// Boot sets in the rough mix of a professional match: white, black and the bright launch colours.
+		static constexpr uint8 kBootStyleMix[16] = { 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7, 8, 8, 9, 10, 2 };
+		EntityBootStyle[i] = (Desc.Kind == EFM27EntityKindCode::Player) ? static_cast<float>(kBootStyleMix[(SeedHash >> 9) & 15u]) : 0.0f;
 	}
 
 	ApplyLightingAndWeather(

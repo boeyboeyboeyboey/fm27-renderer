@@ -176,6 +176,13 @@ def main() -> None:
                         for side, sgn in (("near", -1.0), ("far", 1.0)):
                             pos = eye + unreal.Vector(-110.0, 450.0 * sgn, 25.0)
                             snap(f"{label}_{cond}_{tag}_{side}", pos, look_at(pos, eye), 44.0)
+                            if tag == "closeB":
+                                feet = seen[i][2] + unreal.Vector(0.0, 0.0, 14.0)
+                                low = feet + unreal.Vector(-60.0, 190.0 * sgn, 45.0)
+                                snap(f"{label}_{cond}_{tag}_{side}feet", low, look_at(low, feet), 34.0)
+                                chest = seen[i][2] + unreal.Vector(0.0, 0.0, 125.0)
+                                mid = chest + unreal.Vector(-70.0, 230.0 * sgn, 15.0)
+                                snap(f"{label}_{cond}_{tag}_{side}chest", mid, look_at(mid, chest), 34.0)
         finally:
             streamer.stop()
 
