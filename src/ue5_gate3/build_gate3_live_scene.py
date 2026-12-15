@@ -1532,18 +1532,20 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         140,
         420,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["WorldPos", "Pattern", "BladeFine", "BladeFineA", "LiveWearRGB"],
+        ["WorldPos", "Pattern", "BladeFine", "BladeFineA", "LiveWearRGB", "Wetness"],
         f"""
         float h = saturate((WorldPos.z - 0.10) / 2.10);
         {_mowing_stripe_hlsl("WorldPos.xy")}
         float2 jitter = float2(BladeFine.b - 0.5, BladeFineA - 0.5) * 0.42;
         float2 bend = (LiveWearRGB.rg * 2.0 - 1.0) * 0.35;
-        return normalize(float3((mowDir * 0.14 + jitter + bend) * h, 1.0));
+        // Wet blades clump and lose their lean; with the full lean one stripe mirrored the floodlights and the next did not.
+        return normalize(float3((mowDir * 0.14 * (1.0 - 0.75 * saturate(Wetness)) + jitter + bend) * h, 1.0));
         """,
         "TurfShellNormal",
     )
     mel.connect_material_expressions(wpos, "", shell_nrm, "WorldPos")
     mel.connect_material_expressions(p_pat, "", shell_nrm, "Pattern")
+    mel.connect_material_expressions(p_wet, "", shell_nrm, "Wetness")
     mel.connect_material_expressions(s_blade_fine, "RGB", shell_nrm, "BladeFine")
     mel.connect_material_expressions(s_blade_fine, "A", shell_nrm, "BladeFineA")
     mel.connect_material_expressions(s_live_wear, "RGB", shell_nrm, "LiveWearRGB")

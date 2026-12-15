@@ -43,6 +43,9 @@ EXTRA_STREAMER_ARGS = os.environ.get("FM27_LOOK_STREAMER_ARGS", "").split()
 # (name, lighting preset, weather preset): presets as in verify_broadcast_phase1.py
 CONDITIONS_A = [("day", 1, 1), ("overcast", 1, 2), ("golden", 2, 1), ("night", 3, 1), ("rain", 1, 3)]
 CONDITIONS_B = [("overcast", 1, 2), ("night", 3, 1), ("day", 1, 1)]
+# Set W (only when asked for): every weather that sets A and B leave out, wide view only.
+CONDITIONS_W = [("heavyrain", 1, 4), ("snow", 1, 5), ("goldovercast", 2, 2), ("goldrain", 2, 3), ("nightovercast", 3, 2),
+                ("nightrain", 3, 3), ("nightheavyrain", 3, 4), ("nightsnow", 3, 5)]
 # Telephoto views: pixel in the 1280x720 wide frame to centre on, and the horizontal field of view.
 TELES = {"teleA": (640.0, 515.0, 6.0), "teleB": (925.0, 570.0, 7.5), "teleC": (1070.0, 360.0, 8.0)}
 
@@ -191,6 +194,8 @@ def main() -> None:
             run_set("A", "5114336", [], CONDITIONS_A, True)
         if "B" in SETS:
             run_set("B", "676", ["--home-kit", "676:1", "--away-kit", "630:1", "--pitch-pattern", "1"], CONDITIONS_B, False)
+        if "W" in SETS:
+            run_set("W", "5114336", [], CONDITIONS_W, False)
         checks.finish(report, str(OUT_DIR / "report.json"))
         unreal.log(f"[Look] VERIFY COMPLETE -> {OUT_DIR}")
     except Exception:
