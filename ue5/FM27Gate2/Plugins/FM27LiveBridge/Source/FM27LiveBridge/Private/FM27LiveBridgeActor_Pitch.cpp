@@ -255,27 +255,43 @@ void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
 	{
 		const double XSign = static_cast<double>(Side);
 		// Heavily chewed 6-yard goalkeeper zone (especially right in front of the goal line)
-		for (int32 k = 0; k < 64; ++k)
+		// R5d: 75 min of live stamping covered 0.2 % of the pitch (18 m2, wornPx 4651) and was invisible from the gantry;
+		// the goalmouth is now a wide bare patch with a ragged edge, plus worn ground in front of the 6-yard box.
+		for (int32 k = 0; k < 150; ++k)
 		{
-			const FVector Pos(XSign * (5220.0 - Rng.FRandRange(15.0f, 520.0f)), Rng.FRandRange(-480.0f, 480.0f), 0.0);
+			const FVector Pos(XSign * (5220.0 - Rng.FRandRange(15.0f, 700.0f)), Rng.FRandRange(-600.0f, 600.0f), 0.0);
 			const FVector2D Dir = FVector2D(Rng.FRandRange(-1.0f, 1.0f), Rng.FRandRange(-1.0f, 1.0f)).GetSafeNormal();
-			StampLiveWearDisc(Pos, Dir, Rng.FRandRange(24.0f, 54.0f), 0.72f * Scale, 0.28f * WearScale, MinY, MaxY);
+			StampLiveWearDisc(Pos, Dir, Rng.FRandRange(40.0f, 95.0f), 0.72f * Scale, 0.50f * WearScale, MinY, MaxY);
+		}
+		for (int32 k = 0; k < 70; ++k)
+		{
+			const FVector Pos(XSign * (4500.0 - Rng.FRandRange(0.0f, 700.0f)), Rng.FRandRange(-1300.0f, 1300.0f), 0.0);
+			const FVector2D Dir = FVector2D(Rng.FRandRange(-1.0f, 1.0f), Rng.FRandRange(-1.0f, 1.0f)).GetSafeNormal();
+			StampLiveWearDisc(Pos, Dir, Rng.FRandRange(35.0f, 80.0f), 0.60f * Scale, 0.30f * WearScale, MinY, MaxY);
 		}
 		// Scuffed penalty spot and run-up mark
-		StampLiveWearDisc(FVector(XSign * 4150.0, 0.0, 0.0), FVector2D(-XSign, 0.0), 48.0f, 0.80f * Scale, 0.75f * WearScale, MinY, MaxY);
+		StampLiveWearDisc(FVector(XSign * 4150.0, 0.0, 0.0), FVector2D(-XSign, 0.0), 95.0f, 0.80f * Scale, 1.0f * WearScale, MinY, MaxY);
 	}
 
-	// Midfield & penalty-box boot tracks / running lanes
-	for (int32 k = 0; k < 260; ++k)
+	// Midfield & penalty-box boot tracks / running lanes (R5d: wider, heavier patches; 260 x 5 x r24 x 0.11 was invisible)
+	for (int32 k = 0; k < 400; ++k)
 	{
 		const double Px = Rng.FRandRange(-4800.0f, 4800.0f);
 		const double Py = Rng.FRandRange(-2800.0f, 2800.0f);
 		const FVector2D Dir = FVector2D(Rng.FRandRange(-1.0f, 1.0f), Rng.FRandRange(-0.7f, 0.7f)).GetSafeNormal();
-		for (int32 step = 0; step < 5; ++step)
+		for (int32 step = 0; step < 7; ++step)
 		{
-			const FVector P(Px + Dir.X * step * 68.0, Py + Dir.Y * step * 68.0, 0.0);
-			StampLiveWearDisc(P, Dir, 24.0f, 0.56f * Scale, 0.11f * WearScale, MinY, MaxY);
+			const FVector P(Px + Dir.X * step * 80.0, Py + Dir.Y * step * 80.0, 0.0);
+			StampLiveWearDisc(P, Dir, 52.0f, 0.56f * Scale, 0.26f * WearScale, MinY, MaxY);
 		}
+	}
+	// Centre spot and the two touchline channels where wingers run all match
+	StampLiveWearDisc(FVector(0.0, 0.0, 0.0), FVector2D(1.0, 0.0), 110.0f, 0.70f * Scale, 0.9f * WearScale, MinY, MaxY);
+	for (int32 k = 0; k < 140; ++k)
+	{
+		const double Py = (Rng.FRandRange(0.0f, 1.0f) < 0.5f ? -1.0 : 1.0) * Rng.FRandRange(2500.0f, 3200.0f);
+		const FVector P(Rng.FRandRange(-4300.0f, 4300.0f), Py, 0.0);
+		StampLiveWearDisc(P, FVector2D(1.0, 0.0), Rng.FRandRange(45.0f, 90.0f), 0.50f * Scale, 0.30f * WearScale, MinY, MaxY);
 	}
 
 	// Organic, slightly curved and patchy slide-tackle skid marks (not straight ruler lines)

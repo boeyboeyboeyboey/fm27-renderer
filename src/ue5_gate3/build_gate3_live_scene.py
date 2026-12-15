@@ -681,7 +681,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
         float hotspotBald = smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r + breakNoise * 0.46) * pitchWearEnv;
         float liveWearScale = lerp(1.05, 0.42, isHybrid);
-        float mudWear = saturate(max(hotspotBald, LiveWearA * insidePitch * liveWearScale + breakNoise * 0.22 * step(0.08, LiveWearA)));
+        float mudWear = saturate(max(hotspotBald, min(LiveWearA * 2.8, 1.0) * insidePitch * liveWearScale + breakNoise * 0.22 * step(0.08, min(LiveWearA * 2.8, 1.0))));
         mudWear *= (1.0 - is3G - is4G);
 
         // 3G black SBR rubber crumb infill bed + displaced infill wear; 4G matted pale carpet traffic wear (NEVER mud!)
@@ -695,9 +695,12 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         // Rich dark stadium earth loam calibrated to match TurfShellColor so worn edges blend with zero contour ring
         float soilLum = clamp(dot(SoilCol.rgb, float3(0.299, 0.587, 0.114)) / 0.28, 0.72, 1.28);
-        float3 soilLoam = float3(0.064, 0.047, 0.028) * soilLum * lerp(0.82, 1.18, SurfAggRGB.r * 0.6 + SurfAggRGB.g * 0.4) * lerp(0.88, 1.12, 0.5 + wearFbm);
+        // R5d: churned warm grey-brown mud (world-position noise shared with shells and clumps), ragged edge
+        {_mud_hlsl("WorldXY")}
+        {_mud_rag_hlsl("mudWear")}
+        float3 soilLoam = mudCol;
         float rootOcclusion = lerp(0.46, 0.92, max(mudWear * 0.85, max(Masks.x * 0.82, is4G * 0.65)));
-        float3 turf = lerp(baseGrass * rootOcclusion, soilLoam, mudWear);
+        float3 turf = lerp(baseGrass * rootOcclusion, soilLoam, mudRag);
 
         // Non-grass surfaces (4=GravelClaySand, 5=Gravel, 6=Clay, 7=Sand) with multi-scale broadcast texture + drag-mat bands
         float2 _m1p = WorldXY / 1750.0;
@@ -733,7 +736,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         // Wet darkening (non-grass darkens noticeably more when damp, puddles stay reflective instead of black tar)
         float wetDark = lerp(0.22, 0.44, isNonGrass);
-        turf *= (1.0 - wetDark * saturate(Wetness) - 0.06 * Masks.x);
+        turf *= (1.0 - wetDark * saturate(Wetness) - 0.06 * Masks.x - 0.22 * mudRag * saturate(Wetness));
         float turfLum = dot(turf, float3(0.299, 0.587, 0.114));
         turf = lerp(turf, float3(turfLum, turfLum, turfLum), saturate(TurfDesat) * (1.0 - isNonGrass * 0.65)) * TurfBright;
 
@@ -781,7 +784,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         40,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
         rgh_inputs,
-        """
+        f"""
+        {_mud_hlsl("WorldXY")}
         float inside = step(-5300.0, WorldXY.x) * step(WorldXY.x, 5300.0) * step(-3950.0, WorldXY.y) * step(WorldXY.y, 3950.0);
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
@@ -812,7 +816,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         rgh = clamp(rgh + lerp(0.09, -0.09, stripe) - 0.05 * viewDotMow - 0.08 * grazing, 0.42, 0.94);
 
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
-        float wearAmt = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r) * inside, LiveWearA * 0.85)) * (1.0 - is3G - is4G);
+        float wearAmt = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r) * inside, min(LiveWearA * 2.8, 1.0) * 0.85)) * (1.0 - is3G - is4G);
         rgh = lerp(rgh, lerp(0.76, 0.95, SoilRgh.r), wearAmt);
 
         // 4G matted carpet gets slightly glossier in traffic zones; non-grass mineral aggregate is matte when dry
@@ -822,6 +826,9 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         float wetBaseRgh = lerp(0.44, 0.28, isNonGrass);
         float wetRgh = lerp(lerp(rgh, wetBaseRgh, saturate(Wetness) * 0.78), 0.025, Masks.x * 0.98);
+        // R5d: wet mud is glossy in patches (slick film between rougher clods)
+        float mudWetPatch = wearAmt * saturate(Wetness) * smoothstep(0.40, 0.64, mudFine * 0.55 + mudMed * 0.45 + mudRut * 0.30);
+        wetRgh = lerp(wetRgh, 0.10, mudWetPatch * 0.92);
         return lerp(wetRgh, 0.72, Masks.y * 0.85);
         """,
         "BroadcastTurfRoughness",
@@ -843,7 +850,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         float3 gBase = lerp(G1Nrm.xyz, G4Nrm.xyz, 0.35);
         float3 gNrm = normalize(gBase + float3(G1MicroNrm.xy * 0.28, 0.0));
-        float wearAmt = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r) * inside, LiveWearA * 0.80)) * (1.0 - isSynth);
+        float wearAmt = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r) * inside, min(LiveWearA * 2.8, 1.0) * 0.80)) * (1.0 - isSynth);
         float3 baseNrm = normalize(lerp(gNrm, SoilNrm.xyz, wearAmt));
         float3 aggNrm = normalize(lerp(SurfAggNrm.xyz, SoilNrm.xyz, 0.25));
         baseNrm = normalize(lerp(baseNrm, aggNrm, isNonGrass));
@@ -959,6 +966,45 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
     return mat
+
+
+
+def _mud_hlsl(pos_expr: str = "WorldXY") -> str:
+    """R5d churned-mud albedo from world position only, so base, shells and clumps agree (no halo).
+    Defines mudFine (9/29 cm), mudMed (1.2 m), mudMac (6 m), mudRut (streaks) and float3 mudCol: warm grey-brown,
+    ~hue 30, sat ~0.23 (linear 0.066/0.052/0.040 mid), dry crust lighter, wet/rut patches darker."""
+    def vn(v, sx, sy, ca, sa, k1, k2):
+        return f"""
+        float2 _{v}p = float2(({pos_expr}).x * {ca} + ({pos_expr}).y * {sa}, -({pos_expr}).x * {sa} + ({pos_expr}).y * {ca}) / float2({sx}, {sy});
+        float2 _{v}i = floor(_{v}p); float2 _{v}f = smoothstep(0.0, 1.0, frac(_{v}p));
+        float {v} = lerp(lerp(frac(sin(dot(_{v}i, float2({k1}, {k2}))) * 43758.5453), frac(sin(dot(_{v}i + float2(1.0, 0.0), float2({k1}, {k2}))) * 43758.5453), _{v}f.x),
+                         lerp(frac(sin(dot(_{v}i + float2(0.0, 1.0), float2({k1}, {k2}))) * 43758.5453), frac(sin(dot(_{v}i + float2(1.0, 1.0), float2({k1}, {k2}))) * 43758.5453), _{v}f.x), _{v}f.y);
+        """
+    return (
+        vn("mA", "9.0", "9.0", "0.8", "0.6", "91.7", "233.3")
+        + vn("mB", "29.0", "29.0", "0.6", "-0.8", "157.9", "47.3")
+        + vn("mC", "120.0", "120.0", "0.96", "0.28", "311.7", "127.1")
+        + vn("mD", "600.0", "600.0", "0.7", "-0.71", "73.1", "421.9")
+        + vn("mR", "22.0", "120.0", "0.9", "0.43", "199.3", "81.7")
+        + """
+        float mudFine = mA * 0.55 + mB * 0.45;
+        float mudMed = mC;
+        float mudMac = mD;
+        float mudRut = smoothstep(0.64, 0.90, mR) * smoothstep(0.35, 0.70, mudMed);
+        float mudDry = smoothstep(0.32, 0.74, mudMac * 0.55 + mudMed * 0.45 + (mudFine - 0.5) * 0.40);
+        float3 mudCol = lerp(float3(0.052, 0.040, 0.029), float3(0.104, 0.082, 0.060), mudDry);
+        mudCol = lerp(mudCol, float3(0.028, 0.022, 0.017), saturate(mudRut * 0.55 + 0.30 * smoothstep(0.62, 0.92, mudFine)));
+        mudCol *= lerp(0.78, 1.22, mudFine);
+        """
+    )
+
+
+def _mud_rag_hlsl(src: str) -> str:
+    """Ragged (not soft) mud mask from a wear amount expression: noise pushes the edge band both ways, then a tight smoothstep."""
+    return f"""
+        float mudEdgeBand = 4.0 * saturate({src}) * (1.0 - saturate({src}));
+        float mudRag = smoothstep(0.30, 0.60, saturate({src}) + (mudFine - 0.5) * 1.0 * mudEdgeBand + (mudMed - 0.5) * 0.40 * mudEdgeBand);
+    """
 
 
 
@@ -1225,7 +1271,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
         float hotspotBald = smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r + breakNoise * 0.46) * pitchWearEnv;
         float liveScale = lerp(1.05, 0.42, isHybrid);
-        float mudWear = saturate(max(hotspotBald, LiveWearA * liveScale + breakNoise * 0.22 * step(0.08, LiveWearA))) * (1.0 - is3G - is4G);
+        float mudWear = saturate(max(hotspotBald, min(LiveWearA * 2.8, 1.0) * liveScale + breakNoise * 0.22 * step(0.08, min(LiveWearA * 2.8, 1.0)))) * (1.0 - is3G - is4G);
         float yellowThin = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv * (1.0 - is3G - is4G);
         float synthMat = saturate(WearRGB.r * wearSev * 0.55 * pitchWearEnv + LiveWearA * 0.35) * saturate(is3G + is4G);
 
@@ -1335,9 +1381,10 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float breakNoise = wearFbm * 0.62 + (BladeFine.r - 0.5) * 0.24 + (BladeClump.g - 0.5) * 0.18;
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
         float hotspotEdge = smoothstep(baldThresh - 0.28, baldThresh + 0.28, WearRGB.r + breakNoise * 0.46) * pitchWearEnv;
-        float scuff = saturate(max(hotspotEdge, LiveWearA * lerp(1.05, 0.42, isHybrid)) + (BladeFine.r - 0.5) * 0.22 * step(0.08, LiveWearA + hotspotEdge)) * (1.0 - is3G - is4G);
-        float3 shellSoil = float3(0.062, 0.046, 0.027) * lerp(0.88, 1.12, 0.5 + wearFbm);
-        bladeCol = lerp(bladeCol, shellSoil, smoothstep(0.12, 0.82, scuff) * 0.86);
+        float scuff = saturate(max(hotspotEdge, min(LiveWearA * 2.8, 1.0) * lerp(1.05, 0.42, isHybrid)) + (BladeFine.r - 0.5) * 0.22 * step(0.08, min(LiveWearA * 2.8, 1.0) + hotspotEdge)) * (1.0 - is3G - is4G);
+        {_mud_hlsl("p")}
+        {_mud_rag_hlsl("scuff")}
+        bladeCol = lerp(bladeCol, mudCol, mudRag * 0.92);
 
         float synthTraffic = saturate(WearRGB.r * wearSev * 0.90 * pitchWearEnv + LiveWearA * 0.55);
         // 3G black rubber crumb pellets visible between lower/mid blades and kicked up in worn zones
@@ -1348,7 +1395,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         bladeCol = lerp(bladeCol, float3(0.038, 0.108, 0.056), synthTraffic * 0.34 * is4G);
         bladeCol *= (1.0 - 0.16 * trample);
 
-        bladeCol *= (1.0 - 0.22 * saturate(Wetness) - 0.06 * Masks.x);
+        bladeCol *= (1.0 - 0.22 * saturate(Wetness) - 0.06 * Masks.x - 0.22 * mudRag * saturate(Wetness));
         float lum = dot(bladeCol, float3(0.299, 0.587, 0.114));
         bladeCol = lerp(bladeCol, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
 
@@ -1604,7 +1651,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         float clumpRand = frac(sin(dot(floor(p * 0.08), float2(12.9898, 78.233))) * 43758.5453);
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
         float hotspotBald = smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r + wearFbm * 0.38 + (clumpRand - 0.5) * 0.28) * pitchWearEnv;
-        float mudWear = saturate(max(hotspotBald, LiveWearA * lerp(1.05, 0.42, isHybrid))) * (1.0 - is3G - is4G);
+        float mudWear = saturate(max(hotspotBald, min(LiveWearA * 2.8, 1.0) * lerp(1.05, 0.42, isHybrid))) * (1.0 - is3G - is4G);
         float yellowShort = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv * (1.0 - is3G - is4G);
         float synthMat = saturate(WearRGB.r * wearSev * 0.55 * pitchWearEnv + LiveWearA * 0.35) * is3G;
         // Open ~22% of 3G clumps slightly so the black SBR rubber-crumb infill peers between upright fibres
@@ -1695,8 +1742,10 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
 
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
         float hotspotEdge = smoothstep(baldThresh - 0.28, baldThresh + 0.28, WearRGB.r + wearFbm * 0.38 + (bladeHash - 0.5) * 0.28) * pitchWearEnv;
-        float scuff = saturate(max(hotspotEdge, LiveWearA * lerp(1.05, 0.42, isHybrid)) + (bladeHash - 0.5) * 0.22 * step(0.08, LiveWearA + hotspotEdge)) * (1.0 - is3G);
-        col = lerp(col, float3(0.062, 0.046, 0.027), smoothstep(0.12, 0.82, scuff) * 0.86);
+        float scuff = saturate(max(hotspotEdge, min(LiveWearA * 2.8, 1.0) * lerp(1.05, 0.42, isHybrid)) + (bladeHash - 0.5) * 0.22 * step(0.08, min(LiveWearA * 2.8, 1.0) + hotspotEdge)) * (1.0 - is3G);
+        {_mud_hlsl("p")}
+        {_mud_rag_hlsl("scuff")}
+        col = lerp(col, mudCol, mudRag * 0.92);
 
         // 3G black SBR rubber-crumb infill granules clearly clinging to lower 45% of synthetic roots
         float crumbGranule = smoothstep(0.28, 0.62, SurfAggRGB.b + (bladeHash - 0.5) * 0.35);
@@ -1704,7 +1753,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         col = lerp(col, float3(0.007, 0.008, 0.010), saturate(crumbVis * 1.45) * is3G);
 
         col *= (1.0 - 0.16 * LiveWearRGB.b);
-        col *= (1.0 - 0.22 * saturate(Wetness));
+        col *= (1.0 - 0.22 * saturate(Wetness) - 0.22 * mudRag * saturate(Wetness));
         float lum = dot(col, float3(0.299, 0.587, 0.114));
         col = lerp(col, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
 
