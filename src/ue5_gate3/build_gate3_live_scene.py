@@ -639,7 +639,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float lum = max(dot(baseGrass, float3(0.299, 0.587, 0.114)), 0.08);
         float lumGain = clamp(lum / 0.14, 0.70, 1.30);
         float3 hueTint = clamp(baseGrass / lum, 0.78, 1.24);
-        float3 natGrass = float3(0.042, 0.116, 0.026) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
+        float3 natGrass = float3(0.042, 0.116, 0.003) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
         natGrass *= lerp(0.92, 1.06, WearRGB.g);
         // Hybrid is slightly richer/deeper; 3G is cooler emerald with black rubber crumb bed; 4G is teal-green carpet
         baseGrass = lerp(natGrass, natGrass * float3(0.92, 1.05, 0.96), isHybrid);
@@ -1294,12 +1294,12 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
 
         float g4Lum = max(dot(G4Col.rgb, float3(0.299, 0.587, 0.114)), 0.08);
         float macroVar = clamp(g4Lum / 0.14, 0.78, 1.24);
-        float3 rootTone = float3(0.013, 0.032, 0.008);
-        float3 lushGreen = float3(0.031, 0.092, 0.019);
-        float3 warmTip = float3(0.062, 0.124, 0.028);
+        float3 rootTone = float3(0.013, 0.032, 0.001);
+        float3 lushGreen = float3(0.031, 0.092, 0.0025);
+        float3 warmTip = float3(0.062, 0.124, 0.0035);
         // Surface-specific chlorophyll / synthetic fiber palette
-        lushGreen = lerp(lushGreen, float3(0.026, 0.096, 0.018), isHybrid);
-        warmTip   = lerp(warmTip,   float3(0.054, 0.128, 0.026), isHybrid);
+        lushGreen = lerp(lushGreen, float3(0.026, 0.096, 0.002), isHybrid);
+        warmTip   = lerp(warmTip,   float3(0.054, 0.128, 0.003), isHybrid);
         rootTone  = lerp(rootTone,  float3(0.012, 0.044, 0.014), is3G);
         lushGreen = lerp(lushGreen, float3(0.026, 0.108, 0.030), is3G);
         warmTip   = lerp(warmTip,   float3(0.044, 0.132, 0.036), is3G);
@@ -1663,11 +1663,11 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         float macroVar = clamp(g4Lum / 0.14, 0.78, 1.24);
         float bladeHash = frac(sin(dot(floor(p * 0.45), float2(12.9898, 78.233))) * 43758.5453);
 
-        float3 rootTone = float3(0.013, 0.032, 0.008);
-        float3 lushGreen = float3(0.031, 0.092, 0.019);
-        float3 warmTip = float3(0.062, 0.126, 0.029);
-        lushGreen = lerp(lushGreen, float3(0.026, 0.096, 0.018), isHybrid);
-        warmTip   = lerp(warmTip,   float3(0.054, 0.128, 0.026), isHybrid);
+        float3 rootTone = float3(0.013, 0.032, 0.001);
+        float3 lushGreen = float3(0.031, 0.092, 0.0025);
+        float3 warmTip = float3(0.062, 0.126, 0.0035);
+        lushGreen = lerp(lushGreen, float3(0.026, 0.096, 0.002), isHybrid);
+        warmTip   = lerp(warmTip,   float3(0.054, 0.128, 0.003), isHybrid);
         rootTone  = lerp(rootTone,  float3(0.012, 0.044, 0.014), is3G);
         lushGreen = lerp(lushGreen, float3(0.026, 0.108, 0.030), is3G);
         warmTip   = lerp(warmTip,   float3(0.044, 0.132, 0.036), is3G);
