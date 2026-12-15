@@ -182,6 +182,7 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 	{
 		const float EffRgh = FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.34f, Sweat));
 		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), EffRgh);
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat); // R5g streaks/beads layer
 		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.52f, FMath::Max(LastEffectiveWetness * 0.5f, Sweat)));
 	}
 	if (EntityNeckMats.IsValidIndex(EntityIndex) && IsValid(EntityNeckMats[EntityIndex]))
@@ -194,6 +195,7 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 		if (UMaterialInstanceDynamic* RFMid = Cast<UMaterialInstanceDynamic>(EntityRealFaceComps[EntityIndex]->GetMaterial(0)))
 		{
 			RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.45f, Sweat)));
+			RFMid->SetScalarParameterValue(TEXT("SweatLevel"), Sweat);
 			RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
 		}
 	}

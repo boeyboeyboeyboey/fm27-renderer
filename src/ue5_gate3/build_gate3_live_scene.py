@@ -3160,9 +3160,17 @@ float totalStain = saturate(max(max(sockStain, shortLow), max(shortSkid * 0.92, 
 // Athletic sweat darkening on upper chest & mid-back of jersey (organic damp patches)
 float frontChest = isFront * saturate(1.0 - length(float2((u - 0.50) * 6.8, (v - 0.24) * 9.0)));
 float backUpper = isBack * saturate(1.0 - length(float2((u - 0.50) * 6.2, (v - 0.67) * 6.5)));
-float sweatPatch = saturate((frontChest + backUpper) * (0.65 + 0.55 * nMacro)) * swtA;
-col *= lerp(1.0, 0.74, sweatPatch * 0.85);
-rgh = lerp(rgh, 0.40, sweatPatch * 0.55);
+// R5g: add a spine line and armpit crescents to the chest/mid-back patches, and darken harder (wet cloth is darker
+// and a little more saturated, not just darker).
+float spineLine = isBack * saturate(1.0 - abs(u - 0.5) * 18.0) * saturate((v - 0.50) * 14.0) * saturate((0.84 - v) * 14.0) * (0.75 + 0.5 * nStreak);
+float armBand = saturate((abs(u - 0.5) - 0.105) * 30.0) * saturate((0.19 - abs(u - 0.5)) * 30.0);
+float armFront = isFront * armBand * saturate(1.0 - abs(v - 0.31) / 0.08);
+float armBack = isBack * armBand * saturate(1.0 - abs(v - 0.56) / 0.09);
+float sweatPatch = saturate((frontChest + backUpper) * (0.65 + 0.55 * nMacro) + spineLine * 0.9 + (armFront + armBack) * 1.1) * swtA;
+col *= lerp(1.0, 0.56, sweatPatch);
+float sweatLum = dot(col, float3(0.30, 0.59, 0.11));
+col = lerp(float3(sweatLum, sweatLum, sweatLum), col, 1.0 + 0.30 * sweatPatch);
+rgh = lerp(rgh, 0.30, sweatPatch * 0.75);
 
 // Composite stains on top of kit color & roughness
 col = lerp(col, stainCol, totalStain * 0.86);
@@ -3312,6 +3320,70 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
     return mat
 
 
+def _add_skin_sweat_sheen(mat, color_node, rgh_node, spec_node, x: int, y: int):
+    """R5g: exertion-driven wet-skin layer shared by M_Gate3_Skin and M_Gate3_RealFaceSkin.
+
+    SweatLevel (scalar parameter, set per player by the actor) drives vertical sweat streaks and small beads where
+    the surface faces up (forehead, cheekbones, nose bridge, shoulders, forearms): roughness drops to ~0.18, specular
+    rises and the albedo darkens slightly. 0 = untouched skin. Returns (colour, roughness, specular) output nodes."""
+    mel = unreal.MaterialEditingLibrary
+    s_swt = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x - 220, y + 200)
+    s_swt.set_editor_property("parameter_name", "SweatLevel")
+    s_swt.set_editor_property("default_value", 0.0)
+    n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 220, y + 300)
+    n_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, x - 220, y + 380)
+    sheen_hlsl = """
+struct SwNoise {
+    float h2(float2 p) {
+        p = frac(p * float2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return frac(p.x * p.y);
+    }
+    float vn(float2 p) {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return lerp(lerp(h2(i), h2(i + float2(1.0, 0.0)), f.x), lerp(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+    }
+    float fbm(float2 p) {
+        return vn(p) * 0.56 + vn(p * 2.13 + 11.7) * 0.30 + vn(p * 4.61 + 29.3) * 0.14;
+    }
+};
+SwNoise sw;
+float s = saturate(Sweat);
+if (s < 0.01) {
+    return float4(BaseRgh, BaseSpec, 1.0, 0.0);
+}
+float streak = smoothstep(0.46 - 0.18 * s, 0.74 - 0.18 * s, sw.fbm(UV * float2(30.0, 46.0)));
+float bead = smoothstep(0.74, 0.90, sw.vn(UV * 120.0 + 3.7));
+float gate = smoothstep(-0.15, 0.45, N.z);
+float m = saturate((streak * 0.8 + bead * 0.9) * (0.15 + 0.85 * gate) * s * 1.2);
+return float4(lerp(BaseRgh, 0.18, m), lerp(BaseSpec, 0.85, m), lerp(1.0, 0.86, m * 0.7), 0.0);
+"""
+    c_sheen = make_custom_hlsl(
+        mat, "SkinSweatSheen", sheen_hlsl,
+        [
+            ("UV", n_uv, ""),
+            ("N", n_nrm, ""),
+            ("Sweat", s_swt, ""),
+            ("BaseRgh", rgh_node, ""),
+            ("BaseSpec", spec_node, ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, x, y,
+    )
+    outs = []
+    for i, ch in enumerate("rgb"):
+        m_ = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, x + 220, y + i * 80)
+        for c in "rgba":
+            m_.set_editor_property(c, c == ch)
+        mel.connect_material_expressions(c_sheen, "", m_, "")
+        outs.append(m_)
+    mul_dark = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 440, y)
+    mel.connect_material_expressions(color_node, "", mul_dark, "A")
+    mel.connect_material_expressions(outs[2], "", mul_dark, "B")
+    return mul_dark, outs[0], outs[1]
+
+
 def build_skin_material() -> unreal.Material:
     """Subsurface human skin material for exposed arms, legs, and neck (with dynamic athletic sweat specular)."""
     mel = unreal.MaterialEditingLibrary
@@ -3340,10 +3412,11 @@ def build_skin_material() -> unreal.Material:
     mel.connect_material_expressions(v_skin, "", mul_sss, "A")
     mel.connect_material_expressions(c_sss, "", mul_sss, "B")
 
-    mel.connect_material_property(v_skin, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(s_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, v_skin, s_rgh, s_spec, 0, -140)
+    mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(s_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(sw_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
     mat.set_editor_property("used_with_skeletal_mesh", True)
@@ -3578,10 +3651,11 @@ def build_realfaces_skin_material() -> unreal.Material:
     mel.connect_material_expressions(s_rgh, "", rgh_floor, "A")
     mel.connect_material_expressions(c_rgh_floor, "", rgh_floor, "B")
 
-    mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(rgh_floor, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, mul_col, rgh_floor, s_spec, 40, -200)
+    mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(s_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.connect_material_property(sw_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
     mat.set_editor_property("used_with_static_lighting", True)
     mat.set_editor_property("used_with_skeletal_mesh", True)
