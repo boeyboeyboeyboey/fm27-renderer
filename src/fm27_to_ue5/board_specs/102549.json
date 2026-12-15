@@ -1,0 +1,197 @@
+{
+ "id": "102549",
+ "stadium": "Morumbi",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://agenzia.inf.br/jogadores_estrangeiros/ (image-search result: Morumbi screen, Sao Paulo 0-0 Nautico, 00:00)"
+ ],
+ "notes": "Photo of the Morumbi screen in a Sao Paulo home match (0-0, 00:00): the live-score card is a cream strip with home crest, '0 - 0' in black with a red dash, away crest; above it the clock '00:00' in white on dark-red flame texture; a red-framed player card sits on the left (no live data for it, so the left is left as red/black background). Layout fitted to a full 2.08 board: strip centred. Goal screen is a guess.",
+ "size": [
+  1024,
+  492
+ ],
+ "home_name": "São Paulo",
+ "home_code": "SAO",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Corinthians",
+  "away_code": "COR",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1B0707",
+   "fill2": "#5A0E10",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.025
+   ],
+   "fill": "#E0201E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.975,
+    1,
+    0.025
+   ],
+   "fill": "#E0201E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.04,
+    0.44,
+    0.92,
+    0.4
+   ],
+   "fill": "#EFE8E0",
+   "radius": 0.01
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.48,
+    0.585,
+    0.04,
+    0.025
+   ],
+   "fill": "#D0202A"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.07,
+    0.46,
+    0.2,
+    0.36
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.73,
+    0.46,
+    0.2,
+    0.36
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.1,
+    0.28,
+    0.2
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.25,
+    0.5,
+    0.19,
+    0.26
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#141414",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.56,
+    0.5,
+    0.19,
+    0.26
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#141414",
+   "align": "l"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D0101C",
+   "fill2": "#5A0E10",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.03
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.97,
+    1,
+    0.03
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.14
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

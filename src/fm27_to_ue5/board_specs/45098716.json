@@ -1,0 +1,259 @@
+{
+ "id": "45098716",
+ "stadium": "Panasonic Stadium Suita",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "https://duckduckgo.com/?q=ガンバ大阪+パナソニックスタジアム+スコアボード (two photos: match-day video board with two analog clocks at its left side; stats screen in bright blue with gold numerals)"
+ ],
+ "notes": "Photos show the main board as a video screen with a dark column on its left holding two analog clocks (match clock and time of day), the word Panasonic beneath, and club stats screens in saturated royal blue with white and gold numerals and a white Gamba crest. A score screen was not found, so the score layout is a guess in that blue/gold look.",
+ "size": [
+  1024,
+  592
+ ],
+ "home_name": "Gamba Osaka",
+ "home_code": "GAM",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Urawa Reds",
+  "away_code": "URA",
+  "hs": 1,
+  "as": 2,
+  "min": 82,
+  "sec": 11,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1B3FD6",
+   "fill2": "#0D2488",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.15,
+    1
+   ],
+   "fill": "#16181F"
+  },
+  {
+   "t": "dial",
+   "box": [
+    0.015,
+    0.06,
+    0.12,
+    0.2
+   ],
+   "fill": "#16181F",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "dial",
+   "box": [
+    0.015,
+    0.32,
+    0.12,
+    0.2
+   ],
+   "fill": "#16181F",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.17,
+    0.06,
+    0.81,
+    0.14
+   ],
+   "fill": "#0A1A66"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.17,
+    0.84,
+    0.81,
+    0.008
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.7
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.575,
+    0.52,
+    0.025,
+    0.03
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.02,
+    0.62,
+    0.11,
+    0.07
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.095,
+    0.28,
+    0.07
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.52,
+    0.095,
+    0.28,
+    0.07
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.82,
+    0.095,
+    0.14,
+    0.07
+   ],
+   "s": "{MM}'",
+   "font": "din_bold",
+   "color": "#F2C84B",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.2,
+    0.3,
+    0.17,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.79,
+    0.3,
+    0.17,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.34,
+    0.17,
+    0.42
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#F2C84B"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.6,
+    0.34,
+    0.17,
+    0.42
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.89,
+    0.76,
+    0.05
+   ],
+   "s": "{HC}   {AC}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "c"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F2C84B",
+   "fill2": "#D9A400",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.15,
+    1
+   ],
+   "fill": "#16181F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.22,
+    0.2,
+    0.74,
+    0.46
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#0D2488"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.25,
+    0.76,
+    0.7,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#0D2488"
+  }
+ ]
+}

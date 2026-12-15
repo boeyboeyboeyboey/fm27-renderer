@@ -1,0 +1,190 @@
+{
+ "id": "984",
+ "stadium": "Stade Paul-Lignon",
+ "evidence": "match_photo",
+ "confidence": "low",
+ "sources": [
+  "https://duckduckgo.com/?q=Rodez+Aveyron+Football+Paul-Lignon+tableau+d%27affichage+score+final&iax=images&ia=images (small photo of an LED screen showing Rodez crest and HAC crest, Ligue 2; page not identified)"
+ ],
+ "notes": "Seen large but low resolution, and I could not confirm it is the Paul-Lignon screen: red board with a dark top, small 'Ligue 2' league line, home crest left and away crest right joined by a pale cream strip holding the score (digits unreadable), clock in dark red digits below, sponsor logos along the bottom. Layout copied from it, refitted to a wider screen; score font and sizes are a guess.",
+ "size": [
+  1024,
+  545
+ ],
+ "home_name": "Rodez Aveyron Football",
+ "home_code": "RAF",
+ "away_word": "Visiteur",
+ "sample": {
+  "away_name": "Le Havre AC",
+  "away_code": "HAC",
+  "hs": 2,
+  "as": 0,
+  "min": 43,
+  "sec": 50,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D01F2E",
+   "fill2": "#B01525",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.2
+   ],
+   "fill": "#2A0710"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.06,
+    0.3,
+    0.08
+   ],
+   "s": "LIGUE 2",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.08,
+    0.3,
+    0.84,
+    0.32
+   ],
+   "fill": "#EDEBD0",
+   "radius": 0.05
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.08,
+    0.58,
+    0.84,
+    0.04
+   ],
+   "fill": "#E6B800"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.88,
+    0.3,
+    0.055
+   ],
+   "s": "{HN}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.5,
+    0.88,
+    0.3,
+    0.055
+   ],
+   "s": "{AN}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.24,
+    0.234,
+    0.44
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7259574468085106,
+    0.24,
+    0.234,
+    0.44
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.33,
+    0.34,
+    0.34,
+    0.2
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#1A1A1A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.66,
+    0.24,
+    0.1
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFD9A0"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D01F2E",
+   "fill2": "#2A0710"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.4
+   ],
+   "s": "BUT !",
+   "font": "din_bold",
+   "color": "#FFD500"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.66,
+    0.8,
+    0.18
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

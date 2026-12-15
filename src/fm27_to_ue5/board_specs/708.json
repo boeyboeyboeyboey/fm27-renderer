@@ -1,0 +1,120 @@
+{
+ "id": "708",
+ "stadium": "Bramall Lane",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "Alamy image 2WK376D, Sheffield United v Brighton, Bramall Lane (fascia ribbon, 00:00), via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Alamy 2WK376D, pre-match 0-0, clock 00:00): red LED ribbon, home crest left, pale-cream '0 - 0' with a dash, away crest, big pale clock '00:00' on the right with a colon. Other thumbnails of the same ribbon show '0-5 58:56' and '0-5 95:14'. No team names on the ribbon. Goal graphic not seen.",
+ "size": [
+  2048,
+  317
+ ],
+ "home_name": "Sheffield United",
+ "home_code": "SHU",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Brighton",
+  "away_code": "BHA",
+  "hs": 0,
+  "as": 0,
+  "min": 58,
+  "sec": 56,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D4222E",
+   "fill2": "#B5161F"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.045,
+    0.14,
+    0.1,
+    0.72
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.44,
+    0.14,
+    0.1,
+    0.72
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.18,
+    0.24,
+    0.24,
+    0.52
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_semi",
+   "color": "#EADFCF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.62,
+    0.22,
+    0.3,
+    0.54
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#EADFCF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D4222E",
+   "fill2": "#B5161F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.2,
+    0.4,
+    0.6
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.54,
+    0.26,
+    0.4,
+    0.48
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_semi",
+   "color": "#EADFCF"
+  }
+ ]
+}

@@ -1,0 +1,167 @@
+{
+ "id": "107145",
+ "stadium": "Pride Park",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "Derby County 'The Rams support the NSPCC's Childhood Day' photo (club site) via DuckDuckGo image results; other thumbnails show an older amber dot-matrix board (THE RAMS 2 / FOREST 1, 90:00)"
+ ],
+ "notes": "Large photo (Derby home v Stoke, clock 53:42): wide video screen with a pale newspaper-textured middle, two white cards, each with the short team name on top ('THE RAMS', 'STOKE') and one huge black digit, clock between them; campaign artwork (NSPCC Childhood Day) fills the sides and is left out. Photo is about 2.7:1, ours 1.55, so cards are larger. Goal graphic not seen. The older amber LED board in other thumbnails was not used.",
+ "size": [
+  1024,
+  661
+ ],
+ "home_name": "Derby County",
+ "home_code": "DER",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Stoke City",
+  "away_code": "STK",
+  "hs": 0,
+  "as": 0,
+  "min": 53,
+  "sec": 42,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#E6E3DC",
+   "fill2": "#D4D0C6"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.055,
+    0.17,
+    0.35,
+    0.66
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.03
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.595,
+    0.17,
+    0.35,
+    0.66
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.03
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.23,
+    0.26,
+    0.07
+   ],
+   "s": "THE RAMS",
+   "font": "din_bold",
+   "color": "#1A1A1A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.64,
+    0.23,
+    0.26,
+    0.07
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#1A1A1A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.12,
+    0.36,
+    0.22,
+    0.38
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#141414"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.66,
+    0.36,
+    0.22,
+    0.38
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#141414"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.41,
+    0.44,
+    0.18,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#2A2A2A"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.14
+   ],
+   "fill": "#1A1A1A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.24,
+    0.84,
+    0.4
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#1A1A1A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#1A1A1A"
+  }
+ ]
+}

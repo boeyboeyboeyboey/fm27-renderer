@@ -1,0 +1,214 @@
+{
+ "id": "4000723",
+ "stadium": "Swansea.com Stadium",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "Alamy image 2WNFWTA, Swansea 0-3 West Ham, Swansea.com Stadium, via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Alamy 2WNFWTA, Swansea 0-3 West Ham, clock 90:00): dark slate board with a faint stadium picture behind, clock top centre, two columns with the crest above each score digit (home left, away right), pale strip along the bottom with sponsor marks (left plain here) and adi.tv underneath. No dash between scores. Photo is near-square at an angle; re-fitted to 1.48. Goal graphic not seen.",
+ "size": [
+  1024,
+  692
+ ],
+ "home_name": "Swansea City",
+ "home_code": "SWA",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "West Ham United",
+  "away_code": "WHU",
+  "hs": 0,
+  "as": 3,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#2B323C",
+   "fill2": "#1A1F27"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.5
+    ],
+    [
+     0.4,
+     0.35
+    ],
+    [
+     0.7,
+     0.6
+    ],
+    [
+     1,
+     0.45
+    ],
+    [
+     1,
+     0.9
+    ],
+    [
+     0,
+     0.9
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.05
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.87,
+    1,
+    0.1
+   ],
+   "fill": "#E9EEF3"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.05,
+    0.32,
+    0.1
+   ],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.08,
+    0.2,
+    0.3,
+    0.38
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.62,
+    0.2,
+    0.3,
+    0.38
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.64,
+    0.16,
+    0.18
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.69,
+    0.64,
+    0.16,
+    0.18
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#2B323C",
+   "fill2": "#1A1F27"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.5
+    ],
+    [
+     0.4,
+     0.35
+    ],
+    [
+     0.7,
+     0.6
+    ],
+    [
+     1,
+     0.45
+    ],
+    [
+     1,
+     0.9
+    ],
+    [
+     0,
+     0.9
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.05
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.87,
+    1,
+    0.1
+   ],
+   "fill": "#E9EEF3"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.2,
+    0.84,
+    0.34
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.66,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

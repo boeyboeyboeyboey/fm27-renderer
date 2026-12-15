@@ -1,0 +1,130 @@
+{
+ "id": "102554",
+ "stadium": "Estádio Alfredo Jaconi",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "Layout is a guess (no photo of the score layout was seen): Small screen; Juventude green with white, light panel layout, differs from Coritiba.",
+ "size": [
+  1024,
+  621
+ ],
+ "home_name": "Juventude",
+ "home_code": "JUV",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Grêmio",
+  "away_code": "GRE",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B7A3E",
+   "fill2": "#075A2D",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.04,
+    0.1,
+    0.92,
+    0.8
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.05,
+   "alpha": 0.12
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.12,
+    0.84,
+    0.1
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.28,
+    0.84,
+    0.34
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.74,
+    0.84,
+    0.1
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.1
+   ],
+   "fill": "#0B7A3E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.9,
+    1,
+    0.1
+   ],
+   "fill": "#0B7A3E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.2,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#0B7A3E"
+  }
+ ]
+}

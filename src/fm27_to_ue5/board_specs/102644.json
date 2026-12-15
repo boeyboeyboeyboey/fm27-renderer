@@ -1,0 +1,24 @@
+{
+  "id": "102644", "stadium": "McDiarmid Park",
+  "evidence": "nonmatch_photo", "confidence": "low",
+  "sources": ["https://duckduckgo.com/?q=McDiarmid+Park+scoreboard+St+Johnstone+score&iax=images&ia=images (blue welcome graphic only; 3 searches, no match photo found)"],
+  "notes": "Saw the LED screen only showing a blue 'Welcome to McDiarmid Park' graphic with white bold text, and the old amber dot board with names, 45:00 and score. The match score layout is a guess: saints blue panel, crests on both sides, white score.",
+  "size": [1024, 423],
+  "home_name": "St Johnstone", "home_code": "STJ", "away_word": "Away",
+  "sample": {"away_name": "Rangers", "away_code": "RAN", "hs": 1, "as": 0, "min": 45, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1B4FC4", "fill2": "#0F2F85"},
+    {"t": "rect", "box": [0, 0.84, 1, 0.16], "fill": "#0A2060"},
+    {"t": "text", "box": [0.04, 0.07, 0.3, 0.1], "s": "{HN}", "font": "arial_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.66, 0.07, 0.3, 0.1], "s": "{AN}", "font": "arial_bold", "color": "#FFFFFF", "align": "r"},
+    {"t": "crest", "side": "home", "box": [0.04, 0.27, 0.2, 0.48]},
+    {"t": "crest", "side": "away", "box": [0.76, 0.27, 0.2, 0.48]},
+    {"t": "text", "box": [0.3, 0.2, 0.4, 0.5], "s": "{HS}-{AS}", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.4, 0.89, 0.2, 0.07], "s": "{MM2}:{SS}", "font": "arial_bold", "color": "#FFD23A"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1B4FC4", "fill2": "#0F2F85"},
+    {"t": "text", "box": [0.05, 0.18, 0.9, 0.5], "s": "GOAL!", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.25, 0.76, 0.5, 0.14], "s": "{HN} {HS}-{AS}", "font": "arial_bold", "color": "#FFD23A"}
+  ]
+}

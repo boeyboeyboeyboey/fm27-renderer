@@ -4526,7 +4526,6 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
     m_jb = ensure_clean_asset(jb_path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(m_jb)
     m_jb.set_editor_property("two_sided", True)
-    jb_uv = mel.create_material_expression(m_jb, unreal.MaterialExpressionTextureCoordinate, -640, -140)
     jb_tex = mel.create_material_expression(m_jb, unreal.MaterialExpressionTextureSampleParameter2D, -640, 20)
     jb_tex.set_editor_property("parameter_name", "ScoreboardTex")
     jb_tex.set_editor_property("texture", tex["adboard_col"])
@@ -4536,24 +4535,17 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
 
     jb_em = make_custom_node(
         m_jb, -220, 40, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["UV", "TexRGB", "EmScale"],
-        """
-        if (UV.y > 1.02) {
-            return float3(0.0, 0.0, 0.0);
-        }
-        float scan = 0.90 + 0.10 * sin(UV.y * 128.0 * 3.14159);
-        return max(TexRGB * scan * EmScale, 0.0);
-        """,
+        ["TexRGB", "EmScale"],
+        "return max(TexRGB * EmScale, 0.0);",
         "JumbotronEmissive",
     )
-    mel.connect_material_expressions(jb_uv, "", jb_em, "UV")
     mel.connect_material_expressions(jb_tex, "RGB", jb_em, "TexRGB")
     mel.connect_material_expressions(jb_scale, "", jb_em, "EmScale")
 
     jb_bc = mel.create_material_expression(m_jb, unreal.MaterialExpressionConstant3Vector, -220, -140)
     jb_bc.set_editor_property("constant", unreal.LinearColor(0.015, 0.018, 0.022, 1.0))
     jb_rgh = mel.create_material_expression(m_jb, unreal.MaterialExpressionConstant, -220, -20)
-    jb_rgh.set_editor_property("r", 0.30)
+    jb_rgh.set_editor_property("r", 0.65)  # LED faces are matt; 0.30 mirrored the sky across the board by day
     mel.connect_material_property(jb_bc, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(jb_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(jb_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)

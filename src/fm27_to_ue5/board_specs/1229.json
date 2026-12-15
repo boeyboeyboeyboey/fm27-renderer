@@ -1,0 +1,29 @@
+{
+  "id": "1229", "stadium": "Stadio Diego Armando Maradona",
+  "evidence": "match_photo", "confidence": "medium",
+  "sources": ["https://www.alamy.com/ (Naples 13 Jan 2023, Napoli 5-1 Juventus, LED board showing final score, via Bing image search)"],
+  "notes": "Jan 2023 photo: azure-blue board, round crest and 3-letter code (NAP, JUV) at the top corners, very large digits on the outer sides, a rounded centre pill reading FINALE (the clock slot), scorer lists under each digit (not available live), cyan footer bar reading DIEGO ARMANDO MARADONA. Live clock in the pill is my inference.",
+  "size": [1024, 966],
+  "home_name": "NAPOLI", "home_code": "NAP", "away_word": "OSPITI", "away_code_word": "OSP",
+  "sample": {"away_name": "Juventus", "away_code": "JUV", "hs": 5, "as": 1, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1E6FC0", "fill2": "#0B3F85"},
+    {"t": "rect", "box": [0, 0.84, 1, 0.16], "fill": "#2DB3E0"},
+    {"t": "text", "box": [0.06, 0.885, 0.88, 0.07], "s": "DIEGO ARMANDO MARADONA", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "rect", "box": [0.27, 0.42, 0.46, 0.15], "fill": "#2D8BE0", "radius": 0.075},
+    {"t": "crest", "side": "home", "box": [0.04, 0.05, 0.2, 0.2]},
+    {"t": "crest", "side": "away", "box": [0.76, 0.05, 0.2, 0.2]},
+    {"t": "text", "box": [0.27, 0.09, 0.2, 0.12], "s": "{HC}", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.53, 0.09, 0.2, 0.12], "s": "{AC}", "font": "din_bold", "color": "#FFFFFF", "align": "r"},
+    {"t": "text", "box": [0.05, 0.3, 0.32, 0.45], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.63, 0.3, 0.32, 0.45], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.31, 0.45, 0.38, 0.09], "s": "{MM}'{ADD}", "font": "din_bold", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1E6FC0", "fill2": "#0B3F85"},
+    {"t": "rect", "box": [0, 0.84, 1, 0.16], "fill": "#2DB3E0"},
+    {"t": "text", "box": [0.06, 0.885, 0.88, 0.07], "s": "DIEGO ARMANDO MARADONA", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.04, 0.2, 0.92, 0.4], "s": "GOOOL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.68, 0.6, 0.12], "s": "{HC} {HS}-{AS} {AC}", "font": "din_bold", "color": "#FFFFFF"}
+  ]
+}

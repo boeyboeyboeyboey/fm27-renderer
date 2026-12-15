@@ -1,0 +1,170 @@
+{
+ "id": "1311",
+ "stadium": "Veltins-Arena",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "https://duckduckgo.com/?q=Veltins-Arena+W%C3%BCrfel+Anzeige+Endstand+Schalke+Spielstand&iax=images&ia=images (Alamy, Schalke 0:1 Holstein Kiel, 2. Bundesliga, 90:00 +7)"
+ ],
+ "notes": "Seen large on the cube: blue face with a faint pattern of club-code letters, tall white score 0:1 with colon dots in the middle, Schalke crest top left of the score with a big cyan 'S04' bottom left, away code (KSV) big in cyan top right with the away crest under it, and a black band at the bottom with clock and added time (90:00 +7) in small white text plus tiny club names. Pattern background reduced to a plain gradient.",
+ "size": [
+  1024,
+  683
+ ],
+ "home_name": "FC Schalke 04",
+ "home_code": "S04",
+ "away_word": "Gast",
+ "sample": {
+  "away_name": "Holstein Kiel",
+  "away_code": "KSV",
+  "hs": 0,
+  "as": 1,
+  "min": 90,
+  "sec": 0,
+  "add": 7
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A3CC8",
+   "fill2": "#06207A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.8,
+    1,
+    0.2
+   ],
+   "fill": "#06070C"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.06,
+    0.14,
+    0.14,
+    0.21
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.03,
+    0.5,
+    0.29,
+    0.14
+   ],
+   "s": "{HC}",
+   "font": "din_bold",
+   "color": "#33E0E8",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.68,
+    0.5,
+    0.29,
+    0.14
+   ],
+   "s": "{AC}",
+   "font": "din_bold",
+   "color": "#33E0E8",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.8,
+    0.14,
+    0.14,
+    0.21
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.14,
+    0.3,
+    0.5
+   ],
+   "s": "{HS}:{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.86,
+    0.26,
+    0.07
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.58,
+    0.86,
+    0.1,
+    0.07
+   ],
+   "s": "{ADD}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A3CC8",
+   "fill2": "#06207A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.2,
+    0.9,
+    0.38
+   ],
+   "s": "TOOOR!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.68,
+    0.7,
+    0.13
+   ],
+   "s": "{HC} {HS}:{AS} {AC}",
+   "font": "din_bold",
+   "color": "#33E0E8"
+  }
+ ]
+}

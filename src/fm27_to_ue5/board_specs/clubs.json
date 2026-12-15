@@ -1,0 +1,5272 @@
+{
+"78": {
+"name": "Argentinos Juniors",
+"code": "ARG",
+"country": "Argentina"
+},
+"80": {
+"name": "Banfield",
+"code": "BAN",
+"country": "Argentina"
+},
+"81": {
+"name": "Belgrano",
+"code": "BEL",
+"country": "Argentina"
+},
+"82": {
+"name": "Boca Juniors",
+"code": "BOC",
+"country": "Argentina"
+},
+"85": {
+"name": "Estudiantes",
+"code": "EST",
+"country": "Argentina"
+},
+"86": {
+"name": "Ferro Carril Oeste",
+"code": "FER",
+"country": "Argentina"
+},
+"87": {
+"name": "Gimnasia La Plata",
+"code": "GLP",
+"country": "Argentina"
+},
+"88": {
+"name": "Huracán",
+"code": "HUR",
+"country": "Argentina"
+},
+"89": {
+"name": "Independiente",
+"code": "IND",
+"country": "Argentina"
+},
+"90": {
+"name": "Lanús",
+"code": "LAN",
+"country": "Argentina"
+},
+"91": {
+"name": "Newell's Old Boys",
+"code": "NOB",
+"country": "Argentina"
+},
+"92": {
+"name": "Platense",
+"code": "PLA",
+"country": "Argentina"
+},
+"93": {
+"name": "Racing Club",
+"code": "RAC",
+"country": "Argentina"
+},
+"94": {
+"name": "River Plate",
+"code": "RIV",
+"country": "Argentina"
+},
+"95": {
+"name": "Rosario Central",
+"code": "ROS",
+"country": "Argentina"
+},
+"96": {
+"name": "San Lorenzo",
+"code": "SLO",
+"country": "Argentina"
+},
+"98": {
+"name": "Vélez Sarsfield",
+"code": "VEL",
+"country": "Argentina"
+},
+"150": {
+"name": "FC Tirol Innsbruck",
+"code": "TIR",
+"country": "Austria"
+},
+"151": {
+"name": "FC Linz",
+"code": "LIN",
+"country": "Austria"
+},
+"152": {
+"name": "Austria Wien",
+"code": "FAK",
+"country": "Austria"
+},
+"154": {
+"name": "LASK",
+"code": "LASK",
+"country": "Austria"
+},
+"155": {
+"name": "Rapid Wien",
+"code": "RAP",
+"country": "Austria"
+},
+"156": {
+"name": "Sturm Graz",
+"code": "STU",
+"country": "Austria"
+},
+"157": {
+"name": "Vorwärts Steyr",
+"code": "STE",
+"country": "Austria"
+},
+"158": {
+"name": "Red Bull Salzburg",
+"code": "RBS",
+"country": "Austria"
+},
+"159": {
+"name": "SV Ried",
+"code": "RIE",
+"country": "Austria"
+},
+"160": {
+"name": "St. Pölten",
+"code": "STP",
+"country": "Austria"
+},
+"161": {
+"name": "Mödling",
+"code": "MÖD",
+"country": "Austria"
+},
+"162": {
+"name": "Turan Tovuz",
+"code": "TUR",
+"country": "Azerbaijan"
+},
+"167": {
+"name": "Neftçi",
+"code": "NEF",
+"country": "Azerbaijan"
+},
+"168": {
+"name": "Gent",
+"code": "GNT",
+"country": "Belgium"
+},
+"169": {
+"name": "RAAL La Louvière",
+"code": "RAA",
+"country": "Belgium"
+},
+"171": {
+"name": "RAEC Mons",
+"code": "MON",
+"country": "Belgium"
+},
+"172": {
+"name": "Tubize",
+"code": "TUB",
+"country": "Belgium"
+},
+"186": {
+"name": "Club Brugge",
+"code": "CLB",
+"country": "Belgium"
+},
+"187": {
+"name": "Dendermonde",
+"code": "DEN",
+"country": "Belgium"
+},
+"188": {
+"name": "Dessel Sport",
+"code": "DES",
+"country": "Belgium"
+},
+"194": {
+"name": "Eupen",
+"code": "EUP",
+"country": "Belgium"
+},
+"202": {
+"name": "Heist",
+"code": "HEI",
+"country": "Belgium"
+},
+"214": {
+"name": "Turnhout",
+"code": "TUR",
+"country": "Belgium"
+},
+"230": {
+"name": "Diest",
+"code": "DIE",
+"country": "Belgium"
+},
+"231": {
+"name": "Kortrijk",
+"code": "KOR",
+"country": "Belgium"
+},
+"232": {
+"name": "Mechelen",
+"code": "MEC",
+"country": "Belgium"
+},
+"233": {
+"name": "Oostende",
+"code": "OOS",
+"country": "Belgium"
+},
+"250": {
+"name": "Standard Liège",
+"code": "STA",
+"country": "Belgium"
+},
+"254": {
+"name": "RFC Liège",
+"code": "RFL",
+"country": "Belgium"
+},
+"256": {
+"name": "Anderlecht",
+"code": "AND",
+"country": "Belgium"
+},
+"258": {
+"name": "Genk",
+"code": "GNK",
+"country": "Belgium"
+},
+"262": {
+"name": "Antwerp",
+"code": "ANT",
+"country": "Belgium"
+},
+"263": {
+"name": "Charleroi",
+"code": "CHA",
+"country": "Belgium"
+},
+"265": {
+"name": "Lokeren",
+"code": "LOK",
+"country": "Belgium"
+},
+"266": {
+"name": "Beveren",
+"code": "BEV",
+"country": "Belgium"
+},
+"268": {
+"name": "Lierse",
+"code": "LIE",
+"country": "Belgium"
+},
+"269": {
+"name": "Lommel",
+"code": "LOM",
+"country": "Belgium"
+},
+"270": {
+"name": "Roeselare",
+"code": "ROE",
+"country": "Belgium"
+},
+"272": {
+"name": "Staden",
+"code": "STA",
+"country": "Belgium"
+},
+"278": {
+"name": "Sint-Truiden",
+"code": "STV",
+"country": "Belgium"
+},
+"280": {
+"name": "OH Leuven",
+"code": "OHL",
+"country": "Belgium"
+},
+"288": {
+"name": "Union Saint-Gilloise",
+"code": "USG",
+"country": "Belgium"
+},
+"292": {
+"name": "Excelsior Virton",
+"code": "VIR",
+"country": "Belgium"
+},
+"298": {
+"name": "Beerschot",
+"code": "BEE",
+"country": "Belgium"
+},
+"299": {
+"name": "Zulte Waregem",
+"code": "ZWA",
+"country": "Belgium"
+},
+"312": {
+"name": "Cortuluá",
+"code": "COR",
+"country": "Colombia"
+},
+"314": {
+"name": "Atlético Mineiro",
+"code": "CAM",
+"country": "Brazil"
+},
+"315": {
+"name": "Bahia",
+"code": "BAH",
+"country": "Brazil"
+},
+"316": {
+"name": "Botafogo",
+"code": "BOT",
+"country": "Brazil"
+},
+"317": {
+"name": "Red Bull Bragantino",
+"code": "RBB",
+"country": "Brazil"
+},
+"319": {
+"name": "Corinthians",
+"code": "COR",
+"country": "Brazil"
+},
+"320": {
+"name": "Criciúma",
+"code": "CRI",
+"country": "Brazil"
+},
+"321": {
+"name": "Cruzeiro",
+"code": "CRU",
+"country": "Brazil"
+},
+"322": {
+"name": "Flamengo",
+"code": "FLA",
+"country": "Brazil"
+},
+"323": {
+"name": "Fluminense",
+"code": "FLU",
+"country": "Brazil"
+},
+"324": {
+"name": "Grêmio",
+"code": "GRE",
+"country": "Brazil"
+},
+"325": {
+"name": "Guarani",
+"code": "GUA",
+"country": "Brazil"
+},
+"326": {
+"name": "Internacional",
+"code": "INT",
+"country": "Brazil"
+},
+"327": {
+"name": "Juventude",
+"code": "JUV",
+"country": "Brazil"
+},
+"328": {
+"name": "Náutico",
+"code": "NAU",
+"country": "Brazil"
+},
+"329": {
+"name": "Palmeiras",
+"code": "PAL",
+"country": "Brazil"
+},
+"330": {
+"name": "Paraná",
+"code": "PAR",
+"country": "Brazil"
+},
+"331": {
+"name": "Paysandu",
+"code": "PAY",
+"country": "Brazil"
+},
+"332": {
+"name": "Ponte Preta",
+"code": "PON",
+"country": "Brazil"
+},
+"333": {
+"name": "Portuguesa",
+"code": "POR",
+"country": "Brazil"
+},
+"334": {
+"name": "Remo",
+"code": "REM",
+"country": "Brazil"
+},
+"335": {
+"name": "Santos",
+"code": "SAN",
+"country": "Brazil"
+},
+"336": {
+"name": "União São João",
+"code": "USJ",
+"country": "Brazil"
+},
+"337": {
+"name": "São Paulo",
+"code": "SAO",
+"country": "Brazil"
+},
+"338": {
+"name": "Sport Recife",
+"code": "SPT",
+"country": "Brazil"
+},
+"339": {
+"name": "Vasco da Gama",
+"code": "VAS",
+"country": "Brazil"
+},
+"340": {
+"name": "Vitória",
+"code": "VIT",
+"country": "Brazil"
+},
+"399": {
+"name": "Colo-Colo",
+"code": "COL",
+"country": "Chile"
+},
+"400": {
+"name": "O'Higgins",
+"code": "OHI",
+"country": "Chile"
+},
+"403": {
+"name": "Universidad Católica",
+"code": "UCA",
+"country": "Chile"
+},
+"404": {
+"name": "Universidad de Chile",
+"code": "UCH",
+"country": "Chile"
+},
+"417": {
+"name": "América de Cali",
+"code": "AME",
+"country": "Colombia"
+},
+"419": {
+"name": "Junior",
+"code": "JUN",
+"country": "Colombia"
+},
+"420": {
+"name": "Once Caldas",
+"code": "ONC",
+"country": "Colombia"
+},
+"421": {
+"name": "Deportivo Cali",
+"code": "CAL",
+"country": "Colombia"
+},
+"423": {
+"name": "Santa Fe",
+"code": "SFE",
+"country": "Colombia"
+},
+"425": {
+"name": "Independiente Medellín",
+"code": "DIM",
+"country": "Colombia"
+},
+"426": {
+"name": "Millonarios",
+"code": "MIL",
+"country": "Colombia"
+},
+"427": {
+"name": "Atlético Nacional",
+"code": "NAL",
+"country": "Colombia"
+},
+"429": {
+"name": "Tolima",
+"code": "TOL",
+"country": "Colombia"
+},
+"430": {
+"name": "Cibalia",
+"code": "CIB",
+"country": "Croatia"
+},
+"432": {
+"name": "Dinamo Zagreb",
+"code": "DIN",
+"country": "Croatia"
+},
+"433": {
+"name": "Hajduk Split",
+"code": "HAJ",
+"country": "Croatia"
+},
+"435": {
+"name": "Istra 1961",
+"code": "IST",
+"country": "Croatia"
+},
+"436": {
+"name": "Belišće",
+"code": "BEL",
+"country": "Croatia"
+},
+"437": {
+"name": "Inker Zaprešić",
+"code": "INK",
+"country": "Croatia"
+},
+"438": {
+"name": "Marsonia",
+"code": "MAR",
+"country": "Croatia"
+},
+"439": {
+"name": "Neretva",
+"code": "NER",
+"country": "Croatia"
+},
+"440": {
+"name": "Osijek",
+"code": "OSI",
+"country": "Croatia"
+},
+"441": {
+"name": "Rijeka",
+"code": "RIJ",
+"country": "Croatia"
+},
+"442": {
+"name": "Šibenik",
+"code": "ŠIB",
+"country": "Croatia"
+},
+"443": {
+"name": "Zadar",
+"code": "ZAD",
+"country": "Croatia"
+},
+"444": {
+"name": "Zagreb",
+"code": "ZAG",
+"country": "Croatia"
+},
+"445": {
+"name": "Primorac",
+"code": "PRI",
+"country": "Croatia"
+},
+"446": {
+"name": "Segesta",
+"code": "SEG",
+"country": "Croatia"
+},
+"447": {
+"name": "Varaždin",
+"code": "VAR",
+"country": "Croatia"
+},
+"448": {
+"name": "AEK Larnaca",
+"code": "AEK",
+"country": "Cyprus"
+},
+"449": {
+"name": "AEL Limassol",
+"code": "AEL",
+"country": "Cyprus"
+},
+"450": {
+"name": "Anorthosis",
+"code": "ANO",
+"country": "Cyprus"
+},
+"451": {
+"name": "APOEL",
+"code": "APO",
+"country": "Cyprus"
+},
+"452": {
+"name": "Apollon Limassol",
+"code": "APL",
+"country": "Cyprus"
+},
+"453": {
+"name": "Aris Limassol",
+"code": "ARI",
+"country": "Cyprus"
+},
+"455": {
+"name": "Alki Larnaca",
+"code": "ALK",
+"country": "Cyprus"
+},
+"456": {
+"name": "Ethnikos Achna",
+"code": "ETH",
+"country": "Cyprus"
+},
+"457": {
+"name": "Nea Salamis",
+"code": "NEA",
+"country": "Cyprus"
+},
+"458": {
+"name": "Olympiakos Nicosia",
+"code": "OLY",
+"country": "Cyprus"
+},
+"459": {
+"name": "Omonia Aradippou",
+"code": "OMA",
+"country": "Cyprus"
+},
+"460": {
+"name": "Omonia Nicosia",
+"code": "OMO",
+"country": "Cyprus"
+},
+"463": {
+"name": "Bohemians 1905",
+"code": "BOH",
+"country": "Czech Republic"
+},
+"465": {
+"name": "Zbrojovka Brno",
+"code": "ZBR",
+"country": "Czech Republic"
+},
+"466": {
+"name": "Drnovice",
+"code": "DRN",
+"country": "Czech Republic"
+},
+"467": {
+"name": "Zlín",
+"code": "ZLN",
+"country": "Czech Republic"
+},
+"468": {
+"name": "Jablonec",
+"code": "JAB",
+"country": "Czech Republic"
+},
+"469": {
+"name": "Benešov",
+"code": "BEN",
+"country": "Czech Republic"
+},
+"470": {
+"name": "Dynamo České Budějovice",
+"code": "DCB",
+"country": "Czech Republic"
+},
+"471": {
+"name": "Hvězda Cheb",
+"code": "CHE",
+"country": "Czech Republic"
+},
+"472": {
+"name": "Hradec Králové",
+"code": "HRK",
+"country": "Czech Republic"
+},
+"473": {
+"name": "Sigma Olomouc",
+"code": "OLO",
+"country": "Czech Republic"
+},
+"474": {
+"name": "Slavia Praha",
+"code": "SLA",
+"country": "Czech Republic"
+},
+"475": {
+"name": "Slovan Liberec",
+"code": "LIB",
+"country": "Czech Republic"
+},
+"476": {
+"name": "Sparta Praha",
+"code": "SPA",
+"country": "Czech Republic"
+},
+"477": {
+"name": "Viktoria Plzeň",
+"code": "PLZ",
+"country": "Czech Republic"
+},
+"478": {
+"name": "Viktoria Žižkov",
+"code": "ŽIŽ",
+"country": "Czech Republic"
+},
+"480": {
+"name": "AB",
+"code": "AB",
+"country": "Denmark"
+},
+"481": {
+"name": "AC Horsens",
+"code": "HOR",
+"country": "Denmark"
+},
+"482": {
+"name": "AGF",
+"code": "AGF",
+"country": "Denmark"
+},
+"483": {
+"name": "AaB",
+"code": "AAB",
+"country": "Denmark"
+},
+"490": {
+"name": "B 1908",
+"code": "B08",
+"country": "Denmark"
+},
+"491": {
+"name": "B 1909",
+"code": "B09",
+"country": "Denmark"
+},
+"492": {
+"name": "B 1913",
+"code": "B13",
+"country": "Denmark"
+},
+"493": {
+"name": "B93",
+"code": "B93",
+"country": "Denmark"
+},
+"496": {
+"name": "Brøndby",
+"code": "BIF",
+"country": "Denmark"
+},
+"497": {
+"name": "Brønshøj",
+"code": "BRØ",
+"country": "Denmark"
+},
+"499": {
+"name": "Dalum",
+"code": "DAL",
+"country": "Denmark"
+},
+"502": {
+"name": "Esbjerg fB",
+"code": "EFB",
+"country": "Denmark"
+},
+"504": {
+"name": "FC Fredericia",
+"code": "FRE",
+"country": "Denmark"
+},
+"505": {
+"name": "FC København",
+"code": "FCK",
+"country": "Denmark"
+},
+"508": {
+"name": "Fremad Amager",
+"code": "FRA",
+"country": "Denmark"
+},
+"509": {
+"name": "Gladsaxe-Hero",
+"code": "GLA",
+"country": "Denmark"
+},
+"510": {
+"name": "Glostrup",
+"code": "GLO",
+"country": "Denmark"
+},
+"513": {
+"name": "Haderslev",
+"code": "HAD",
+"country": "Denmark"
+},
+"514": {
+"name": "Hammerum",
+"code": "HAM",
+"country": "Denmark"
+},
+"517": {
+"name": "Herfølge",
+"code": "HER",
+"country": "Denmark"
+},
+"520": {
+"name": "Hillerød",
+"code": "HIL",
+"country": "Denmark"
+},
+"521": {
+"name": "Vendsyssel",
+"code": "VEN",
+"country": "Denmark"
+},
+"522": {
+"name": "Holbæk B&I",
+"code": "HBI",
+"country": "Denmark"
+},
+"523": {
+"name": "HB Køge",
+"code": "HBK",
+"country": "Denmark"
+},
+"524": {
+"name": "Hvidovre",
+"code": "HVI",
+"country": "Denmark"
+},
+"526": {
+"name": "FC Midtjylland",
+"code": "FCM",
+"country": "Denmark"
+},
+"531": {
+"name": "Køge",
+"code": "KØG",
+"country": "Denmark"
+},
+"533": {
+"name": "Lyngby",
+"code": "LYN",
+"country": "Denmark"
+},
+"534": {
+"name": "Lyseng",
+"code": "LYS",
+"country": "Denmark"
+},
+"542": {
+"name": "Næstved",
+"code": "NÆS",
+"country": "Denmark"
+},
+"545": {
+"name": "Odense Boldklub",
+"code": "OB",
+"country": "Denmark"
+},
+"551": {
+"name": "Silkeborg",
+"code": "SIF",
+"country": "Denmark"
+},
+"552": {
+"name": "Skive",
+"code": "SKI",
+"country": "Denmark"
+},
+"562": {
+"name": "Thisted",
+"code": "THI",
+"country": "Denmark"
+},
+"565": {
+"name": "Varde",
+"code": "VAR",
+"country": "Denmark"
+},
+"569": {
+"name": "Viborg",
+"code": "VFF",
+"country": "Denmark"
+},
+"570": {
+"name": "VSB",
+"code": "VSB",
+"country": "Denmark"
+},
+"573": {
+"name": "Aldershot Town",
+"code": "ALD",
+"country": "England"
+},
+"578": {
+"name": "Guiseley",
+"code": "GUI",
+"country": "England"
+},
+"581": {
+"name": "Newport County",
+"code": "NEW",
+"country": "England"
+},
+"585": {
+"name": "Workington",
+"code": "WOR",
+"country": "England"
+},
+"600": {
+"name": "AFC Bournemouth",
+"code": "BOU",
+"country": "England"
+},
+"602": {
+"name": "Arsenal",
+"code": "ARS",
+"country": "England"
+},
+"603": {
+"name": "Aston Villa",
+"code": "AVL",
+"country": "England"
+},
+"605": {
+"name": "Barnet",
+"code": "BAR",
+"country": "England"
+},
+"606": {
+"name": "Barnsley",
+"code": "BNS",
+"country": "England"
+},
+"607": {
+"name": "Barrow",
+"code": "BRW",
+"country": "England"
+},
+"608": {
+"name": "Bath City",
+"code": "BAT",
+"country": "England"
+},
+"609": {
+"name": "Birmingham City",
+"code": "BIR",
+"country": "England"
+},
+"612": {
+"name": "Blackburn Rovers",
+"code": "BLB",
+"country": "England"
+},
+"613": {
+"name": "Blackpool",
+"code": "BLP",
+"country": "England"
+},
+"614": {
+"name": "Bolton Wanderers",
+"code": "BOL",
+"country": "England"
+},
+"615": {
+"name": "Boston United",
+"code": "BOS",
+"country": "England"
+},
+"616": {
+"name": "Bradford City",
+"code": "BRD",
+"country": "England"
+},
+"617": {
+"name": "Brentford",
+"code": "BRE",
+"country": "England"
+},
+"618": {
+"name": "Brighton",
+"code": "BHA",
+"country": "England"
+},
+"619": {
+"name": "Bristol City",
+"code": "BRC",
+"country": "England"
+},
+"620": {
+"name": "Bristol Rovers",
+"code": "BRR",
+"country": "England"
+},
+"622": {
+"name": "Burnley",
+"code": "BUR",
+"country": "England"
+},
+"623": {
+"name": "Bury",
+"code": "BUR",
+"country": "England"
+},
+"624": {
+"name": "Cambridge United",
+"code": "CAM",
+"country": "England"
+},
+"625": {
+"name": "Cardiff City",
+"code": "CAR",
+"country": "England"
+},
+"626": {
+"name": "Carlisle United",
+"code": "CRL",
+"country": "England"
+},
+"628": {
+"name": "Charlton Athletic",
+"code": "CHA",
+"country": "England"
+},
+"630": {
+"name": "Chelsea",
+"code": "CHE",
+"country": "England"
+},
+"631": {
+"name": "Cheltenham Town",
+"code": "CHT",
+"country": "England"
+},
+"634": {
+"name": "Chesterfield",
+"code": "CHF",
+"country": "England"
+},
+"636": {
+"name": "Colchester United",
+"code": "COL",
+"country": "England"
+},
+"639": {
+"name": "Coventry City",
+"code": "COV",
+"country": "England"
+},
+"640": {
+"name": "Crawley Town",
+"code": "CRA",
+"country": "England"
+},
+"641": {
+"name": "Crewe Alexandra",
+"code": "CRE",
+"country": "England"
+},
+"642": {
+"name": "Crystal Palace",
+"code": "CRY",
+"country": "England"
+},
+"644": {
+"name": "Darlington",
+"code": "DAR",
+"country": "England"
+},
+"645": {
+"name": "Derby County",
+"code": "DER",
+"country": "England"
+},
+"646": {
+"name": "Doncaster Rovers",
+"code": "DON",
+"country": "England"
+},
+"647": {
+"name": "Dover Athletic",
+"code": "DOV",
+"country": "England"
+},
+"650": {
+"name": "Everton",
+"code": "EVE",
+"country": "England"
+},
+"651": {
+"name": "Exeter City",
+"code": "EXE",
+"country": "England"
+},
+"654": {
+"name": "Fulham",
+"code": "FUL",
+"country": "England"
+},
+"655": {
+"name": "Gateshead",
+"code": "GAT",
+"country": "England"
+},
+"656": {
+"name": "Gillingham",
+"code": "GIL",
+"country": "England"
+},
+"657": {
+"name": "Gloucester City",
+"code": "GLO",
+"country": "England"
+},
+"658": {
+"name": "Grimsby Town",
+"code": "GRI",
+"country": "England"
+},
+"659": {
+"name": "Halesowen Town",
+"code": "HAL",
+"country": "England"
+},
+"661": {
+"name": "Hartlepool United",
+"code": "HAR",
+"country": "England"
+},
+"662": {
+"name": "Hereford",
+"code": "HER",
+"country": "England"
+},
+"664": {
+"name": "Huddersfield Town",
+"code": "HUD",
+"country": "England"
+},
+"665": {
+"name": "Hull City",
+"code": "HUL",
+"country": "England"
+},
+"666": {
+"name": "Hyde United",
+"code": "HYD",
+"country": "England"
+},
+"667": {
+"name": "Ipswich Town",
+"code": "IPS",
+"country": "England"
+},
+"668": {
+"name": "Kettering Town",
+"code": "KET",
+"country": "England"
+},
+"671": {
+"name": "Leeds United",
+"code": "LEE",
+"country": "England"
+},
+"673": {
+"name": "Leicester City",
+"code": "LEI",
+"country": "England"
+},
+"674": {
+"name": "Leyton Orient",
+"code": "LEY",
+"country": "England"
+},
+"675": {
+"name": "Lincoln City",
+"code": "LIN",
+"country": "England"
+},
+"676": {
+"name": "Liverpool",
+"code": "LIV",
+"country": "England"
+},
+"677": {
+"name": "Luton Town",
+"code": "LUT",
+"country": "England"
+},
+"678": {
+"name": "Macclesfield",
+"code": "MAC",
+"country": "England"
+},
+"679": {
+"name": "Manchester City",
+"code": "MCI",
+"country": "England"
+},
+"680": {
+"name": "Manchester United",
+"code": "MUN",
+"country": "England"
+},
+"681": {
+"name": "Mansfield Town",
+"code": "MAN",
+"country": "England"
+},
+"685": {
+"name": "Middlesbrough",
+"code": "MID",
+"country": "England"
+},
+"686": {
+"name": "Millwall",
+"code": "MIL",
+"country": "England"
+},
+"687": {
+"name": "Morecambe",
+"code": "MOR",
+"country": "England"
+},
+"688": {
+"name": "Newcastle United",
+"code": "NEW",
+"country": "England"
+},
+"689": {
+"name": "Northampton Town",
+"code": "NOR",
+"country": "England"
+},
+"691": {
+"name": "Norwich City",
+"code": "NOR",
+"country": "England"
+},
+"692": {
+"name": "Nottingham Forest",
+"code": "NFO",
+"country": "England"
+},
+"693": {
+"name": "Notts County",
+"code": "NOT",
+"country": "England"
+},
+"694": {
+"name": "Oldham Athletic",
+"code": "OLD",
+"country": "England"
+},
+"695": {
+"name": "Oxford United",
+"code": "OXF",
+"country": "England"
+},
+"696": {
+"name": "Peterborough United",
+"code": "PET",
+"country": "England"
+},
+"697": {
+"name": "Plymouth Argyle",
+"code": "PLY",
+"country": "England"
+},
+"698": {
+"name": "Port Vale",
+"code": "POR",
+"country": "England"
+},
+"699": {
+"name": "Portsmouth",
+"code": "POR",
+"country": "England"
+},
+"700": {
+"name": "Preston North End",
+"code": "PNE",
+"country": "England"
+},
+"701": {
+"name": "Queens Park Rangers",
+"code": "QPR",
+"country": "England"
+},
+"702": {
+"name": "Reading",
+"code": "REA",
+"country": "England"
+},
+"703": {
+"name": "Rochdale",
+"code": "ROC",
+"country": "England"
+},
+"704": {
+"name": "Rotherham United",
+"code": "ROT",
+"country": "England"
+},
+"706": {
+"name": "Scarborough",
+"code": "SCA",
+"country": "England"
+},
+"707": {
+"name": "Scunthorpe United",
+"code": "SCU",
+"country": "England"
+},
+"708": {
+"name": "Sheffield United",
+"code": "SHU",
+"country": "England"
+},
+"709": {
+"name": "Sheffield Wednesday",
+"code": "SHW",
+"country": "England"
+},
+"710": {
+"name": "Shrewsbury Town",
+"code": "SHR",
+"country": "England"
+},
+"712": {
+"name": "Slough Town",
+"code": "SLO",
+"country": "England"
+},
+"713": {
+"name": "Southampton",
+"code": "SOU",
+"country": "England"
+},
+"714": {
+"name": "Southend United",
+"code": "SOE",
+"country": "England"
+},
+"715": {
+"name": "Southport",
+"code": "SPT",
+"country": "England"
+},
+"716": {
+"name": "St Albans City",
+"code": "STA",
+"country": "England"
+},
+"719": {
+"name": "Stevenage",
+"code": "STE",
+"country": "England"
+},
+"720": {
+"name": "Stockport County",
+"code": "STO",
+"country": "England"
+},
+"721": {
+"name": "Stoke City",
+"code": "STK",
+"country": "England"
+},
+"722": {
+"name": "Sunderland",
+"code": "SUN",
+"country": "England"
+},
+"723": {
+"name": "Sutton United",
+"code": "SUT",
+"country": "England"
+},
+"724": {
+"name": "Swansea City",
+"code": "SWA",
+"country": "England"
+},
+"725": {
+"name": "Swindon Town",
+"code": "SWI",
+"country": "England"
+},
+"727": {
+"name": "Torquay United",
+"code": "TOR",
+"country": "England"
+},
+"728": {
+"name": "Tottenham Hotspur",
+"code": "TOT",
+"country": "England"
+},
+"731": {
+"name": "Walsall",
+"code": "WAL",
+"country": "England"
+},
+"732": {
+"name": "Watford",
+"code": "WAT",
+"country": "England"
+},
+"733": {
+"name": "Welling United",
+"code": "WEL",
+"country": "England"
+},
+"734": {
+"name": "West Bromwich Albion",
+"code": "WBA",
+"country": "England"
+},
+"735": {
+"name": "West Ham United",
+"code": "WHU",
+"country": "England"
+},
+"737": {
+"name": "Wigan Athletic",
+"code": "WIG",
+"country": "England"
+},
+"738": {
+"name": "AFC Wimbledon",
+"code": "WIM",
+"country": "England"
+},
+"739": {
+"name": "Woking",
+"code": "WOK",
+"country": "England"
+},
+"740": {
+"name": "Wolverhampton Wanderers",
+"code": "WOL",
+"country": "England"
+},
+"741": {
+"name": "Wrexham",
+"code": "WRE",
+"country": "England"
+},
+"742": {
+"name": "Wycombe Wanderers",
+"code": "WYC",
+"country": "England"
+},
+"743": {
+"name": "Yeovil Town",
+"code": "YEO",
+"country": "England"
+},
+"744": {
+"name": "York City",
+"code": "YOR",
+"country": "England"
+},
+"824": {
+"name": "Auxerre",
+"code": "AUX",
+"country": "France"
+},
+"825": {
+"name": "Cannes",
+"code": "CAN",
+"country": "France"
+},
+"826": {
+"name": "Monaco",
+"code": "MON",
+"country": "France"
+},
+"827": {
+"name": "Nancy",
+"code": "NAN",
+"country": "France"
+},
+"828": {
+"name": "Saint-Étienne",
+"code": "STE",
+"country": "France"
+},
+"831": {
+"name": "Amiens",
+"code": "AMI",
+"country": "France"
+},
+"837": {
+"name": "Louhans-Cuiseaux",
+"code": "LOU",
+"country": "France"
+},
+"838": {
+"name": "Niort",
+"code": "NIO",
+"country": "France"
+},
+"839": {
+"name": "Dijon",
+"code": "DIJ",
+"country": "France"
+},
+"840": {
+"name": "Guingamp",
+"code": "GUI",
+"country": "France"
+},
+"842": {
+"name": "Gueugnon",
+"code": "GUE",
+"country": "France"
+},
+"843": {
+"name": "Martigues",
+"code": "MAR",
+"country": "France"
+},
+"844": {
+"name": "Metz",
+"code": "MET",
+"country": "France"
+},
+"845": {
+"name": "Mulhouse",
+"code": "MUL",
+"country": "France"
+},
+"846": {
+"name": "Nantes",
+"code": "NAN",
+"country": "France"
+},
+"851": {
+"name": "Bordeaux",
+"code": "BOR",
+"country": "France"
+},
+"852": {
+"name": "Grenoble",
+"code": "GRE",
+"country": "France"
+},
+"854": {
+"name": "Istres",
+"code": "IST",
+"country": "France"
+},
+"855": {
+"name": "Châteauroux",
+"code": "CHA",
+"country": "France"
+},
+"856": {
+"name": "Le Havre",
+"code": "HAC",
+"country": "France"
+},
+"857": {
+"name": "Le Mans",
+"code": "LEM",
+"country": "France"
+},
+"858": {
+"name": "Lille",
+"code": "LIL",
+"country": "France"
+},
+"859": {
+"name": "Montpellier",
+"code": "MHS",
+"country": "France"
+},
+"860": {
+"name": "Nîmes",
+"code": "NIM",
+"country": "France"
+},
+"862": {
+"name": "Nice",
+"code": "NIC",
+"country": "France"
+},
+"865": {
+"name": "Lyon",
+"code": "LYO",
+"country": "France"
+},
+"866": {
+"name": "Marseille",
+"code": "OM",
+"country": "France"
+},
+"867": {
+"name": "Paris FC",
+"code": "PFC",
+"country": "France"
+},
+"868": {
+"name": "Paris Saint-Germain",
+"code": "PSG",
+"country": "France"
+},
+"871": {
+"name": "Lens",
+"code": "LEN",
+"country": "France"
+},
+"872": {
+"name": "Strasbourg",
+"code": "STR",
+"country": "France"
+},
+"873": {
+"name": "Red Star",
+"code": "RED",
+"country": "France"
+},
+"874": {
+"name": "Rouen",
+"code": "ROU",
+"country": "France"
+},
+"875": {
+"name": "Angers",
+"code": "ANG",
+"country": "France"
+},
+"876": {
+"name": "Bastia",
+"code": "BAS",
+"country": "France"
+},
+"877": {
+"name": "Caen",
+"code": "CAE",
+"country": "France"
+},
+"878": {
+"name": "Stade Briochin",
+"code": "BRI",
+"country": "France"
+},
+"880": {
+"name": "Sedan",
+"code": "SED",
+"country": "France"
+},
+"881": {
+"name": "Épinal",
+"code": "EPI",
+"country": "France"
+},
+"883": {
+"name": "Poitiers",
+"code": "POI",
+"country": "France"
+},
+"884": {
+"name": "Rennes",
+"code": "REN",
+"country": "France"
+},
+"885": {
+"name": "Sporting Toulon Var",
+"code": "STV",
+"country": "France"
+},
+"886": {
+"name": "Toulouse",
+"code": "TOU",
+"country": "France"
+},
+"888": {
+"name": "Valenciennes",
+"code": "VAL",
+"country": "France"
+},
+"889": {
+"name": "Wasquehal",
+"code": "WAS",
+"country": "France"
+},
+"899": {
+"name": "1. FC Nürnberg",
+"code": "FCN",
+"country": "Germany"
+},
+"900": {
+"name": "Alemannia Aachen",
+"code": "AAC",
+"country": "Germany"
+},
+"901": {
+"name": "Bayer Leverkusen",
+"code": "B04",
+"country": "Germany"
+},
+"902": {
+"name": "KFC Uerdingen",
+"code": "UER",
+"country": "Germany"
+},
+"904": {
+"name": "Arminia Bielefeld",
+"code": "DSC",
+"country": "Germany"
+},
+"905": {
+"name": "VfL Bochum",
+"code": "BOC",
+"country": "Germany"
+},
+"907": {
+"name": "Borussia Dortmund",
+"code": "BVB",
+"country": "Germany"
+},
+"908": {
+"name": "Borussia Mönchengladbach",
+"code": "BMG",
+"country": "Germany"
+},
+"911": {
+"name": "Dynamo Dresden",
+"code": "SGD",
+"country": "Germany"
+},
+"912": {
+"name": "Eintracht Frankfurt",
+"code": "SGE",
+"country": "Germany"
+},
+"913": {
+"name": "Eintracht Trier",
+"code": "TRI",
+"country": "Germany"
+},
+"915": {
+"name": "Bayern München",
+"code": "FCB",
+"country": "Germany"
+},
+"916": {
+"name": "1. FC Köln",
+"code": "KOE",
+"country": "Germany"
+},
+"918": {
+"name": "Mainz 05",
+"code": "M05",
+"country": "Germany"
+},
+"919": {
+"name": "SV Meppen",
+"code": "MEP",
+"country": "Germany"
+},
+"920": {
+"name": "Schalke 04",
+"code": "S04",
+"country": "Germany"
+},
+"921": {
+"name": "Fortuna Düsseldorf",
+"code": "F95",
+"country": "Germany"
+},
+"922": {
+"name": "Fortuna Köln",
+"code": "FKO",
+"country": "Germany"
+},
+"927": {
+"name": "Hannover 96",
+"code": "H96",
+"country": "Germany"
+},
+"928": {
+"name": "Hansa Rostock",
+"code": "FCH",
+"country": "Germany"
+},
+"930": {
+"name": "FSV Frankfurt",
+"code": "FSV",
+"country": "Germany"
+},
+"931": {
+"name": "Karlsruher SC",
+"code": "KSC",
+"country": "Germany"
+},
+"932": {
+"name": "Kickers Offenbach",
+"code": "OFC",
+"country": "Germany"
+},
+"933": {
+"name": "MSV Duisburg",
+"code": "MSV",
+"country": "Germany"
+},
+"935": {
+"name": "Preußen Münster",
+"code": "PMS",
+"country": "Germany"
+},
+"937": {
+"name": "VfL Osnabrück",
+"code": "OSN",
+"country": "Germany"
+},
+"941": {
+"name": "Chemnitzer FC",
+"code": "CFC",
+"country": "Germany"
+},
+"942": {
+"name": "Carl Zeiss Jena",
+"code": "JEN",
+"country": "Germany"
+},
+"943": {
+"name": "Waldhof Mannheim",
+"code": "WMA",
+"country": "Germany"
+},
+"944": {
+"name": "SC Freiburg",
+"code": "SCF",
+"country": "Germany"
+},
+"945": {
+"name": "1. FC Kaiserslautern",
+"code": "FCK",
+"country": "Germany"
+},
+"946": {
+"name": "FC St. Pauli",
+"code": "STP",
+"country": "Germany"
+},
+"947": {
+"name": "Hamburger SV",
+"code": "HSV",
+"country": "Germany"
+},
+"948": {
+"name": "Werder Bremen",
+"code": "SVW",
+"country": "Germany"
+},
+"949": {
+"name": "1. FC Saarbrücken",
+"code": "SAA",
+"country": "Germany"
+},
+"954": {
+"name": "Stuttgarter Kickers",
+"code": "SSK",
+"country": "Germany"
+},
+"955": {
+"name": "1860 München",
+"code": "TSV",
+"country": "Germany"
+},
+"956": {
+"name": "Tennis Borussia Berlin",
+"code": "TEB",
+"country": "Germany"
+},
+"957": {
+"name": "SSV Ulm 1846",
+"code": "ULM",
+"country": "Germany"
+},
+"958": {
+"name": "SpVgg Unterhaching",
+"code": "UNT",
+"country": "Germany"
+},
+"959": {
+"name": "VfB Lübeck",
+"code": "LÌB",
+"country": "Germany"
+},
+"960": {
+"name": "VfB Stuttgart",
+"code": "VFB",
+"country": "Germany"
+},
+"961": {
+"name": "VfL Wolfsburg",
+"code": "WOB",
+"country": "Germany"
+},
+"962": {
+"name": "VfB Leipzig",
+"code": "VBL",
+"country": "Germany"
+},
+"963": {
+"name": "SG Wattenscheid 09",
+"code": "WAT",
+"country": "Germany"
+},
+"965": {
+"name": "FSV Zwickau",
+"code": "ZWI",
+"country": "Germany"
+},
+"967": {
+"name": "AEK Athens",
+"code": "AEK",
+"country": "Greece"
+},
+"968": {
+"name": "Apollon Smyrnis",
+"code": "APO",
+"country": "Greece"
+},
+"969": {
+"name": "Aris",
+"code": "ARI",
+"country": "Greece"
+},
+"970": {
+"name": "Athinaikos",
+"code": "ATH",
+"country": "Greece"
+},
+"971": {
+"name": "Doxa Vyronas",
+"code": "DOX",
+"country": "Greece"
+},
+"972": {
+"name": "Edessaikos",
+"code": "EDE",
+"country": "Greece"
+},
+"973": {
+"name": "Ethnikos Piraeus",
+"code": "ETH",
+"country": "Greece"
+},
+"975": {
+"name": "Ionikos",
+"code": "ION",
+"country": "Greece"
+},
+"976": {
+"name": "Iraklis",
+"code": "IRA",
+"country": "Greece"
+},
+"977": {
+"name": "Kavala",
+"code": "KAV",
+"country": "Greece"
+},
+"978": {
+"name": "AEL",
+"code": "AEL",
+"country": "Greece"
+},
+"979": {
+"name": "Levadiakos",
+"code": "LEV",
+"country": "Greece"
+},
+"980": {
+"name": "OFI Crete",
+"code": "OFI",
+"country": "Greece"
+},
+"981": {
+"name": "Olympiacos",
+"code": "OLY",
+"country": "Greece"
+},
+"982": {
+"name": "PAOK",
+"code": "PAO",
+"country": "Greece"
+},
+"983": {
+"name": "Panathinaikos",
+"code": "PAN",
+"country": "Greece"
+},
+"984": {
+"name": "Panionios",
+"code": "PNI",
+"country": "Greece"
+},
+"985": {
+"name": "Xanthi",
+"code": "XAN",
+"country": "Greece"
+},
+"986": {
+"name": "ADO Den Haag",
+"code": "ADO",
+"country": "Holland"
+},
+"988": {
+"name": "Amsterdamsche FC",
+"code": "AFC",
+"country": "Holland"
+},
+"991": {
+"name": "AZ",
+"code": "AZ",
+"country": "Holland"
+},
+"992": {
+"name": "Ajax",
+"code": "AJA",
+"country": "Holland"
+},
+"994": {
+"name": "Cambuur",
+"code": "CAM",
+"country": "Holland"
+},
+"996": {
+"name": "DCG",
+"code": "DCG",
+"country": "Holland"
+},
+"1000": {
+"name": "De Graafschap",
+"code": "GRA",
+"country": "Holland"
+},
+"1001": {
+"name": "FC Dordrecht",
+"code": "DOR",
+"country": "Holland"
+},
+"1002": {
+"name": "FC Eindhoven",
+"code": "EIN",
+"country": "Holland"
+},
+"1003": {
+"name": "FC Emmen",
+"code": "EMM",
+"country": "Holland"
+},
+"1004": {
+"name": "Excelsior",
+"code": "EXC",
+"country": "Holland"
+},
+"1005": {
+"name": "FC Den Bosch",
+"code": "DBO",
+"country": "Holland"
+},
+"1007": {
+"name": "FC Groningen",
+"code": "GRO",
+"country": "Holland"
+},
+"1009": {
+"name": "FC Twente",
+"code": "TWE",
+"country": "Holland"
+},
+"1010": {
+"name": "FC Utrecht",
+"code": "UTR",
+"country": "Holland"
+},
+"1011": {
+"name": "FC Volendam",
+"code": "VOL",
+"country": "Holland"
+},
+"1012": {
+"name": "PEC Zwolle",
+"code": "PEC",
+"country": "Holland"
+},
+"1013": {
+"name": "Feyenoord",
+"code": "FEY",
+"country": "Holland"
+},
+"1014": {
+"name": "Fortuna Sittard",
+"code": "FOR",
+"country": "Holland"
+},
+"1015": {
+"name": "Go Ahead Eagles",
+"code": "GAE",
+"country": "Holland"
+},
+"1016": {
+"name": "HFC Haarlem",
+"code": "HAA",
+"country": "Holland"
+},
+"1017": {
+"name": "Helmond Sport",
+"code": "HEL",
+"country": "Holland"
+},
+"1022": {
+"name": "MVV Maastricht",
+"code": "MVV",
+"country": "Holland"
+},
+"1024": {
+"name": "NAC Breda",
+"code": "NAC",
+"country": "Holland"
+},
+"1025": {
+"name": "NEC Nijmegen",
+"code": "NEC",
+"country": "Holland"
+},
+"1026": {
+"name": "Noordwijk",
+"code": "NOO",
+"country": "Holland"
+},
+"1028": {
+"name": "PSV",
+"code": "PSV",
+"country": "Holland"
+},
+"1030": {
+"name": "Quick Boys",
+"code": "QUI",
+"country": "Holland"
+},
+"1032": {
+"name": "RKC Waalwijk",
+"code": "RKC",
+"country": "Holland"
+},
+"1033": {
+"name": "Roda JC",
+"code": "ROD",
+"country": "Holland"
+},
+"1034": {
+"name": "Rozenburg",
+"code": "ROZ",
+"country": "Holland"
+},
+"1036": {
+"name": "SC Heerenveen",
+"code": "HEE",
+"country": "Holland"
+},
+"1037": {
+"name": "Heracles Almelo",
+"code": "HER",
+"country": "Holland"
+},
+"1039": {
+"name": "Sparta Rotterdam",
+"code": "SPA",
+"country": "Holland"
+},
+"1042": {
+"name": "TOP Oss",
+"code": "TOP",
+"country": "Holland"
+},
+"1043": {
+"name": "Telstar",
+"code": "TEL",
+"country": "Holland"
+},
+"1044": {
+"name": "VVV-Venlo",
+"code": "VVV",
+"country": "Holland"
+},
+"1045": {
+"name": "SC Veendam",
+"code": "VEE",
+"country": "Holland"
+},
+"1046": {
+"name": "Vitesse",
+"code": "VIT",
+"country": "Holland"
+},
+"1047": {
+"name": "Willem II",
+"code": "WIL",
+"country": "Holland"
+},
+"1099": {
+"name": "AC Milan",
+"code": "MIL",
+"country": "Italy"
+},
+"1100": {
+"name": "Roma",
+"code": "ROM",
+"country": "Italy"
+},
+"1102": {
+"name": "Alessandria",
+"code": "ALE",
+"country": "Italy"
+},
+"1104": {
+"name": "Ancona",
+"code": "ANC",
+"country": "Italy"
+},
+"1105": {
+"name": "Ascoli",
+"code": "ASC",
+"country": "Italy"
+},
+"1106": {
+"name": "Atalanta",
+"code": "ATA",
+"country": "Italy"
+},
+"1108": {
+"name": "Avellino",
+"code": "AVE",
+"country": "Italy"
+},
+"1110": {
+"name": "Bari",
+"code": "BAR",
+"country": "Italy"
+},
+"1111": {
+"name": "Bologna",
+"code": "BOL",
+"country": "Italy"
+},
+"1113": {
+"name": "Brescia",
+"code": "BRE",
+"country": "Italy"
+},
+"1114": {
+"name": "Cagliari",
+"code": "CAG",
+"country": "Italy"
+},
+"1115": {
+"name": "Carpi",
+"code": "CAR",
+"country": "Italy"
+},
+"1116": {
+"name": "Carrarese",
+"code": "CRR",
+"country": "Italy"
+},
+"1119": {
+"name": "Catanzaro",
+"code": "CAT",
+"country": "Italy"
+},
+"1120": {
+"name": "Cesena",
+"code": "CES",
+"country": "Italy"
+},
+"1121": {
+"name": "Chieti",
+"code": "CHI",
+"country": "Italy"
+},
+"1123": {
+"name": "Como",
+"code": "COM",
+"country": "Italy"
+},
+"1124": {
+"name": "Cosenza",
+"code": "COS",
+"country": "Italy"
+},
+"1125": {
+"name": "Cremonese",
+"code": "CRE",
+"country": "Italy"
+},
+"1126": {
+"name": "Empoli",
+"code": "EMP",
+"country": "Italy"
+},
+"1128": {
+"name": "Fidelis Andria",
+"code": "FAN",
+"country": "Italy"
+},
+"1129": {
+"name": "Fiorentina",
+"code": "FIO",
+"country": "Italy"
+},
+"1131": {
+"name": "Foggia",
+"code": "FOG",
+"country": "Italy"
+},
+"1132": {
+"name": "Genoa",
+"code": "GEN",
+"country": "Italy"
+},
+"1135": {
+"name": "Inter",
+"code": "INT",
+"country": "Italy"
+},
+"1136": {
+"name": "Ischia",
+"code": "ISC",
+"country": "Italy"
+},
+"1138": {
+"name": "Juve Stabia",
+"code": "JST",
+"country": "Italy"
+},
+"1139": {
+"name": "Juventus",
+"code": "JUV",
+"country": "Italy"
+},
+"1140": {
+"name": "Lazio",
+"code": "LAZ",
+"country": "Italy"
+},
+"1141": {
+"name": "Lecce",
+"code": "LEC",
+"country": "Italy"
+},
+"1142": {
+"name": "AlbinoLeffe",
+"code": "ALB",
+"country": "Italy"
+},
+"1146": {
+"name": "Massese",
+"code": "MAS",
+"country": "Italy"
+},
+"1147": {
+"name": "Modena",
+"code": "MOD",
+"country": "Italy"
+},
+"1149": {
+"name": "Monza",
+"code": "MON",
+"country": "Italy"
+},
+"1150": {
+"name": "Napoli",
+"code": "NAP",
+"country": "Italy"
+},
+"1151": {
+"name": "Nocerina",
+"code": "NOC",
+"country": "Italy"
+},
+"1153": {
+"name": "Novara",
+"code": "NOV",
+"country": "Italy"
+},
+"1154": {
+"name": "Padova",
+"code": "PAD",
+"country": "Italy"
+},
+"1156": {
+"name": "Parma",
+"code": "PAR",
+"country": "Italy"
+},
+"1157": {
+"name": "Perugia",
+"code": "PER",
+"country": "Italy"
+},
+"1158": {
+"name": "Pescara",
+"code": "PES",
+"country": "Italy"
+},
+"1159": {
+"name": "Piacenza",
+"code": "PIA",
+"country": "Italy"
+},
+"1161": {
+"name": "Prato",
+"code": "PRA",
+"country": "Italy"
+},
+"1162": {
+"name": "Pro Sesto",
+"code": "PRS",
+"country": "Italy"
+},
+"1163": {
+"name": "Ravenna",
+"code": "RAV",
+"country": "Italy"
+},
+"1164": {
+"name": "Reggiana",
+"code": "REG",
+"country": "Italy"
+},
+"1165": {
+"name": "Reggina",
+"code": "RGN",
+"country": "Italy"
+},
+"1166": {
+"name": "Salernitana",
+"code": "SAL",
+"country": "Italy"
+},
+"1167": {
+"name": "Sampdoria",
+"code": "SAM",
+"country": "Italy"
+},
+"1169": {
+"name": "Savoia",
+"code": "SAV",
+"country": "Italy"
+},
+"1170": {
+"name": "Siena",
+"code": "SIE",
+"country": "Italy"
+},
+"1171": {
+"name": "Sora",
+"code": "SOR",
+"country": "Italy"
+},
+"1173": {
+"name": "Spezia",
+"code": "SPE",
+"country": "Italy"
+},
+"1174": {
+"name": "Torino",
+"code": "TOR",
+"country": "Italy"
+},
+"1175": {
+"name": "Trapani",
+"code": "TRA",
+"country": "Italy"
+},
+"1176": {
+"name": "Treviso",
+"code": "TRE",
+"country": "Italy"
+},
+"1178": {
+"name": "Udinese",
+"code": "UDI",
+"country": "Italy"
+},
+"1179": {
+"name": "Venezia",
+"code": "VEN",
+"country": "Italy"
+},
+"1181": {
+"name": "Vicenza",
+"code": "VIC",
+"country": "Italy"
+},
+"1183": {
+"name": "Avispa Fukuoka",
+"code": "FUK",
+"country": "Japan"
+},
+"1184": {
+"name": "Shonan Bellmare",
+"code": "SHO",
+"country": "Japan"
+},
+"1185": {
+"name": "Cerezo Osaka",
+"code": "CER",
+"country": "Japan"
+},
+"1186": {
+"name": "Gamba Osaka",
+"code": "GAM",
+"country": "Japan"
+},
+"1187": {
+"name": "JEF United Chiba",
+"code": "JEF",
+"country": "Japan"
+},
+"1188": {
+"name": "Júbilo Iwata",
+"code": "JUB",
+"country": "Japan"
+},
+"1189": {
+"name": "Kashima Antlers",
+"code": "KSM",
+"country": "Japan"
+},
+"1190": {
+"name": "Kashiwa Reysol",
+"code": "KAS",
+"country": "Japan"
+},
+"1191": {
+"name": "Nagoya Grampus",
+"code": "NAG",
+"country": "Japan"
+},
+"1192": {
+"name": "Kyoto Sanga",
+"code": "KYO",
+"country": "Japan"
+},
+"1193": {
+"name": "Sanfrecce Hiroshima",
+"code": "HIR",
+"country": "Japan"
+},
+"1194": {
+"name": "Shimizu S-Pulse",
+"code": "SHI",
+"country": "Japan"
+},
+"1195": {
+"name": "Urawa Red Diamonds",
+"code": "URA",
+"country": "Japan"
+},
+"1196": {
+"name": "Tokyo Verdy",
+"code": "VER",
+"country": "Japan"
+},
+"1197": {
+"name": "Yokohama FC",
+"code": "YFC",
+"country": "Japan"
+},
+"1198": {
+"name": "Yokohama F. Marinos",
+"code": "YFM",
+"country": "Japan"
+},
+"1240": {
+"name": "Birkirkara",
+"code": "BIR",
+"country": "Malta"
+},
+"1241": {
+"name": "Floriana",
+"code": "FLO",
+"country": "Malta"
+},
+"1242": {
+"name": "Hamrun Spartans",
+"code": "HAM",
+"country": "Malta"
+},
+"1243": {
+"name": "Hibernians",
+"code": "HIB",
+"country": "Malta"
+},
+"1245": {
+"name": "Pietà Hotspurs",
+"code": "PIE",
+"country": "Malta"
+},
+"1246": {
+"name": "Rabat Ajax",
+"code": "RAB",
+"country": "Malta"
+},
+"1247": {
+"name": "Sliema Wanderers",
+"code": "SLI",
+"country": "Malta"
+},
+"1248": {
+"name": "Luxol",
+"code": "LUX",
+"country": "Malta"
+},
+"1249": {
+"name": "St. George's",
+"code": "STG",
+"country": "Malta"
+},
+"1250": {
+"name": "Valletta",
+"code": "VAL",
+"country": "Malta"
+},
+"1251": {
+"name": "Żurrieq",
+"code": "ZUR",
+"country": "Malta"
+},
+"1252": {
+"name": "Atlético Celaya",
+"code": "CEL",
+"country": "Mexico"
+},
+"1253": {
+"name": "América",
+"code": "AME",
+"country": "Mexico"
+},
+"1254": {
+"name": "Cruz Azul",
+"code": "CAZ",
+"country": "Mexico"
+},
+"1255": {
+"name": "Guadalajara",
+"code": "GUA",
+"country": "Mexico"
+},
+"1257": {
+"name": "Monterrey",
+"code": "MTY",
+"country": "Mexico"
+},
+"1258": {
+"name": "Necaxa",
+"code": "NEC",
+"country": "Mexico"
+},
+"1259": {
+"name": "León",
+"code": "LEO",
+"country": "Mexico"
+},
+"1260": {
+"name": "Pumas UNAM",
+"code": "PUM",
+"country": "Mexico"
+},
+"1289": {
+"name": "Aalesund",
+"code": "AAL",
+"country": "Norway"
+},
+"1290": {
+"name": "Abildsø",
+"code": "ABI",
+"country": "Norway"
+},
+"1291": {
+"name": "Alta",
+"code": "ALT",
+"country": "Norway"
+},
+"1293": {
+"name": "Bodø/Glimt",
+"code": "BOD",
+"country": "Norway"
+},
+"1294": {
+"name": "Brattvåg",
+"code": "BRA",
+"country": "Norway"
+},
+"1295": {
+"name": "Bryne",
+"code": "BRY",
+"country": "Norway"
+},
+"1298": {
+"name": "Bærum",
+"code": "BÆR",
+"country": "Norway"
+},
+"1301": {
+"name": "Egersund",
+"code": "EGE",
+"country": "Norway"
+},
+"1302": {
+"name": "Eid",
+"code": "EID",
+"country": "Norway"
+},
+"1303": {
+"name": "Eiger",
+"code": "EIG",
+"country": "Norway"
+},
+"1305": {
+"name": "Elverum",
+"code": "ELV",
+"country": "Norway"
+},
+"1307": {
+"name": "Fana",
+"code": "FAN",
+"country": "Norway"
+},
+"1312": {
+"name": "Fredrikstad",
+"code": "FFK",
+"country": "Norway"
+},
+"1313": {
+"name": "Frigg",
+"code": "FRI",
+"country": "Norway"
+},
+"1314": {
+"name": "Fyllingsdalen",
+"code": "FYL",
+"country": "Norway"
+},
+"1317": {
+"name": "Grei",
+"code": "GRE",
+"country": "Norway"
+},
+"1318": {
+"name": "Grorud",
+"code": "GRO",
+"country": "Norway"
+},
+"1323": {
+"name": "Hana",
+"code": "HAN",
+"country": "Norway"
+},
+"1324": {
+"name": "Hareid",
+"code": "HAR",
+"country": "Norway"
+},
+"1326": {
+"name": "Haugesund",
+"code": "HAU",
+"country": "Norway"
+},
+"1328": {
+"name": "Hødd",
+"code": "HØD",
+"country": "Norway"
+},
+"1330": {
+"name": "Jerv",
+"code": "JER",
+"country": "Norway"
+},
+"1331": {
+"name": "Jevnaker",
+"code": "JEV",
+"country": "Norway"
+},
+"1332": {
+"name": "Kjelsås",
+"code": "KJE",
+"country": "Norway"
+},
+"1333": {
+"name": "Klepp",
+"code": "KLE",
+"country": "Norway"
+},
+"1334": {
+"name": "Kolbotn",
+"code": "KOL",
+"country": "Norway"
+},
+"1335": {
+"name": "Kolstad",
+"code": "KST",
+"country": "Norway"
+},
+"1336": {
+"name": "Kongsvinger",
+"code": "KON",
+"country": "Norway"
+},
+"1339": {
+"name": "Fram Larvik",
+"code": "FRA",
+"country": "Norway"
+},
+"1340": {
+"name": "Lillehammer",
+"code": "LIL",
+"country": "Norway"
+},
+"1341": {
+"name": "Lillestrøm",
+"code": "LSK",
+"country": "Norway"
+},
+"1343": {
+"name": "Hønefoss",
+"code": "HØN",
+"country": "Norway"
+},
+"1344": {
+"name": "Lyn",
+"code": "LYN",
+"country": "Norway"
+},
+"1348": {
+"name": "Løv-Ham",
+"code": "LØV",
+"country": "Norway"
+},
+"1350": {
+"name": "Mjølner",
+"code": "MJØ",
+"country": "Norway"
+},
+"1353": {
+"name": "Molde",
+"code": "MOL",
+"country": "Norway"
+},
+"1355": {
+"name": "Moss",
+"code": "MOS",
+"country": "Norway"
+},
+"1357": {
+"name": "Nardo",
+"code": "NAR",
+"country": "Norway"
+},
+"1358": {
+"name": "National",
+"code": "NAT",
+"country": "Norway"
+},
+"1359": {
+"name": "Nest-Sotra",
+"code": "NES",
+"country": "Norway"
+},
+"1360": {
+"name": "Nidelv",
+"code": "NID",
+"country": "Norway"
+},
+"1361": {
+"name": "Nord",
+"code": "NOR",
+"country": "Norway"
+},
+"1365": {
+"name": "Odd",
+"code": "ODD",
+"country": "Norway"
+},
+"1366": {
+"name": "Oppsal",
+"code": "OPP",
+"country": "Norway"
+},
+"1367": {
+"name": "Orkla",
+"code": "ORK",
+"country": "Norway"
+},
+"1370": {
+"name": "Pors",
+"code": "POR",
+"country": "Norway"
+},
+"1371": {
+"name": "Porsanger",
+"code": "PRS",
+"country": "Norway"
+},
+"1372": {
+"name": "Rakkestad",
+"code": "RAK",
+"country": "Norway"
+},
+"1374": {
+"name": "Raufoss",
+"code": "RAU",
+"country": "Norway"
+},
+"1376": {
+"name": "Rosenborg",
+"code": "RBK",
+"country": "Norway"
+},
+"1377": {
+"name": "Runar",
+"code": "RUN",
+"country": "Norway"
+},
+"1378": {
+"name": "Brann",
+"code": "BRA",
+"country": "Norway"
+},
+"1380": {
+"name": "Sandefjord",
+"code": "SAN",
+"country": "Norway"
+},
+"1381": {
+"name": "Sandnessjøen",
+"code": "SDN",
+"country": "Norway"
+},
+"1382": {
+"name": "Sarpsborg 08",
+"code": "SAR",
+"country": "Norway"
+},
+"1387": {
+"name": "Skeid",
+"code": "SKE",
+"country": "Norway"
+},
+"1388": {
+"name": "Ski",
+"code": "SKI",
+"country": "Norway"
+},
+"1391": {
+"name": "Strømsgodset",
+"code": "SIF",
+"country": "Norway"
+},
+"1392": {
+"name": "Sogndal",
+"code": "SOG",
+"country": "Norway"
+},
+"1393": {
+"name": "Sola",
+"code": "SOL",
+"country": "Norway"
+},
+"1395": {
+"name": "Sprint-Jeløy",
+"code": "SPR",
+"country": "Norway"
+},
+"1396": {
+"name": "Stabæk",
+"code": "STB",
+"country": "Norway"
+},
+"1397": {
+"name": "Start",
+"code": "STA",
+"country": "Norway"
+},
+"1398": {
+"name": "Steinkjer",
+"code": "STE",
+"country": "Norway"
+},
+"1401": {
+"name": "Strindheim",
+"code": "STR",
+"country": "Norway"
+},
+"1408": {
+"name": "Tornado Bergen",
+"code": "TOR",
+"country": "Norway"
+},
+"1410": {
+"name": "Tromsø",
+"code": "TIL",
+"country": "Norway"
+},
+"1413": {
+"name": "Tynset",
+"code": "TYN",
+"country": "Norway"
+},
+"1417": {
+"name": "Vedavåg Karmøy",
+"code": "VED",
+"country": "Norway"
+},
+"1419": {
+"name": "Vidar",
+"code": "VID",
+"country": "Norway"
+},
+"1420": {
+"name": "Vigør",
+"code": "VIG",
+"country": "Norway"
+},
+"1422": {
+"name": "Viking",
+"code": "VIK",
+"country": "Norway"
+},
+"1424": {
+"name": "Volda",
+"code": "VOL",
+"country": "Norway"
+},
+"1425": {
+"name": "Voss",
+"code": "VOS",
+"country": "Norway"
+},
+"1426": {
+"name": "Vålerenga",
+"code": "VIF",
+"country": "Norway"
+},
+"1427": {
+"name": "Åsane",
+"code": "ÅSA",
+"country": "Norway"
+},
+"1431": {
+"name": "Åssiden",
+"code": "ÅSS",
+"country": "Norway"
+},
+"1432": {
+"name": "Ørn Horten",
+"code": "ØRN",
+"country": "Norway"
+},
+"1433": {
+"name": "Ørsta",
+"code": "ØRS",
+"country": "Norway"
+},
+"1446": {
+"name": "Deportivo Municipal",
+"code": "MUN",
+"country": "Peru"
+},
+"1449": {
+"name": "Sporting Cristal",
+"code": "CRI",
+"country": "Peru"
+},
+"1450": {
+"name": "Universitario",
+"code": "UNI",
+"country": "Peru"
+},
+"1451": {
+"name": "GKS Katowice",
+"code": "GKS",
+"country": "Poland"
+},
+"1452": {
+"name": "Górnik Zabrze",
+"code": "GÓR",
+"country": "Poland"
+},
+"1454": {
+"name": "ŁKS Łódź",
+"code": "ŁKS",
+"country": "Poland"
+},
+"1455": {
+"name": "Lech Poznań",
+"code": "LEC",
+"country": "Poland"
+},
+"1456": {
+"name": "Legia Warszawa",
+"code": "LEG",
+"country": "Poland"
+},
+"1458": {
+"name": "Wisła Płock",
+"code": "WPŁ",
+"country": "Poland"
+},
+"1459": {
+"name": "Pogoń Szczecin",
+"code": "POG",
+"country": "Poland"
+},
+"1462": {
+"name": "Ruch Chorzów",
+"code": "RUC",
+"country": "Poland"
+},
+"1465": {
+"name": "Stomil Olsztyn",
+"code": "STO",
+"country": "Poland"
+},
+"1466": {
+"name": "Dyskobolia Grodzisk",
+"code": "DYS",
+"country": "Poland"
+},
+"1468": {
+"name": "Widzew Łódź",
+"code": "WID",
+"country": "Poland"
+},
+"1469": {
+"name": "Zagłębie Lubin",
+"code": "ZAG",
+"country": "Poland"
+},
+"1471": {
+"name": "Boavista",
+"code": "BOA",
+"country": "Portugal"
+},
+"1473": {
+"name": "Estrela da Amadora",
+"code": "EST",
+"country": "Portugal"
+},
+"1474": {
+"name": "Belenenses",
+"code": "BEL",
+"country": "Portugal"
+},
+"1477": {
+"name": "Penafiel",
+"code": "PEN",
+"country": "Portugal"
+},
+"1478": {
+"name": "FC Porto",
+"code": "POR",
+"country": "Portugal"
+},
+"1480": {
+"name": "Chaves",
+"code": "CHA",
+"country": "Portugal"
+},
+"1481": {
+"name": "Gil Vicente",
+"code": "GIL",
+"country": "Portugal"
+},
+"1487": {
+"name": "Benfica",
+"code": "SLB",
+"country": "Portugal"
+},
+"1488": {
+"name": "Braga",
+"code": "BRA",
+"country": "Portugal"
+},
+"1489": {
+"name": "Sporting CP",
+"code": "SCP",
+"country": "Portugal"
+},
+"1493": {
+"name": "UD Leiria",
+"code": "LEI",
+"country": "Portugal"
+},
+"1494": {
+"name": "Vitória de Guimarães",
+"code": "VSC",
+"country": "Portugal"
+},
+"1495": {
+"name": "Vitória de Setúbal",
+"code": "VFC",
+"country": "Portugal"
+},
+"1498": {
+"name": "Ceahlăul Piatra Neamț",
+"code": "CEA",
+"country": "Romania"
+},
+"1499": {
+"name": "Brăila",
+"code": "BRĂ",
+"country": "Romania"
+},
+"1500": {
+"name": "Dinamo București",
+"code": "DIN",
+"country": "Romania"
+},
+"1501": {
+"name": "Caracal",
+"code": "CAR",
+"country": "Romania"
+},
+"1502": {
+"name": "Argeș Pitești",
+"code": "ARG",
+"country": "Romania"
+},
+"1503": {
+"name": "Brașov",
+"code": "BRA",
+"country": "Romania"
+},
+"1504": {
+"name": "Farul Constanța",
+"code": "FAR",
+"country": "Romania"
+},
+"1505": {
+"name": "Sibiu",
+"code": "SIB",
+"country": "Romania"
+},
+"1507": {
+"name": "Gloria Bistrița",
+"code": "GLO",
+"country": "Romania"
+},
+"1508": {
+"name": "Oțelul Galați",
+"code": "OȚE",
+"country": "Romania"
+},
+"1509": {
+"name": "Progresul București",
+"code": "PRO",
+"country": "Romania"
+},
+"1510": {
+"name": "Rapid București",
+"code": "RAP",
+"country": "Romania"
+},
+"1512": {
+"name": "Sportul Studențesc",
+"code": "SPO",
+"country": "Romania"
+},
+"1513": {
+"name": "FCSB",
+"code": "FCS",
+"country": "Romania"
+},
+"1514": {
+"name": "UTA Arad",
+"code": "UTA",
+"country": "Romania"
+},
+"1515": {
+"name": "U Cluj",
+"code": "UCJ",
+"country": "Romania"
+},
+"1516": {
+"name": "Universitatea Craiova",
+"code": "CRA",
+"country": "Romania"
+},
+"1518": {
+"name": "CSKA Moskva",
+"code": "CSK",
+"country": "Russia"
+},
+"1519": {
+"name": "Tyumen",
+"code": "TYU",
+"country": "Russia"
+},
+"1520": {
+"name": "Dynamo Moskva",
+"code": "DYN",
+"country": "Russia"
+},
+"1522": {
+"name": "KAMAZ",
+"code": "KAM",
+"country": "Russia"
+},
+"1523": {
+"name": "Krylia Sovetov",
+"code": "KRY",
+"country": "Russia"
+},
+"1524": {
+"name": "Lada Togliatti",
+"code": "LAD",
+"country": "Russia"
+},
+"1525": {
+"name": "Lokomotiv Moskva",
+"code": "LOK",
+"country": "Russia"
+},
+"1527": {
+"name": "Rotor Volgograd",
+"code": "ROT",
+"country": "Russia"
+},
+"1529": {
+"name": "Spartak Moskva",
+"code": "SPA",
+"country": "Russia"
+},
+"1530": {
+"name": "Alania Vladikavkaz",
+"code": "ALA",
+"country": "Russia"
+},
+"1531": {
+"name": "Tekstilshchik Kamyshin",
+"code": "TEK",
+"country": "Russia"
+},
+"1532": {
+"name": "FC Moskva",
+"code": "MOS",
+"country": "Russia"
+},
+"1533": {
+"name": "Ural",
+"code": "URA",
+"country": "Russia"
+},
+"1536": {
+"name": "Aberdeen",
+"code": "ABE",
+"country": "Scotland"
+},
+"1537": {
+"name": "Airdrieonians",
+"code": "AIR",
+"country": "Scotland"
+},
+"1538": {
+"name": "Albion Rovers",
+"code": "ALB",
+"country": "Scotland"
+},
+"1540": {
+"name": "Annan Athletic",
+"code": "ANN",
+"country": "Scotland"
+},
+"1541": {
+"name": "Arbroath",
+"code": "ARB",
+"country": "Scotland"
+},
+"1542": {
+"name": "Ayr United",
+"code": "AYR",
+"country": "Scotland"
+},
+"1543": {
+"name": "Berwick Rangers",
+"code": "BER",
+"country": "Scotland"
+},
+"1544": {
+"name": "Brechin City",
+"code": "BRE",
+"country": "Scotland"
+},
+"1545": {
+"name": "Brora Rangers",
+"code": "BRO",
+"country": "Scotland"
+},
+"1548": {
+"name": "Clyde",
+"code": "CLY",
+"country": "Scotland"
+},
+"1549": {
+"name": "Clydebank",
+"code": "CLB",
+"country": "Scotland"
+},
+"1551": {
+"name": "Cove Rangers",
+"code": "COV",
+"country": "Scotland"
+},
+"1552": {
+"name": "Cowdenbeath",
+"code": "COW",
+"country": "Scotland"
+},
+"1554": {
+"name": "Dumbarton",
+"code": "DUM",
+"country": "Scotland"
+},
+"1555": {
+"name": "Dundee",
+"code": "DND",
+"country": "Scotland"
+},
+"1556": {
+"name": "Dundee United",
+"code": "DUU",
+"country": "Scotland"
+},
+"1557": {
+"name": "Dunfermline Athletic",
+"code": "DFL",
+"country": "Scotland"
+},
+"1559": {
+"name": "East Stirlingshire",
+"code": "ESR",
+"country": "Scotland"
+},
+"1562": {
+"name": "Elgin City",
+"code": "ELG",
+"country": "Scotland"
+},
+"1563": {
+"name": "Falkirk",
+"code": "FAL",
+"country": "Scotland"
+},
+"1564": {
+"name": "Forfar Athletic",
+"code": "FOR",
+"country": "Scotland"
+},
+"1569": {
+"name": "Celtic",
+"code": "CEL",
+"country": "Scotland"
+},
+"1570": {
+"name": "Rangers",
+"code": "RAN",
+"country": "Scotland"
+},
+"1571": {
+"name": "Greenock Morton",
+"code": "MOR",
+"country": "Scotland"
+},
+"1572": {
+"name": "Hamilton Academical",
+"code": "HAM",
+"country": "Scotland"
+},
+"1573": {
+"name": "Heart of Midlothian",
+"code": "HEA",
+"country": "Scotland"
+},
+"1575": {
+"name": "Hibernian",
+"code": "HIB",
+"country": "Scotland"
+},
+"1577": {
+"name": "Inverness Caledonian Thistle",
+"code": "ICT",
+"country": "Scotland"
+},
+"1579": {
+"name": "Kelso United",
+"code": "KEL",
+"country": "Scotland"
+},
+"1580": {
+"name": "Kilmarnock",
+"code": "KIL",
+"country": "Scotland"
+},
+"1581": {
+"name": "Livingston",
+"code": "LIV",
+"country": "Scotland"
+},
+"1583": {
+"name": "Montrose",
+"code": "MON",
+"country": "Scotland"
+},
+"1584": {
+"name": "Motherwell",
+"code": "MOT",
+"country": "Scotland"
+},
+"1586": {
+"name": "Partick Thistle",
+"code": "PAR",
+"country": "Scotland"
+},
+"1588": {
+"name": "Peterhead",
+"code": "PET",
+"country": "Scotland"
+},
+"1590": {
+"name": "Queen of the South",
+"code": "QOS",
+"country": "Scotland"
+},
+"1591": {
+"name": "Queen's Park",
+"code": "QPK",
+"country": "Scotland"
+},
+"1592": {
+"name": "Raith Rovers",
+"code": "RAI",
+"country": "Scotland"
+},
+"1593": {
+"name": "Ross County",
+"code": "ROS",
+"country": "Scotland"
+},
+"1595": {
+"name": "Selkirk",
+"code": "SEL",
+"country": "Scotland"
+},
+"1596": {
+"name": "St Johnstone",
+"code": "STJ",
+"country": "Scotland"
+},
+"1597": {
+"name": "St Mirren",
+"code": "STM",
+"country": "Scotland"
+},
+"1598": {
+"name": "Stenhousemuir",
+"code": "STE",
+"country": "Scotland"
+},
+"1599": {
+"name": "Stirling Albion",
+"code": "STI",
+"country": "Scotland"
+},
+"1600": {
+"name": "Stranraer",
+"code": "STR",
+"country": "Scotland"
+},
+"1601": {
+"name": "Spartans",
+"code": "SPA",
+"country": "Scotland"
+},
+"1602": {
+"name": "Vale of Leithen",
+"code": "VOL",
+"country": "Scotland"
+},
+"1659": {
+"name": "AEC Manlleu",
+"code": "MAN",
+"country": "Spain"
+},
+"1660": {
+"name": "Albacete",
+"code": "ALB",
+"country": "Spain"
+},
+"1661": {
+"name": "Almería",
+"code": "ALM",
+"country": "Spain"
+},
+"1663": {
+"name": "Real Aranjuez",
+"code": "ARA",
+"country": "Spain"
+},
+"1664": {
+"name": "Athletic Club",
+"code": "ATH",
+"country": "Spain"
+},
+"1666": {
+"name": "Atlético de Madrid",
+"code": "ATM",
+"country": "Spain"
+},
+"1667": {
+"name": "Barakaldo",
+"code": "BAR",
+"country": "Spain"
+},
+"1668": {
+"name": "FC Barcelona",
+"code": "FCB",
+"country": "Spain"
+},
+"1671": {
+"name": "Toledo",
+"code": "TOL",
+"country": "Spain"
+},
+"1675": {
+"name": "Sabadell",
+"code": "SAB",
+"country": "Spain"
+},
+"1676": {
+"name": "Cacereño",
+"code": "CAC",
+"country": "Spain"
+},
+"1677": {
+"name": "Badajoz",
+"code": "BAD",
+"country": "Spain"
+},
+"1678": {
+"name": "Leganés",
+"code": "LEG",
+"country": "Spain"
+},
+"1680": {
+"name": "Tenerife",
+"code": "TEN",
+"country": "Spain"
+},
+"1681": {
+"name": "Extremadura UD",
+"code": "EXT",
+"country": "Spain"
+},
+"1682": {
+"name": "Cádiz",
+"code": "CAD",
+"country": "Spain"
+},
+"1684": {
+"name": "Marbella",
+"code": "MAR",
+"country": "Spain"
+},
+"1685": {
+"name": "Osasuna",
+"code": "OSA",
+"country": "Spain"
+},
+"1688": {
+"name": "Alavés",
+"code": "ALA",
+"country": "Spain"
+},
+"1689": {
+"name": "Alcoyano",
+"code": "ALC",
+"country": "Spain"
+},
+"1690": {
+"name": "Castellón",
+"code": "CAS",
+"country": "Spain"
+},
+"1695": {
+"name": "Lugo",
+"code": "LUG",
+"country": "Spain"
+},
+"1699": {
+"name": "Numancia",
+"code": "NUM",
+"country": "Spain"
+},
+"1704": {
+"name": "Córdoba",
+"code": "COR",
+"country": "Spain"
+},
+"1705": {
+"name": "Deportivo La Coruña",
+"code": "DEP",
+"country": "Spain"
+},
+"1706": {
+"name": "Écija Balompié",
+"code": "ECI",
+"country": "Spain"
+},
+"1707": {
+"name": "Elche",
+"code": "ELC",
+"country": "Spain"
+},
+"1709": {
+"name": "FC Andorra",
+"code": "AND",
+"country": "Spain"
+},
+"1710": {
+"name": "Getafe",
+"code": "GET",
+"country": "Spain"
+},
+"1714": {
+"name": "Granada",
+"code": "GRA",
+"country": "Spain"
+},
+"1716": {
+"name": "Hércules",
+"code": "HER",
+"country": "Spain"
+},
+"1717": {
+"name": "Levante",
+"code": "LEV",
+"country": "Spain"
+},
+"1719": {
+"name": "Mérida",
+"code": "MER",
+"country": "Spain"
+},
+"1723": {
+"name": "Pontevedra",
+"code": "PON",
+"country": "Spain"
+},
+"1724": {
+"name": "Celta de Vigo",
+"code": "CEL",
+"country": "Spain"
+},
+"1725": {
+"name": "Espanyol",
+"code": "ESP",
+"country": "Spain"
+},
+"1726": {
+"name": "Mallorca",
+"code": "MLL",
+"country": "Spain"
+},
+"1728": {
+"name": "Racing Santander",
+"code": "RAC",
+"country": "Spain"
+},
+"1729": {
+"name": "Rayo Vallecano",
+"code": "RAY",
+"country": "Spain"
+},
+"1733": {
+"name": "Real Betis",
+"code": "BET",
+"country": "Spain"
+},
+"1736": {
+"name": "Real Madrid",
+"code": "RMA",
+"country": "Spain"
+},
+"1739": {
+"name": "Real Murcia",
+"code": "MUR",
+"country": "Spain"
+},
+"1740": {
+"name": "Real Oviedo",
+"code": "OVI",
+"country": "Spain"
+},
+"1742": {
+"name": "Real Sociedad",
+"code": "RSO",
+"country": "Spain"
+},
+"1744": {
+"name": "Sporting Gijón",
+"code": "SPO",
+"country": "Spain"
+},
+"1747": {
+"name": "Real Valladolid",
+"code": "VLL",
+"country": "Spain"
+},
+"1749": {
+"name": "Real Zaragoza",
+"code": "ZAR",
+"country": "Spain"
+},
+"1751": {
+"name": "Recreativo Huelva",
+"code": "REC",
+"country": "Spain"
+},
+"1752": {
+"name": "Compostela",
+"code": "COM",
+"country": "Spain"
+},
+"1753": {
+"name": "Eibar",
+"code": "EIB",
+"country": "Spain"
+},
+"1759": {
+"name": "Sevilla",
+"code": "SEV",
+"country": "Spain"
+},
+"1761": {
+"name": "Lemona",
+"code": "LEM",
+"country": "Spain"
+},
+"1767": {
+"name": "Langreo",
+"code": "LAN",
+"country": "Spain"
+},
+"1769": {
+"name": "Lleida Esportiu",
+"code": "LLE",
+"country": "Spain"
+},
+"1772": {
+"name": "Las Palmas",
+"code": "LPA",
+"country": "Spain"
+},
+"1775": {
+"name": "Valencia",
+"code": "VAL",
+"country": "Spain"
+},
+"1777": {
+"name": "Villarreal",
+"code": "VIL",
+"country": "Spain"
+},
+"1778": {
+"name": "Xerez",
+"code": "XER",
+"country": "Spain"
+},
+"1780": {
+"name": "AIK",
+"code": "AIK",
+"country": "Sweden"
+},
+"1783": {
+"name": "BK Häcken",
+"code": "HÄC",
+"country": "Sweden"
+},
+"1786": {
+"name": "Degerfors",
+"code": "DEG",
+"country": "Sweden"
+},
+"1787": {
+"name": "Djurgården",
+"code": "DIF",
+"country": "Sweden"
+},
+"1788": {
+"name": "Falkenberg",
+"code": "FAL",
+"country": "Sweden"
+},
+"1791": {
+"name": "GIF Sundsvall",
+"code": "GIF",
+"country": "Sweden"
+},
+"1792": {
+"name": "Gefle",
+"code": "GEF",
+"country": "Sweden"
+},
+"1796": {
+"name": "Halmstad",
+"code": "HBK",
+"country": "Sweden"
+},
+"1797": {
+"name": "Hammarby",
+"code": "HAM",
+"country": "Sweden"
+},
+"1798": {
+"name": "Helsingborg",
+"code": "HIF",
+"country": "Sweden"
+},
+"1800": {
+"name": "Huddinge",
+"code": "HUD",
+"country": "Sweden"
+},
+"1801": {
+"name": "Hudiksvall",
+"code": "HUF",
+"country": "Sweden"
+},
+"1802": {
+"name": "Elfsborg",
+"code": "ELF",
+"country": "Sweden"
+},
+"1803": {
+"name": "IFK Göteborg",
+"code": "IFK",
+"country": "Sweden"
+},
+"1804": {
+"name": "IFK Hässleholm",
+"code": "HÄS",
+"country": "Sweden"
+},
+"1805": {
+"name": "IFK Luleå",
+"code": "LUL",
+"country": "Sweden"
+},
+"1806": {
+"name": "IFK Norrköping",
+"code": "NOR",
+"country": "Sweden"
+},
+"1807": {
+"name": "Brage",
+"code": "BRA",
+"country": "Sweden"
+},
+"1809": {
+"name": "Kalmar FF",
+"code": "KAL",
+"country": "Sweden"
+},
+"1811": {
+"name": "Landskrona BoIS",
+"code": "LAN",
+"country": "Sweden"
+},
+"1812": {
+"name": "Luleå FF",
+"code": "LFF",
+"country": "Sweden"
+},
+"1815": {
+"name": "Lundby",
+"code": "LUN",
+"country": "Sweden"
+},
+"1816": {
+"name": "Malmö FF",
+"code": "MFF",
+"country": "Sweden"
+},
+"1817": {
+"name": "Mjällby",
+"code": "MJÄ",
+"country": "Sweden"
+},
+"1819": {
+"name": "Nacka",
+"code": "NAC",
+"country": "Sweden"
+},
+"1823": {
+"name": "Piteå",
+"code": "PIT",
+"country": "Sweden"
+},
+"1828": {
+"name": "Spårvägen",
+"code": "SPÅ",
+"country": "Sweden"
+},
+"1831": {
+"name": "Trelleborg",
+"code": "TRE",
+"country": "Sweden"
+},
+"1833": {
+"name": "Umeå FC",
+"code": "UFC",
+"country": "Sweden"
+},
+"1836": {
+"name": "FC Gute",
+"code": "GUT",
+"country": "Sweden"
+},
+"1839": {
+"name": "Västerås SK",
+"code": "VSK",
+"country": "Sweden"
+},
+"1842": {
+"name": "Örebro SK",
+"code": "ÖSK",
+"country": "Sweden"
+},
+"1843": {
+"name": "Örgryte",
+"code": "ÖIS",
+"country": "Sweden"
+},
+"1845": {
+"name": "Östersund",
+"code": "ÖFK",
+"country": "Sweden"
+},
+"1847": {
+"name": "Young Boys",
+"code": "YB",
+"country": "Switzerland"
+},
+"1848": {
+"name": "Aarau",
+"code": "AAR",
+"country": "Switzerland"
+},
+"1849": {
+"name": "Basel",
+"code": "BAS",
+"country": "Switzerland"
+},
+"1851": {
+"name": "Luzern",
+"code": "LUZ",
+"country": "Switzerland"
+},
+"1852": {
+"name": "Sion",
+"code": "SIO",
+"country": "Switzerland"
+},
+"1853": {
+"name": "St. Gallen",
+"code": "STG",
+"country": "Switzerland"
+},
+"1854": {
+"name": "Zürich",
+"code": "ZÜR",
+"country": "Switzerland"
+},
+"1855": {
+"name": "Grasshoppers",
+"code": "GCZ",
+"country": "Switzerland"
+},
+"1856": {
+"name": "Lausanne-Sport",
+"code": "LAU",
+"country": "Switzerland"
+},
+"1857": {
+"name": "Neuchâtel Xamax",
+"code": "XAM",
+"country": "Switzerland"
+},
+"1858": {
+"name": "Servette",
+"code": "SER",
+"country": "Switzerland"
+},
+"1862": {
+"name": "Adanaspor",
+"code": "ADA",
+"country": "Turkey"
+},
+"1863": {
+"name": "Altay",
+"code": "ALT",
+"country": "Turkey"
+},
+"1864": {
+"name": "Ankaragücü",
+"code": "ANK",
+"country": "Turkey"
+},
+"1865": {
+"name": "Antalyaspor",
+"code": "ANT",
+"country": "Turkey"
+},
+"1866": {
+"name": "Beşiktaş",
+"code": "BJK",
+"country": "Turkey"
+},
+"1867": {
+"name": "Bursaspor",
+"code": "BUR",
+"country": "Turkey"
+},
+"1868": {
+"name": "Denizlispor",
+"code": "DEN",
+"country": "Turkey"
+},
+"1870": {
+"name": "Fenerbahçe",
+"code": "FB",
+"country": "Turkey"
+},
+"1871": {
+"name": "Galatasaray",
+"code": "GS",
+"country": "Turkey"
+},
+"1872": {
+"name": "Gaziantepspor",
+"code": "GAZ",
+"country": "Turkey"
+},
+"1873": {
+"name": "Gençlerbirliği",
+"code": "GEN",
+"country": "Turkey"
+},
+"1874": {
+"name": "İstanbulspor",
+"code": "IST",
+"country": "Turkey"
+},
+"1875": {
+"name": "Kayserispor",
+"code": "KAY",
+"country": "Turkey"
+},
+"1876": {
+"name": "Kocaelispor",
+"code": "KOC",
+"country": "Turkey"
+},
+"1877": {
+"name": "Petrolofisi",
+"code": "PET",
+"country": "Turkey"
+},
+"1878": {
+"name": "Samsunspor",
+"code": "SAM",
+"country": "Turkey"
+},
+"1879": {
+"name": "Trabzonspor",
+"code": "TS",
+"country": "Turkey"
+},
+"1881": {
+"name": "Vanspor",
+"code": "VAN",
+"country": "Turkey"
+},
+"1882": {
+"name": "Zeytinburnuspor",
+"code": "ZEY",
+"country": "Turkey"
+},
+"1883": {
+"name": "Arsenal Kyiv",
+"code": "ARS",
+"country": "Ukraine"
+},
+"1884": {
+"name": "Chornomorets Odesa",
+"code": "CHO",
+"country": "Ukraine"
+},
+"1885": {
+"name": "Dynamo Kyiv",
+"code": "DYN",
+"country": "Ukraine"
+},
+"1886": {
+"name": "Dnipro",
+"code": "DNI",
+"country": "Ukraine"
+},
+"1887": {
+"name": "Karpaty Lviv",
+"code": "KAR",
+"country": "Ukraine"
+},
+"1888": {
+"name": "Kremin Kremenchuk",
+"code": "KRE",
+"country": "Ukraine"
+},
+"1889": {
+"name": "Kryvbas",
+"code": "KRY",
+"country": "Ukraine"
+},
+"1890": {
+"name": "Metalurh Zaporizhzhia",
+"code": "MET",
+"country": "Ukraine"
+},
+"1891": {
+"name": "Nyva Ternopil",
+"code": "NYT",
+"country": "Ukraine"
+},
+"1892": {
+"name": "Nyva Vinnytsia",
+"code": "NYV",
+"country": "Ukraine"
+},
+"1895": {
+"name": "Shakhtar Donetsk",
+"code": "SHA",
+"country": "Ukraine"
+},
+"1900": {
+"name": "Veres Rivne",
+"code": "VER",
+"country": "Ukraine"
+},
+"1901": {
+"name": "Volyn Lutsk",
+"code": "VOL",
+"country": "Ukraine"
+},
+"1902": {
+"name": "Zorya Luhansk",
+"code": "ZOR",
+"country": "Ukraine"
+},
+"1903": {
+"name": "Colorado Rapids",
+"code": "COL",
+"country": "USA"
+},
+"1904": {
+"name": "Columbus Crew",
+"code": "CLB",
+"country": "USA"
+},
+"1905": {
+"name": "FC Dallas",
+"code": "DAL",
+"country": "USA"
+},
+"1906": {
+"name": "Sporting Kansas City",
+"code": "SKC",
+"country": "USA"
+},
+"1907": {
+"name": "LA Galaxy",
+"code": "LAG",
+"country": "USA"
+},
+"1908": {
+"name": "New York Red Bulls",
+"code": "NYR",
+"country": "USA"
+},
+"1909": {
+"name": "New England Revolution",
+"code": "NER",
+"country": "USA"
+},
+"1910": {
+"name": "San Jose Earthquakes",
+"code": "SJE",
+"country": "USA"
+},
+"1913": {
+"name": "D.C. United",
+"code": "DCU",
+"country": "USA"
+},
+"1914": {
+"name": "Basáñez",
+"code": "BAS",
+"country": "Uruguay"
+},
+"1915": {
+"name": "Bella Vista",
+"code": "BEL",
+"country": "Uruguay"
+},
+"1916": {
+"name": "Central Español",
+"code": "CEN",
+"country": "Uruguay"
+},
+"1917": {
+"name": "Cerro",
+"code": "CER",
+"country": "Uruguay"
+},
+"1918": {
+"name": "Danubio",
+"code": "DAN",
+"country": "Uruguay"
+},
+"1919": {
+"name": "Defensor Sporting",
+"code": "DEF",
+"country": "Uruguay"
+},
+"1920": {
+"name": "Liverpool Montevideo",
+"code": "LIV",
+"country": "Uruguay"
+},
+"1921": {
+"name": "Nacional",
+"code": "NAC",
+"country": "Uruguay"
+},
+"1922": {
+"name": "Peñarol",
+"code": "PEN",
+"country": "Uruguay"
+},
+"1923": {
+"name": "Progreso",
+"code": "PRO",
+"country": "Uruguay"
+},
+"1924": {
+"name": "Rampla Juniors",
+"code": "RAM",
+"country": "Uruguay"
+},
+"1925": {
+"name": "River Plate Montevideo",
+"code": "RIV",
+"country": "Uruguay"
+},
+"1926": {
+"name": "Montevideo Wanderers",
+"code": "WAN",
+"country": "Uruguay"
+},
+"1948": {
+"name": "Rudar Kostolac",
+"code": "RUD",
+"country": "Serbia"
+},
+"1949": {
+"name": "Zemun",
+"code": "ZEM",
+"country": "Serbia"
+},
+"1950": {
+"name": "Napredak Kruševac",
+"code": "NAP",
+"country": "Serbia"
+},
+"1951": {
+"name": "OFK Beograd",
+"code": "OFK",
+"country": "Serbia"
+},
+"1952": {
+"name": "Partizan",
+"code": "PAR",
+"country": "Serbia"
+},
+"1953": {
+"name": "Rad",
+"code": "RAD",
+"country": "Serbia"
+},
+"1954": {
+"name": "Radnički Niš",
+"code": "RAD",
+"country": "Serbia"
+},
+"1955": {
+"name": "Crvena zvezda",
+"code": "CZV",
+"country": "Serbia"
+},
+"1957": {
+"name": "Vojvodina",
+"code": "VOJ",
+"country": "Serbia"
+},
+"1958": {
+"name": "Dieppe",
+"code": "DIE",
+"country": "France"
+},
+"1962": {
+"name": "Douai",
+"code": "DOU",
+"country": "France"
+},
+"1964": {
+"name": "Abbeville",
+"code": "ABB",
+"country": "France"
+},
+"1965": {
+"name": "Agde",
+"code": "AGD",
+"country": "France"
+},
+"1966": {
+"name": "Annecy",
+"code": "ANN",
+"country": "France"
+},
+"1971": {
+"name": "Troyes",
+"code": "TRO",
+"country": "France"
+},
+"1972": {
+"name": "Aurillac",
+"code": "AUR",
+"country": "France"
+},
+"1975": {
+"name": "Besançon",
+"code": "BES",
+"country": "France"
+},
+"1977": {
+"name": "Béziers",
+"code": "BEZ",
+"country": "France"
+},
+"1978": {
+"name": "Blagnac",
+"code": "BLA",
+"country": "France"
+},
+"1980": {
+"name": "Bourg-en-Bresse",
+"code": "BBP",
+"country": "France"
+},
+"1982": {
+"name": "Calais RUFC",
+"code": "CAL",
+"country": "France"
+},
+"1987": {
+"name": "Châteaubriant",
+"code": "CHT",
+"country": "France"
+},
+"1990": {
+"name": "Chaumont",
+"code": "CHM",
+"country": "France"
+},
+"1991": {
+"name": "Cholet",
+"code": "CHO",
+"country": "France"
+},
+"1992": {
+"name": "Clermont Foot",
+"code": "CLE",
+"country": "France"
+},
+"1994": {
+"name": "Colmar",
+"code": "COL",
+"country": "France"
+},
+"1996": {
+"name": "Thouars",
+"code": "THO",
+"country": "France"
+},
+"1998": {
+"name": "Draguignan",
+"code": "DRA",
+"country": "France"
+},
+"2000": {
+"name": "Fréjus",
+"code": "FRE",
+"country": "France"
+},
+"2001": {
+"name": "Évreux",
+"code": "EVR",
+"country": "France"
+},
+"2002": {
+"name": "Boulogne",
+"code": "BOU",
+"country": "France"
+},
+"2005": {
+"name": "Lorient",
+"code": "LOR",
+"country": "France"
+},
+"2008": {
+"name": "Sète",
+"code": "SET",
+"country": "France"
+},
+"2009": {
+"name": "Sochaux",
+"code": "SOC",
+"country": "France"
+},
+"2010": {
+"name": "Tours",
+"code": "TOU",
+"country": "France"
+},
+"2011": {
+"name": "Périgueux",
+"code": "PER",
+"country": "France"
+},
+"2013": {
+"name": "Vendée Fontenay",
+"code": "VFF",
+"country": "France"
+},
+"2014": {
+"name": "Forbach",
+"code": "FOR",
+"country": "France"
+},
+"2015": {
+"name": "Gazélec Ajaccio",
+"code": "GFC",
+"country": "France"
+},
+"2016": {
+"name": "Gravelines",
+"code": "GRA",
+"country": "France"
+},
+"2018": {
+"name": "Hyères",
+"code": "HYE",
+"country": "France"
+},
+"2022": {
+"name": "La Roche VF",
+"code": "LRV",
+"country": "France"
+},
+"2024": {
+"name": "Levallois",
+"code": "LEV",
+"country": "France"
+},
+"2025": {
+"name": "Libourne",
+"code": "LIB",
+"country": "France"
+},
+"2026": {
+"name": "Limoges",
+"code": "LIM",
+"country": "France"
+},
+"2030": {
+"name": "Meaux",
+"code": "MEA",
+"country": "France"
+},
+"2031": {
+"name": "Montauban",
+"code": "MON",
+"country": "France"
+},
+"2032": {
+"name": "Montceau",
+"code": "MBO",
+"country": "France"
+},
+"2034": {
+"name": "Montélimar",
+"code": "MTL",
+"country": "France"
+},
+"2037": {
+"name": "Angoulême",
+"code": "ANG",
+"country": "France"
+},
+"2039": {
+"name": "Orange",
+"code": "ORA",
+"country": "France"
+},
+"2040": {
+"name": "Plabennec",
+"code": "PLA",
+"country": "France"
+},
+"2041": {
+"name": "Poissy",
+"code": "POI",
+"country": "France"
+},
+"2045": {
+"name": "Racing Club de France",
+"code": "RCF",
+"country": "France"
+},
+"2046": {
+"name": "Raon-l'Étape",
+"code": "RAO",
+"country": "France"
+},
+"2047": {
+"name": "Reims",
+"code": "REI",
+"country": "France"
+},
+"2048": {
+"name": "Rodez",
+"code": "ROD",
+"country": "France"
+},
+"2055": {
+"name": "Saint-Quentin",
+"code": "SQU",
+"country": "France"
+},
+"2061": {
+"name": "Brest",
+"code": "BRE",
+"country": "France"
+},
+"2062": {
+"name": "Stade Lavallois",
+"code": "LAV",
+"country": "France"
+},
+"2065": {
+"name": "Thionville",
+"code": "THI",
+"country": "France"
+},
+"2067": {
+"name": "Tourcoing",
+"code": "TOU",
+"country": "France"
+},
+"2068": {
+"name": "Avranches",
+"code": "AVR",
+"country": "France"
+},
+"2069": {
+"name": "Créteil",
+"code": "CRE",
+"country": "France"
+},
+"2070": {
+"name": "Ivry",
+"code": "IVR",
+"country": "France"
+},
+"2071": {
+"name": "Laon",
+"code": "LAO",
+"country": "France"
+},
+"2075": {
+"name": "Orléans",
+"code": "ORL",
+"country": "France"
+},
+"2081": {
+"name": "Vannes",
+"code": "VAN",
+"country": "France"
+},
+"2083": {
+"name": "Versailles",
+"code": "VER",
+"country": "France"
+},
+"2085": {
+"name": "Villefranche",
+"code": "VIL",
+"country": "France"
+},
+"2087": {
+"name": "Vitré",
+"code": "VIT",
+"country": "France"
+},
+"2090": {
+"name": "Pau",
+"code": "PAU",
+"country": "France"
+},
+"2091": {
+"name": "Granville",
+"code": "GRA",
+"country": "France"
+},
+"2093": {
+"name": "Cultural Leonesa",
+"code": "CUL",
+"country": "Spain"
+},
+"2095": {
+"name": "Real Jaén",
+"code": "JAE",
+"country": "Spain"
+},
+"2096": {
+"name": "Málaga",
+"code": "MAL",
+"country": "Spain"
+},
+"2100": {
+"name": "Freja",
+"code": "FRE",
+"country": "Denmark"
+},
+"2109": {
+"name": "Frederiksberg",
+"code": "FRB",
+"country": "Denmark"
+},
+"2132": {
+"name": "Rødovre",
+"code": "RØD",
+"country": "Denmark"
+},
+"2136": {
+"name": "Taarnby",
+"code": "TAA",
+"country": "Denmark"
+},
+"2142": {
+"name": "Vejle Boldklub",
+"code": "VEJ",
+"country": "Denmark"
+},
+"2150": {
+"name": "Assyriska",
+"code": "ASS",
+"country": "Sweden"
+},
+"2151": {
+"name": "Forward",
+"code": "FOR",
+"country": "Sweden"
+},
+"2153": {
+"name": "GAIS",
+"code": "GAI",
+"country": "Sweden"
+},
+"2157": {
+"name": "Brommapojkarna",
+"code": "BP",
+"country": "Sweden"
+},
+"2159": {
+"name": "IFK Malmö",
+"code": "IFM",
+"country": "Sweden"
+},
+"2162": {
+"name": "IFK Västerås",
+"code": "IFV",
+"country": "Sweden"
+},
+"2164": {
+"name": "Sirius",
+"code": "SIR",
+"country": "Sweden"
+},
+"2169": {
+"name": "Kinna",
+"code": "KIN",
+"country": "Sweden"
+},
+"2170": {
+"name": "Lunds BK",
+"code": "LBK",
+"country": "Sweden"
+},
+"2172": {
+"name": "Norrby",
+"code": "NOR",
+"country": "Sweden"
+},
+"2176": {
+"name": "Qviding",
+"code": "QVI",
+"country": "Sweden"
+},
+"2182": {
+"name": "Täby",
+"code": "TÄB",
+"country": "Sweden"
+},
+"2183": {
+"name": "Albalonga",
+"code": "ALO",
+"country": "Italy"
+},
+"2185": {
+"name": "Arezzo",
+"code": "ARE",
+"country": "Italy"
+},
+"2188": {
+"name": "Benevento",
+"code": "BEN",
+"country": "Italy"
+},
+"2189": {
+"name": "Bisceglie",
+"code": "BIS",
+"country": "Italy"
+},
+"2191": {
+"name": "Casertana",
+"code": "CAS",
+"country": "Italy"
+},
+"2193": {
+"name": "Catania",
+"code": "CTA",
+"country": "Italy"
+},
+"2194": {
+"name": "Palermo",
+"code": "PAL",
+"country": "Italy"
+},
+"2195": {
+"name": "Cittadella",
+"code": "CIT",
+"country": "Italy"
+},
+"2198": {
+"name": "Forlì",
+"code": "FOR",
+"country": "Italy"
+},
+"2199": {
+"name": "Frosinone",
+"code": "FRO",
+"country": "Italy"
+},
+"2200": {
+"name": "Giorgione",
+"code": "GIO",
+"country": "Italy"
+},
+"2201": {
+"name": "Hellas Verona",
+"code": "VER",
+"country": "Italy"
+},
+"2204": {
+"name": "Gela",
+"code": "GEL",
+"country": "Italy"
+},
+"2205": {
+"name": "Lecco",
+"code": "LEC",
+"country": "Italy"
+},
+"2206": {
+"name": "Livorno",
+"code": "LIV",
+"country": "Italy"
+},
+"2207": {
+"name": "Maceratese",
+"code": "MAC",
+"country": "Italy"
+},
+"2208": {
+"name": "Marsala",
+"code": "MAR",
+"country": "Italy"
+},
+"2210": {
+"name": "Mestre",
+"code": "MES",
+"country": "Italy"
+},
+"2212": {
+"name": "Olbia",
+"code": "OLB",
+"country": "Italy"
+},
+"2213": {
+"name": "Ospitaletto",
+"code": "OSP",
+"country": "Italy"
+},
+"2214": {
+"name": "Pavia",
+"code": "PAV",
+"country": "Italy"
+},
+"2215": {
+"name": "Pisa",
+"code": "PIS",
+"country": "Italy"
+},
+"2217": {
+"name": "Pro Patria",
+"code": "PPA",
+"country": "Italy"
+},
+"2218": {
+"name": "Pro Vercelli",
+"code": "PVE",
+"country": "Italy"
+},
+"2219": {
+"name": "Rimini",
+"code": "RIM",
+"country": "Italy"
+},
+"2220": {
+"name": "SPAL",
+"code": "SPA",
+"country": "Italy"
+},
+"2221": {
+"name": "Sandonà",
+"code": "SAN",
+"country": "Italy"
+},
+"2222": {
+"name": "Torres",
+"code": "TOR",
+"country": "Italy"
+},
+"2223": {
+"name": "Solbiatese",
+"code": "SOL",
+"country": "Italy"
+},
+"2224": {
+"name": "Taranto",
+"code": "TAR",
+"country": "Italy"
+},
+"2225": {
+"name": "Tempio",
+"code": "TEM",
+"country": "Italy"
+},
+"2226": {
+"name": "Teramo",
+"code": "TER",
+"country": "Italy"
+},
+"2227": {
+"name": "Ternana",
+"code": "TNA",
+"country": "Italy"
+},
+"2228": {
+"name": "Tolentino",
+"code": "TOL",
+"country": "Italy"
+},
+"2229": {
+"name": "Triestina",
+"code": "TRI",
+"country": "Italy"
+},
+"2230": {
+"name": "Thiene",
+"code": "THI",
+"country": "Italy"
+},
+"2231": {
+"name": "Vis Pesaro",
+"code": "VIS",
+"country": "Italy"
+},
+"2233": {
+"name": "1. FC Magdeburg",
+"code": "FCM",
+"country": "Germany"
+},
+"2237": {
+"name": "Eintracht Braunschweig",
+"code": "EBS",
+"country": "Germany"
+},
+"2238": {
+"name": "FC Augsburg",
+"code": "FCA",
+"country": "Germany"
+},
+"2240": {
+"name": "Energie Cottbus",
+"code": "FCE",
+"country": "Germany"
+},
+"2244": {
+"name": "Rot-Weiß Erfurt",
+"code": "RWE",
+"country": "Germany"
+},
+"2245": {
+"name": "Holstein Kiel",
+"code": "KIE",
+"country": "Germany"
+},
+"2247": {
+"name": "Hertha BSC",
+"code": "BSC",
+"country": "Germany"
+},
+"2249": {
+"name": "Rot-Weiss Essen",
+"code": "RWE",
+"country": "Germany"
+},
+"2251": {
+"name": "Rot-Weiß Oberhausen",
+"code": "RWO",
+"country": "Germany"
+},
+"2253": {
+"name": "SpVgg Greuther Fürth",
+"code": "SGF",
+"country": "Germany"
+},
+"2254": {
+"name": "SSV Reutlingen 05",
+"code": "REU",
+"country": "Germany"
+},
+"2256": {
+"name": "SC Paderborn 07",
+"code": "SCP",
+"country": "Germany"
+},
+"2257": {
+"name": "VfB Oldenburg",
+"code": "OLD",
+"country": "Germany"
+},
+"2259": {
+"name": "Wuppertaler SV",
+"code": "WSV",
+"country": "Germany"
+},
+"2280": {
+"name": "Chattanooga FC",
+"code": "CHA",
+"country": "USA"
+},
+"2289": {
+"name": "Tulsa Roughnecks",
+"code": "TUL",
+"country": "USA"
+},
+"2299": {
+"name": "Charleston Battery",
+"code": "CHS",
+"country": "USA"
+},
+"2383": {
+"name": "Rio Ave",
+"code": "RIO",
+"country": "Portugal"
+},
+"2385": {
+"name": "Campomaiorense",
+"code": "CAM",
+"country": "Portugal"
+},
+"2386": {
+"name": "Paços de Ferreira",
+"code": "PAC",
+"country": "Portugal"
+},
+"2387": {
+"name": "Feirense",
+"code": "FEI",
+"country": "Portugal"
+},
+"2388": {
+"name": "Académico de Viseu",
+"code": "ACV",
+"country": "Portugal"
+},
+"2389": {
+"name": "Moreirense",
+"code": "MOR",
+"country": "Portugal"
+},
+"2390": {
+"name": "Estoril Praia",
+"code": "EST",
+"country": "Portugal"
+},
+"2393": {
+"name": "Académica",
+"code": "ACA",
+"country": "Portugal"
+},
+"2394": {
+"name": "Varzim",
+"code": "VAR",
+"country": "Portugal"
+},
+"2402": {
+"name": "Maia",
+"code": "MAI",
+"country": "Portugal"
+},
+"2403": {
+"name": "Vizela",
+"code": "VIZ",
+"country": "Portugal"
+},
+"2406": {
+"name": "Leixões",
+"code": "LEI",
+"country": "Portugal"
+},
+"2408": {
+"name": "Lamego",
+"code": "LAM",
+"country": "Portugal"
+},
+"2424": {
+"name": "Tondela",
+"code": "TON",
+"country": "Portugal"
+},
+"2433": {
+"name": "Nacional",
+"code": "NAC",
+"country": "Portugal"
+},
+"2438": {
+"name": "Portimonense",
+"code": "POR",
+"country": "Portugal"
+},
+"2443": {
+"name": "Casa Pia",
+"code": "CPA",
+"country": "Portugal"
+},
+"2448": {
+"name": "Santa Clara",
+"code": "SCL",
+"country": "Portugal"
+},
+"2499": {
+"name": "Adolfsbergs",
+"code": "ADO",
+"country": "Sweden"
+},
+"108997": {
+"name": "Darmstadt 98",
+"code": "SVD",
+"country": "Germany"
+},
+"121182": {
+"name": "Union Berlin",
+"code": "FCU",
+"country": "Germany"
+},
+"121183": {
+"name": "Erzgebirge Aue",
+"code": "AUE",
+"country": "Germany"
+},
+"121184": {
+"name": "BFC Dynamo",
+"code": "BFC",
+"country": "Germany"
+},
+"121208": {
+"name": "Wehen Wiesbaden",
+"code": "SVW",
+"country": "Germany"
+},
+"91013388": {
+"name": "RB Leipzig",
+"code": "RBL",
+"country": "Germany"
+}
+}

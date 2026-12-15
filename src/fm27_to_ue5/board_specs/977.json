@@ -1,0 +1,29 @@
+{
+ "id": "977", "stadium": "Parc des Princes",
+ "evidence": "match_photo", "confidence": "low",
+ "sources": ["https://duckduckgo.com/?q=Parc+des+Princes+PSG+tableau+d%27affichage+score+Ligue+1+match&iax=images&ia=images (OM-PSG 3-0, Ligue 1 2011-12, 85:05, Betclic)"],
+ "notes": "Only an old photo (2011-12, a Ligue 1 template, shot at Marseille) found: light blue gradient, header row with matchday left, league logo centre, season right, thin divider, home crest on a left panel, white '3 - 0' with clock '85:05' in a centre panel, away crest on a right panel, scorers under the home crest, sponsor box at the bottom. Structure copied; PSG navy/red colours and the current Parc des Princes layout are a guess.",
+ "size": [1024, 485],
+ "home_name": "Paris Saint-Germain", "home_code": "PSG", "away_word": "Visiteur",
+ "sample": {"away_name": "Olympique de Marseille", "away_code": "OM", "hs": 3, "as": 0, "min": 85, "sec": 5, "add": 0},
+ "normal": [
+  {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0B2257", "fill2": "#051233"},
+  {"t": "rect", "box": [0, 0, 1, 0.17], "fill": "#DA291C"},
+  {"t": "rect", "box": [0.02, 0.24, 0.26, 0.72], "fill": "#FFFFFF", "alpha": 0.1},
+  {"t": "rect", "box": [0.72, 0.24, 0.26, 0.72], "fill": "#FFFFFF", "alpha": 0.1},
+  {"t": "rect", "box": [0.31, 0.24, 0.38, 0.72], "fill": "#FFFFFF", "alpha": 0.16},
+  {"t": "text", "box": [0.03, 0.05, 0.3, 0.07], "s": "LIGUE 1", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+  {"t": "crest", "side": "home", "box": [0.04, 0.3, 0.22, 0.46]},
+  {"t": "crest", "side": "away", "box": [0.74, 0.3, 0.22, 0.46]},
+  {"t": "text", "box": [0.33, 0.32, 0.34, 0.24], "s": "{HS} - {AS}", "font": "din_bold", "color": "#FFFFFF"},
+  {"t": "text", "box": [0.35, 0.65, 0.3, 0.14], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"},
+  {"t": "text", "box": [0.03, 0.84, 0.24, 0.06], "s": "{HN}", "font": "din_semi", "color": "#FFFFFF"},
+  {"t": "text", "box": [0.73, 0.84, 0.24, 0.06], "s": "{AN}", "font": "din_semi", "color": "#FFFFFF"}
+ ],
+ "goal": [
+  {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0B2257", "fill2": "#004170"},
+  {"t": "rect", "box": [0, 0.46, 1, 0.04], "fill": "#DA291C"},
+  {"t": "text", "box": [0.05, 0.1, 0.9, 0.3], "s": "BUUUT !", "font": "din_bold", "color": "#FFFFFF"},
+  {"t": "text", "box": [0.1, 0.6, 0.8, 0.2], "s": "{HN} {HS}-{AS}", "font": "din_semi", "color": "#FFFFFF"}
+ ]
+}

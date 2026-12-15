@@ -1,0 +1,175 @@
+{
+ "id": "36087483",
+ "stadium": "OPAP Arena (Agia Sophia)",
+ "evidence": "match_photo",
+ "confidence": "low",
+ "sources": [
+  "Bing image thumbnail 'Αγιά Σοφιά - OPAP Arena: Δοκιμή στα scoreboards με γκολ Τσούμπερ' (test of the new LG OLED board, 3-1 at 81:46). DuckDuckGo searches found only pre-match crest screens, not a full-size score photo."
+ ],
+ "notes": "Seen only as a small thumbnail (no full-size version found): navy board, AEK crest left, opponent crest right, big white '3 - 1' between, clock '81:46' under it, scorer names under each crest (dropped), sponsor strip, LG OLED rail. It was a scoreboard test with a goal graphic, so the layout is likely but not certain. Colours estimated.",
+ "size": [
+  1024,
+  545
+ ],
+ "home_name": "AEK Athens",
+ "home_code": "AEK",
+ "away_word": "Visitor",
+ "sample": {
+  "away_name": "PAOK",
+  "away_code": "PAOK",
+  "hs": 3,
+  "as": 1,
+  "min": 81,
+  "sec": 46,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A1A33",
+   "fill2": "#122B4A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.04
+   ],
+   "fill": "#F5C400"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.84,
+    1,
+    0.16
+   ],
+   "fill": "#06101F"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.14,
+    0.27,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.68,
+    0.14,
+    0.27,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.2,
+    0.32,
+    0.34
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.62,
+    0.24,
+    0.1
+   ],
+   "s": "{MM}:{SS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.66,
+    0.62,
+    0.1,
+    0.1
+   ],
+   "s": "{ADD}",
+   "font": "din_semi",
+   "color": "#F5C400",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.875,
+    0.9,
+    0.08
+   ],
+   "s": "{HN}  -  {AN}",
+   "font": "din_bold",
+   "color": "#F5C400"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F5C400",
+   "fill2": "#D9A800"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.9,
+    1,
+    0.1
+   ],
+   "fill": "#0A0A0A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.5
+   ],
+   "s": "ΓΚΟΛ!",
+   "font": "din_bold",
+   "color": "#0A0A0A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.72,
+    0.7,
+    0.12
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "din_bold",
+   "color": "#0A0A0A"
+  }
+ ]
+}

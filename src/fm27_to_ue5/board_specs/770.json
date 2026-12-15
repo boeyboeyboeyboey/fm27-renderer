@@ -1,0 +1,150 @@
+{
+ "id": "770",
+ "stadium": "Guldensporenstadion",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "No photo found; red and white board with a white title strip and dark score field is a guess.",
+ "size": [
+  1024,
+  711
+ ],
+ "home_name": "KV Kortrijk",
+ "home_code": "KVK",
+ "away_word": "Gast",
+ "sample": {
+  "away_name": "Cercle Brugge",
+  "away_code": "CER",
+  "hs": 0,
+  "as": 2,
+  "min": 45,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#B3001B",
+   "fill2": "#7A0012"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.82,
+    1,
+    0.18
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.33,
+    0.14,
+    0.34,
+    0.22
+   ],
+   "fill": "#000000",
+   "radius": 0.03
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.855,
+    0.9,
+    0.1
+   ],
+   "s": "{HN} - {AN}",
+   "font": "din_semi",
+   "color": "#B3001B"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.06,
+    0.1,
+    0.2083,
+    0.3
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7316666666666666,
+    0.1,
+    0.2083,
+    0.3
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.17,
+    0.32,
+    0.16
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "mono_bold",
+   "color": "#FFB000"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.46,
+    0.8,
+    0.28
+   ],
+   "s": "{HS}   {AS}",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.15,
+    0.9,
+    0.4
+   ],
+   "s": "DOELPUNT!",
+   "font": "arial_black",
+   "color": "#B3001B"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.68,
+    0.8,
+    0.16
+   ],
+   "s": "{HS} - {AS}",
+   "font": "arial_black",
+   "color": "#111111"
+  }
+ ]
+}

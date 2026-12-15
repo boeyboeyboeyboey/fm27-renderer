@@ -1,0 +1,297 @@
+{
+ "id": "72003128",
+ "stadium": "America First Field",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "https://duckduckgo.com/?q=Real+Salt+Lake+America+First+Field+scoreboard (photo of the main board during a night match, 'AMERICA FIRST FIELD' sign above)"
+ ],
+ "notes": "Photo: big board under an 'AMERICA FIRST FIELD' sign with two tall side panels headed 'TONIGHT'S MATCH' (red with yellow lettering, crests, navy base) around a live-video centre; a tiny score and clock bug sits at the top right of the video. The bug is unreadable, so the centre score layout is a guess. The video area is drawn in club navy and claret, not flat green.",
+ "size": [
+  1024,
+  420
+ ],
+ "home_name": "Real Salt Lake",
+ "home_code": "RSL",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "San Jose Earthquakes",
+  "away_code": "SJ",
+  "hs": 2,
+  "as": 1,
+  "min": 71,
+  "sec": 9,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B1330",
+   "fill2": "#3A0A22",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.17,
+    1
+   ],
+   "fill": "#C8102E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.83,
+    0,
+    0.17,
+    1
+   ],
+   "fill": "#C8102E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.84,
+    0.17,
+    0.16
+   ],
+   "fill": "#0B2A6B"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.83,
+    0.84,
+    0.17,
+    0.16
+   ],
+   "fill": "#0B2A6B"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.01,
+    0.1,
+    0.15,
+    0.1
+   ],
+   "s": "TONIGHT'S",
+   "font": "din_bold",
+   "color": "#F2A900"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.01,
+    0.24,
+    0.15,
+    0.1
+   ],
+   "s": "MATCH",
+   "font": "din_bold",
+   "color": "#F2A900"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.84,
+    0.1,
+    0.15,
+    0.1
+   ],
+   "s": "TONIGHT'S",
+   "font": "din_bold",
+   "color": "#F2A900"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.84,
+    0.24,
+    0.15,
+    0.1
+   ],
+   "s": "MATCH",
+   "font": "din_bold",
+   "color": "#F2A900"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.74,
+    0.04,
+    0.07,
+    0.1
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.0
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.488,
+    0.48,
+    0.025,
+    0.04
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.03,
+    0.42,
+    0.11,
+    0.3
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.86,
+    0.42,
+    0.11,
+    0.3
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.21,
+    0.26,
+    0.15,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.64,
+    0.26,
+    0.15,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.3,
+    0.09,
+    0.4
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.53,
+    0.3,
+    0.09,
+    0.4
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.82,
+    0.2,
+    0.08
+   ],
+   "s": "{MM}'",
+   "font": "din_bold",
+   "color": "#F2A900"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.22,
+    0.07,
+    0.56,
+    0.07
+   ],
+   "s": "{HN}  VS  {AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F2A900",
+   "fill2": "#D98A00",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.17,
+    1
+   ],
+   "fill": "#C8102E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.83,
+    0,
+    0.17,
+    1
+   ],
+   "fill": "#C8102E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.22,
+    0.16,
+    0.56,
+    0.5
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#7A0C2E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.25,
+    0.76,
+    0.5,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#7A0C2E"
+  }
+ ]
+}

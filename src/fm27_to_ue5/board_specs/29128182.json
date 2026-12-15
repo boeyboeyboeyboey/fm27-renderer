@@ -1,0 +1,186 @@
+{
+ "id": "29128182",
+ "stadium": "Gtech Community Stadium",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "Alamy image 3E9E7GM, Brentford v Fulham pre-match, 18 April 2026 (alamy.com) via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Alamy 3E9E7GM): pre-match board is split in two vertical halves, left club-red with the Brentford crest and 'BRE' under it, right pale grey with the Fulham crest and 'FUL'. Three-letter codes sit under each crest. In-play score layout NOT seen, so the score is placed in the middle as a guess; away half colour is a guess (dark).",
+ "size": [
+  1024,
+  582
+ ],
+ "home_name": "Brentford",
+ "home_code": "BRE",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Fulham",
+  "away_code": "FUL",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 20,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#B02A2E",
+   "fill2": "#8E1E22"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#3C3C40",
+   "fill2": "#2A2A2E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.015
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.03,
+    0.12,
+    0.26,
+    0.44
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.71,
+    0.12,
+    0.26,
+    0.44
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.66,
+    0.2,
+    0.1
+   ],
+   "s": "{HC}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.74,
+    0.66,
+    0.2,
+    0.1
+   ],
+   "s": "{AC}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.33,
+    0.26,
+    0.34,
+    0.26
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.84,
+    0.24,
+    0.08
+   ],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#B02A2E",
+   "fill2": "#8E1E22"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#3C3C40",
+   "fill2": "#2A2A2E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.015
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.16,
+    0.84,
+    0.4
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.7,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

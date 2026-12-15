@@ -1,0 +1,156 @@
+{
+ "id": "746",
+ "stadium": "Jan Breydelstadion",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "https://duckduckgo.com/?q=Club+Brugge+Jan+Breydelstadion+scoreboard+final+score+alamy&iax=images&ia=images (Alamy 3CGCG5C, Brugge 6-0 Rangers, UEFA skin on the big video screen)"
+ ],
+ "notes": "Seen large: only the big video screen in the UEFA Champions League skin (blue, FULL TIME label, crests with big 6 | 0, stat rows below). That is UEFA's template, not the club's, and it is not the 17x3 m ribbon. Ribbon layout (blue/black, crest and name each side, score centre, minute on top) is a guess.",
+ "size": [
+  2048,
+  377
+ ],
+ "home_name": "Club Brugge",
+ "home_code": "CLB",
+ "away_word": "Gast",
+ "sample": {
+  "away_name": "KAA Gent",
+  "away_code": "GNT",
+  "hs": 2,
+  "as": 1,
+  "min": 66,
+  "sec": 10,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#001F4D",
+   "fill2": "#002F73",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.19
+   ],
+   "fill": "#000000"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.9,
+    1,
+    0.1
+   ],
+   "fill": "#000000"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.02,
+    0.24,
+    0.1,
+    0.6
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.135,
+    0.37,
+    0.23,
+    0.34
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.385,
+    0.27,
+    0.23,
+    0.54
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.88,
+    0.24,
+    0.1,
+    0.6
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.635,
+    0.37,
+    0.23,
+    0.34
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.45,
+    0.035,
+    0.1,
+    0.12
+   ],
+   "s": "{MM}'",
+   "font": "din_semi",
+   "color": "#FFD400"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#000000",
+   "fill2": "#0054A6",
+   "dir": "h"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.18,
+    0.8,
+    0.64
+   ],
+   "s": "DOELPUNT!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

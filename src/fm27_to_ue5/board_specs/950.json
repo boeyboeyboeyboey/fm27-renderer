@@ -1,0 +1,223 @@
+{
+ "id": "950",
+ "stadium": "Stade Saint-Symphorien",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/?q=Metz+Saint-Symphorien+scoreboard+tableau+score+FC+Metz+alamy&iax=images&ia=images (Alamy EMJ9HD, FC Metz 3-1 Lens)"
+ ],
+ "notes": "Seen large: LED screen with a dark red fan-banner collage background, Ligue 1 logo at top centre, home crest on a pale pink panel at left with 'FCM' under it, away crest on a pale panel at right with 'RCL', big white '3-1' in the centre, hashtag '#FCMRCL' under it and 'www.fcmetz.com' along the bottom. Photo is from the Ligue 1 logo era before 2020, so the current skin may differ. No clock was visible.",
+ "size": [
+  1024,
+  556
+ ],
+ "home_name": "FC Metz",
+ "home_code": "FCM",
+ "away_word": "Visiteur",
+ "sample": {
+  "away_name": "RC Lens",
+  "away_code": "RCL",
+  "hs": 3,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#5A0F14",
+   "fill2": "#2E070A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.04,
+    0.3,
+    0.78,
+    0.5
+   ],
+   "fill": "#C01F2A",
+   "alpha": 0.55
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.02,
+    0.28,
+    0.25,
+    0.62
+   ],
+   "fill": "#F2D6D8",
+   "alpha": 0.8
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.73,
+    0.28,
+    0.25,
+    0.62
+   ],
+   "fill": "#F2D6D8",
+   "alpha": 0.8
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.02,
+    0.76,
+    0.25,
+    0.14
+   ],
+   "fill": "#F7E6E8",
+   "alpha": 0.9
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.73,
+    0.76,
+    0.25,
+    0.14
+   ],
+   "fill": "#F7E6E8",
+   "alpha": 0.9
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.04,
+    0.2,
+    0.07
+   ],
+   "s": "LIGUE 1",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.93,
+    0.4,
+    0.045
+   ],
+   "s": "WWW.FCMETZ.COM",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.035,
+    0.32,
+    0.2174,
+    0.4
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7476086956521739,
+    0.32,
+    0.2174,
+    0.4
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.045,
+    0.795,
+    0.2,
+    0.09
+   ],
+   "s": "{HC}",
+   "font": "din_bold",
+   "color": "#A01822"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.755,
+    0.795,
+    0.2,
+    0.09
+   ],
+   "s": "{AC}",
+   "font": "din_bold",
+   "color": "#A01822"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.33,
+    0.3,
+    0.34,
+    0.36
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.73,
+    0.28,
+    0.07
+   ],
+   "s": "#{HC}{AC}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#5A0F14",
+   "fill2": "#B01C28"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.4
+   ],
+   "s": "BUT !",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.68,
+    0.6,
+    0.16
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

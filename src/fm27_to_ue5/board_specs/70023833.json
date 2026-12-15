@@ -1,0 +1,404 @@
+{
+ "id": "70023833",
+ "stadium": "Caykur Didi Stadium",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "DuckDuckGo image 'Göztepe 1-7 Çaykur Rizespor' (Getty 1240386541), a different club's board"
+ ],
+ "notes": "Two searches found no photo of this ground's own board. Layout is a GUESS built from the Süper Lig board graphic seen on another club's screen (Göztepe, 2022): league name on top, crest left and right, big white 'x - y', clock '90:00' and added time under it, light chevrons on both edges. Colours are the club's. ",
+ "size": [
+  1024,
+  678
+ ],
+ "home_name": "Çaykur Rizespor",
+ "home_code": "RIZE",
+ "away_word": "Misafir",
+ "sample": {
+  "away_name": "Trabzonspor",
+  "away_code": "TRB",
+  "hs": 2,
+  "as": 1,
+  "min": 90,
+  "sec": 0,
+  "add": 2
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#073A28",
+   "fill2": "#0B5C47"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.45
+    ],
+    [
+     0.06,
+     0.62
+    ],
+    [
+     0,
+     0.8
+    ],
+    [
+     0,
+     0.74
+    ],
+    [
+     0.03,
+     0.62
+    ],
+    [
+     0,
+     0.51
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.03,
+     0.4
+    ],
+    [
+     0.1,
+     0.62
+    ],
+    [
+     0.03,
+     0.84
+    ],
+    [
+     0.03,
+     0.78
+    ],
+    [
+     0.07,
+     0.62
+    ],
+    [
+     0.03,
+     0.46
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     1,
+     0.45
+    ],
+    [
+     0.94,
+     0.62
+    ],
+    [
+     1,
+     0.8
+    ],
+    [
+     1,
+     0.74
+    ],
+    [
+     0.97,
+     0.62
+    ],
+    [
+     1,
+     0.51
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.97,
+     0.4
+    ],
+    [
+     0.9,
+     0.62
+    ],
+    [
+     0.97,
+     0.84
+    ],
+    [
+     0.97,
+     0.78
+    ],
+    [
+     0.93,
+     0.62
+    ],
+    [
+     0.97,
+     0.46
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.04,
+    0.28,
+    0.07
+   ],
+   "s": "SÜPER LİG",
+   "font": "arial_bold_italic",
+   "color": "#CFE8D8"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.08,
+    0.14,
+    0.22,
+    0.36
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7,
+    0.14,
+    0.22,
+    0.36
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.16,
+    0.32,
+    0.3
+   ],
+   "s": "{HS} - {AS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.57,
+    0.24,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.43,
+    0.69,
+    0.14,
+    0.06
+   ],
+   "s": "{ADD}",
+   "font": "arial_bold",
+   "color": "#E8E0B8"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.12,
+    0.84,
+    0.76,
+    0.07
+   ],
+   "s": "{HN}  -  {AN}",
+   "font": "arial_bold",
+   "color": "#CFE8D8"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0F7A4A",
+   "fill2": "#0B5C47"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.45
+    ],
+    [
+     0.06,
+     0.62
+    ],
+    [
+     0,
+     0.8
+    ],
+    [
+     0,
+     0.74
+    ],
+    [
+     0.03,
+     0.62
+    ],
+    [
+     0,
+     0.51
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.03,
+     0.4
+    ],
+    [
+     0.1,
+     0.62
+    ],
+    [
+     0.03,
+     0.84
+    ],
+    [
+     0.03,
+     0.78
+    ],
+    [
+     0.07,
+     0.62
+    ],
+    [
+     0.03,
+     0.46
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     1,
+     0.45
+    ],
+    [
+     0.94,
+     0.62
+    ],
+    [
+     1,
+     0.8
+    ],
+    [
+     1,
+     0.74
+    ],
+    [
+     0.97,
+     0.62
+    ],
+    [
+     1,
+     0.51
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.97,
+     0.4
+    ],
+    [
+     0.9,
+     0.62
+    ],
+    [
+     0.97,
+     0.84
+    ],
+    [
+     0.97,
+     0.78
+    ],
+    [
+     0.93,
+     0.62
+    ],
+    [
+     0.97,
+     0.46
+    ]
+   ],
+   "fill": "#E8E0B8",
+   "alpha": 0.8
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.16,
+    0.8,
+    0.42
+   ],
+   "s": "GOL!",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.72,
+    0.7,
+    0.1
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

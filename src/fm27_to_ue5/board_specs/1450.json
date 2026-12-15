@@ -1,0 +1,25 @@
+{
+ "id": "1450", "stadium": "GelreDome",
+ "evidence": "match_photo", "confidence": "high",
+ "sources": ["https://duckduckgo.com/?q=GelreDome+Vitesse+scorebord+eindstand&iax=images&ia=images (Alamy 2RP6R8K, Vitesse 0-2 AZ, clock 70.53)"],
+ "notes": "Real hanging board: dark brown-grey field with a faint street-map texture, Vitesse crest at left, thin light-grey score '0 - 2' in the middle, away crest at right, clock written '70.53' (dot, not colon) below the score, light grey sponsor strip along the bottom with ZAAT VASTGOED in dark italic. Photo is from the 2020s but the board is an older, low-res LED panel. The 2022 grey 'VITESSE VS PSV' variant was seen at thumbnail size only.",
+ "size": [1024, 832],
+ "home_name": "Vitesse", "home_code": "VIT", "away_word": "Gast",
+ "sample": {"away_name": "AZ", "away_code": "AZ", "hs": 0, "as": 2, "min": 70, "sec": 53, "add": 0},
+ "normal": [
+  {"t": "rect", "box": [0, 0, 1, 1], "fill": "#5E4A40", "fill2": "#3E322C"},
+  {"t": "rect", "box": [0, 0.78, 1, 0.22], "fill": "#C9C4C0", "fill2": "#A8A29E"},
+  {"t": "text", "box": [0.1, 0.845, 0.55, 0.09], "s": "ZAAT VASTGOED", "font": "arial_bold_italic", "color": "#4A3F5C", "align": "l"},
+  {"t": "crest", "side": "home", "box": [0.06, 0.12, 0.2, 0.31]},
+  {"t": "crest", "side": "away", "box": [0.74, 0.17, 0.2, 0.2]},
+  {"t": "text", "box": [0.28, 0.2, 0.44, 0.22], "s": "{HS} - {AS}", "font": "din", "color": "#D8D2CE"},
+  {"t": "text", "box": [0.32, 0.55, 0.36, 0.12], "s": "{MM2}.{SS}", "font": "din", "color": "#D8D2CE"}
+ ],
+ "goal": [
+  {"t": "rect", "box": [0, 0, 1, 1], "fill": "#2A2A2A", "fill2": "#5E4A40"},
+  {"t": "rect", "box": [0, 0.78, 1, 0.22], "fill": "#C9C4C0", "fill2": "#A8A29E"},
+  {"t": "text", "box": [0.1, 0.845, 0.55, 0.09], "s": "ZAAT VASTGOED", "font": "arial_bold_italic", "color": "#4A3F5C", "align": "l"},
+  {"t": "text", "box": [0.05, 0.14, 0.9, 0.3], "s": "DOELPUNT!", "font": "din_bold", "color": "#FFD500"},
+  {"t": "text", "box": [0.2, 0.52, 0.6, 0.14], "s": "{HS} - {AS}", "font": "din", "color": "#E8E2DE"}
+ ]
+}

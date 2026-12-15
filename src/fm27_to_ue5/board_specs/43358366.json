@@ -1,0 +1,177 @@
+{
+ "id": "43358366",
+ "stadium": "Unipol Domus",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": ["sardegna24 press photo of a Cagliari v Torino match, found through Bing image search (page address not recorded)"],
+ "notes": "Bing and DuckDuckGo searches: one press photo (sardegna24, a Torino match) shows the screen from the stands: a tall portrait-ish video screen in a navy frame banner, showing a player video, no score layout visible. The score layout is a guess: rossoblu Cagliari board with red top bar, navy body and a white clock pill.",
+ "size": [
+  1024,
+  613
+ ],
+ "home_name": "CAGLIARI",
+ "home_code": "CAG",
+ "away_word": "OSPITI",
+ "sample": {
+  "away_name": "Lecce",
+  "away_code": "LEC",
+  "hs": 2,
+  "as": 0,
+  "min": 71,
+  "sec": 5,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0F2A5C",
+   "fill2": "#081A3D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.18
+   ],
+   "fill": "#B3102B"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.36,
+    0.82,
+    0.28,
+    0.13
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.06
+  },
+  {
+   "t": "text",
+   "box": [
+    0.04,
+    0.05,
+    0.4,
+    0.08
+   ],
+   "s": "{HN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.56,
+    0.05,
+    0.4,
+    0.08
+   ],
+   "s": "{AN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.3,
+    0.2,
+    0.4
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.75,
+    0.3,
+    0.2,
+    0.4
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.28,
+    0.3,
+    0.17,
+    0.4
+   ],
+   "s": "{HS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.55,
+    0.3,
+    0.17,
+    0.4
+   ],
+   "s": "{AS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.855,
+    0.24,
+    0.065
+   ],
+   "s": "{MM}'{ADD}",
+   "font": "arial_bold",
+   "color": "#B3102B"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#B3102B",
+   "fill2": "#0F2A5C"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.15,
+    0.9,
+    0.5
+   ],
+   "s": "GOOL!",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.74,
+    0.7,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

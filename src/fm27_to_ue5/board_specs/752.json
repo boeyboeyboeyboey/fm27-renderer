@@ -1,0 +1,163 @@
+{
+ "id": "752",
+ "stadium": "Stade Maurice Dufrasne",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "https://www.bing.com/images/search?q=Standard+Li%C3%A8ge+Sclessin+scoreboard+alamy"
+ ],
+ "notes": "Photos show the screen in Standard's red with white crest wordmark, and a stand board; no score view found. Red board with white score slab is a guess.",
+ "size": [
+  1024,
+  776
+ ],
+ "home_name": "Standard de Liège",
+ "home_code": "STA",
+ "away_word": "Visiteur",
+ "sample": {
+  "away_name": "RSC Anderlecht",
+  "away_code": "AND",
+  "hs": 1,
+  "as": 1,
+  "min": 55,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#C8102E",
+   "fill2": "#8E0B20"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.05,
+     0.42
+    ],
+    [
+     0.95,
+     0.42
+    ],
+    [
+     0.92,
+     0.78
+    ],
+    [
+     0.08,
+     0.78
+    ]
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.06,
+    0.05,
+    0.2121,
+    0.28
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7278787878787878,
+    0.05,
+    0.2121,
+    0.28
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.1,
+    0.28,
+    0.14
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.48,
+    0.6,
+    0.24
+   ],
+   "s": "{HS} - {AS}",
+   "font": "impact",
+   "color": "#C8102E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.85,
+    0.9,
+    0.08
+   ],
+   "s": "{HN} - {AN}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.5
+   ],
+   "fill": "#C8102E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.1,
+    0.9,
+    0.28
+   ],
+   "s": "BUT !",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.62,
+    0.8,
+    0.2
+   ],
+   "s": "{HS} - {AS}",
+   "font": "impact",
+   "color": "#C8102E"
+  }
+ ]
+}

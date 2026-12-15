@@ -266,7 +266,7 @@ def main() -> None:
     # GC cannot free, so the runner runs blocks 1-2 and 3-5 in two processes. State a block relies on from an earlier
     # block is set again at the start of the block (comment "carried"), and reseed() makes its effect RNGs and
     # animation clocks independent of the blocks before it, so a part renders the same as a full run would.
-    #   1 Emirates night rain LED (01-03), 2 Anfield red card (04), 3 Emirates pitch furniture + NOAA sun (05-09),
+    #   1 Emirates night rain LED (01-03) and scoreboard (13-15), 2 Anfield red card (04), 3 Emirates pitch furniture + NOAA sun (05-09),
     #   4 Bombonera sun (10), 5 Emirates match ball (11-12)
     # Anfield colours and moods (block 2) stay in force through blocks 3-5; Bombonera colours (block 4) through block 5.
     anfield_colors = (lc(0.78, 0.04, 0.06), lc(0.96, 0.95, 0.94), lc(0.08, 0.34, 0.78), lc(0.96, 0.96, 0.98))
@@ -287,9 +287,42 @@ def main() -> None:
         bridge.set_lighting_preset(3)  # Night Floodlights
         bridge.set_weather_preset(3)   # Rain (wet turf mirrors colored LED MegaLights bounce!)
 
-        # 1. Normal Play LED + live scoreboard
+        # Live goal detection: the same score readings the stream gives, through the same code path
+        def score(home: int, away: int, minute: int, second: int, replay: bool = False, match: int = 101) -> str:
+            return str(bridge.apply_match_score_for_test(home, away, minute, second, replay, match))
+
+        def check_goal(name: str, state: str, reaction: int, side: int, shown: str) -> None:
+            got = (stat_field(state, "reaction"), stat_field(state, "side"), re.search(r"score=(\S+)", state).group(1))
+            checks.check(f"goal:{name}", got == (reaction, side, shown), value=state, expect=f"reaction={reaction} side={side} score={shown}")
+
         bridge.set_crowd_moods(3, 0)
-        bridge.set_match_board_event(0, 1, 1, 67, 14, "ARS", "CHE")
+        check_goal("joined_mid_match_is_silent", score(1, 0, 60, 0), 0, 0, "1-0")
+        check_goal("home_goal", score(2, 0, 61, 0), 1, 0, "2-0")
+        moods = re.search(r"moods=(\S+)", str(bridge.get_match_board_state())).group(1)
+        checks.check("goal:home_fans_celebrate", moods == "53,57", value=moods, expect="53,57")
+        bridge.advance_atmosphere_for_test(16.0, 200)  # 0.08 s is the largest step it takes
+        state = str(bridge.get_match_board_state())
+        check_goal("settles_after_15s", state, 0, 0, "2-0")
+        moods = re.search(r"moods=(\S+)", state).group(1)
+        checks.check("goal:moods_restored", moods == "3,0", value=moods, expect="3,0")
+        check_goal("away_goal", score(2, 1, 63, 0), 1, 1, "2-1")
+        check_goal("goal_ruled_out_stops_it", score(2, 0, 63, 30), 0, 0, "2-0")
+        check_goal("replay_is_ignored", score(1, 0, 61, 0, replay=True), 0, 0, "2-0")
+        check_goal("skipping_ahead_is_silent", score(3, 0, 80, 0), 0, 0, "3-0")
+        check_goal("new_match_is_silent", score(0, 1, 1, 0, match=102), 0, 0, "0-1")
+        check_goal("two_goals_in_one_update_is_silent", score(1, 2, 2, 0, match=102), 0, 0, "1-2")
+        score(2, 2, 3, 0, match=102)
+        bridge.advance_atmosphere_for_test(11.0, 138)
+        check_goal("second_goal_takes_over", score(2, 3, 3, 20, match=102), 1, 1, "2-3")
+        bridge.advance_atmosphere_for_test(6.0, 75)  # 17 s after the first goal, 6 s after the second
+        check_goal("second_goal_restarts_the_clock", str(bridge.get_match_board_state()), 1, 1, "2-3")
+        score(0, 0, 0, 0, match=103)
+        bridge.advance_atmosphere_for_test(5.0, 63)  # let the crowd settle before the captures
+
+        # 1. Normal Play LED + live scoreboard
+        bridge.set_match_board_teams(0, 630)
+        bridge.set_crowd_moods(3, 0)
+        bridge.set_match_board_event(0, 1, 1, 67, 14)
         bridge.advance_atmosphere_for_test(1.2, 8)
         reseed(bridge)
         capture("01_night_rain_normal_led", led_cam, led_tgt, 38.0)
@@ -297,17 +330,27 @@ def main() -> None:
 
         # 2. GOAL! LED + jumbotron + crimson/gold MegaLights bounce on wet pitch
         bridge.set_crowd_moods(53, 57)
-        bridge.set_match_board_event(1, 2, 1, 68, 2, "ARS", "CHE")
+        bridge.set_match_board_event(1, 2, 1, 68, 2)
         bridge.advance_atmosphere_for_test(0.35, 6)
         capture("02_night_rain_goal_led", led_cam, led_tgt, 38.0)
         check_led_stats("02_night_rain_goal_led", 1, screens=True)
 
         # 3. VAR CHECK LED + purple/amber jumbotron + amber MegaLights bounce
         bridge.set_crowd_moods(38, 38)
-        bridge.set_match_board_event(2, 2, 1, 69, 45, "ARS", "CHE")
+        bridge.set_match_board_event(2, 2, 1, 69, 45)
         bridge.advance_atmosphere_for_test(0.4, 6)
         capture("03_night_rain_var_check", led_cam, led_tgt, 38.0)
         check_led_stats("03_night_rain_var_check", 2, screens=True)
+
+        # 13-15. The stadium's own screen with the club's board: normal play, a home goal, an away goal
+        # (the far one: the roof cutaway for the TV camera hides the near one)
+        screen = max(json.loads((ROOT / "stadiums/5114336/board/board.json").read_text(encoding="utf-8"))["screens"], key=lambda s: s["c"][1])
+        board_tgt = tuple(screen["c"])
+        board_cam = tuple(c + n * screen["w"] * 1.3 for c, n in zip(screen["c"], screen["n"]))
+        for name, event, home, away, side in (("13_board_normal", 0, 1, 1, 0), ("14_board_home_goal", 1, 2, 1, 0), ("15_board_away_goal", 1, 1, 2, 1)):
+            bridge.set_match_board_event(event, home, away, 68, 2, side)
+            bridge.advance_atmosphere_for_test(0.4, 6)
+            capture(name, board_cam, board_tgt, 50.0)
 
     # 4. Anfield Night Rain RED CARD crimson strobe LED + scoreboard
     if run_block(2):
@@ -319,7 +362,7 @@ def main() -> None:
         bridge.set_lighting_preset(3)
         bridge.set_weather_preset(3)
         bridge.set_crowd_moods(29, 21)
-        bridge.set_match_board_event(4, 3, 0, 78, 30, "LIV", "MCI")
+        bridge.set_match_board_event(4, 3, 0, 78, 30)
         bridge.advance_atmosphere_for_test(0.3, 6)
         reseed(bridge)
         capture("04_night_red_card_and_sub", led_cam, led_tgt, 38.0)
@@ -340,7 +383,7 @@ def main() -> None:
         #    vibrating crossbar and cascading shaken-off rainwater droplets/mist at Z=244 cm read clearly!)
         bridge.set_lighting_preset(3)
         bridge.set_weather_preset(3)
-        bridge.set_match_board_event(0, 2, 1, 71, 5, "ARS", "CHE")
+        bridge.set_match_board_event(0, 2, 1, 71, 5)
         bridge.clear_turf_debris()
         reseed(bridge)
         bridge.trigger_ball_contact_for_test(1, unreal.Vector(-5250.0, 0.0, 244.0), unreal.Vector(-2400.0, 140.0, 200.0))
@@ -365,7 +408,7 @@ def main() -> None:
         # 8. AdHoarding BallContact localized LED glitch & shockwave ripple
         bridge.set_lighting_preset(3)
         bridge.set_weather_preset(3)
-        bridge.set_match_board_event(0, 2, 1, 74, 22, "ARS", "CHE")
+        bridge.set_match_board_event(0, 2, 1, 74, 22)
         bridge.trigger_ball_contact_for_test(5, unreal.Vector(0.0, 3643.0, 50.0), unreal.Vector(180.0, 1850.0, -40.0))
         bridge.advance_atmosphere_for_test(0.18, 4)
         capture("08_adhoarding_led_glitch", (-140.0, 3080.0, 92.0), (0.0, 3650.0, 52.0), 42.0)
@@ -377,7 +420,7 @@ def main() -> None:
         #    R2: the call used 14.65 (sun ~7.4 deg) while the label and wiki say 15:00; it now uses 15.0, which lowers the
         #    sun by about 2 deg and changes this image versus the old runs.
         bridge.set_weather_preset(1)
-        bridge.set_match_board_event(0, 1, 0, 34, 10, "ARS", "TOT")
+        bridge.set_match_board_event(0, 1, 0, 34, 10)
         bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 355, 15.0, 0.0, SUN_ON)
         bridge.advance_atmosphere_for_test(0.5, 4)
         capture("09_sun_emirates_winter_15h", (0.0, -5850.0, 2250.0), (0.0, 900.0, 180.0), 39.6)
@@ -394,7 +437,7 @@ def main() -> None:
         bridge.focus_turf_clumps_at(unreal.Vector(5250.0, 3400.0, 0.0))  # carried from block 3 (corner flag)
         bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
         bridge.set_crowd_team_colors(*bombonera_colors)
-        bridge.set_match_board_event(0, 2, 0, 58, 40, "BOC", "RIV")
+        bridge.set_match_board_event(0, 2, 0, 58, 40)
         bridge.set_weather_preset(1)
         bridge.set_stadium_location_and_solar_time(-34.6356, -58.3648, 90.0, 12.0, 355, 16.0, -3.0, SUN_ON)
         bridge.advance_atmosphere_for_test(0.5, 4)
@@ -410,7 +453,7 @@ def main() -> None:
         bridge.set_crowd_tendency_flags(4)  # carried from block 1
         bridge.set_crowd_moods(29, 21)  # carried from block 2
         bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)  # carried from block 4
-        bridge.set_match_board_event(0, 2, 0, 58, 40, "BOC", "RIV")  # carried from block 4
+        bridge.set_match_board_event(0, 2, 0, 58, 40)  # carried from block 4
         bridge.set_wind_direction_deg(25.0, 0.35)  # carried from block 3
         bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 172, 15.0, 0.0, False)
         bridge.set_lighting_preset(1)

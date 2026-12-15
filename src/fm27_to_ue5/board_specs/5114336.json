@@ -1,0 +1,224 @@
+{
+ "id": "5114336",
+ "stadium": "Emirates Stadium",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "https://www.gettyimages.com (Adrian Dennis, Arsenal 2-1 Everton, Emirates, id 2153194328) via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Getty, Arsenal 2-1 Everton, 2025): black screen, left and right columns of sponsor marks (Emirates, adidas, Emirates), red centre panel with white home digit left, both crests small side by side in the middle, away digit right, FULL TIME in white under the crests. Live clock and goal graphic not seen: clock replaces FULL TIME (guess).",
+ "size": [
+  1024,
+  381
+ ],
+ "home_name": "Arsenal",
+ "home_code": "ARS",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Everton",
+  "away_code": "EVE",
+  "hs": 2,
+  "as": 1,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B0B0D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.25,
+    0.09,
+    0.46,
+    0.87
+   ],
+   "fill": "#E31B23",
+   "fill2": "#C8101A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.12,
+    0.14,
+    0.07
+   ],
+   "s": "Emirates",
+   "font": "georgia_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.45,
+    0.14,
+    0.1
+   ],
+   "s": "adidas",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.78,
+    0.14,
+    0.07
+   ],
+   "s": "Emirates",
+   "font": "georgia_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.8,
+    0.12,
+    0.14,
+    0.07
+   ],
+   "s": "Emirates",
+   "font": "georgia_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.8,
+    0.45,
+    0.14,
+    0.1
+   ],
+   "s": "adidas",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.8,
+    0.78,
+    0.14,
+    0.07
+   ],
+   "s": "Emirates",
+   "font": "georgia_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.385,
+    0.2,
+    0.1,
+    0.32
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.485,
+    0.2,
+    0.1,
+    0.32
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.27,
+    0.14,
+    0.11,
+    0.42
+   ],
+   "s": "{HS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.58,
+    0.14,
+    0.11,
+    0.42
+   ],
+   "s": "{AS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.33,
+    0.7,
+    0.3,
+    0.14
+   ],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B0B0D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.25,
+    0.09,
+    0.46,
+    0.87
+   ],
+   "fill": "#E31B23",
+   "fill2": "#C8101A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.28,
+    0.2,
+    0.4,
+    0.36
+   ],
+   "s": "GOAL!",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.68,
+    0.36,
+    0.14
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ]
+}

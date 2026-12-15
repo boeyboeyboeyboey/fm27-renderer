@@ -1,0 +1,199 @@
+{
+ "id": "59094339",
+ "stadium": "Azersun Arena",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "One search returned stadium and pitch photos only, no readable board. Layout is a GUESS: Qarabag black and white with a thin red/blue/green stripe (national colours), crests both sides, score in the middle, clock under.",
+ "size": [
+  1024,
+  512
+ ],
+ "home_name": "Qarabağ FK",
+ "home_code": "QAR",
+ "away_word": "Qonaq",
+ "sample": {
+  "away_name": "Neftchi",
+  "away_code": "NEF",
+  "hs": 1,
+  "as": 0,
+  "min": 20,
+  "sec": 15,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#101010"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.02
+   ],
+   "fill": "#00B5E2"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.02,
+    1,
+    0.02
+   ],
+   "fill": "#EF3340"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.04,
+    1,
+    0.02
+   ],
+   "fill": "#509E2F"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.3,
+    0.74,
+    0.4,
+    0.14
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.15
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.07,
+    0.2,
+    0.2,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.73,
+    0.2,
+    0.2,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.31,
+    0.22,
+    0.38,
+    0.36
+   ],
+   "s": "{HS} : {AS}",
+   "font": "segoe_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.37,
+    0.775,
+    0.26,
+    0.06
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "segoe_black",
+   "color": "#101010"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.92,
+    0.88,
+    0.05
+   ],
+   "s": "{HN} - {AN}",
+   "font": "segoe_bold",
+   "color": "#CFCFCF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.04
+   ],
+   "fill": "#00B5E2"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.04,
+    1,
+    0.04
+   ],
+   "fill": "#EF3340"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.08,
+    1,
+    0.04
+   ],
+   "fill": "#509E2F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.22,
+    0.9,
+    0.42
+   ],
+   "s": "QOL!",
+   "font": "segoe_black",
+   "color": "#101010"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.76,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS} : {AS}",
+   "font": "segoe_black",
+   "color": "#101010"
+  }
+ ]
+}

@@ -1,0 +1,202 @@
+{
+ "id": "919",
+ "stadium": "Stade de l'Abbe-Deschamps",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "https://duckduckgo.com/?q=AJ+Auxerre+Abb%C3%A9-Deschamps+scoreboard+tableau+score+alamy&iax=images&ia=images (Alamy 2YF89H4, AJ Auxerre 4-0 Rennes, 3 Nov 2024)"
+ ],
+ "notes": "Seen large: near-black board; pale-blue title strip across the top reading 'AJ AUXERRE / RENNES' in white condensed bold with the Ligue 1 logo box at its left; white clock box with black digits '90:00' centred above a pale-blue band across the middle; home crest overlaps the left end of the band and away crest the right end; light '4 - 0' centred in the band.",
+ "size": [
+  1024,
+  706
+ ],
+ "home_name": "AJ Auxerre",
+ "home_code": "AJA",
+ "away_word": "Visiteur",
+ "sample": {
+  "away_name": "Stade Rennais",
+  "away_code": "REN",
+  "hs": 4,
+  "as": 0,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#04060F"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.0,
+    0.08,
+    1,
+    0.14
+   ],
+   "fill": "#7FB6DD"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.0,
+    0.08,
+    0.09,
+    0.14
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.14,
+    0.47,
+    0.72,
+    0.28
+   ],
+   "fill": "#7FB6DD"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.33,
+    0.34,
+    0.34,
+    0.14
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.02,
+    0.1,
+    0.06,
+    0.1
+   ],
+   "s": "L1",
+   "font": "din_bold",
+   "color": "#04060F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.12,
+    0.1,
+    0.86,
+    0.095
+   ],
+   "s": "{HN} / {AN}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.42,
+    0.2621,
+    0.38
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.6979310344827585,
+    0.42,
+    0.2621,
+    0.38
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.37,
+    0.3,
+    0.08
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#04060F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.52,
+    0.28,
+    0.18
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#E8F2FA"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#04060F"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.08,
+    1,
+    0.14
+   ],
+   "fill": "#7FB6DD"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.38,
+    1,
+    0.34
+   ],
+   "fill": "#7FB6DD"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.4,
+    0.9,
+    0.28
+   ],
+   "s": "BUUUT !",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.8,
+    0.8,
+    0.1
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "din_cond",
+   "color": "#7FB6DD"
+  }
+ ]
+}

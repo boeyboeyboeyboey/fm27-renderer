@@ -1,0 +1,28 @@
+{
+  "id": "1301365", "stadium": "Omladinski stadion",
+  "evidence": "none", "confidence": "low",
+  "sources": [],
+  "notes": "No photo of a board found in one search (stands and aerials only). Layout is a GUESS: plain Balkan semafor-style board in OFK Beograd blue/white, names in two rows, scores right, minute in the middle bar.",
+  "size": [1024, 606],
+  "home_name": "OFK Beograd", "home_code": "OFK", "away_word": "Gost",
+  "sample": {"away_name": "Radnik", "away_code": "RAD", "hs": 0, "as": 0, "min": 12, "sec": 40, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0C2D6B"},
+    {"t": "rect", "box": [0.04, 0.06, 0.92, 0.88], "fill": "#0A2459", "radius": 0.03},
+    {"t": "rect", "box": [0.04, 0.4, 0.92, 0.2], "fill": "#F2F2F2"},
+    {"t": "text", "box": [0.18, 0.15, 0.5, 0.15], "s": "{HN}", "font": "arial_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.18, 0.7, 0.5, 0.15], "s": "{AN}", "font": "arial_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.38, 0.45, 0.24, 0.1], "s": "{MM}:{SS}", "font": "arial_black", "color": "#0C2D6B"},
+    {"t": "text", "box": [0.74, 0.12, 0.2, 0.22], "s": "{HS}", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.74, 0.66, 0.2, 0.22], "s": "{AS}", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "crest", "side": "home", "box": [0.07, 0.12, 0.09, 0.22]},
+    {"t": "crest", "side": "away", "box": [0.07, 0.66, 0.09, 0.22]}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F2F2F2"},
+    {"t": "rect", "box": [0, 0, 1, 0.1], "fill": "#0C2D6B"},
+    {"t": "rect", "box": [0, 0.9, 1, 0.1], "fill": "#0C2D6B"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "GOL!", "font": "arial_black", "color": "#0C2D6B"},
+    {"t": "text", "box": [0.2, 0.72, 0.6, 0.1], "s": "{HS} - {AS}", "font": "arial_black", "color": "#0C2D6B"}
+  ]
+}

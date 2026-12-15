@@ -1,0 +1,29 @@
+{
+  "id": "1300867", "stadium": "Enea Stadion",
+  "evidence": "none", "confidence": "low",
+  "sources": [],
+  "notes": "LAYOUT IS A GUESS. Three image searches (Polish telebim wynik, new screens, English alamy) showed the stadium and the screen hanging under the roof but never its score layout. Designed from the club colours: Lech blue with white, two team rows with crest, name and score box, clock in a strip below. Row layout chosen to differ from the centred-score boards of other clubs.",
+  "size": [1024, 628],
+  "home_name": "Lech Poznań", "home_code": "LPO", "away_word": "Goście",
+  "sample": {"away_name": "Legia Warszawa", "away_code": "LEG", "hs": 2, "as": 1, "min": 67, "sec": 12, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0B2F7A", "fill2": "#071A48"},
+    {"t": "rect", "box": [0.04, 0.08, 0.92, 0.32], "fill": "#FFFFFF", "alpha": 0.1, "radius": 0.02},
+    {"t": "rect", "box": [0.04, 0.46, 0.92, 0.32], "fill": "#FFFFFF", "alpha": 0.1, "radius": 0.02},
+    {"t": "rect", "box": [0.7, 0.08, 0.26, 0.32], "fill": "#FFFFFF", "radius": 0.02},
+    {"t": "rect", "box": [0.7, 0.46, 0.26, 0.32], "fill": "#FFFFFF", "radius": 0.02},
+    {"t": "rect", "box": [0, 0.84, 1, 0.16], "fill": "#D8E3F7"},
+    {"t": "crest", "side": "home", "box": [0.06, 0.1, 0.11, 0.28]},
+    {"t": "text", "box": [0.2, 0.18, 0.48, 0.12], "s": "{HN}", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.72, 0.13, 0.22, 0.22], "s": "{HS}", "font": "din_bold", "color": "#0B2F7A"},
+    {"t": "crest", "side": "away", "box": [0.06, 0.48, 0.11, 0.28]},
+    {"t": "text", "box": [0.2, 0.56, 0.48, 0.12], "s": "{AN}", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.72, 0.51, 0.22, 0.22], "s": "{AS}", "font": "din_bold", "color": "#0B2F7A"},
+    {"t": "text", "box": [0.3, 0.88, 0.4, 0.08], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#0B2F7A"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0B2F7A", "fill2": "#071A48"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "GOL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#9DB8F2"}
+  ]
+}

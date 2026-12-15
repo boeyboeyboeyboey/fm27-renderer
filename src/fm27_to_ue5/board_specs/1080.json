@@ -1,0 +1,194 @@
+{
+ "id": "1080",
+ "stadium": "Estadio de la Ceramica",
+ "evidence": "match_photo",
+ "confidence": "low",
+ "sources": [
+  "https://duckduckgo.com/ image search 'Villarreal Ceramica scoreboard' (Alamy photo, Villarreal v Rangers, European tie in the 2000s, 1-1 at 45 min)"
+ ],
+ "notes": "Old photo (2000s, when the ground was El Madrigal-era or early Ceramica), probably not the current board. Seen: blue-white wave background, two stacked rows, crest and club name on each row with that club's goals in large white digits at the right, dark strip below with the time of day on the left and the match minute '45 min' on the right. Re-fitted to a 2.8:1 screen as two rows. Current board may look different.",
+ "size": [
+  1024,
+  366
+ ],
+ "home_name": "VILLARREAL C.F.",
+ "home_code": "VIL",
+ "away_word": "VISITANTE",
+ "sample": {
+  "away_name": "Rangers FC",
+  "away_code": "RAN",
+  "hs": 1,
+  "as": 1,
+  "min": 45,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#2D5FBF",
+   "fill2": "#1C2F86"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.3,
+     1
+    ],
+    [
+     0.62,
+     0.45
+    ],
+    [
+     1,
+     0.4
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "fill": "#DCEBFA",
+   "alpha": 0.35
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.82,
+    1,
+    0.18
+   ],
+   "fill": "#14173F"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.03,
+    0.06,
+    0.17,
+    0.34
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.03,
+    0.45,
+    0.17,
+    0.34
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.23,
+    0.15,
+    0.5,
+    0.15
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.23,
+    0.54,
+    0.5,
+    0.15
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.8,
+    0.07,
+    0.15,
+    0.32
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.8,
+    0.46,
+    0.15,
+    0.32
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.65,
+    0.865,
+    0.3,
+    0.1
+   ],
+   "s": "{MM}' MIN",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFE81A",
+   "fill2": "#F2C500"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.12,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "din_bold",
+   "color": "#1C2F86"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.72,
+    0.6,
+    0.14
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#1C2F86"
+  }
+ ]
+}

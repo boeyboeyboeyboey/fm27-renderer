@@ -1,0 +1,298 @@
+{
+ "id": "102969",
+ "stadium": "Wembley Stadium",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "Alamy image 2YK6CHK, England 5-0 Republic of Ireland, Wembley, via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Alamy 2YK6CHK, England 5-0 Ireland at Wembley, clock 90:00 +3): navy board with red organic shapes at bottom-left and top-right, home crest left, away crest right, big white '5-0', outlined clock box with added time to its right, sponsor row (crest and EE) at the bottom. This is the England national-team graphic; club finals and other fixtures at Wembley use other graphics (not seen). Photo is 1.14:1, re-fitted to 1.78. Goal graphic not seen.",
+ "size": [
+  1024,
+  576
+ ],
+ "home_name": "",
+ "home_code": "",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Republic of Ireland",
+  "away_code": "IRL",
+  "hs": 5,
+  "as": 0,
+  "min": 90,
+  "sec": 0,
+  "add": 3,
+  "home_name": "England"
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0C1340",
+   "fill2": "#080D2C"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.5
+    ],
+    [
+     0.12,
+     0.46
+    ],
+    [
+     0.2,
+     0.6
+    ],
+    [
+     0.3,
+     0.8
+    ],
+    [
+     0.36,
+     1
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "fill": "#F2392F"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.8,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     0.94,
+     0.6
+    ],
+    [
+     0.86,
+     0.3
+    ]
+   ],
+   "fill": "#F2392F"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.345,
+    0.6,
+    0.31,
+    0.17
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.35,
+    0.615,
+    0.3,
+    0.14
+   ],
+   "fill": "#0C1340"
+  },
+  {
+   "t": "ellipse",
+   "box": [
+    0.485,
+    0.82,
+    0.06,
+    0.1
+   ],
+   "fill": "#FFD83A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.495,
+    0.845,
+    0.04,
+    0.045
+   ],
+   "s": "EE",
+   "font": "arial_black",
+   "color": "#0C1340"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.07,
+    0.1,
+    0.22,
+    0.4
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.71,
+    0.1,
+    0.22,
+    0.4
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.1,
+    0.3,
+    0.38
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.37,
+    0.63,
+    0.26,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.67,
+    0.64,
+    0.1,
+    0.07
+   ],
+   "s": "{ADD}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.43,
+    0.81,
+    0.045,
+    0.12
+   ]
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0C1340",
+   "fill2": "#080D2C"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.5
+    ],
+    [
+     0.12,
+     0.46
+    ],
+    [
+     0.2,
+     0.6
+    ],
+    [
+     0.3,
+     0.8
+    ],
+    [
+     0.36,
+     1
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "fill": "#F2392F"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.8,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     0.94,
+     0.6
+    ],
+    [
+     0.86,
+     0.3
+    ]
+   ],
+   "fill": "#F2392F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.14,
+    0.84,
+    0.38
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.66,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

@@ -1,0 +1,232 @@
+{
+ "id": "978163",
+ "stadium": "Gillette Stadium",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/?q=Gillette+Stadium+Revolution+scoreboard+score+MLS+match (photo of the board during New England vs Columbus, 18:16, 0-0)"
+ ],
+ "notes": "Photo of the long board during a Revolution match: live video in the middle with a small score bug on it, a red box 'NE 0', a blue box with the clock '18:16' and 'HALF:1' under it, a red box 'CLB 0'; magenta sponsor and white ad panels at the ends. Redrawn with the bug enlarged on a navy ribbon; side panels left as club colours, video area not reproduced.",
+ "size": [
+  1024,
+  258
+ ],
+ "home_name": "New England Revolution",
+ "home_code": "NE",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Columbus Crew",
+  "away_code": "CLB",
+  "hs": 0,
+  "as": 0,
+  "min": 18,
+  "sec": 16,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B1B45",
+   "fill2": "#06102A",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.14,
+    1
+   ],
+   "fill": "#D12E8E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.86,
+    0,
+    0.14,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.2,
+    0.14,
+    0.6,
+    0.72
+   ],
+   "fill": "#1C2FA0"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.2,
+    0.14,
+    0.2,
+    0.72
+   ],
+   "fill": "#D8232A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.6,
+    0.14,
+    0.2,
+    0.72
+   ],
+   "fill": "#D8232A"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.015,
+    0.2,
+    0.11,
+    0.6
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.875,
+    0.2,
+    0.11,
+    0.6
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.205,
+    0.33,
+    0.1,
+    0.3
+   ],
+   "s": "{HC}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.33,
+    0.08,
+    0.3
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.62,
+    0.33,
+    0.1,
+    0.3
+   ],
+   "s": "{AC}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.72,
+    0.33,
+    0.07,
+    0.3
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.415,
+    0.25,
+    0.17,
+    0.3
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.44,
+    0.64,
+    0.12,
+    0.12
+   ],
+   "s": "HALF:{P}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D8232A",
+   "fill2": "#7A0A12",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.1
+   ],
+   "fill": "#0B1B45"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.9,
+    1,
+    0.1
+   ],
+   "fill": "#0B1B45"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.18,
+    0.9,
+    0.6
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

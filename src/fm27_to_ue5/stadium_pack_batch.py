@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -1640,6 +1641,16 @@ def make_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _bake_boards() -> str:
+    """Scoreboard art for every converted ground with a screen. A failure here must not fail the stadiums."""
+    sys.path.insert(0, str(ROOT / "src"))
+    try:
+        from fm27_to_ue5 import stadium_boards
+        return stadium_boards.bake_all()
+    except Exception as exc:
+        return f"failed: {type(exc).__name__}: {exc}"
+
+
 def main() -> int:
     parser = make_parser()
     args = parser.parse_args()
@@ -1655,6 +1666,8 @@ def main() -> int:
     except Exception as exc:
         print(json.dumps({"run_status": "error", "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=True))
         return 2
+    if not args.catalog_only and args.stadiums_dir == STADIUMS:
+        summary["boards"] = _bake_boards()
     print(json.dumps(summary, ensure_ascii=True, separators=(",", ":")))
     return 0
 

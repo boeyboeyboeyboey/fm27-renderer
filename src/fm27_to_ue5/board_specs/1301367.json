@@ -1,0 +1,33 @@
+{
+  "id": "1301367", "stadium": "Stadion Rajko Mitic (Marakana)",
+  "evidence": "match_photo", "confidence": "high",
+  "sources": ["DuckDuckGo image result 'Ovaj je i estetika velikih ekrana na stadionima' (Crvena zvezda 5-1 VfB Stuttgart, Champions League, board in UEFA match mode)"],
+  "notes": "Viewed full size. In UEFA match mode the board is a blue Champions League graphic: clock in a pale teal pill at top centre ('90:00') with the added time ('+4') in a second box, club crest left and right, big white bold digits '5' and '1' split by a thin vertical line, scorer lists under each digit (dropped, no names in the stream), thin rule and '32% BALL POSSESSION' at the bottom (dropped). Domestic matches may use a different graphic; an older dot-matrix board with 3-letter codes also exists (seen in a search thumbnail, not used here).",
+  "size": [1024, 402],
+  "home_name": "Crvena zvezda", "home_code": "CZV", "away_word": "Gost",
+  "sample": {"away_name": "Stuttgart", "away_code": "VFB", "hs": 5, "as": 1, "min": 90, "sec": 0, "add": 4},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1330B0", "fill2": "#0C6AD6", "dir": "h"},
+    {"t": "poly", "points": [[0.55, 0], [0.8, 0], [0.62, 1], [0.4, 1]], "fill": "#2A8CF0", "alpha": 0.35},
+    {"t": "rect", "box": [0, 0, 1, 0.012], "fill": "#E86FA8"},
+    {"t": "rect", "box": [0, 0.988, 1, 0.012], "fill": "#E86FA8"},
+    {"t": "rect", "box": [0.395, 0.06, 0.135, 0.12], "fill": "#C7EEF4"},
+    {"t": "rect", "box": [0.535, 0.06, 0.075, 0.12], "fill": "#8ED6EA"},
+    {"t": "rect", "box": [0.497, 0.22, 0.004, 0.5], "fill": "#FFFFFF", "alpha": 0.35},
+    {"t": "rect", "box": [0.15, 0.84, 0.7, 0.006], "fill": "#FFFFFF", "alpha": 0.5},
+    {"t": "text", "box": [0.405, 0.09, 0.115, 0.06], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#1A3A6B"},
+    {"t": "text", "box": [0.545, 0.09, 0.055, 0.06], "s": "{ADD}", "font": "din_bold", "color": "#1A3A6B"},
+    {"t": "crest", "side": "home", "box": [0.14, 0.18, 0.15, 0.58]},
+    {"t": "crest", "side": "away", "box": [0.71, 0.18, 0.15, 0.58]},
+    {"t": "text", "box": [0.36, 0.23, 0.12, 0.44], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.52, 0.23, 0.12, 0.44], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.89, 0.6, 0.06], "s": "{HN}  -  {AN}", "font": "din_bold", "color": "#DDEBFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1330B0", "fill2": "#0C6AD6", "dir": "h"},
+    {"t": "rect", "box": [0, 0, 1, 0.03], "fill": "#E86FA8"},
+    {"t": "rect", "box": [0, 0.97, 1, 0.03], "fill": "#E86FA8"},
+    {"t": "text", "box": [0.05, 0.16, 0.9, 0.5], "s": "GOL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.76, 0.6, 0.11], "s": "{HN} {HS} - {AS}", "font": "din_bold", "color": "#C7EEF4"}
+  ]
+}

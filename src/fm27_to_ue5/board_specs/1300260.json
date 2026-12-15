@@ -1,0 +1,154 @@
+{
+ "id": "1300260",
+ "stadium": "GSP Stadium Nicosia",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "Getty image 862524366 'Scoreboard Borussia Football', via DuckDuckGo images (APOEL 1:1 Borussia Dortmund)"
+ ],
+ "notes": "Viewed full size: dark blue textured LED board, pale box top centre with clock ('90:00', dark text), APOEL crest left (two stars above) and opponent crest right, white '1 : 1' in the middle, scorer line under it (dropped), pale possession bar at the bottom (stream has no possession, so the bar carries the club names instead). Board in the photo is nearly square; re-fitted to 1.78.",
+ "size": [
+  1024,
+  575
+ ],
+ "home_name": "APOEL",
+ "home_code": "APOEL",
+ "away_word": "Guest",
+ "sample": {
+  "away_name": "Dortmund",
+  "away_code": "BVB",
+  "hs": 1,
+  "as": 1,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A2C66",
+   "fill2": "#0E5A9C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.36,
+    0.06,
+    0.28,
+    0.15
+   ],
+   "fill": "#E4EBF5",
+   "radius": 0.08
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.06,
+    0.8,
+    0.88,
+    0.12
+   ],
+   "fill": "#DDE6F2",
+   "radius": 0.2
+  },
+  {
+   "t": "text",
+   "box": [
+    0.39,
+    0.095,
+    0.22,
+    0.08
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#16284F"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.07,
+    0.14,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.73,
+    0.14,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.33,
+    0.28,
+    0.34,
+    0.34
+   ],
+   "s": "{HS} : {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.12,
+    0.835,
+    0.76,
+    0.05
+   ],
+   "s": "{HN}  -  {AN}",
+   "font": "din_bold",
+   "color": "#16284F"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFD83A",
+   "fill2": "#E8B800"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.5
+   ],
+   "s": "ΓΚΟΛ!",
+   "font": "din_bold",
+   "color": "#0B3F9E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.13
+   ],
+   "s": "{HN} {HS}:{AS}",
+   "font": "din_bold",
+   "color": "#0B3F9E"
+  }
+ ]
+}

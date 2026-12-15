@@ -1,0 +1,235 @@
+{
+ "id": "687597",
+ "stadium": "Pankritio Stadium",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "DuckDuckGo image 'Το νέο σήμα του ΟΦΗ στον φωτεινό πίνακα του Παγκρήτιου Σταδίου' (OFI 0-2 Aris, Super League play-offs 2025-26)"
+ ],
+ "notes": "Viewed full size: black LED panel. Top: competition title line, sponsor names left and right ('betsson' red, 'COSMOTE' with magenta box), the clock in big white '90:00' at the centre with a small 'BIANCHET +4' added-time box, OFI crest with two stars left, opponent crest right, big white score '0 · 2' with a centre dot, scorer names under the right crest (dropped), small league-logo box below the score, white strip along the bottom with red 'FlexCar' repeated. Sponsor words are the board's own. Stream has no scorers.",
+ "size": [
+  1024,
+  403
+ ],
+ "home_name": "OFI Crete",
+ "home_code": "OFI",
+ "away_word": "Guest",
+ "sample": {
+  "away_name": "Aris",
+  "away_code": "ARI",
+  "hs": 0,
+  "as": 2,
+  "min": 90,
+  "sec": 0,
+  "add": 4
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A0E14",
+   "fill2": "#111823"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.015,
+    0.83,
+    0.97,
+    0.15
+   ],
+   "fill": "#F2F2F2"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.46,
+    0.73,
+    0.08,
+    0.08
+   ],
+   "fill": "#CFE3F2"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.905,
+    0.15,
+    0.045,
+    0.1
+   ],
+   "fill": "#E5338F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.045,
+    0.6,
+    0.045
+   ],
+   "s": "SUPER LEAGUE",
+   "font": "arial_bold",
+   "color": "#E8E8E8"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.2,
+    0.075
+   ],
+   "s": "betsson",
+   "font": "arial_bold",
+   "color": "#E8452C",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.73,
+    0.16,
+    0.17,
+    0.05
+   ],
+   "s": "COSMOTE",
+   "font": "arial_bold",
+   "color": "#6FD08C",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.865,
+    0.9,
+    0.07
+   ],
+   "s": "FlexCar      FlexCar      FlexCar      FlexCar",
+   "font": "arial_bold_italic",
+   "color": "#D8262F"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.08,
+    0.3,
+    0.2,
+    0.42
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.74,
+    0.3,
+    0.2,
+    0.42
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.37,
+    0.2,
+    0.26,
+    0.12
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#F2F2F2"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.65,
+    0.2,
+    0.09,
+    0.08
+   ],
+   "s": "{ADD}",
+   "font": "din_bold",
+   "color": "#F5A623",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.33,
+    0.43,
+    0.34,
+    0.27
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#F2F2F2"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A0E14",
+   "fill2": "#111823"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.015,
+    0.83,
+    0.97,
+    0.15
+   ],
+   "fill": "#F2F2F2"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.865,
+    0.9,
+    0.07
+   ],
+   "s": "FlexCar      FlexCar      FlexCar      FlexCar",
+   "font": "arial_bold_italic",
+   "color": "#D8262F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.1,
+    0.9,
+    0.45
+   ],
+   "s": "ΓΚΟΛ!",
+   "font": "din_bold",
+   "color": "#F2F2F2"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.6,
+    0.6,
+    0.14
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "din_bold",
+   "color": "#F5A623"
+  }
+ ]
+}

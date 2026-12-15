@@ -1017,8 +1017,20 @@ void AFM27LiveBridgeActor::RebuildCrowdTendencyProps()
 
 void AFM27LiveBridgeActor::UpdateCrowdShaderParams()
 {
-	const FMoodShaderTarget HomeT = MapCrowdMoodToShaderParams(HomeCrowdMood);
-	const FMoodShaderTarget AwayT = MapCrowdMoodToShaderParams(AwayCrowdMood);
+	FMoodShaderTarget HomeT = MapCrowdMoodToShaderParams(HomeCrowdMood);
+	FMoodShaderTarget AwayT = MapCrowdMoodToShaderParams(AwayCrowdMood);
+	if (CrowdMoodRamp < 1.0f)
+	{
+		// After a goal the fans get up over about a second, and settle over a few, instead of in one frame
+		auto Ramp = [this](FMoodShaderTarget& To, int32 FromMood)
+		{
+			const FMoodShaderTarget From = MapCrowdMoodToShaderParams(FromMood);
+			To.StandProb = FMath::Lerp(From.StandProb, To.StandProb, CrowdMoodRamp);
+			To.Energy = FMath::Lerp(From.Energy, To.Energy, CrowdMoodRamp);
+		};
+		Ramp(HomeT, MoodRampFrom.X);
+		Ramp(AwayT, MoodRampFrom.Y);
+	}
 	const float EffWind = (ManualWindStrengthOverride >= 0.0f) ? ManualWindStrengthOverride : FMath::Clamp(CachedWindStrength, 0.15f, 1.0f);
 
 	if (IsValid(CrowdSpectatorMid))

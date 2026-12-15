@@ -1,0 +1,205 @@
+{
+ "id": "102550",
+ "stadium": "Ilha do Retiro",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://x.com/sportrecife/status/2060942333017833935 (image-search result 'Novo telao da Ilha do Retiro estreou com tudo!', Sport 2 x 0 Nautico, 89:00)"
+ ],
+ "notes": "Photo of the new Ilha do Retiro LED screen showing Sport 2 x 0 at 89:00: black field, home crest at far left, cream-amber clock box on top centre ('89:00'), big amber digits with a small x between, away crest on a white panel, then a state-government sponsor panel on the far right (not drawn, left plain). Goal screen not seen, so it is a guess.",
+ "size": [
+  2048,
+  665
+ ],
+ "home_name": "Sport",
+ "home_code": "SPT",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Santa Cruz",
+  "away_code": "STA",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B0B0D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.255,
+    1
+   ],
+   "fill": "#1A0D0D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.59,
+    0,
+    0.245,
+    1
+   ],
+   "fill": "#F2F2F2"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.835,
+    0,
+    0.165,
+    1
+   ],
+   "fill": "#3B3FA8",
+   "fill2": "#5A2F8F",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.355,
+    0.03,
+    0.155,
+    0.2
+   ],
+   "fill": "#F7C77A",
+   "radius": 0.02
+  },
+  {
+   "t": "text",
+   "box": [
+    0.395,
+    0.46,
+    0.045,
+    0.14
+   ],
+   "s": "x",
+   "font": "din",
+   "color": "#F3A340"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.015,
+    0.06,
+    0.225,
+    0.88
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.605,
+    0.06,
+    0.215,
+    0.88
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.375,
+    0.065,
+    0.115,
+    0.13
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#3A2A10"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.265,
+    0.26,
+    0.1,
+    0.58
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#F3A340"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.475,
+    0.26,
+    0.1,
+    0.58
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#F3A340"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B0B0D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.255,
+    1
+   ],
+   "fill": "#D0101C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.745,
+    0,
+    0.255,
+    1
+   ],
+   "fill": "#D0101C"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.27,
+    0.1,
+    0.46,
+    0.55
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#F3A340"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.74,
+    0.4,
+    0.16
+   ],
+   "s": "{HN} {HS} x {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

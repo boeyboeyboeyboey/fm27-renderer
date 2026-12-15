@@ -1,0 +1,300 @@
+{
+ "id": "5114325",
+ "stadium": "Etihad Stadium",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "https://www.gettyimages.com (Matthew Ashton, Man City 4-1 Man United, id 1238983246) via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Getty, Man City 4-1 Man Utd): sky-blue screen with pale diagonal bands, lighter FULL TIME tab at top centre, a white-outlined band across the middle with home crest left, white '4-1', away crest right, white tab with NESCAFE sponsor bottom left. Live clock replaces FULL TIME (guess). Goal graphic not seen.",
+ "size": [
+  1024,
+  415
+ ],
+ "home_name": "Manchester City",
+ "home_code": "MCI",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Manchester United",
+  "away_code": "MUN",
+  "hs": 4,
+  "as": 1,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#6AB4E6",
+   "fill2": "#4F9BD6"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.25
+    ],
+    [
+     1,
+     0.22
+    ],
+    [
+     1,
+     0.8
+    ],
+    [
+     0,
+     0.84
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.14
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.35,
+     0.0
+    ],
+    [
+     0.2,
+     0.25
+    ],
+    [
+     0,
+     0.25
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.1
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.62,
+     0.78
+    ],
+    [
+     1,
+     0.78
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     0.55,
+     1
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.18
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.34,
+    0.04,
+    0.32,
+    0.2
+   ],
+   "fill": "#A9D3F0"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.04,
+    0.82,
+    0.24,
+    0.16
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.87,
+    0.2,
+    0.07
+   ],
+   "s": "NESCAF\u00c9",
+   "font": "arial_bold",
+   "color": "#3A1A12"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.09,
+    0.24,
+    0.1
+   ],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.07,
+    0.2,
+    0.22,
+    0.6
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.71,
+    0.2,
+    0.22,
+    0.6
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.34,
+    0.32,
+    0.3
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_semi",
+   "color": "#F4F8FC"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#6AB4E6",
+   "fill2": "#4F9BD6"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.25
+    ],
+    [
+     1,
+     0.22
+    ],
+    [
+     1,
+     0.8
+    ],
+    [
+     0,
+     0.84
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.14
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     0.35,
+     0.0
+    ],
+    [
+     0.2,
+     0.25
+    ],
+    [
+     0,
+     0.25
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.1
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.62,
+     0.78
+    ],
+    [
+     1,
+     0.78
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     0.55,
+     1
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.18
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.34,
+    0.04,
+    0.32,
+    0.2
+   ],
+   "fill": "#A9D3F0"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.2,
+    0.8,
+    0.36
+   ],
+   "s": "GOAL!",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.25,
+    0.64,
+    0.5,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ]
+}

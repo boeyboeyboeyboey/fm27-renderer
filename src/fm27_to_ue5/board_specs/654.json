@@ -1,0 +1,140 @@
+{
+ "id": "654",
+ "stadium": "Craven Cottage",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "Alamy image 2GAMY9B, Fulham 1-0 Charlton, Craven Cottage (alamy.com) via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Alamy 2GAMY9B, Fulham 1-0 Charlton, clock 31:30): white LED board, home crest left, dark-grey '1 - 0' with a short dash centre, away crest right, dark grey strip along the bottom with the white clock centred. Earlier thumbnails also show a pale-pink variant and an older blue text list; this white layout is the one drawn. Added-time and goal graphics not seen.",
+ "size": [
+  1024,
+  308
+ ],
+ "home_name": "Fulham",
+ "home_code": "FUL",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Charlton Athletic",
+  "away_code": "CHA",
+  "hs": 1,
+  "as": 0,
+  "min": 31,
+  "sec": 30,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F6F7F9",
+   "fill2": "#E4E7EB"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.82,
+    1,
+    0.18
+   ],
+   "fill": "#3B3E42"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.1,
+    0.1,
+    0.2,
+    0.62
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7,
+    0.1,
+    0.2,
+    0.62
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.27,
+    0.28,
+    0.36
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_semi",
+   "color": "#2C2E31"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.865,
+    0.2,
+    0.1
+   ],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F6F7F9",
+   "fill2": "#E4E7EB"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.82,
+    1,
+    0.18
+   ],
+   "fill": "#3B3E42"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.14,
+    0.6,
+    0.46
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#CC1F2D"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.866,
+    0.4,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ]
+}

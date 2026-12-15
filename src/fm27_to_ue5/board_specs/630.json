@@ -1,0 +1,166 @@
+{
+ "id": "630",
+ "stadium": "Stamford Bridge",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://www.gettyimages.com (Soccrates Images, Chelsea 1-3 Real Madrid, id 1239819200) via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Getty, Chelsea v Real Madrid CL 2022, in play 87:38): ultramarine board with faint pale lines; big home crest left, away crest right, light-cyan clock above a white '1:3' (colon separator), scorer lines (surname + minutes) below in white caps. Scorers are not in our data so left empty. Other thumbnails show FULL TIME serif-italic and cream/blue list boards from other seasons. Goal graphic not seen.",
+ "size": [
+  1024,
+  640
+ ],
+ "home_name": "Chelsea",
+ "home_code": "CHE",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Real Madrid",
+  "away_code": "RMA",
+  "hs": 1,
+  "as": 3,
+  "min": 87,
+  "sec": 38,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#3A2BD6",
+   "fill2": "#2A1DB8"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.72
+    ],
+    [
+     1,
+     0.66
+    ],
+    [
+     1,
+     0.68
+    ],
+    [
+     0,
+     0.74
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.1,
+    0.14,
+    0.23,
+    0.36
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.67,
+    0.14,
+    0.23,
+    0.36
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.17,
+    0.2,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#8ED4F2"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.34,
+    0.3,
+    0.24
+   ],
+   "s": "{HS}:{AS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#3A2BD6",
+   "fill2": "#2A1DB8"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0.72
+    ],
+    [
+     1,
+     0.66
+    ],
+    [
+     1,
+     0.68
+    ],
+    [
+     0,
+     0.74
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.2,
+    0.84,
+    0.34
+   ],
+   "s": "GOAL!",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.66,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS}:{AS}",
+   "font": "din_semi",
+   "color": "#8ED4F2"
+  }
+ ]
+}

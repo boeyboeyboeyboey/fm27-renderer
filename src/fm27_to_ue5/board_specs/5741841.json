@@ -1,0 +1,26 @@
+{
+  "id": "5741841", "stadium": "Stadion Karadjordje",
+  "evidence": "nonmatch_photo", "confidence": "low",
+  "sources": ["https://www.bing.com/images/search?q=Vojvodina Karadjordje stadion semafor rezultat (thumbnail of the board above the stand, red frame, a 0-0 line)"],
+  "notes": "One thumbnail showed a small board above the red stand with a short 'club - club 0 - 0' line on a dark panel; too small to read. Layout is a GUESS: red/white Vojvodina-style panel, names stacked, score in boxes.",
+  "size": [1024, 632],
+  "home_name": "FK Vojvodina", "home_code": "VOJ", "away_word": "Gost",
+  "sample": {"away_name": "Cukaricki", "away_code": "CUK", "hs": 1, "as": 0, "min": 38, "sec": 21, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#B3121E"},
+    {"t": "rect", "box": [0.03, 0.05, 0.94, 0.9], "fill": "#161616", "radius": 0.02},
+    {"t": "rect", "box": [0.03, 0.05, 0.94, 0.14], "fill": "#F2F2F2"},
+    {"t": "rect", "box": [0.58, 0.3, 0.16, 0.5], "fill": "#B3121E", "radius": 0.05},
+    {"t": "rect", "box": [0.78, 0.3, 0.16, 0.5], "fill": "#B3121E", "radius": 0.05},
+    {"t": "text", "box": [0.36, 0.09, 0.28, 0.06], "s": "{MM2}:{SS}", "font": "verdana_bold", "color": "#B3121E"},
+    {"t": "text", "box": [0.06, 0.33, 0.48, 0.09], "s": "{HN}", "font": "verdana_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.06, 0.62, 0.48, 0.09], "s": "{AN}", "font": "verdana_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.58, 0.4, 0.16, 0.3], "s": "{HS}", "font": "verdana_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.78, 0.4, 0.16, 0.3], "s": "{AS}", "font": "verdana_bold", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#B3121E", "fill2": "#7E0C15"},
+    {"t": "text", "box": [0.05, 0.16, 0.9, 0.46], "s": "GOL!", "font": "verdana_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.15, 0.74, 0.7, 0.1], "s": "{HN} {HS} : {AS}", "font": "verdana_bold", "color": "#FFFFFF"}
+  ]
+}

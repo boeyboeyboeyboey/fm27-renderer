@@ -1,0 +1,290 @@
+{
+ "id": "2000002647",
+ "stadium": "Hill Dickinson Stadium",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "Alamy photo, Hill Dickinson Stadium, Everton 3-3 Man City, 4 May 2026 (alamy.com) via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Alamy, Everton 3-3 Man City, 4 May 2026): royal-blue panel with pale diagonal bands, both crests in white line style at the sides, big pale-grey '3 - 3' with a dash, black panel below showing '+6 mins' and the clock (97:50, from a second thumbnail). Crests are drawn in colour here (real board shows them in white). Layout re-fitted to 1.93; goal graphic not seen.",
+ "size": [
+  1024,
+  531
+ ],
+ "home_name": "Everton",
+ "home_code": "EVE",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Manchester City",
+  "away_code": "MCI",
+  "hs": 3,
+  "as": 3,
+  "min": 97,
+  "sec": 50,
+  "add": 6
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#2457C9",
+   "fill2": "#1B3F9E"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.3,
+     0
+    ],
+    [
+     0.62,
+     0
+    ],
+    [
+     0.56,
+     0.12
+    ],
+    [
+     0.26,
+     0.12
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.0,
+     0.52
+    ],
+    [
+     0.4,
+     0.52
+    ],
+    [
+     0.36,
+     0.66
+    ],
+    [
+     0,
+     0.66
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.72,
+     0.52
+    ],
+    [
+     1,
+     0.52
+    ],
+    [
+     1,
+     0.66
+    ],
+    [
+     0.68,
+     0.66
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.68,
+    1,
+    0.32
+   ],
+   "fill": "#0C0F18"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.02,
+    0.06,
+    0.25,
+    0.52
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.73,
+    0.06,
+    0.25,
+    0.52
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.1,
+    0.4,
+    0.42
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#D9E0F2"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.78,
+    0.34,
+    0.14
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#E3E7F2"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.6,
+    0.78,
+    0.3,
+    0.14
+   ],
+   "s": "{ADD}",
+   "font": "din_bold",
+   "color": "#E3E7F2"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#2457C9",
+   "fill2": "#1B3F9E"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.3,
+     0
+    ],
+    [
+     0.62,
+     0
+    ],
+    [
+     0.56,
+     0.12
+    ],
+    [
+     0.26,
+     0.12
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.0,
+     0.52
+    ],
+    [
+     0.4,
+     0.52
+    ],
+    [
+     0.36,
+     0.66
+    ],
+    [
+     0,
+     0.66
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.72,
+     0.52
+    ],
+    [
+     1,
+     0.52
+    ],
+    [
+     1,
+     0.66
+    ],
+    [
+     0.68,
+     0.66
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.08
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.68,
+    1,
+    0.32
+   ],
+   "fill": "#0C0F18"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.12,
+    0.84,
+    0.36
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.78,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

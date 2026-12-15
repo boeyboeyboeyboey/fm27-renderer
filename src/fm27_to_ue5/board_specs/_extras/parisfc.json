@@ -1,0 +1,168 @@
+{
+ "id": "_extras/parisfc",
+ "stadium": "Stade Jean-Bouin",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "No photo found; navy and sky-blue slanted board guessed from the club's colours.",
+ "size": [
+  1024,
+  459
+ ],
+ "home_name": "Paris FC",
+ "home_code": "PFC",
+ "away_word": "Visiteur",
+ "sample": {
+  "away_name": "FC Lorient",
+  "away_code": "LOR",
+  "hs": 2,
+  "as": 2,
+  "min": 88,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0C2A5E",
+   "fill2": "#071A3D"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     0.55,
+     0
+    ],
+    [
+     0.48,
+     1
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "fill": "#5BB4E8",
+   "alpha": 0.35
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.2,
+    0.2691,
+    0.6
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.6909417040358744,
+    0.2,
+    0.2691,
+    0.6
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.2,
+    0.4,
+    0.5
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.8,
+    0.3,
+    0.12
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#9FD6F5"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.06,
+    0.28,
+    0.1
+   ],
+   "s": "{HN}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.67,
+    0.06,
+    0.28,
+    0.1
+   ],
+   "s": "{AN}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "r"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#5BB4E8",
+   "fill2": "#0C2A5E",
+   "dir": "h"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.15,
+    0.9,
+    0.5
+   ],
+   "s": "BUT !",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.75,
+    0.6,
+    0.15
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

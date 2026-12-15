@@ -1,0 +1,25 @@
+{
+  "id": "1300868", "stadium": "Stadion Wojska Polskiego",
+  "evidence": "none", "confidence": "low",
+  "sources": [],
+  "notes": "LAYOUT IS A GUESS. Searches (Polish telebim, English alamy scoreboard, plus two earlier attempts that returned no usable page) showed the stands and tifos but never the screen with a score. Designed from the club colours: black body with a green clock band on top, crests flanking a big white score, club names under it, a thin red line at the bottom.",
+  "size": [1024, 711],
+  "home_name": "Legia Warszawa", "home_code": "LEG", "away_word": "Goście",
+  "sample": {"away_name": "Lech Poznań", "away_code": "LPO", "hs": 1, "as": 1, "min": 54, "sec": 3, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A0A0A"},
+    {"t": "rect", "box": [0, 0, 1, 0.17], "fill": "#0F7A3E", "fill2": "#0A5A2C"},
+    {"t": "rect", "box": [0, 0.965, 1, 0.035], "fill": "#D3122A"},
+    {"t": "text", "box": [0.3, 0.05, 0.4, 0.08], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.7, 0.05, 0.14, 0.08], "s": "{ADD}", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.05, 0.3, 0.22, 0.31]},
+    {"t": "crest", "side": "away", "box": [0.73, 0.3, 0.22, 0.31]},
+    {"t": "text", "box": [0.3, 0.3, 0.4, 0.32], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.05, 0.76, 0.9, 0.09], "s": "{HN}  -  {AN}", "font": "din_bold", "color": "#6FD08F"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0F7A3E", "fill2": "#06361A"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "GOL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ]
+}

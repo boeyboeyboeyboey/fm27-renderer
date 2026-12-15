@@ -1,0 +1,185 @@
+{
+ "id": "104749",
+ "stadium": "Arena Castelão",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "Layout is a guess (no photo of the score layout was seen): Shared Ceara/Fortaleza ground, so neutral dark board, club names from the live home club; two side bands are Fortaleza-style blue/red.",
+ "size": [
+  1024,
+  575
+ ],
+ "home_name": "",
+ "home_code": "",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Ceará",
+  "away_code": "CEA",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0,
+  "home_name": "Fortaleza"
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#10141C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.5,
+    0.03
+   ],
+   "fill": "#003A8C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0,
+    0.5,
+    0.03
+   ],
+   "fill": "#D0101C"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.06,
+    0.2,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.74,
+    0.2,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.18,
+    0.4,
+    0.46
+   ],
+   "s": "{HS} x {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.76,
+    0.4,
+    0.1
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.55,
+    0.76,
+    0.4,
+    0.1
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.88,
+    0.2,
+    0.07
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#CCCCCC"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#10141C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#003A8C",
+   "alpha": 0.5
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#D0101C",
+   "alpha": 0.5
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.15,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.74,
+    0.8,
+    0.14
+   ],
+   "s": "{HN} {HS} x {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

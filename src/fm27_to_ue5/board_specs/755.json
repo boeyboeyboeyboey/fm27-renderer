@@ -1,0 +1,23 @@
+{
+ "id": "755", "stadium": "Lotto Park",
+ "evidence": "match_photo", "confidence": "medium",
+ "sources": ["https://duckduckgo.com/?q=Anderlecht+Lotto+Park+scoreboard+final+score+alamy&iax=images&ia=images (Alamy ID 2M1NJNA, Anderlecht 0-3 Malaga, about 2013 Champions League night)"],
+ "notes": "Ribbon board seen large: blue gradient field with a starball glow in the middle, round white-framed crest at each end, big white single digits next to each crest, small dark clock box at top centre showing 90:00 with white digits. Photo is old (about 2013) and a Champions League skin; the club's own mauve/dark-blue skin with a mauve clock box was seen only at thumbnail size, so the colours here are a blend. No scorers or other text shown in the ribbon.",
+ "size": [2048, 341],
+ "home_name": "RSC Anderlecht", "home_code": "RSCA", "away_word": "Gast",
+ "sample": {"away_name": "Malaga CF", "away_code": "MAL", "hs": 0, "as": 3, "min": 90, "sec": 0, "add": 0},
+ "normal": [
+  {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1A2F96", "fill2": "#0E1C66", "dir": "v"},
+  {"t": "ellipse", "box": [0.3, 0.55, 0.4, 0.7], "fill": "#6FB0F0", "alpha": 0.35},
+  {"t": "rect", "box": [0.43, 0.0, 0.14, 0.4], "fill": "#0A0D1E"},
+  {"t": "crest", "side": "home", "box": [0.03, 0.07, 0.1273, 0.86]},
+  {"t": "crest", "side": "away", "box": [0.8427, 0.07, 0.1273, 0.86]},
+  {"t": "text", "box": [0.46, 0.08, 0.08, 0.24], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"},
+  {"t": "text", "box": [0.16, 0.2, 0.2, 0.6], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF"},
+  {"t": "text", "box": [0.64, 0.2, 0.2, 0.6], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"}
+ ],
+ "goal": [
+  {"t": "rect", "box": [0, 0, 1, 1], "fill": "#5B3C9A", "fill2": "#1A2F96", "dir": "h"},
+  {"t": "text", "box": [0.1, 0.12, 0.8, 0.76], "s": "GOAL!", "font": "din_bold", "color": "#FFFFFF"}
+ ]
+}

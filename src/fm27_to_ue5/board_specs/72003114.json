@@ -1,0 +1,277 @@
+{
+ "id": "72003114",
+ "stadium": "BMO Field",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://www.bing.com/images/search?q=BMO+Field+scoreboard (dreamstime photo, Toronto FC vs Inter Miami 2023, board at 0-0 00:00)"
+ ],
+ "notes": "Photo (pre-kick-off): black video board with a thin red LED frame, Toronto skyline artwork and a blue BMO FIELD plate on the left 60%, a red 'ALL FOR ONE' shield on the right with a small score row and the clock under it. Layout of the right-hand block is from the photo; text size enlarged for readability. Score row enlarged from the photo so it reads from the stands.",
+ "size": [
+  1024,
+  566
+ ],
+ "home_name": "Toronto FC",
+ "home_code": "TOR",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Inter Miami",
+  "away_code": "MIA",
+  "hs": 0,
+  "as": 0,
+  "min": 0,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0C0C10"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1B2B3A",
+   "fill2": "#0D1018",
+   "dir": "h",
+   "alpha": 0.0
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.01,
+    0.02,
+    0.98,
+    0.96
+   ],
+   "fill": "#16222C",
+   "fill2": "#0E1620",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.06,
+    0.42,
+    0.38,
+    0.16
+   ],
+   "fill": "#2E8FD0"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.09,
+    0.46,
+    0.32,
+    0.08
+   ],
+   "s": "BMO FIELD",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0.04,
+    0.48,
+    0.92
+   ],
+   "fill": "#0C0C10"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.52,
+     0.07
+    ],
+    [
+     0.96,
+     0.07
+    ],
+    [
+     0.96,
+     0.3
+    ],
+    [
+     0.74,
+     0.38
+    ],
+    [
+     0.52,
+     0.3
+    ]
+   ],
+   "fill": "#E0202C"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.58,
+    0.13,
+    0.32,
+    0.1
+   ],
+   "s": "ALL FOR ONE",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.015
+   ],
+   "fill": "#E0202C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.985,
+    1,
+    0.015
+   ],
+   "fill": "#E0202C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.008,
+    1
+   ],
+   "fill": "#E0202C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.992,
+    0,
+    0.008,
+    1
+   ],
+   "fill": "#E0202C"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.635,
+    0.46,
+    0.09,
+    0.27
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.755,
+    0.46,
+    0.09,
+    0.27
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.515,
+    0.46,
+    0.11,
+    0.27
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.855,
+    0.46,
+    0.11,
+    0.27
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.62,
+    0.8,
+    0.24,
+    0.1
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0C0C10"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.02,
+    0.03,
+    0.96,
+    0.94
+   ],
+   "fill": "#E0202C",
+   "fill2": "#9A1020",
+   "dir": "v"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.18,
+    0.9,
+    0.46
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

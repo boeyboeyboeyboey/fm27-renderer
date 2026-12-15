@@ -1,0 +1,168 @@
+{
+ "id": "1300294",
+ "stadium": "Fortuna Arena (Eden)",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/?q=Slavia+Prague+Eden+Arena+scoreboard+shows+score+alamy&iax=images&ia=images (Alamy, Slavia 0-0 Genk, UEFA Europa League; other thumbnails: 1-1 Ajax on red/orange graphic, 1-3 Feyenoord on dark board)"
+ ],
+ "notes": "Seen large: near-black board, club names in small white caps at the top (home left, away right), home crest left, away crest right, huge white digits with a short dash between, white 90:00 clock under the dash. The European-night version; other thumbnails show red/orange competition graphics behind the score. Domestic-league layout not seen. Competition logo at bottom left left out.",
+ "size": [
+  1024,
+  606
+ ],
+ "home_name": "SK Slavia Praha",
+ "home_code": "SLA",
+ "away_word": "Hosté",
+ "sample": {
+  "away_name": "KRC Genk",
+  "away_code": "GNK",
+  "hs": 0,
+  "as": 0,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#05070E",
+   "fill2": "#0A0F1E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.465,
+    0.38,
+    0.07,
+    0.04
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.04,
+    0.1,
+    0.4,
+    0.06
+   ],
+   "s": "{HN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.56,
+    0.1,
+    0.4,
+    0.06
+   ],
+   "s": "{AN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.26,
+    0.15,
+    0.25
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.81,
+    0.26,
+    0.15,
+    0.25
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.22,
+    0.22,
+    0.24,
+    0.35
+   ],
+   "s": "{HS}",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.54,
+    0.22,
+    0.24,
+    0.35
+   ],
+   "s": "{AS}",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.7,
+    0.24,
+    0.08
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D6142B",
+   "fill2": "#8B0A1A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.2,
+    0.9,
+    0.42
+   ],
+   "s": "GÓL!",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  }
+ ]
+}

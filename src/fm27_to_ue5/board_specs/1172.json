@@ -1,0 +1,175 @@
+{
+ "id": "1172",
+ "stadium": "Stadio Renato Dall'Ara",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "No photo of the Dall'Ara screen found: 3 Bing searches and 2 DuckDuckGo contact sheets gave San Siro and Olimpico boards, stadium and crowd shots. Layout is a guess: Italian maxischermo style, rossoblu split header with a dark navy centre block.",
+ "size": [
+  1024,
+  706
+ ],
+ "home_name": "BOLOGNA",
+ "home_code": "BFC",
+ "away_word": "OSPITI",
+ "sample": {
+  "away_name": "Milan",
+  "away_code": "MIL",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B1B3F"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.5,
+    0.2
+   ],
+   "fill": "#B5121B"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0,
+    0.5,
+    0.2
+   ],
+   "fill": "#14346B"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.3,
+    0.76,
+    0.4,
+    0.14
+   ],
+   "fill": "#B5121B",
+   "radius": 0.02
+  },
+  {
+   "t": "text",
+   "box": [
+    0.04,
+    0.06,
+    0.42,
+    0.08
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.54,
+    0.06,
+    0.42,
+    0.08
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.3,
+    0.24,
+    0.35
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.71,
+    0.3,
+    0.24,
+    0.35
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.31,
+    0.3,
+    0.38,
+    0.32
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.32,
+    0.795,
+    0.36,
+    0.07
+   ],
+   "s": "{MM}'{ADD}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#B5121B",
+   "fill2": "#14346B",
+   "dir": "h"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.2,
+    0.9,
+    0.4
+   ],
+   "s": "GOL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.72,
+    0.7,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

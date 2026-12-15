@@ -1,0 +1,24 @@
+{
+  "id": "8700726", "stadium": "Allianz Arena",
+  "evidence": "match_photo", "confidence": "high",
+  "sources": ["https://www.alamy.com/fussball-herren-bundesliga-saison-20252026-fc-bayern-mnchen-hamburger-sv-allianz-arena-endstand-50-auf-der-anzeigetafel-dfb-dfl-regulations-prohibit-any-use-of-photographs-as-image-sequences-andor-quasi-video-image700685943.html"],
+  "notes": "2024-2026 photos: red screen, pale blue clock strip on top with added time on the right, crest 5:0 crest in white. The real board lists the scorers or line-up below; the stream has no player names.",
+  "size": [1024, 436],
+  "home_name": "FC Bayern München", "home_code": "FCB", "away_word": "Gast",
+  "sample": {"away_name": "Hamburger SV", "away_code": "HSV", "hs": 5, "as": 0, "min": 90, "sec": 0, "add": 2},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D4122E", "fill2": "#A80C24"},
+    {"t": "rect", "box": [0, 0, 1, 0.19], "fill": "#7FB2E8"},
+    {"t": "text", "box": [0.37, 0.05, 0.26, 0.1], "s": "{MM2}:{SS}", "font": "din", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.66, 0.05, 0.1, 0.1], "s": "{ADD}", "font": "din", "color": "#FFFFFF", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.08, 0.27, 0.24, 0.46]},
+    {"t": "crest", "side": "away", "box": [0.68, 0.27, 0.24, 0.46]},
+    {"t": "text", "box": [0.35, 0.34, 0.3, 0.32], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.06, 0.83, 0.88, 0.09], "s": "{HN}  -  {AN}", "font": "din_bold", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D4122E", "fill2": "#A80C24"},
+    {"t": "text", "box": [0.05, 0.18, 0.9, 0.46], "s": "TOOOR!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.76, 0.6, 0.13], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ]
+}

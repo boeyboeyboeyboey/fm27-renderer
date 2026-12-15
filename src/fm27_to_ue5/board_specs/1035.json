@@ -1,0 +1,158 @@
+{
+ "id": "1035",
+ "stadium": "Estadio de Riazor",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/ image search 'Riazor videomarcador Depor' (Deportivo 2-0 Celta B, Segunda division, about 2018, final whistle frame)"
+ ],
+ "notes": "Seen: long blue ribbon, one row: DEPOR in white bold at the left, home crest, score as 2 dot 0, away crest, then the away club name at the right (here 1906, the opponent's tag). Small line above the score with matchday and competition, small line below with the clock '90:00 FINALIZADO' and the time of day. Season 2018; current board may differ. Away name placement is my reading of the photo.",
+ "size": [
+  2048,
+  445
+ ],
+ "home_name": "DEPOR",
+ "home_code": "DEP",
+ "away_word": "VISITANTE",
+ "sample": {
+  "away_name": "Celta B",
+  "away_code": "CEL",
+  "hs": 2,
+  "as": 0,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1A44C8",
+   "fill2": "#0C2A8E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.07,
+    0.4,
+    0.09
+   ],
+   "s": "LIGA",
+   "font": "din",
+   "color": "#DCE6FF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.3,
+    0.2,
+    0.1,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.6,
+    0.2,
+    0.1,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.03,
+    0.3,
+    0.26,
+    0.3
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.71,
+    0.3,
+    0.26,
+    0.3
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.42,
+    0.24,
+    0.16,
+    0.46
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.78,
+    0.2,
+    0.12
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1A44C8",
+   "fill2": "#0C2A8E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.12,
+    0.6,
+    0.55
+   ],
+   "s": "GOOOL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.76,
+    0.3,
+    0.14
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#DCE6FF"
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "1285", "stadium": "Fritz-Walter-Stadion",
+  "evidence": "match_photo", "confidence": "low",
+  "sources": ["https://duckduckgo.com/?q=Fritz-Walter-Stadion+Kaiserslautern+Anzeigetafel+Endstand&iax=images&ia=images (glubb-blog.de photo, FCK v 1. FC Nürnberg 0:2, old low-resolution photo)"],
+  "notes": "Seen in a small blurry photo of the old board: dark maroon-red panel with a thin orange border, home crest and away crest side by side at the top, white 0:2 with colon under them, and a narrow column of white boxes on the right (time / extra info, unreadable). Photo is years old; the current board is not confirmed. Clock placement in the white column is a guess.",
+  "size": [1024, 628],
+  "home_name": "1. FC Kaiserslautern", "home_code": "FCK", "away_word": "Gast",
+  "sample": {"away_name": "1. FC Nürnberg", "away_code": "FCN", "hs": 0, "as": 2, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#E5A24A"},
+    {"t": "rect", "box": [0.015, 0.02, 0.97, 0.96], "fill": "#8A1C2A", "fill2": "#6E1220"},
+    {"t": "rect", "box": [0.78, 0.07, 0.17, 0.4], "fill": "#EFEAE4", "radius": 0.02},
+    {"t": "rect", "box": [0.78, 0.53, 0.17, 0.4], "fill": "#EFEAE4", "radius": 0.02},
+    {"t": "text", "box": [0.785, 0.2, 0.16, 0.1], "s": "{MM}'", "font": "arial_bold", "color": "#6E1220"},
+    {"t": "text", "box": [0.785, 0.66, 0.16, 0.1], "s": "{ADD}", "font": "arial_bold", "color": "#6E1220"},
+    {"t": "crest", "side": "home", "box": [0.1, 0.1, 0.25, 0.4]},
+    {"t": "crest", "side": "away", "box": [0.42, 0.1, 0.25, 0.4]},
+    {"t": "text", "box": [0.08, 0.58, 0.6, 0.3], "s": "{HS}:{AS}", "font": "arial_black", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#E5A24A"},
+    {"t": "rect", "box": [0.015, 0.02, 0.97, 0.96], "fill": "#8A1C2A", "fill2": "#4E0A14"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.4], "s": "TOOOR!", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.72, 0.6, 0.12], "s": "{HN} {HS}:{AS}", "font": "arial_black", "color": "#FFFFFF"}
+  ]
+}

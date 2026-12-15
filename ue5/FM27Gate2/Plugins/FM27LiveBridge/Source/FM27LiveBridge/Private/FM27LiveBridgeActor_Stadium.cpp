@@ -608,6 +608,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	ApplyPitchSurfaceAndCondition();
 	SetActorTreeHidden(GoalsRoot, bHideDefaultGoals);
 	ActiveStadiumLabel = Label;
+	ActiveStadiumDir = FPaths::GetPath(GlbPath);
 	SetStadiumBroadcastCameraOffset(BroadcastCameraOffsetCm);
 	if (bEnable3DCrowds)
 	{
@@ -641,6 +642,7 @@ void AFM27LiveBridgeActor::RestoreDefaultStadium()
 	ApplyPitchSurfaceAndCondition();
 	SetActorTreeHidden(GoalsRoot, false);
 	ActiveStadiumLabel = TEXT("Default");
+	ActiveStadiumDir.Reset();
 	SetStadiumBroadcastCameraOffset(FVector2D::ZeroVector);
 	if (bEnable3DCrowds && IsValid(DefaultStadiumRoot))
 	{
@@ -887,6 +889,7 @@ bool AFM27LiveBridgeActor::ReloadDropInStadium()
 
 void AFM27LiveBridgeActor::UpdateStadiumRoofCutawayMpc(bool bAllowCutaway)
 {
+	UpdateStadiumScreenVisibility(bAllowCutaway);
 	UWorld* World = GetWorld();
 	if (!World || !StadiumMpcAsset)
 	{

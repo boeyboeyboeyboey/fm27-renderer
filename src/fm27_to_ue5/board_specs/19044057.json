@@ -1,0 +1,210 @@
+{
+ "id": "19044057",
+ "stadium": "Allianz Parque",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "Layout is a guess (no photo of the score layout was seen): Palmeiras green/white. Bing showed a temporary screen behind the stage and goal-clip stills, not the score layout.",
+ "size": [
+  1024,
+  572
+ ],
+ "home_name": "Palmeiras",
+ "home_code": "PAL",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Corinthians",
+  "away_code": "COR",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#006437",
+   "fill2": "#00472A",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.04
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.96,
+    1,
+    0.04
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.48,
+    0.28,
+    0.04,
+    0.3
+   ],
+   "s": "x",
+   "font": "din",
+   "color": "#9FD8B5"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.1,
+    0.4,
+    0.1
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.55,
+    0.1,
+    0.4,
+    0.1
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.26,
+    0.22,
+    0.4
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.73,
+    0.26,
+    0.22,
+    0.4
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.28,
+    0.18,
+    0.36
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.52,
+    0.28,
+    0.18,
+    0.36
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.76,
+    0.4,
+    0.11
+   ],
+   "s": "{MM}'{ADD}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.1
+   ],
+   "fill": "#006437"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.9,
+    1,
+    0.1
+   ],
+   "fill": "#006437"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.15,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#006437"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.72,
+    0.6,
+    0.12
+   ],
+   "s": "{HS} x {AS}",
+   "font": "din_bold",
+   "color": "#006437"
+  }
+ ]
+}

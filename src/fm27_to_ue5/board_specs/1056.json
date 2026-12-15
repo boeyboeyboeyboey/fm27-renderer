@@ -1,0 +1,26 @@
+{
+  "id": "1056", "stadium": "Santiago Bernabeu",
+  "evidence": "match_photo", "confidence": "medium",
+  "sources": ["https://duckduckgo.com/ image search 'Bernabeu pantalla 360 marcador' (two low-resolution press photos of the 360 videomarcador: a 0-0 test frame at 45:00 and Real Madrid 0-4 Barcelona at 88:50)"],
+  "notes": "Photos are low resolution. Seen: slanted score panels shaded from pale lilac-white to royal blue, club crest on the left of each panel and one large white digit on the right, a live video window between the two panels, and the clock in small white digits (45:00, 88:50) on a dark navy strip. This ribbon is the straight side of a 360 degree ring: home panel, clock strip, away panel. Exact panel widths and the goal graphic were not seen; the GOL graphic is a guess.",
+  "size": [2048, 433],
+  "home_name": "REAL MADRID", "home_code": "RMA", "away_word": "VISITANTE",
+  "sample": {"away_name": "Barcelona", "away_code": "FCB", "hs": 0, "as": 4, "min": 88, "sec": 50, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A1B55", "fill2": "#06103A"},
+    {"t": "poly", "points": [[0.03, 0.04], [0.43, 0.04], [0.40, 0.96], [0.0, 0.96]], "fill": "#2B55C8"},
+    {"t": "poly", "points": [[0.03, 0.04], [0.16, 0.04], [0.13, 0.96], [0.0, 0.96]], "fill": "#DDE4F5"},
+    {"t": "poly", "points": [[0.57, 0.04], [0.97, 0.04], [1.0, 0.96], [0.60, 0.96]], "fill": "#2B55C8"},
+    {"t": "poly", "points": [[0.84, 0.04], [0.97, 0.04], [1.0, 0.96], [0.87, 0.96]], "fill": "#DDE4F5"},
+    {"t": "crest", "side": "home", "box": [0.045, 0.14, 0.1, 0.72]},
+    {"t": "crest", "side": "away", "box": [0.855, 0.14, 0.1, 0.72]},
+    {"t": "text", "box": [0.25, 0.16, 0.12, 0.68], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.63, 0.16, 0.12, 0.68], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.43, 0.36, 0.14, 0.28], "s": "{MM2}:{SS}", "font": "din", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A1B55", "fill2": "#2B55C8", "dir": "h"},
+    {"t": "text", "box": [0.2, 0.12, 0.6, 0.55], "s": "GOOOL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.3, 0.74, 0.4, 0.15], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#DDE4F5"}
+  ]
+}

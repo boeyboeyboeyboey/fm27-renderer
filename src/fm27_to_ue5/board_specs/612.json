@@ -1,0 +1,159 @@
+{
+ "id": "612",
+ "stadium": "Ewood Park",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "Alamy image 2H4MW98, Blackburn Rovers 0-7 Fulham, Ewood Park (fascia ribbon), via DuckDuckGo image results"
+ ],
+ "notes": "Large photo (Alamy 2H4MW98, Rovers 0-7 Fulham, clock 90:00): the real board is a thin ribbon (about 7:1) in sky-to-royal blue: 'ROVERS' in big white caps, home crest, white '0 - 7', away crest, 'FUL' (three-letter code), then a pink-red box with the white clock. Our 3D screen is 1.69:1, so the same pieces are stacked: clock box on top, crest-score-crest in the middle, 'ROVERS' and the away code along the bottom. Goal graphic not seen.",
+ "size": [
+  1024,
+  606
+ ],
+ "home_name": "Blackburn Rovers",
+ "home_code": "BLB",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Fulham",
+  "away_code": "FUL",
+  "hs": 0,
+  "as": 7,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#3E97F2",
+   "fill2": "#1B62C8",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.34,
+    0.05,
+    0.32,
+    0.2
+   ],
+   "fill": "#E43E5B",
+   "radius": 0.02
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.78,
+    0.42,
+    0.13
+   ],
+   "s": "ROVERS",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.09,
+    0.24,
+    0.12
+   ],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.3,
+    0.2,
+    0.34
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.76,
+    0.3,
+    0.2,
+    0.34
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.28,
+    0.32,
+    0.44,
+    0.3
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.6,
+    0.78,
+    0.35,
+    0.13
+   ],
+   "s": "{AC}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#3E97F2",
+   "fill2": "#1B62C8",
+   "dir": "h"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.2,
+    0.88,
+    0.4
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.72,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

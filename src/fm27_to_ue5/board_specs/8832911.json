@@ -1,0 +1,310 @@
+{
+ "id": "8832911",
+ "stadium": "Estádio Nilton Santos",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "https://duckduckgo.com/?q=nilton+santos+tel%C3%A3o+botafogo+placar+gol&iax=images&ia=images (result 11)"
+ ],
+ "notes": "Idle screen photo (image search result 'Botafogo inaugura novo telão ... setor norte'): pale board with the dark shield crest centred, wavy black-and-white striped flag panels at both ends. No score layout seen: score and goal screen are a guess in the same black/white look.",
+ "size": [
+  1024,
+  753
+ ],
+ "home_name": "Botafogo",
+ "home_code": "BOT",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Flamengo",
+  "away_code": "FLA",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.0,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.2857142857142857,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.5714285714285714,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.8571428571428571,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.0,
+    0.19999999999999996,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.2857142857142857,
+    0.19999999999999996,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.5714285714285714,
+    0.19999999999999996,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.8571428571428571,
+    0.19999999999999996,
+    0.14285714285714285
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.2,
+    0,
+    0.6,
+    1
+   ],
+   "fill": "#EEF1F5"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.2,
+    0.84,
+    0.6,
+    0.16
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.22,
+    0.87,
+    0.56,
+    0.09
+   ],
+   "s": "{HN} X {AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.23,
+    0.2,
+    0.15,
+    0.22
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.62,
+    0.2,
+    0.15,
+    0.22
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.18,
+    0.2,
+    0.28
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#111111"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.42,
+    0.56,
+    0.16,
+    0.08
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#111111"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.0,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.2857142857142857,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.5714285714285714,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.8571428571428571,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.0,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.2857142857142857,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.5714285714285714,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.8,
+    0.8571428571428571,
+    0.2,
+    0.14285714285714285
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.24,
+    0.16,
+    0.52,
+    0.44
+   ],
+   "s": "GOL!",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.22,
+    0.72,
+    0.56,
+    0.1
+   ],
+   "s": "{HN} {HS} X {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

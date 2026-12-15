@@ -1,0 +1,179 @@
+{
+ "id": "72018536",
+ "stadium": "AT&T Stadium",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "https://www.bing.com/images/search?q=AT%26T+Stadium+Copa+America+scoreboard"
+ ],
+ "notes": "Searched twice; the only photo of the board found (DuckDuckGo, 'AT&T Stadium' feature photo) shows the two centre-hung screens running full-frame live video with a blue AT&T tab and 'AT&T STADIUM' sign, no score graphic. Score layout is a guess: navy field with a blue strip along the bottom third holding crests, score and clock.",
+ "size": [
+  1024,
+  457
+ ],
+ "home_name": "",
+ "home_code": "",
+ "away_word": "Away",
+ "sample": {
+  "home_name": "United States",
+  "away_name": "Mexico",
+  "away_code": "MEX",
+  "hs": 2,
+  "as": 1,
+  "min": 58,
+  "sec": 30,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#050B1E",
+   "fill2": "#0B1D45",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.56,
+    1,
+    0.44
+   ],
+   "fill": "#0A1330"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.56,
+    1,
+    0.012
+   ],
+   "fill": "#2F7BE0"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.62,
+    0.18,
+    0.32
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.78,
+    0.62,
+    0.18,
+    0.32
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.25,
+    0.62,
+    0.12,
+    0.3
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.63,
+    0.62,
+    0.12,
+    0.3
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.64,
+    0.2,
+    0.1
+   ],
+   "s": "{MM}'",
+   "font": "din_bold",
+   "color": "#2F7BE0"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.8,
+    0.24,
+    0.1
+   ],
+   "s": "{HC}-{AC}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.08,
+    0.9,
+    0.3
+   ],
+   "s": "{HN}  vs  {AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B3FAE",
+   "fill2": "#050B1E",
+   "dir": "v"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.18,
+    0.9,
+    0.46
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.74,
+    0.7,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

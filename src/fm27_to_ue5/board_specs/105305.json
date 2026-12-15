@@ -1,0 +1,177 @@
+{
+ "id": "105305",
+ "stadium": "Prince Moulay Abdellah Stadium",
+ "evidence": "nonmatch_photo",
+ "confidence": "low",
+ "sources": [
+  "https://www.bing.com/images/search?q=Prince+Moulay+Abdellah+Stadium+Rabat+scoreboard"
+ ],
+ "notes": "Search photos show a dark scoreboard on the stand with sponsor branding; no score layout visible. Guess: black ribbon with Moroccan red and green accents, score and clock centred.",
+ "size": [
+  1024,
+  303
+ ],
+ "home_name": "",
+ "home_code": "",
+ "away_word": "Away",
+ "sample": {
+  "home_name": "Morocco",
+  "away_name": "Senegal",
+  "away_code": "SEN",
+  "hs": 1,
+  "as": 0,
+  "min": 50,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A0A0A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.06
+   ],
+   "fill": "#C1272D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.94,
+    1,
+    0.06
+   ],
+   "fill": "#006233"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.16,
+    0.14,
+    0.68
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.82,
+    0.16,
+    0.14,
+    0.68
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.22,
+    0.2,
+    0.5
+   ],
+   "s": "{HN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.6,
+    0.22,
+    0.2,
+    0.5
+   ],
+   "s": "{AN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.42,
+    0.14,
+    0.16,
+    0.5
+   ],
+   "s": "{HS}-{AS}",
+   "font": "mono_bold",
+   "color": "#C1272D"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.44,
+    0.72,
+    0.12,
+    0.12
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "mono_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#C1272D",
+   "fill2": "#8A1218",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.9,
+    1,
+    0.1
+   ],
+   "fill": "#006233"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.5
+   ],
+   "s": "BUT !",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.72,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

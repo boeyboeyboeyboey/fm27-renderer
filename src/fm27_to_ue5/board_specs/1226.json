@@ -1,0 +1,163 @@
+{
+ "id": "1226",
+ "stadium": "Stadio Alberto Braglia",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "One Bing and one DuckDuckGo search found only stadium and crowd shots, no readable score layout (one photo shows a small board on the stand end with no score). Layout is a guess: gialloblu board, yellow header with club names, black score block, blue footer with clock.",
+ "size": [
+  1024,
+  592
+ ],
+ "home_name": "MODENA",
+ "home_code": "MOD",
+ "away_word": "OSPITI",
+ "sample": {
+  "away_name": "Palermo",
+  "away_code": "PAL",
+  "hs": 1,
+  "as": 1,
+  "min": 38,
+  "sec": 40,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A0A14"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.2
+   ],
+   "fill": "#FFD21E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.8,
+    1,
+    0.2
+   ],
+   "fill": "#0B3A8F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.04,
+    0.055,
+    0.44,
+    0.09
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#0A0A14",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.52,
+    0.055,
+    0.44,
+    0.09
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#0A0A14",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.27,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.76,
+    0.27,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.27,
+    0.28,
+    0.46,
+    0.4
+   ],
+   "s": "{HS} {AS}",
+   "font": "din_bold",
+   "color": "#FFD21E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.855,
+    0.4,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFD21E",
+   "fill2": "#E8B800"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.15,
+    0.9,
+    0.5
+   ],
+   "s": "GOL!",
+   "font": "din_bold",
+   "color": "#0B3A8F"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#0B3A8F"
+  }
+ ]
+}

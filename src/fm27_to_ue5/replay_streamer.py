@@ -429,6 +429,16 @@ def build_frame_slot(
     return slot
 
 
+def add_test_goal(slot: FrameSlot, elapsed_s: float, goal_at_s: float, side: str) -> None:
+    """Pretend one side scored `goal_at_s` seconds into the stream. Neither recorded clip contains a goal."""
+    if goal_at_s < 0.0 or elapsed_s < goal_at_s:
+        return
+    if side == "away":
+        slot.away_goals += 1
+    else:
+        slot.home_goals += 1
+
+
 def stream_clip(
     clip_base: Path,
     map_name: str = DEFAULT_MAP_NAME,
@@ -444,6 +454,8 @@ def stream_clip(
     wind_override: float | None = None,
     time_of_day_override: float | None = None,
     hold_frame: int = -1,
+    goal_at_s: float = -1.0,
+    goal_side: str = "home",
 ) -> int:
     clip = read_fm27_clip(
         clip_base.with_suffix(".meta.json"),
@@ -515,6 +527,7 @@ def stream_clip(
             slot = build_frame_slot(
                 clip, idx, seq, match_generation=1, zero_velocity=hold_frame >= 0
             )
+            add_test_goal(slot, now - start, goal_at_s, goal_side)
             raw_slot = bytearray(bytes(slot))
 
             # Seqlock write: odd -> payload -> even -> header
@@ -587,6 +600,8 @@ def main() -> int:
         default=-1,
         help="Keep streaming this clip frame index forever (zero ball velocity) for deterministic captures; -1 disables",
     )
+    parser.add_argument("--goal-at", type=float, default=-1.0, help="Simulate a goal this many seconds into the stream; -1 disables")
+    parser.add_argument("--goal-side", choices=("home", "away"), default="home", help="Which side the simulated goal is for")
     args = parser.parse_args()
 
     uid_overrides: dict[int, int] = {}
@@ -619,6 +634,8 @@ def main() -> int:
         wind_override=args.wind,
         time_of_day_override=args.time_of_day,
         hold_frame=args.hold_frame,
+        goal_at_s=args.goal_at,
+        goal_side=args.goal_side,
     )
     print(f"Streamed {sent} frames to {args.map_name}")
     return 0

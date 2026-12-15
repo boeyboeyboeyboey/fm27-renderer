@@ -1,0 +1,24 @@
+{
+  "id": "982", "stadium": "Stade Bauer (pack reuses the Belgrade model)",
+  "evidence": "none", "confidence": "low",
+  "sources": [],
+  "notes": "Not researched. The pack gives Red Star FC (Paris) the same model as Red Star Belgrade, which has a screen the real Stade Bauer may not have. Layout is a GUESS in the club's green and white.",
+  "size": [1024, 401],
+  "home_name": "Red Star FC", "home_code": "RSF", "away_word": "Visiteurs",
+  "sample": {"away_name": "SC Bastia", "away_code": "SCB", "hs": 1, "as": 0, "min": 27, "sec": 40, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0B6B3A", "fill2": "#06371E", "dir": "v"},
+    {"t": "rect", "box": [0.4, 0, 0.2, 0.2], "fill": "#FFFFFF"},
+    {"t": "text", "box": [0.42, 0.05, 0.16, 0.11], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#0B6B3A"},
+    {"t": "crest", "side": "home", "box": [0.06, 0.2, 0.18, 0.5]},
+    {"t": "crest", "side": "away", "box": [0.76, 0.2, 0.18, 0.5]},
+    {"t": "text", "box": [0.28, 0.28, 0.44, 0.38], "s": "{HS} - {AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.05, 0.8, 0.9, 0.12], "s": "{HN} - {AN}", "font": "din_semi", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#FFFFFF"},
+    {"t": "rect", "box": [0, 0.9, 1, 0.1], "fill": "#0B6B3A"},
+    {"t": "text", "box": [0.05, 0.12, 0.9, 0.44], "s": "BUT !", "font": "din_bold", "color": "#0B6B3A"},
+    {"t": "text", "box": [0.15, 0.67, 0.7, 0.14], "s": "{HN} {HS} - {AS}", "font": "din_bold", "color": "#0B6B3A"}
+  ]
+}

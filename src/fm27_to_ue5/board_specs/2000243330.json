@@ -1,0 +1,168 @@
+{
+ "id": "2000243330",
+ "stadium": "Campus De Braak",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "New stadium; no photo of any board. Red/black plain board is a guess.",
+ "size": [
+  1024,
+  497
+ ],
+ "home_name": "Helmond Sport",
+ "home_code": "HEL",
+ "away_word": "Gast",
+ "sample": {
+  "away_name": "Roda JC",
+  "away_code": "ROD",
+  "hs": 2,
+  "as": 0,
+  "min": 41,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#B20F1E",
+   "fill2": "#6E0912"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.62,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     0.5,
+     1
+    ]
+   ],
+   "fill": "#000000",
+   "alpha": 0.55
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.25,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.29,
+    0.24,
+    0.42,
+    0.46
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.75,
+    0.25,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.78,
+    0.4,
+    0.12
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.06,
+    0.4,
+    0.1
+   ],
+   "s": "{HN}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.55,
+    0.06,
+    0.4,
+    0.1
+   ],
+   "s": "{AN}",
+   "font": "din_semi",
+   "color": "#FFFFFF",
+   "align": "r"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#000000",
+   "fill2": "#B20F1E",
+   "dir": "h"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.5
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.76,
+    0.6,
+    0.14
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ]
+}

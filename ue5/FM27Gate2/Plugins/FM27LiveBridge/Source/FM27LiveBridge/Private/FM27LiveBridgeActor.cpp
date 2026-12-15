@@ -1545,6 +1545,8 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	const double FrameNowSec = FPlatformTime::Seconds();
 	const bool bDuplicateFrameSeq = bHasLastAppliedFrameSeq && (Slot.FrameSeq == LastAppliedFrameSeq);
 	const bool bCurrentIsReplay = (Slot.FrameFlags & EFM27FrameFlags::IsReplay) != 0u;
+	UpdateMatchScore(Slot.HomeGoals, Slot.AwayGoals, Slot.ClockMinutes, Slot.ClockSeconds, Slot.InjuryTime,
+		Meta.HomeTeamId, Meta.AwayTeamId, static_cast<int64>(Meta.MatchGeneration), bCurrentIsReplay);
 	const float MatchDt = bHasLastFrameMatchTime ? (Slot.MatchTime - LastFrameMatchTime) : 0.0f;
 	const bool bGlobalTimeCut = !bDuplicateFrameSeq && bHasLastFrameMatchTime && (
 		(MatchDt < -0.05f)

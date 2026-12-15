@@ -1,0 +1,26 @@
+{
+  "id": "68016967", "stadium": "Strawberry Arena",
+  "evidence": "none", "confidence": "low",
+  "sources": [],
+  "notes": "LAYOUT IS A GUESS. Two searches (Swedish jumbotron resultat, English cube scoreboard shows score) returned roof views with the cube from far away (green pitch graphics on its faces) but no readable score face. Designed from AIK colours: black face, yellow score, a yellow clock bar on top, crests flanking the score, club codes under the crests.",
+  "size": [1024, 575],
+  "home_name": "", "home_code": "", "away_word": "Borta",
+  "sample": {"home_name": "AIK", "away_name": "Djurgårdens IF", "away_code": "DIF", "hs": 1, "as": 0, "min": 78, "sec": 9, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#060606"},
+    {"t": "rect", "box": [0, 0, 1, 0.16], "fill": "#FFD500"},
+    {"t": "rect", "box": [0, 0.94, 1, 0.06], "fill": "#FFD500"},
+    {"t": "text", "box": [0.3, 0.04, 0.4, 0.08], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#060606"},
+    {"t": "text", "box": [0.72, 0.04, 0.14, 0.08], "s": "{ADD}", "font": "din_bold", "color": "#060606", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.05, 0.26, 0.18, 0.32]},
+    {"t": "crest", "side": "away", "box": [0.77, 0.26, 0.18, 0.32]},
+    {"t": "text", "box": [0.28, 0.24, 0.44, 0.38], "s": "{HS}-{AS}", "font": "din_bold", "color": "#FFD500"},
+    {"t": "text", "box": [0.04, 0.68, 0.28, 0.1], "s": "{HN}", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.68, 0.68, 0.28, 0.1], "s": "{AN}", "font": "din_bold", "color": "#FFFFFF", "align": "r"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#FFD500"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "MÅL!", "font": "din_bold", "color": "#060606"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#060606"}
+  ]
+}

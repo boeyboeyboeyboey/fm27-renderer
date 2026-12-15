@@ -1,0 +1,265 @@
+{
+ "id": "103247",
+ "stadium": "Almaty Central Stadium",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "Getty image 2231541921 'Almaty Arena', via DuckDuckGo images (Kairat 0-0 Celtic, 120:00, Champions League qualifier)",
+  "DuckDuckGo image 'FC Kairat Almaty v Aberdeen' (2015, older black LED board, not used)"
+ ],
+ "notes": "Viewed full size. In UEFA match mode the board shows the blue Champions League graphic: clock in a pale box at the top ('120:00'), club crest left and right, big white bold '0' and '0' split by a thin line, a stats line under it (dropped). The physical board is a tall 4:3 panel in the photo; I re-fitted the same graphic into the 4.29 ribbon, so crests and digits are spread wider than in the photo. A 2015 photo showed an older black LED board with red digits, not used.",
+ "size": [
+  2048,
+  477
+ ],
+ "home_name": "Kairat",
+ "home_code": "KAI",
+ "away_word": "Qonaq",
+ "sample": {
+  "away_name": "Celtic",
+  "away_code": "CEL",
+  "hs": 0,
+  "as": 0,
+  "min": 90,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1B3FC0",
+   "fill2": "#0E5FD0",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.35,
+     0
+    ],
+    [
+     0.55,
+     0
+    ],
+    [
+     0.45,
+     1
+    ],
+    [
+     0.25,
+     1
+    ]
+   ],
+   "fill": "#3A8DF0",
+   "alpha": 0.3
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.6,
+     0
+    ],
+    [
+     0.78,
+     0
+    ],
+    [
+     0.7,
+     1
+    ],
+    [
+     0.52,
+     1
+    ]
+   ],
+   "fill": "#0A2A88",
+   "alpha": 0.3
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.015
+   ],
+   "fill": "#F5C400"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.985,
+    1,
+    0.015
+   ],
+   "fill": "#F5C400"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.452,
+    0.06,
+    0.096,
+    0.17
+   ],
+   "fill": "#C7EEF4"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.4985,
+    0.28,
+    0.003,
+    0.5
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.4
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.25,
+    0.88,
+    0.5,
+    0.005
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.5
+  },
+  {
+   "t": "text",
+   "box": [
+    0.46,
+    0.1,
+    0.08,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#1A3A6B"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.2,
+    0.2,
+    0.085,
+    0.6
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.715,
+    0.2,
+    0.085,
+    0.6
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.26,
+    0.1,
+    0.5
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.54,
+    0.26,
+    0.1,
+    0.5
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.91,
+    0.4,
+    0.06
+   ],
+   "s": "{HN}  -  {AN}",
+   "font": "din_bold",
+   "color": "#DDEBFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F5C400",
+   "fill2": "#D49A00",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.06
+   ],
+   "fill": "#0E2A66"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.94,
+    1,
+    0.06
+   ],
+   "fill": "#0E2A66"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.25,
+    0.14,
+    0.5,
+    0.55
+   ],
+   "s": "ГОЛ!",
+   "font": "arial_black",
+   "color": "#0E2A66"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.76,
+    0.4,
+    0.12
+   ],
+   "s": "{HS} : {AS}",
+   "font": "arial_black",
+   "color": "#0E2A66"
+  }
+ ]
+}

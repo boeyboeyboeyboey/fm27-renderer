@@ -1,0 +1,184 @@
+{
+ "id": "102552",
+ "stadium": "Barradão",
+ "evidence": "nonmatch_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://www.bahianoticias.com.br/esportes/bahia/30179-provocacao-vitoria-esconde-estrelas-do-bahia-em-placar-do-barradao"
+ ],
+ "notes": "Photo of the Barradao screen (Bahia Noticias article on a Vitoria x Bahia pre-match graphic): near-black field, Vitoria crest left, big white X centre, away crest right, thin red sponsor frames on both sides. It is a pre-match graphic with no score digits, so the score is placed where the X was (a guess); clock strip is a guess.",
+ "size": [
+  1024,
+  536
+ ],
+ "home_name": "Vitória",
+ "home_code": "VIT",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Bahia",
+  "away_code": "BAH",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#25262B",
+   "fill2": "#15161A",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.05,
+    1
+   ],
+   "fill": "#D0202A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.95,
+    0,
+    0.05,
+    1
+   ],
+   "fill": "#D0202A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.05,
+    0.88,
+    0.9,
+    0.005
+   ],
+   "fill": "#D0202A"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.1,
+    0.22,
+    0.22,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.68,
+    0.22,
+    0.22,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.35,
+    0.26,
+    0.3,
+    0.34
+   ],
+   "s": "{HS} X {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.7,
+    0.2,
+    0.1
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.91,
+    0.84,
+    0.06
+   ],
+   "s": "{HN} X {AN}",
+   "font": "din_bold",
+   "color": "#D0202A"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#D0202A",
+   "fill2": "#7A0F16",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.05,
+    1
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.95,
+    0,
+    0.05,
+    1
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.14,
+    0.84,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.74,
+    0.8,
+    0.12
+   ],
+   "s": "{HN} {HS} X {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

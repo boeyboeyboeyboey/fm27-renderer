@@ -1,0 +1,188 @@
+{
+ "id": "996",
+ "stadium": "Stadium de Toulouse",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [
+  "https://www.bing.com/images/search?q=Stadium+de+Toulouse+TFC+tableau+d'affichage+score+match"
+ ],
+ "notes": "Search showed only generic LED scoreboard products and stadium views, no Toulouse score layout. Plain purple/white board in the typical Ligue 1 style; layout is a guess.",
+ "size": [
+  1024,
+  652
+ ],
+ "home_name": "Toulouse FC",
+ "home_code": "TFC",
+ "away_word": "Visiteur",
+ "sample": {
+  "away_name": "Olympique Lyonnais",
+  "away_code": "OL",
+  "hs": 1,
+  "as": 0,
+  "min": 34,
+  "sec": 50,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#3B1E6E",
+   "fill2": "#241047"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.14
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.3,
+    0.3,
+    0.18,
+    0.34
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.02
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.52,
+    0.3,
+    0.18,
+    0.34
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.02
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.025,
+    0.4,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#3B1E6E"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.08,
+    0.26,
+    0.1911,
+    0.3
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7289171974522294,
+    0.26,
+    0.1911,
+    0.3
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.34,
+    0.18,
+    0.26
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#3B1E6E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.52,
+    0.34,
+    0.18,
+    0.26
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#3B1E6E"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.74,
+    0.9,
+    0.1
+   ],
+   "s": "{HN}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.87,
+    0.9,
+    0.07
+   ],
+   "s": "{AN}",
+   "font": "din_semi",
+   "color": "#CDBBEB"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#3B1E6E",
+   "fill2": "#241047"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.04,
+    0.12,
+    0.92,
+    0.4
+   ],
+   "s": "BUUUT !",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.66,
+    0.8,
+    0.14
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_semi",
+   "color": "#E6D9FF"
+  }
+ ]
+}

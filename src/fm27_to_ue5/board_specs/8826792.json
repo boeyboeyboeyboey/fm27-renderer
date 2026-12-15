@@ -1,0 +1,240 @@
+{
+ "id": "8826792",
+ "stadium": "Estadio Monumental U",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/?q=Universitario+Estadio+Monumental+Ate+nueva+pantalla+gigante+marcador (photo of the board at 0x0, clock 01:26, Universitario vs Aucas)"
+ ],
+ "notes": "Photo of the real board before kick-off: dark brown LED screen; left 45% is slogan art 'SOMOS GARRA CREMA' in white and gold with a gold streak; right half has the header 'ESTADIO MONUMENTAL \"U\"' in white, a thin cream clock below it, home crest, white digits with a gold x between (format 0x0), away crest. Slogan art redrawn as plain text. Goal screen is a guess in club colours.",
+ "size": [
+  1024,
+  339
+ ],
+ "home_name": "Universitario de Deportes",
+ "home_code": "UNI",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Sport Huancayo",
+  "away_code": "HUA",
+  "hs": 0,
+  "as": 0,
+  "min": 1,
+  "sec": 26,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#241A14",
+   "fill2": "#0E0A08",
+   "dir": "v"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.405,
+     0
+    ],
+    [
+     0.425,
+     0
+    ],
+    [
+     0.385,
+     1
+    ],
+    [
+     0.365,
+     1
+    ]
+   ],
+   "fill": "#D9A441",
+   "alpha": 0.55
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.14,
+    0.2,
+    0.13
+   ],
+   "s": "SOMOS",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.34,
+    0.31,
+    0.24
+   ],
+   "s": "GARRA",
+   "font": "impact",
+   "color": "#D9A441",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.07,
+    0.62,
+    0.26,
+    0.2
+   ],
+   "s": "CREMA",
+   "font": "impact",
+   "color": "#D9A441",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.5,
+    0.1,
+    0.44,
+    0.08
+   ],
+   "s": "ESTADIO MONUMENTAL \"U\"",
+   "font": "din_bold",
+   "color": "#F1E3BE"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.705,
+    0.55,
+    0.04,
+    0.2
+   ],
+   "s": "x",
+   "font": "din_bold",
+   "color": "#D9A441"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.62,
+    0.24,
+    0.2,
+    0.1
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond_light",
+   "color": "#D9A441"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.46,
+    0.42,
+    0.15,
+    0.46
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.84,
+    0.42,
+    0.14,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.63,
+    0.45,
+    0.08,
+    0.4
+   ],
+   "s": "{HS}",
+   "font": "segoe_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.74,
+    0.45,
+    0.08,
+    0.4
+   ],
+   "s": "{AS}",
+   "font": "segoe_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#7B0F1C",
+   "fill2": "#3A0710",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.07
+   ],
+   "fill": "#D9A441"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.93,
+    1,
+    0.07
+   ],
+   "fill": "#D9A441"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.18,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#F1E3BE"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.25,
+    0.76,
+    0.5,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#D9A441"
+  }
+ ]
+}

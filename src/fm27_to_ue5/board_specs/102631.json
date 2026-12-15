@@ -1,0 +1,24 @@
+{
+  "id": "102631", "stadium": "Tynecastle Park",
+  "evidence": "match_photo", "confidence": "medium",
+  "sources": ["https://duckduckgo.com/?q=Tynecastle+scoreboard+Hearts+full+time+score&iax=images&ia=images (Hearts v Celtic, VAR check graphic, 0-1 at 44:35)"],
+  "notes": "Seen large: near-black navy board, home crest + score + away crest in a small row top right, maroon panel on the right with big white clock 44:35, blue strip along the bottom, message text on the left (VAR, not drawable). Photo is a wide 2.4:1 board; refitted to the 1.58 screen: score row on top, clock panel below. Exact score size on the real board is smaller than here.",
+  "size": [1024, 648],
+  "home_name": "Hearts", "home_code": "HEA", "away_word": "Away",
+  "sample": {"away_name": "Celtic", "away_code": "CEL", "hs": 0, "as": 1, "min": 44, "sec": 35, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A1238"},
+    {"t": "rect", "box": [0, 0.78, 1, 0.22], "fill": "#1B3A9C"},
+    {"t": "rect", "box": [0.06, 0.5, 0.88, 0.24], "fill": "#8E1838", "radius": 0.02},
+    {"t": "crest", "side": "home", "box": [0.07, 0.1, 0.2, 0.32]},
+    {"t": "crest", "side": "away", "box": [0.73, 0.1, 0.2, 0.32]},
+    {"t": "text", "box": [0.32, 0.11, 0.36, 0.3], "s": "{HS}-{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.25, 0.55, 0.5, 0.14], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.06, 0.84, 0.88, 0.09], "s": "{HN}  -  {AN}", "font": "din_semi", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#8E1838", "fill2": "#4C0C20"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "GOAL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ]
+}

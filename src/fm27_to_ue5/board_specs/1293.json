@@ -1,0 +1,29 @@
+{
+  "id": "1293", "stadium": "Signal Iduna Park",
+  "evidence": "match_photo", "confidence": "high",
+  "sources": ["https://duckduckgo.com/?q=Signal+Iduna+Park+Anzeigetafel+Endstand+BVB&iax=images&ia=images (Dortmund 5-1 Augsburg, 90:00, Bundesliga 2025-26)"],
+  "notes": "Seen large: warm yellow screen with black angled blocks at the left and right edges, black score 5 - 1 with spaced dash at the top, home crest under the home digit and away crest under the away digit, bold black clock 90:00 at the bottom centre. A sponsor logo above the score is left out. Yellow tone estimated.",
+  "size": [1024, 585],
+  "home_name": "Borussia Dortmund", "home_code": "BVB", "away_word": "Gast",
+  "sample": {"away_name": "FC Augsburg", "away_code": "FCA", "hs": 5, "as": 1, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F3BE3F", "fill2": "#EDB52E"},
+    {"t": "poly", "points": [[0, 0.06], [0.1, 0.06], [0, 0.2]], "fill": "#14110A"},
+    {"t": "poly", "points": [[0, 0.3], [0.04, 0.3], [0.05, 0.5], [0, 0.45]], "fill": "#14110A"},
+    {"t": "poly", "points": [[0, 0.6], [0.05, 0.64], [0.05, 0.78], [0, 0.74]], "fill": "#14110A"},
+    {"t": "poly", "points": [[1, 0.06], [0.92, 0.06], [1, 0.2]], "fill": "#14110A"},
+    {"t": "poly", "points": [[1, 0.3], [0.96, 0.3], [0.95, 0.5], [1, 0.45]], "fill": "#14110A"},
+    {"t": "poly", "points": [[1, 0.6], [0.95, 0.64], [0.95, 0.78], [1, 0.74]], "fill": "#14110A"},
+    {"t": "text", "box": [0.16, 0.14, 0.68, 0.28], "s": "{HS}  -  {AS}", "font": "din_bold", "color": "#14110A"},
+    {"t": "crest", "side": "home", "box": [0.17, 0.5, 0.13, 0.23]},
+    {"t": "crest", "side": "away", "box": [0.7, 0.5, 0.13, 0.23]},
+    {"t": "text", "box": [0.35, 0.65, 0.3, 0.1], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#14110A"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F3BE3F", "fill2": "#EDB52E"},
+    {"t": "poly", "points": [[0, 0.06], [0.1, 0.06], [0, 0.2]], "fill": "#14110A"},
+    {"t": "poly", "points": [[1, 0.06], [0.9, 0.06], [1, 0.2]], "fill": "#14110A"},
+    {"t": "text", "box": [0.1, 0.2, 0.8, 0.4], "s": "TOOOR!", "font": "din_bold", "color": "#14110A"},
+    {"t": "text", "box": [0.2, 0.72, 0.6, 0.12], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#14110A"}
+  ]
+}

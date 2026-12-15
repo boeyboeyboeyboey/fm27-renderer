@@ -1,0 +1,26 @@
+{
+  "id": "1163", "stadium": "New Balance Arena (Gewiss Stadium)", 
+  "evidence": "match_photo", "confidence": "medium",
+  "sources": ["https://terzotemposportmagazine.it/ (Tabellone-Gewiss-Stadium.jpg, Atalanta-Roma 4-1, 20 Dec 2020, via Bing image search)"],
+  "notes": "Dec 2020 photo: deep blue video board, sponsor strip top left, clock top right, competition line, names left and right in white, round crests under the names, big white 4:1 in the middle, scorers below (not available live). Season-specific; current graphics may differ.",
+  "size": [1024, 582],
+  "home_name": "ATALANTA", "home_code": "ATA", "away_word": "OSPITI",
+  "sample": {"away_name": "Roma", "away_code": "ROM", "hs": 4, "as": 1, "min": 45, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1B4F8F", "fill2": "#0E2F63"},
+    {"t": "rect", "box": [0, 0, 1, 0.17], "fill": "#0A2550"},
+    {"t": "text", "box": [0.04, 0.045, 0.3, 0.08], "s": "SERIE A", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.68, 0.035, 0.28, 0.1], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF", "align": "r"},
+    {"t": "text", "box": [0.04, 0.26, 0.4, 0.09], "s": "{HN}", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.56, 0.26, 0.4, 0.09], "s": "{AN}", "font": "din_bold", "color": "#FFFFFF", "align": "r"},
+    {"t": "crest", "side": "home", "box": [0.06, 0.45, 0.2, 0.35]},
+    {"t": "crest", "side": "away", "box": [0.74, 0.45, 0.2, 0.35]},
+    {"t": "text", "box": [0.3, 0.38, 0.4, 0.34], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1B4F8F", "fill2": "#0E2F63"},
+    {"t": "rect", "box": [0, 0.78, 1, 0.22], "fill": "#0A0A0A"},
+    {"t": "text", "box": [0.05, 0.17, 0.9, 0.45], "s": "GOL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.84, 0.6, 0.1], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ]
+}

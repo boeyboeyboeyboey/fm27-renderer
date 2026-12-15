@@ -487,8 +487,18 @@ public:
 		int32 InAwayScore = 0,
 		int32 InClockMin = 45,
 		int32 InClockSec = 0,
-		const FString& InHomeCode = TEXT("HOM"),
-		const FString& InAwayCode = TEXT("AWY"));
+		int32 ScoringSide = 0);
+
+	/** Teams on the stadium board (FM27 team ids). Live play sets them from the stream. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	void SetMatchBoardTeams(int32 HomeTeamId, int32 AwayTeamId);
+
+	/** Feeds one score/clock reading through the live goal detection. Returns GetMatchBoardState(). */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
+	FString ApplyMatchScoreForTest(int32 HomeGoals, int32 AwayGoals, int32 ClockMin, int32 ClockSec, bool bReplay = false, int32 Generation = 1);
+
+	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
+	FString GetMatchBoardState() const;
 
 	/** ContactId matches SI.Match.Anim.BallContactID: 1=Crossbar, 2=Post, 5=AdHoarding, 6=CornerFlag. */
 	UFUNCTION(BlueprintCallable, Category = "FM27|Physics")
@@ -1182,13 +1192,12 @@ private:
 	TArray<TObjectPtr<AStaticMeshActor>> LedPerimeterActors;
 
 	UPROPERTY(Transient)
-	TObjectPtr<AStaticMeshActor> FasciaScoreboardActor;
+	TArray<TObjectPtr<AStaticMeshActor>> StadiumScreenActors;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ARectLight>> LedBounceLights;
 
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> HiddenGlbAdboardComps;
-	TArray<FColor> JumbotronPixels;
 	float LedAnimTime = 0.0f;
 	int32 ActiveBoardEventMode = 0;
 	float ActiveBoardEventTimer = 0.0f;
@@ -1196,9 +1205,25 @@ private:
 	int32 BoardAwayScore = 0;
 	int32 BoardClockMin = 0;
 	int32 BoardClockSec = 0;
-	FString BoardHomeCode = TEXT("HOM");
-	FString BoardAwayCode = TEXT("AWY");
-	int32 SkinnedGlbJumbotronCount = 0;
+	int32 BoardAddedMin = 0;
+	int32 BoardHomeTeamId = 0;
+	int32 BoardAwayTeamId = 0;
+	int32 BoardEventSide = 0; // side that scored: 0 home, 1 away
+	TSharedPtr<struct FFM27StadiumBoard> StadiumBoard;
+	TSharedPtr<struct FFM27ClubNames> ClubNames;
+	FString ActiveStadiumDir;
+	uint32 LastBoardKey = 0;
+	float LastBoardRenderMs = 0.0f;
+	bool bStadiumCutawayActive = false;
+	// Live goal detection
+	int64 ScoreGeneration = -1;
+	bool bScoreKnown = false;
+	bool bGoalReactionActive = false;
+	FIntPoint MoodsBeforeGoal = FIntPoint::ZeroValue;
+	// Crowd blends from MoodRampFrom to the current moods while CrowdMoodRamp runs 0 -> 1
+	FIntPoint MoodRampFrom = FIntPoint::ZeroValue;
+	float CrowdMoodRamp = 1.0f;
+	float CrowdMoodRampSec = 1.0f;
 	int32 HiddenGlbAdboardCount = 0;
 
 	// Pitch-furniture physics state
@@ -1224,7 +1249,16 @@ private:
 	void InitializeReactiveStadiumSystems();
 	void DestroyReactiveStadiumSystems();
 	void SyncStadiumAdboardsAndScreens(AActor* TargetStadiumActor);
-	void RenderJumbotronTexture();
+	void LoadStadiumBoard();
+	void DestroyStadiumScreens();
+	void UpdateStadiumScreenVisibility(bool bCutawayActive);
+	void UpdateStadiumBoard(float DeltaTime);
+	void RenderStadiumBoard();
+	void UploadBoardTexture(TArray<FColor>&& Pixels, const FIntPoint& Size);
+	const struct FFM27ClubCrest* FindClubCrest(int32 TeamId);
+	void UpdateMatchScore(int32 HomeGoals, int32 AwayGoals, int32 ClockMin, int32 ClockSec, int32 AddedMin, int32 HomeTeamId, int32 AwayTeamId, int64 Generation, bool bReplay);
+	void StartGoalReaction(int32 ScoringSide);
+	void EndGoalReaction();
 	void UpdateReactiveStadiumSystems(float DeltaTime);
 	void ApplyBallWinterState();
 	bool ComputePhysicalSolarState(float LocalHour, FRotator& OutKeyRot, float& OutElevDeg, float& OutAzDeg) const;

@@ -1,0 +1,199 @@
+{
+ "id": "681875",
+ "stadium": "Olympic Stadium OAKA",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "DuckDuckGo image result 'Το video της UEFA για τις ευρωπαϊκές βραδιές στον ΟΑΚΑ' (Panathinaikos 2-0 Lens, 90:00)"
+ ],
+ "notes": "Viewed full size (night, Conference League): near-black board, Panathinaikos crest top left, opponent crest top right, white '2 - 0' between them with the clock '90:00' small under it, scorer text under the left crest (dropped), competition logo bottom centre (dropped), thin green diagonal lines bottom right. Photo is from an angle; re-fitted to 1.98.",
+ "size": [
+  1024,
+  517
+ ],
+ "home_name": "Panathinaikos",
+ "home_code": "PAO",
+ "away_word": "Guest",
+ "sample": {
+  "away_name": "Villarreal",
+  "away_code": "VIL",
+  "hs": 2,
+  "as": 0,
+  "min": 63,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#04070A",
+   "fill2": "#0B1214"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.78,
+     1
+    ],
+    [
+     0.86,
+     1
+    ],
+    [
+     0.97,
+     0.62
+    ],
+    [
+     0.93,
+     0.62
+    ]
+   ],
+   "fill": "#1E8F55",
+   "alpha": 0.8
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.88,
+     1
+    ],
+    [
+     0.92,
+     1
+    ],
+    [
+     1,
+     0.7
+    ],
+    [
+     0.98,
+     0.7
+    ]
+   ],
+   "fill": "#1E8F55",
+   "alpha": 0.6
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.08,
+    0.12,
+    0.2,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.68,
+    0.12,
+    0.2,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.32,
+    0.2,
+    0.34,
+    0.26
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.39,
+    0.56,
+    0.2,
+    0.08
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.82,
+    0.7,
+    0.07
+   ],
+   "s": "{HN}  -  {AN}",
+   "font": "din",
+   "color": "#CFE8D8",
+   "align": "l"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#04070A",
+   "fill2": "#0B1214"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.06
+   ],
+   "fill": "#1E8F55"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.94,
+    1,
+    0.06
+   ],
+   "fill": "#1E8F55"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.16,
+    0.9,
+    0.46
+   ],
+   "s": "ΓΚΟΛ!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.12
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "din_bold",
+   "color": "#3DC17A"
+  }
+ ]
+}

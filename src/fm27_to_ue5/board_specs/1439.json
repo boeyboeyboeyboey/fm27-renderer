@@ -1,0 +1,160 @@
+{
+ "id": "1439",
+ "stadium": "Goffertstadion",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [
+  "https://www.bing.com/images/search?q=Goffertstadion+NEC+scorebord+scoreboard"
+ ],
+ "notes": "Search showed only stadium views, no score layout. Black board with NEC red/green bands is a guess.",
+ "size": [
+  1024,
+  602
+ ],
+ "home_name": "NEC Nijmegen",
+ "home_code": "NEC",
+ "away_word": "Gast",
+ "sample": {
+  "away_name": "Feyenoord",
+  "away_code": "FEY",
+  "hs": 2,
+  "as": 0,
+  "min": 60,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0D0D0D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.06
+   ],
+   "fill": "#E2001A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.06,
+    1,
+    0.04
+   ],
+   "fill": "#00873C"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.22,
+    0.2941,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.6558823529411764,
+    0.22,
+    0.2941,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.2,
+    0.4,
+    0.4
+   ],
+   "s": "{HS}:{AS}",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.7,
+    0.28,
+    0.1
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "mono_bold",
+   "color": "#FFC000"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.88,
+    0.9,
+    0.07
+   ],
+   "s": "{HN} - {AN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#E2001A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.5,
+    1,
+    0.08
+   ],
+   "fill": "#00873C"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.1,
+    0.9,
+    0.36
+   ],
+   "s": "DOELPUNT!",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.7,
+    0.8,
+    0.18
+   ],
+   "s": "{HS} - {AS}",
+   "font": "impact",
+   "color": "#0D0D0D"
+  }
+ ]
+}

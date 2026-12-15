@@ -1,0 +1,164 @@
+{
+ "id": "720",
+ "stadium": "Edgeley Park",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "Photo of Edgeley Park Railway End scoreboard, Stockport County v Gillingham (41:03, 0-0), from a Stockport County ground guide page found via DuckDuckGo image results"
+ ],
+ "notes": "Large but small-resolution night photo (Stockport v Gillingham, clock 41:03): bright royal-blue LED board, white pill at top, home crest top-left, away crest top-right, digit under each crest, white clock between, a row of small sponsor logos and a pale-pink band along the bottom (both left plain). Photo is taken at an angle and soft; colours are estimates. Goal graphic not seen.",
+ "size": [
+  1024,
+  437
+ ],
+ "home_name": "Stockport County",
+ "home_code": "STK",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Gillingham",
+  "away_code": "GIL",
+  "hs": 0,
+  "as": 0,
+  "min": 41,
+  "sec": 3,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1A4FD0",
+   "fill2": "#0F2F9C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.35,
+    0.05,
+    0.3,
+    0.045
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.02
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.04,
+    0.88,
+    0.92,
+    0.08
+   ],
+   "fill": "#F4BFCC"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.08,
+    0.12,
+    0.26,
+    0.42
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.66,
+    0.12,
+    0.26,
+    0.42
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.38,
+    0.28,
+    0.13
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.17,
+    0.6,
+    0.1,
+    0.2
+   ],
+   "s": "{HS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.73,
+    0.6,
+    0.1,
+    0.2
+   ],
+   "s": "{AS}",
+   "font": "din_semi",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1A4FD0",
+   "fill2": "#0F2F9C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.35,
+    0.05,
+    0.3,
+    0.045
+   ],
+   "fill": "#FFFFFF",
+   "radius": 0.02
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.2,
+    0.88,
+    0.38
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.68,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

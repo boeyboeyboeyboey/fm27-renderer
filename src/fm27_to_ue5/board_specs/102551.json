@@ -1,0 +1,207 @@
+{
+ "id": "102551",
+ "stadium": "São Januário",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "Layout is a guess (no photo of the score layout was seen): Vasco black with white diagonal sash. Search only gave generic stadium views.",
+ "size": [
+  1024,
+  533
+ ],
+ "home_name": "Vasco da Gama",
+ "home_code": "VAS",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Flamengo",
+  "away_code": "FLA",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B0B0B"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.28,
+     0
+    ],
+    [
+     0.46,
+     0
+    ],
+    [
+     0.34,
+     1
+    ],
+    [
+     0.16,
+     1
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.12
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.14
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.025,
+    0.2,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#0B0B0B"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.07,
+    0.26,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.73,
+    0.26,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.26,
+    0.4,
+    0.42
+   ],
+   "s": "{HS} : {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.82,
+    0.9,
+    0.1
+   ],
+   "s": "{HN}  X  {AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0B0B0B"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.3,
+     0
+    ],
+    [
+     0.38,
+     0
+    ],
+    [
+     0.26,
+     1
+    ],
+    [
+     0.18,
+     1
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.22
+  },
+  {
+   "t": "poly",
+   "points": [
+    [
+     0.62,
+     0
+    ],
+    [
+     0.7,
+     0
+    ],
+    [
+     0.58,
+     1
+    ],
+    [
+     0.5,
+     1
+    ]
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.22
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.16,
+    0.9,
+    0.46
+   ],
+   "s": "GOL!",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.72,
+    0.7,
+    0.14
+   ],
+   "s": "{HC} {HS} x {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

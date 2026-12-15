@@ -44,6 +44,7 @@ kits/
 stadiums/bundles/
 /stadiums/[0-9]*/
 /stadiums/_extras/
+/stadiums/board_clubs.json
 ue5/FM27Gate2/Plugins/glTFRuntime/
 
 # Python bytecode caches

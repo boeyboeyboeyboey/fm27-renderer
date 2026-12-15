@@ -1,0 +1,216 @@
+{
+ "id": "986",
+ "stadium": "Stade Raymond-Kopa",
+ "evidence": "nonmatch_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/?q=Stade+Raymond-Kopa+Angers+%C3%A9cran+g%C3%A9ant+score+final+SCO+maxi+%C3%A9cran&iax=images&ia=images (Getty 2194134294, pre-match graphic Angers SCO / AJ Auxerre, Journee 18)"
+ ],
+ "notes": "Seen large: pre-match graphic only, no score. Salmon/beige title strip with the Ligue 1 'L1' box at left and 'ANGERS SCO / AJ AUXERRE' in dark condensed caps, a white 'JOURNEE 18' label, home crest left and away crest right over a floodlit-stadium picture, 'LIGUE 1' badge bottom left and '#SCOAJA' bottom right. The Auxerre 4-0 board (same Ligue 1 template) shows the live layout: title strip, clock box, band with crests and score. The live score layout here is copied from that board and recoloured; it is an inference, not seen at Angers.",
+ "size": [
+  1024,
+  776
+ ],
+ "home_name": "Angers SCO",
+ "home_code": "SCO",
+ "away_word": "Visiteur",
+ "sample": {
+  "away_name": "AJ Auxerre",
+  "away_code": "AJA",
+  "hs": 1,
+  "as": 1,
+  "min": 78,
+  "sec": 40,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A0A0D",
+   "fill2": "#16161C"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.07,
+    1,
+    0.14
+   ],
+   "fill": "#E7B7B0"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.07,
+    0.09,
+    0.14
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.1,
+    0.46,
+    0.8,
+    0.26
+   ],
+   "fill": "#F4F1EE"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.34,
+    0.31,
+    0.32,
+    0.13
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.02,
+    0.09,
+    0.06,
+    0.1
+   ],
+   "s": "L1",
+   "font": "din_bold",
+   "color": "#0A0A0D"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.12,
+    0.09,
+    0.86,
+    0.095
+   ],
+   "s": "{HN} / {AN}",
+   "font": "din_cond",
+   "color": "#2A2A2A"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.4,
+    0.2727,
+    0.36
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.6872727272727273,
+    0.4,
+    0.2727,
+    0.36
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.37,
+    0.335,
+    0.26,
+    0.075
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#0A0A0D"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.51,
+    0.32,
+    0.16
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#0A0A0D"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.9,
+    0.9,
+    0.05
+   ],
+   "s": "#{HC}{AC}",
+   "font": "din_semi",
+   "color": "#E7B7B0",
+   "align": "r"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A0A0D"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.07,
+    1,
+    0.14
+   ],
+   "fill": "#E7B7B0"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.4,
+    1,
+    0.3
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.43,
+    0.9,
+    0.24
+   ],
+   "s": "BUT !",
+   "font": "din_cond",
+   "color": "#0A0A0D"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.8,
+    0.8,
+    0.1
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "din_cond",
+   "color": "#E7B7B0"
+  }
+ ]
+}

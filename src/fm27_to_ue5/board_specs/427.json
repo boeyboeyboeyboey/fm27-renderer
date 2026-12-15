@@ -1,0 +1,186 @@
+{
+ "id": "427",
+ "stadium": "Estadio Atanasio Girardot",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "No photo of the score layout found (image search showed only TV graphics and crowd shots). Layout is a guess: green and white, centred score, typical Colombian stadium board.",
+ "size": [
+  1024,
+  488
+ ],
+ "home_name": "Atlético Nacional",
+ "home_code": "NAL",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Millonarios",
+  "away_code": "MIL",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 5,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0A6B34",
+   "fill2": "#04431F",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.0,
+    0.0,
+    1,
+    0.14
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.03,
+    0.03,
+    0.2,
+    0.08
+   ],
+   "s": "{HC}",
+   "font": "arial_black",
+   "color": "#0A6B34",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.77,
+    0.03,
+    0.2,
+    0.08
+   ],
+   "s": "{AC}",
+   "font": "arial_black",
+   "color": "#0A6B34",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.03,
+    0.2,
+    0.08
+   ],
+   "s": "{MM}'",
+   "font": "arial_black",
+   "color": "#0A6B34"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.06,
+    0.24,
+    0.22,
+    0.5
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.72,
+    0.24,
+    0.22,
+    0.5
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.32,
+    0.26,
+    0.36,
+    0.44
+   ],
+   "s": "{HS} - {AS}",
+   "font": "arial_black",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.82,
+    0.88,
+    0.1
+   ],
+   "s": "{HN} vs {AN}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.1
+   ],
+   "fill": "#0A6B34"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.9,
+    1,
+    0.1
+   ],
+   "fill": "#0A6B34"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.18,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "arial_black",
+   "color": "#0A6B34"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.76,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "arial_bold",
+   "color": "#0A6B34"
+  }
+ ]
+}

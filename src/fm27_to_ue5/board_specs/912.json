@@ -1,0 +1,24 @@
+{
+  "id": "912", "stadium": "Energi Viborg Arena",
+  "evidence": "nonmatch_photo", "confidence": "low",
+  "sources": ["https://duckduckgo.com/?q=Viborg+FF+stadion+storsk%C3%A6rm+stilling+scoreboard+Energi+Viborg+Arena&iax=images&ia=images (Alamy, VAR check graphic 'Tjek af mål'; second search: player graphic with a match clock 51:01 at the bottom left)"],
+  "notes": "Saw the screen only with a VAR graphic and a player graphic: near-black blue background, thin white sans text centred, a small match clock at the bottom left, white frame with a sponsor ribbon above. The score layout itself was not seen. SCORE LAYOUT IS A GUESS: dark body as seen, Viborg green accents, crests both sides, score centred, clock bottom left.",
+  "size": [1024, 572],
+  "home_name": "Viborg FF", "home_code": "VIB", "away_word": "Gæster",
+  "sample": {"away_name": "Brøndby IF", "away_code": "BIF", "hs": 2, "as": 1, "min": 51, "sec": 1, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A0D24", "fill2": "#141A3D"},
+    {"t": "rect", "box": [0, 0, 1, 0.04], "fill": "#0E8B42"},
+    {"t": "text", "box": [0.2, 0.1, 0.6, 0.07], "s": "{HN}  -  {AN}", "font": "din", "color": "#E8ECFF"},
+    {"t": "crest", "side": "home", "box": [0.06, 0.28, 0.17, 0.3]},
+    {"t": "crest", "side": "away", "box": [0.77, 0.28, 0.17, 0.3]},
+    {"t": "text", "box": [0.3, 0.28, 0.4, 0.3], "s": "{HS} - {AS}", "font": "din_semi", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.04, 0.84, 0.2, 0.08], "s": "{MM2}:{SS}", "font": "din", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.26, 0.84, 0.1, 0.08], "s": "{ADD}", "font": "din", "color": "#6FD99A", "align": "l"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A0D24", "fill2": "#0B3A22"},
+    {"t": "text", "box": [0.05, 0.22, 0.9, 0.38], "s": "MÅL!", "font": "din_semi", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.72, 0.6, 0.1], "s": "{HN} {HS} - {AS}", "font": "din", "color": "#6FD99A"}
+  ]
+}

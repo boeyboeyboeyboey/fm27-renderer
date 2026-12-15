@@ -1,0 +1,207 @@
+{
+ "id": "1300545",
+ "stadium": "Kleanthis Vikelidis",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "DuckDuckGo image '«Κλεάνθης Βικελίδης»: Ξηλώθηκε το παλιό scoreboard' (Aris 0-0 Olympiacos, old board, being replaced)"
+ ],
+ "notes": "Viewed full size: this is the OLD board that was removed; a new one was announced, whose look I did not see. Old board: black, a white 'novibet' sponsor label on top, then a single row: Aris crest, white '0', a small pale league-logo box in the middle, white '0', opponent crest; sponsor names in a row below. Photo shows a wide ribbon; re-fitted to 1.63. Clock added by guess.",
+ "size": [
+  1024,
+  628
+ ],
+ "home_name": "Aris Thessaloniki",
+ "home_code": "ARIS",
+ "away_word": "Guest",
+ "sample": {
+  "away_name": "Olympiacos",
+  "away_code": "OLY",
+  "hs": 2,
+  "as": 1,
+  "min": 77,
+  "sec": 9,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#030303"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.36,
+    0.06,
+    0.28,
+    0.12
+   ],
+   "fill": "#F4F4F4",
+   "radius": 0.1
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.455,
+    0.3,
+    0.09,
+    0.3
+   ],
+   "fill": "#CFE3F2",
+   "radius": 0.02
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.08,
+    0.8,
+    0.84,
+    0.001
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.3
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.085,
+    0.2,
+    0.065
+   ],
+   "s": "novibet",
+   "font": "arial_bold",
+   "color": "#1B1B1B"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.84,
+    0.8,
+    0.05
+   ],
+   "s": "NOVA    MIRAVAI    KAPPA    YELLOW",
+   "font": "arial_bold",
+   "color": "#F5F5F5"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.22,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.75,
+    0.22,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.29,
+    0.33,
+    0.14,
+    0.24
+   ],
+   "s": "{HS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.57,
+    0.33,
+    0.14,
+    0.24
+   ],
+   "s": "{AS}",
+   "font": "arial_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.68,
+    0.2,
+    0.06
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "arial_bold",
+   "color": "#FFD60A"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#FFD60A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.08
+   ],
+   "fill": "#0B0B0B"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.92,
+    1,
+    0.08
+   ],
+   "fill": "#0B0B0B"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.2,
+    0.88,
+    0.4
+   ],
+   "s": "ΓΚΟΛ!",
+   "font": "arial_black",
+   "color": "#0B0B0B"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.7,
+    0.6,
+    0.1
+   ],
+   "s": "{HS} - {AS}",
+   "font": "arial_black",
+   "color": "#0B0B0B"
+  }
+ ]
+}

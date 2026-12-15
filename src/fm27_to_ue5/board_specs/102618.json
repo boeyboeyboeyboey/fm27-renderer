@@ -1,0 +1,27 @@
+{
+  "id": "102618", "stadium": "Celtic Park",
+  "evidence": "match_photo", "confidence": "medium",
+  "sources": ["https://duckduckgo.com/?q=Celtic+Park+scoreboard+full+time+score&iax=images&ia=images (SNS Group photo, Celtic 1-0 Qarabag, UEFA Champions League)"],
+  "notes": "Seen large: blue screen with light-ray burst, Celtic crest top left and opponent crest top right, white clock 90:00 top centre, one huge score digit under each crest, small UEFA ball at the bottom centre. Photo is a Champions League night (2017); domestic matches use other layouts (thumbnails showed a score between crests) so this is the UCL look.",
+  "size": [1024, 592],
+  "home_name": "Celtic", "home_code": "CEL", "away_word": "Away",
+  "sample": {"away_name": "Qarabag", "away_code": "QAR", "hs": 1, "as": 0, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1038B8", "fill2": "#0A1E78"},
+    {"t": "poly", "points": [[0.5, 1], [0.38, 0.2], [0.44, 0.2]], "fill": "#8FB8FF", "alpha": 0.35},
+    {"t": "poly", "points": [[0.5, 1], [0.56, 0.2], [0.62, 0.2]], "fill": "#8FB8FF", "alpha": 0.35},
+    {"t": "poly", "points": [[0.5, 1], [0.2, 0.55], [0.28, 0.5]], "fill": "#8FB8FF", "alpha": 0.25},
+    {"t": "poly", "points": [[0.5, 1], [0.72, 0.5], [0.8, 0.55]], "fill": "#8FB8FF", "alpha": 0.25},
+    {"t": "crest", "side": "home", "box": [0.06, 0.07, 0.23, 0.4]},
+    {"t": "crest", "side": "away", "box": [0.71, 0.07, 0.23, 0.4]},
+    {"t": "text", "box": [0.34, 0.16, 0.32, 0.16], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.07, 0.56, 0.2, 0.36], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.73, 0.56, 0.2, 0.36], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1038B8", "fill2": "#0A1E78"},
+    {"t": "poly", "points": [[0.5, 1], [0.3, 0.1], [0.7, 0.1]], "fill": "#8FB8FF", "alpha": 0.3},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "GOAL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ]
+}

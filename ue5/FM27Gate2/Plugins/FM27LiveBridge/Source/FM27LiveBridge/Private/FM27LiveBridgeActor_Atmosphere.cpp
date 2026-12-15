@@ -262,7 +262,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float BloomThresholdVal = (Mode == 3) ? 1.4f : ((Mode == 2) ? 2.0f : 2.4f);
 	FLinearColor PrecipTint(0.86f, 0.91f, 0.98f, 1.0f);
 
-	if (WMode == 2) // Overcast
+	if (WMode == 1 && Mode == 1) // Clear day
+	{
+		// Shadows were 12% as bright as sunlit grass; real matches measure 27-32%. More sky fill lifts them to 20%, and the
+		// exposure cut keeps the sunlit grass where it was. Beyond 1.8x the picture drifts over 30% from the path tracer.
+		SkyIntensity *= 1.8f;
+		AutoExposureBias -= 0.15f;
+	}
+	else if (WMode == 2) // Overcast
 	{
 		if (Mode != 3) { bKeyCastShadows = false; }
 		KeyIntensity *= (Mode == 2) ? 0.20f : 0.22f;

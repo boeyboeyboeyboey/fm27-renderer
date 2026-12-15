@@ -1,0 +1,215 @@
+{
+ "id": "19140605",
+ "stadium": "Arena do Grêmio",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "Layout is a guess (no photo of the score layout was seen): Gremio tricolour: blue, black, white. Bing images showed the bowl and Gold Premium lounge, no score screen.",
+ "size": [
+  1024,
+  582
+ ],
+ "home_name": "Grêmio",
+ "home_code": "GRE",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Internacional",
+  "away_code": "INT",
+  "hs": 2,
+  "as": 1,
+  "min": 67,
+  "sec": 12,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#0D80BF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#0D80BF",
+   "fill2": "#0B6A9F"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.12
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.88,
+    1,
+    0.12
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.86,
+    1,
+    0.02
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.46,
+    0.3,
+    0.08,
+    0.28
+   ],
+   "s": "-",
+   "font": "din",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.4,
+    0.02,
+    0.2,
+    0.08
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.22,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.75,
+    0.22,
+    0.2,
+    0.46
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.28,
+    0.24,
+    0.18,
+    0.4
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.54,
+    0.24,
+    0.18,
+    0.4
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.9,
+    0.9,
+    0.07
+   ],
+   "s": "{HN}  X  {AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0D80BF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.14
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.86,
+    1,
+    0.14
+   ],
+   "fill": "#111111"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.2,
+    0.9,
+    0.5
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.9,
+    0.6,
+    0.07
+   ],
+   "s": "{HN} {HS} x {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

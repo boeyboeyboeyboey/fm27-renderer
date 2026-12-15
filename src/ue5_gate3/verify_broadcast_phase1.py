@@ -326,6 +326,9 @@ def main() -> None:
             for mode_name, lighting, weather, do_pt in modes:
                 bridge.set_lighting_preset(lighting)
                 bridge.set_weather_preset(weather)
+                # The ad boards take their brightness from the exposure of the last update, so update once more. Without
+                # it they keep the previous preset's and come out black by day.
+                bridge.advance_atmosphere_for_test(0.0, 1)
                 loc = cam_actor.get_actor_location()
                 rot = cam_actor.get_actor_rotation()
                 hfov = float(cine.get_horizontal_field_of_view())
@@ -337,6 +340,7 @@ def main() -> None:
             # One low stands + pitch angle on Day Clear to verify stand bounce lighting & shadows.
             bridge.set_lighting_preset(1)
             bridge.set_weather_preset(1)
+            bridge.advance_atmosphere_for_test(0.0, 1)
             stands_pos = (0.0, -2400.0, 1100.0)
             stands_target = (0.0, 4800.0, 1200.0)
             stands_hfov = math.degrees(2.0 * math.atan(sensor_w / (2.0 * 35.0)))

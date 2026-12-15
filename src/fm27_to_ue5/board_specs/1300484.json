@@ -1,0 +1,25 @@
+{
+  "id": "1300484", "stadium": "Brann Stadion",
+  "evidence": "none", "confidence": "low",
+  "sources": [],
+  "notes": "LAYOUT IS A GUESS. Three image searches (Norwegian storskjerm resultat, English scoreboard shows score, and an earlier Bing attempt) gave stadium views and match photos but no photo of the screen with a score. Designed from the club colours: Brann red with a white score pill in the middle, crests either side, club names above, clock below.",
+  "size": [1024, 613],
+  "home_name": "SK Brann", "home_code": "BRA", "away_word": "Borte",
+  "sample": {"away_name": "Rosenborg", "away_code": "RBK", "hs": 2, "as": 0, "min": 63, "sec": 40, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D50F1F", "fill2": "#8F0914"},
+    {"t": "rect", "box": [0.28, 0.2, 0.44, 0.46], "fill": "#FFFFFF", "radius": 0.06},
+    {"t": "rect", "box": [0, 0.84, 1, 0.16], "fill": "#1A0507"},
+    {"t": "text", "box": [0.04, 0.07, 0.4, 0.07], "s": "{HN}", "font": "arial_bold", "color": "#FFFFFF", "align": "l"},
+    {"t": "text", "box": [0.56, 0.07, 0.4, 0.07], "s": "{AN}", "font": "arial_bold", "color": "#FFFFFF", "align": "r"},
+    {"t": "crest", "side": "home", "box": [0.06, 0.26, 0.17, 0.28]},
+    {"t": "crest", "side": "away", "box": [0.77, 0.26, 0.17, 0.28]},
+    {"t": "text", "box": [0.3, 0.27, 0.4, 0.32], "s": "{HS}-{AS}", "font": "arial_black", "color": "#B00B18"},
+    {"t": "text", "box": [0.36, 0.88, 0.28, 0.08], "s": "{MM2}:{SS}", "font": "arial_bold", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D50F1F", "fill2": "#8F0914"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "MÅL!", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "arial_black", "color": "#FFFFFF"}
+  ]
+}

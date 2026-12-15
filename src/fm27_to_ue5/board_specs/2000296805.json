@@ -1,0 +1,285 @@
+{
+ "id": "2000296805",
+ "stadium": "Edion Peace Wing Hiroshima",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/?q=エディオンピースウイング広島+スコアボード (photo of the main board, Sanfrecce 4-2 Nagoya Grampus)"
+ ],
+ "notes": "Photo of the real board (J1 match, 4-2): patterned purple-blue screen. Narrow black column on the left with an analog clock; top-left cell purple with the home crest and a big white score, the cell under it red-orange with the away crest and its score; to the right of them half-by-half scores and two scorer lists (home on purple, away on red) under name headers, then a sponsor/ad panel. Scorers, half scores and ads are not in the live data, so those areas are left as plain colour with the club names. Away cell colour is fixed red here (real one is the away club's colour).",
+ "size": [
+  1024,
+  569
+ ],
+ "home_name": "Sanfrecce Hiroshima",
+ "home_code": "SAN",
+ "away_word": "Away",
+ "sample": {
+  "away_name": "Nagoya Grampus",
+  "away_code": "NGO",
+  "hs": 4,
+  "as": 2,
+  "min": 65,
+  "sec": 30,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1E2272",
+   "fill2": "#12145A",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.14,
+    1
+   ],
+   "fill": "#0B0B14"
+  },
+  {
+   "t": "dial",
+   "box": [
+    0.02,
+    0.06,
+    0.1,
+    0.18
+   ],
+   "fill": "#0B0B14",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.15,
+    0.04,
+    0.4,
+    0.42
+   ],
+   "fill": "#2A2E86"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.15,
+    0.5,
+    0.4,
+    0.42
+   ],
+   "fill": "#C1342B"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.58,
+    0.04,
+    0.4,
+    0.1
+   ],
+   "fill": "#3A3FA0"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.58,
+    0.5,
+    0.4,
+    0.1
+   ],
+   "fill": "#D4472E"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.58,
+    0.16,
+    0.4,
+    0.3
+   ],
+   "fill": "#262A80",
+   "alpha": 0.7
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.58,
+    0.62,
+    0.4,
+    0.3
+   ],
+   "fill": "#7A1F1A",
+   "alpha": 0.5
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.145,
+    0.475,
+    0.84,
+    0.008
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.8
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.14,
+    0,
+    0.006,
+    1
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.5
+  },
+  {
+   "t": "text",
+   "box": [
+    0.02,
+    0.3,
+    0.1,
+    0.07
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.17,
+    0.1,
+    0.13,
+    0.3
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.17,
+    0.56,
+    0.13,
+    0.3
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.12,
+    0.18,
+    0.26
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.34,
+    0.58,
+    0.18,
+    0.26
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.6,
+    0.07,
+    0.36,
+    0.05
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.6,
+    0.53,
+    0.36,
+    0.05
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#1E2272",
+   "fill2": "#0C0E4A",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.06
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.85
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.94,
+    1,
+    0.06
+   ],
+   "fill": "#FFFFFF",
+   "alpha": 0.85
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.18,
+    0.9,
+    0.46
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.74,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS}-{AS}",
+   "font": "din_bold",
+   "color": "#FF9CCB"
+  }
+ ]
+}

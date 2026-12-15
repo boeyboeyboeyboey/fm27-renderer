@@ -1,0 +1,26 @@
+{
+  "id": "1347", "stadium": "MHPArena",
+  "evidence": "match_photo", "confidence": "high",
+  "sources": ["https://duckduckgo.com/?q=MHPArena+Stuttgart+Anzeigetafel+Endstand+VfB&iax=images&ia=images (Alamy, VfB Stuttgart 4:0 SC Freiburg, Spielstand board)"],
+  "notes": "Seen large: pale grey-white board, black bold SPIELSTAND heading at the top centre, home crest left, 4 : 0 in black with round colon dots, away crest right, scorer list (left, below the score) and a right-hand column with a sponsor line, the time (17:23 in the photo, shown as match clock here) and a big VfB crest. Scorers cannot be drawn.",
+  "size": [1024, 476],
+  "home_name": "VfB Stuttgart", "home_code": "VFB", "away_word": "Gast",
+  "sample": {"away_name": "SC Freiburg", "away_code": "SCF", "hs": 4, "as": 0, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#EEEEF0", "fill2": "#DADADF"},
+    {"t": "text", "box": [0.1, 0.07, 0.5, 0.14], "s": "SPIELSTAND", "font": "din_bold", "color": "#1A1A1A"},
+    {"t": "crest", "side": "home", "box": [0.05, 0.3, 0.135, 0.29]},
+    {"t": "crest", "side": "away", "box": [0.5, 0.3, 0.135, 0.29]},
+    {"t": "text", "box": [0.2, 0.32, 0.28, 0.25], "s": "{HS}:{AS}", "font": "din_bold", "color": "#1A1A1A"},
+    {"t": "text", "box": [0.7, 0.14, 0.24, 0.17], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#1A1A1A"},
+    {"t": "text", "box": [0.7, 0.34, 0.24, 0.08], "s": "{ADD}", "font": "din_bold", "color": "#E32219"},
+    {"t": "crest", "side": "home", "box": [0.76, 0.48, 0.17, 0.37]},
+    {"t": "text", "box": [0.05, 0.76, 0.6, 0.1], "s": "{HN}  -  {AN}", "font": "din_semi", "color": "#444444", "align": "l"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#EEEEF0", "fill2": "#DADADF"},
+    {"t": "rect", "box": [0, 0.86, 1, 0.14], "fill": "#E32219"},
+    {"t": "text", "box": [0.05, 0.14, 0.9, 0.5], "s": "TOR!", "font": "din_bold", "color": "#E32219"},
+    {"t": "text", "box": [0.2, 0.7, 0.6, 0.12], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#1A1A1A"}
+  ]
+}

@@ -1,0 +1,186 @@
+{
+ "id": "1429",
+ "stadium": "Kras Stadion",
+ "evidence": "none",
+ "confidence": "low",
+ "sources": [],
+ "notes": "No photo found; orange board with black score boxes is a guess from club colours.",
+ "size": [
+  1024,
+  656
+ ],
+ "home_name": "FC Volendam",
+ "home_code": "VOL",
+ "away_word": "Gast",
+ "sample": {
+  "away_name": "Heerenveen",
+  "away_code": "HEE",
+  "hs": 1,
+  "as": 0,
+  "min": 23,
+  "sec": 10,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F26A1B",
+   "fill2": "#C74F0A"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.16
+   ],
+   "fill": "#000000"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.3,
+    0.26,
+    0.17,
+    0.4
+   ],
+   "fill": "#000000",
+   "radius": 0.02
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.53,
+    0.26,
+    0.17,
+    0.4
+   ],
+   "fill": "#000000",
+   "radius": 0.02
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.03,
+    0.4,
+    0.1
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#F26A1B"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.05,
+    0.28,
+    0.2051,
+    0.32
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.7448717948717949,
+    0.28,
+    0.2051,
+    0.32
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.32,
+    0.17,
+    0.28
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.53,
+    0.32,
+    0.17,
+    0.28
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.78,
+    0.9,
+    0.1
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#000000"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.9,
+    0.9,
+    0.06
+   ],
+   "s": "{AN}",
+   "font": "din_semi",
+   "color": "#000000"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#000000",
+   "fill2": "#F26A1B"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.14,
+    0.9,
+    0.4
+   ],
+   "s": "DOELPUNT!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.68,
+    0.8,
+    0.14
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ]
+}

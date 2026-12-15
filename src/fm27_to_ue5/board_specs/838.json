@@ -1,0 +1,24 @@
+{
+  "id": "838", "stadium": "Parken",
+  "evidence": "match_photo", "confidence": "medium",
+  "sources": ["https://duckduckgo.com/?q=Parken+Copenhagen+scoreboard+shows+score+Champions+League+alamy&iax=images&ia=images (Getty, Copenhagen 4:3 Manchester United, UEFA Champions League, Nov 2023; Alamy thumbnail Copenhagen 2:2 Leverkusen, Sept 2025, same look)"],
+  "notes": "Seen large (Champions League night, two seasons): dark navy header bar with the home club name in grey condensed capitals, indigo-blue body, home crest left, away crest right, thin white clock 90:00 above a bold white 4:3 (colon) in the centre, scorer lists and a stats line (ATTEMPTS) below. Scorers and stats left empty. Domestic-match look not seen; this is the UCL graphic shown on the Parken screen.",
+  "size": [1024, 569],
+  "home_name": "FC København", "home_code": "FCK", "away_word": "Gæster",
+  "sample": {"away_name": "Manchester United", "away_code": "MUN", "hs": 4, "as": 3, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#3C3F9C", "fill2": "#2B2D80"},
+    {"t": "rect", "box": [0, 0, 1, 0.17], "fill": "#1A2142"},
+    {"t": "text", "box": [0.2, 0.04, 0.6, 0.09], "s": "{HN}", "font": "din_cond", "color": "#8D93A8"},
+    {"t": "crest", "side": "home", "box": [0.07, 0.25, 0.2, 0.36]},
+    {"t": "crest", "side": "away", "box": [0.73, 0.25, 0.2, 0.36]},
+    {"t": "text", "box": [0.38, 0.25, 0.24, 0.08], "s": "{MM2}:{SS}", "font": "din", "color": "#D6D9F0"},
+    {"t": "text", "box": [0.33, 0.38, 0.34, 0.22], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.4, 0.84, 0.2, 0.06], "s": "{ADD}", "font": "din", "color": "#D6D9F0"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#3C3F9C", "fill2": "#1A2142"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "MÅL!", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#D6D9F0"}
+  ]
+}

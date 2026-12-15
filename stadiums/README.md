@@ -52,6 +52,16 @@ The camera offsets move Broadcast TV 15 m closer to the field and 9.5 m higher a
 
 Press `R` in UE5 PIE to reload the current home team's stadium. Converted team folders are local and gitignored.
 
+## Scoreboards (`<StadiumId>/board/`)
+
+Stadiums whose model has its own screen show the live score and clock on it, in that club's layout. The batch converter writes the art at the end of each run. To write it by hand, or after editing a layout, run from the project root:
+
+```powershell
+$env:PYTHONPATH = 'src'; python -m fm27_to_ue5.stadium_boards bake
+```
+
+Layouts are in `src/fm27_to_ue5/board_specs/` (one JSON file per ground, format in `FORMAT.md`). `screens.json` there holds each screen's measured position; after converting a new stadium, measure again with `python -m fm27_to_ue5.stadium_screens <StadiumId>`. Club crests are read from your own FM logo pack and are not part of this repository. Without a crest, a plain shield in the club's colour is drawn.
+
 ## Convert the stadium pack in batches
 
 Run from the project root with the system Python that has NumPy. The batch command uses `downloads/.unitypy/Scripts/python.exe` for each Unity bundle export.

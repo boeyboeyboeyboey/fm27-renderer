@@ -1,4 +1,4 @@
-"""Tests for --hold-frame support in replay_streamer."""
+"""Tests for the --hold-frame and --goal-at options of replay_streamer."""
 
 from __future__ import annotations
 
@@ -28,6 +28,22 @@ class NextFrameIndexTests(unittest.TestCase):
 
     def test_hold_disabled_by_default_value(self):
         self.assertEqual(rs.next_frame_index(9, 10, -1), (0, True))
+
+
+class TestGoalTests(unittest.TestCase):
+    def score_at(self, elapsed: float, goal_at: float, side: str) -> tuple[int, int]:
+        slot = rs.FrameSlot()
+        slot.home_goals, slot.away_goals = 1, 2
+        rs.add_test_goal(slot, elapsed, goal_at, side)
+        return slot.home_goals, slot.away_goals
+
+    def test_goal_counts_from_its_time_on_for_the_chosen_side(self):
+        self.assertEqual(self.score_at(4.9, 5.0, "home"), (1, 2))
+        self.assertEqual(self.score_at(5.0, 5.0, "home"), (2, 2))
+        self.assertEqual(self.score_at(60.0, 5.0, "away"), (1, 3))
+
+    def test_disabled_by_default_value(self):
+        self.assertEqual(self.score_at(60.0, -1.0, "home"), (1, 2))
 
 
 @unittest.skipUnless(META.exists() and FRAMES.exists(), "default clip files are missing")

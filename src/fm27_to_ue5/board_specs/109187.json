@@ -1,0 +1,252 @@
+{
+ "id": "109187",
+ "stadium": "Estadio Monumental Banco Pichincha",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://duckduckgo.com/?q=Barcelona+SC+Monumental+marcador (press photo of the new LG board at 0-0, 00:00; second photo of the older board at 2-0, 2T 03:11)"
+ ],
+ "notes": "Photo of the LG board: black header bar with white 'ESTADIO [logo] BANCO PICHINCHA', dark body, club names in italics above each crest (home name white, away name white, small orange VS between), crests at far left and right, very large white digits for each side, clock 00:00 under the centre. Older board seen at 2-0 with 'VS' and a clock '2T 03:11' on the lower left. Sponsor logos left out.",
+ "size": [
+  1024,
+  363
+ ],
+ "home_name": "Barcelona SC",
+ "home_code": "BSC",
+ "away_word": "Visitante",
+ "sample": {
+  "away_name": "Liga de Quito",
+  "away_code": "LDU",
+  "hs": 0,
+  "as": 0,
+  "min": 0,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#202224",
+   "fill2": "#0A0B0C",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.17
+   ],
+   "fill": "#0A0A0A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.035,
+    0.28,
+    0.1
+   ],
+   "s": "ESTADIO",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.55,
+    0.035,
+    0.38,
+    0.1
+   ],
+   "s": "BANCO PICHINCHA",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.44,
+    0.035,
+    0.045,
+    0.1
+   ],
+   "fill": "#F5C518"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.47,
+    0.34,
+    0.06,
+    0.06
+   ],
+   "s": "VS",
+   "font": "arial_bold_italic",
+   "color": "#F28C28"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.06,
+    0.25,
+    0.34,
+    0.07
+   ],
+   "s": "{HN}",
+   "font": "arial_bold_italic",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.6,
+    0.25,
+    0.34,
+    0.07
+   ],
+   "s": "{AN}",
+   "font": "arial_bold_italic",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.02,
+    0.42,
+    0.14,
+    0.38
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.84,
+    0.42,
+    0.14,
+    0.38
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.24,
+    0.38,
+    0.2,
+    0.4
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.56,
+    0.38,
+    0.2,
+    0.4
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.42,
+    0.8,
+    0.16,
+    0.09
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#F5C518"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.17
+   ],
+   "fill": "#0A0A0A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.1,
+    0.035,
+    0.28,
+    0.1
+   ],
+   "s": "ESTADIO",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "align": "r"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.55,
+    0.035,
+    0.38,
+    0.1
+   ],
+   "s": "BANCO PICHINCHA",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.26,
+    0.9,
+    0.46
+   ],
+   "s": "GOOOL!",
+   "font": "impact",
+   "color": "#0A0A0A"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.2,
+    0.8,
+    0.6,
+    0.1
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "arial_bold_italic",
+   "color": "#0A0A0A"
+  }
+ ]
+}

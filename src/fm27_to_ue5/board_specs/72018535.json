@@ -1,0 +1,219 @@
+{
+ "id": "72018535",
+ "stadium": "NRG Stadium",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://www.alamy.com/ (Portugal 5-0 Uzbekistan, 23 June 2026, NRG Stadium, board photo via Bing image search)"
+ ],
+ "notes": "2026 photo: score block in the middle of the LED board, left half red-to-orange, right half blue, small flag on each half, big white '5 : 0', white player-of-the-match panels at both sides (not reproduced). Block redrawn with a clock strip and crests; team-colour halves are fixed here, the real colours follow the teams.",
+ "size": [
+  1024,
+  617
+ ],
+ "home_name": "",
+ "home_code": "",
+ "away_word": "Away",
+ "sample": {
+  "home_name": "Portugal",
+  "away_name": "Uzbekistan",
+  "away_code": "UZB",
+  "hs": 5,
+  "as": 0,
+  "min": 70,
+  "sec": 0,
+  "add": 0
+ },
+ "normal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#E8402A",
+   "fill2": "#F07A1E",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.5,
+    0,
+    0.5,
+    1
+   ],
+   "fill": "#2C8AD0",
+   "fill2": "#1E6CB8",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.14
+   ],
+   "fill": "#101820"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.485,
+    0.55,
+    0.03,
+    0.04
+   ],
+   "fill": "#F5C518"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.485,
+    0.65,
+    0.03,
+    0.04
+   ],
+   "fill": "#F5C518"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.38,
+    0.03,
+    0.24,
+    0.08
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.11,
+    0.2,
+    0.28,
+    0.3
+   ]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.61,
+    0.2,
+    0.28,
+    0.3
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.08,
+    0.5,
+    0.34,
+    0.26
+   ],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.58,
+    0.5,
+    0.34,
+    0.26
+   ],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.84,
+    0.42,
+    0.07
+   ],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.53,
+    0.84,
+    0.42,
+    0.07
+   ],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#101820"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.0,
+    1,
+    0.06
+   ],
+   "fill": "#F5C518"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.94,
+    1,
+    0.06
+   ],
+   "fill": "#F5C518"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.05,
+    0.16,
+    0.9,
+    0.44
+   ],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.15,
+    0.72,
+    0.7,
+    0.12
+   ],
+   "s": "{HN} {HS} - {AS}",
+   "font": "din_bold",
+   "color": "#F5C518"
+  }
+ ]
+}

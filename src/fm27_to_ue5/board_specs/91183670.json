@@ -1,0 +1,27 @@
+{
+  "id": "91183670", "stadium": "Europa-Park Stadion",
+  "evidence": "match_photo", "confidence": "high",
+  "sources": ["https://duckduckgo.com/?q=Europa-Park+Stadion+Freiburg+Anzeigetafel+Endstand&iax=images&ia=images (Alamy, SC Freiburg 2:3 FC Bayern, ENDSTAND)"],
+  "notes": "Seen large: dark frame with a blue header carrying the stadium name (gold EUROPA PARK, grey Stadion), a red screen with a faint forest silhouette, big home crest left, big away crest right, 2:3 in off-white in the middle, the word ENDSTAND under the score (here the match clock), and a grey sponsor strip along the bottom. Forest silhouette not drawn.",
+  "size": [1024, 576],
+  "home_name": "SC Freiburg", "home_code": "SCF", "away_word": "Gast",
+  "sample": {"away_name": "FC Bayern München", "away_code": "FCB", "hs": 2, "as": 3, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#14161C"},
+    {"t": "rect", "box": [0, 0, 1, 0.15], "fill": "#1E4A96"},
+    {"t": "text", "box": [0.03, 0.04, 0.5, 0.08], "s": "EUROPA PARK", "font": "georgia_bold", "color": "#E3B93A", "align": "l", "upper": false},
+    {"t": "text", "box": [0.56, 0.04, 0.4, 0.08], "s": "Stadion", "font": "arial", "color": "#C9CFDA", "align": "l", "upper": false},
+    {"t": "rect", "box": [0.1, 0.15, 0.8, 0.7], "fill": "#D8222F", "fill2": "#B5121F"},
+    {"t": "rect", "box": [0.1, 0.88, 0.8, 0.1], "fill": "#2A2D35"},
+    {"t": "text", "box": [0.3, 0.9, 0.4, 0.065], "s": "JOBRAD", "font": "arial_black", "color": "#8D93A0"},
+    {"t": "crest", "side": "home", "box": [0.13, 0.21, 0.17, 0.3]},
+    {"t": "crest", "side": "away", "box": [0.7, 0.21, 0.17, 0.3]},
+    {"t": "text", "box": [0.34, 0.26, 0.32, 0.2], "s": "{HS}:{AS}", "font": "arial_black", "color": "#F1E9E6"},
+    {"t": "text", "box": [0.37, 0.57, 0.26, 0.07], "s": "{MM2}:{SS}", "font": "arial_black", "color": "#F1E9E6"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D8222F", "fill2": "#8E0F1B"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "TOOOR!", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}:{AS}", "font": "arial_black", "color": "#FFFFFF"}
+  ]
+}

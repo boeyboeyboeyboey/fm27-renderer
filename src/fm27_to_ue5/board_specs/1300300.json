@@ -1,0 +1,25 @@
+{
+  "id": "1300300", "stadium": "epet ARENA (Letna)",
+  "evidence": "match_photo", "confidence": "medium",
+  "sources": ["https://duckduckgo.com/?q=Generali+Arena+Prag+Anzeigetafel+Sparta+Endstand&iax=images&ia=images (Sparta 3-0 Slavia derby on the Generali Arena video board, undated, probably 2010s)"],
+  "notes": "Seen large: dark charcoal screen with a soft red swirl, a small league emblem top centre, Sparta crest left, Slavia crest right (both mid-height), grey-white 3 - 0 with a short dash, grey-white clock 90:00 under it. The photo is older than the current stadium name (epet ARENA), so the current look may differ.",
+  "size": [1024, 585],
+  "home_name": "AC Sparta Praha", "home_code": "SPA", "away_word": "Hosté",
+  "sample": {"away_name": "SK Slavia Praha", "away_code": "SLA", "hs": 3, "as": 0, "min": 90, "sec": 0, "add": 0},
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#2A2528", "fill2": "#1B1719"},
+    {"t": "ellipse", "box": [0.1, 0.35, 0.9, 0.5], "fill": "#B5242A", "alpha": 0.45},
+    {"t": "ellipse", "box": [0.35, 0.2, 0.6, 0.5], "fill": "#C8302F", "alpha": 0.25},
+    {"t": "rect", "box": [0.46, 0.43, 0.08, 0.035], "fill": "#E4E0DE"},
+    {"t": "crest", "side": "home", "box": [0.09, 0.3, 0.17, 0.3]},
+    {"t": "crest", "side": "away", "box": [0.74, 0.3, 0.17, 0.3]},
+    {"t": "text", "box": [0.3, 0.3, 0.15, 0.25], "s": "{HS}", "font": "arial_black", "color": "#E4E0DE"},
+    {"t": "text", "box": [0.55, 0.3, 0.15, 0.25], "s": "{AS}", "font": "arial_black", "color": "#E4E0DE"},
+    {"t": "text", "box": [0.36, 0.68, 0.28, 0.1], "s": "{MM2}:{SS}", "font": "arial_bold", "color": "#E4E0DE"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#8C1020", "fill2": "#3F0810"},
+    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "GÓL!", "font": "arial_black", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "arial_black", "color": "#FFFFFF"}
+  ]
+}
