@@ -144,6 +144,7 @@ def build_meta_block(
     home_kit_override: tuple[int, int] | None = None,
     away_kit_override: tuple[int, int] | None = None,
     stadium_id: int = 0,
+    pitch_pattern: int = -1,
 ) -> MatchMetaBlock:
     meta_dict = clip.meta
     pitch = meta_dict.get("Pitch", {})
@@ -209,6 +210,8 @@ def build_meta_block(
         away_kit = {**away_kit, "TeamId": away_kit_override[0], "KitType": away_kit_override[1]}
     if stadium_id > 0:
         mb.stadium_id = stadium_id
+    if pitch_pattern >= 0:
+        mb.pitch_pattern = pitch_pattern
     mb.home_team_id = int(home_kit.get("TeamId", 0))
     mb.away_team_id = int(away_kit.get("TeamId", 0))
     mb.home_outfield_kit_type = int(home_kit.get("KitType", 0))
@@ -470,6 +473,7 @@ def stream_clip(
     home_kit_override: tuple[int, int] | None = None,
     away_kit_override: tuple[int, int] | None = None,
     stadium_id: int = 0,
+    pitch_pattern: int = -1,
     hold_frame: int = -1,
     goal_at_s: float = -1.0,
     goal_side: str = "home",
@@ -521,6 +525,7 @@ def stream_clip(
             home_kit_override=home_kit_override,
             away_kit_override=away_kit_override,
             stadium_id=stadium_id,
+            pitch_pattern=pitch_pattern,
         )
         mm[META_OFFSET : META_OFFSET + ctypes.sizeof(MatchMetaBlock)] = bytes(meta)
 
@@ -623,6 +628,7 @@ def main() -> int:
     parser.add_argument("--wind", type=float, default=None, help="Optional WindStrength override")
     parser.add_argument("--home-kit", default="", help="Optional team_id:kit_type override (kit_type 0 home, 1 away, 2 third)")
     parser.add_argument("--away-kit", default="", help="Optional team_id:kit_type override (kit_type 0 home, 1 away, 2 third)")
+    parser.add_argument("--pitch-pattern", type=int, default=-1, help="FM27 mowing pattern: 0 Horizontal, 1 Square, 2 None; -1 = as in the clip")
     parser.add_argument("--stadium-id", type=int, default=0, help="Optional stadiums/<id> folder for the live window (5114336 = Emirates)")
     parser.add_argument("--time-of-day", type=float, default=None, help="Optional TimeOfDay override (hours 0..24)")
     parser.add_argument(
@@ -667,6 +673,7 @@ def main() -> int:
         home_kit_override=_parse_kit(args.home_kit),
         away_kit_override=_parse_kit(args.away_kit),
         stadium_id=args.stadium_id,
+        pitch_pattern=args.pitch_pattern,
         hold_frame=args.hold_frame,
         goal_at_s=args.goal_at,
         goal_side=args.goal_side,

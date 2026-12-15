@@ -3,7 +3,7 @@
 Renders the same frame of the test clip under several conditions and lenses, so each stage can be compared with the
 stage before it and with the reference stills:
   set A  Emirates, clip kits (Brighton blue v Arsenal red): five conditions wide, two telephoto views, two close-ups
-  set B  Anfield, swapped kits (Liverpool away white v Chelsea away black): overcast and night
+  set B  Anfield, swapped kits (Liverpool away white v Chelsea away black), checked pitch: overcast and night
 
 It starts and stops its own replay streamer, because set B needs another one with other kits. Run with run_look.py.
 Env: FM27_LOOK_TAG, FM27_LOOK_SETS (default "A,B"), FM27_LOOK_ONLY (comma separated name parts), FM27_PY (system
@@ -190,7 +190,7 @@ def main() -> None:
         if "A" in SETS:
             run_set("A", "5114336", [], CONDITIONS_A, True)
         if "B" in SETS:
-            run_set("B", "676", ["--home-kit", "676:1", "--away-kit", "630:1"], CONDITIONS_B, False)
+            run_set("B", "676", ["--home-kit", "676:1", "--away-kit", "630:1", "--pitch-pattern", "1"], CONDITIONS_B, False)
         checks.finish(report, str(OUT_DIR / "report.json"))
         unreal.log(f"[Look] VERIFY COMPLETE -> {OUT_DIR}")
     except Exception:

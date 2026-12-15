@@ -651,40 +651,25 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float lum = max(dot(baseGrass, float3(0.299, 0.587, 0.114)), 0.08);
         float lumGain = clamp(lum / 0.14, 0.70, 1.30);
         float3 hueTint = clamp(baseGrass / lum, 0.78, 1.24);
-        float3 natGrass = float3(0.042, 0.116, 0.003) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
+        float3 natGrass = float3(0.056, 0.104, 0.013) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
         natGrass *= lerp(0.92, 1.06, WearRGB.g);
         // Hybrid is slightly richer/deeper; 3G is cooler emerald with black rubber crumb bed; 4G is teal-green carpet
         baseGrass = lerp(natGrass, natGrass * float3(0.92, 1.05, 0.96), isHybrid);
         baseGrass = lerp(baseGrass, float3(0.024, 0.098, 0.027) * lerp(0.94, 1.06, SurfAggRGB.g), is3G);
         baseGrass = lerp(baseGrass, float3(0.020, 0.094, 0.042) * lerp(0.95, 1.05, SurfAggRGB.g), is4G);
 
-        // Smooth ~30 cm mower-roller mowing stripes (soft on synthetic)
-        float2 pMow = WorldXY;
-        float pxBand = pMow.x / 550.0;
-        float fxBand = frac(pxBand);
-        float pxParity = abs(fmod(floor(pxBand), 2.0));
-        float edgeX = smoothstep(0.0, 0.028, fxBand) * (1.0 - smoothstep(0.972, 1.0, fxBand));
-        float sx = lerp(0.5, pxParity, edgeX);
-        float pyBand = pMow.y / 550.0;
-        float fyBand = frac(pyBand);
-        float pyParity = abs(fmod(floor(pyBand), 2.0));
-        float edgeY = smoothstep(0.0, 0.028, fyBand) * (1.0 - smoothstep(0.972, 1.0, fyBand));
-        float sy = lerp(0.5, pyParity, edgeY);
-        float checker = lerp(sx, sx + sy - 2.0 * sx * sy, 0.35);
-        float stripe = lerp(sx, checker, step(0.5, Pattern));
-        float2 mowBandDir = float2(lerp(1.0, -1.0, sx), 0.0);
-        float2 mowCheckerDir = float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy));
-        float2 mowDir = lerp(mowBandDir, mowCheckerDir / max(length(mowCheckerDir), 0.25), step(0.5, Pattern));
+        {_mowing_stripe_hlsl("WorldXY")}
         float2 camXY = CamVecWS.xy;
         float camLen = max(length(camXY), 1e-4);
         float viewDotMow = dot(camXY / camLen, mowDir);
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.5);
-
-        float stripeAmp = lerp(0.08, 0.03, is3G) * (1.0 - is4G * 0.75);
-        float baseStripeGain = lerp(1.0 - stripeAmp, 1.0 + stripeAmp, stripe);
-        float viewStripeMod = 1.0 + 0.05 * (1.0 - is3G * 0.5 - is4G * 0.7) * viewDotMow * (0.35 + 0.65 * grazing);
-        baseGrass *= lerp(1.0, baseStripeGain * viewStripeMod, insidePitch + (1.0 - insidePitch) * 0.40);
-        baseGrass += grazing * 0.014 * float3(0.34, 0.50, 0.22) * lerp(0.85, 1.15, stripe) * (1.0 - is4G * 0.5);
+        {_stripe_gain_hlsl("lerp(0.13, 0.05, is3G) * (1.0 - is4G * 0.75)")}
+        baseGrass *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.40);
+        baseGrass += grazing * 0.008 * float3(0.40, 0.50, 0.24) * (1.0 - is4G * 0.5);
+        {_play_wear_hlsl("WorldXY")}
+        baseGrass *= 1.0 + 0.16 * wearFbm;
+        baseGrass = lerp(baseGrass, baseGrass * float3(1.30, 1.02, 1.10), playWear * 0.6 * (1.0 - is3G - is4G));
+        baseGrass = lerp(baseGrass, float3(0.046, 0.038, 0.016), divot * 0.75 * (1.0 - is3G - is4G));
 
         // 7-tier hotspot wear progression for Grass & Hybrid (wide organic multi-scale breakup, zero contour rings)
         float yellowAmt = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv;
@@ -761,7 +746,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float2 p = WorldXY;
         float2 ap = abs(p);
         float aa = max(1.8, length(fwidth(p)) * 0.85);
-        float hw = 6.2 + lerp((BladeNoise.r - 0.5) * 2.0, (SurfAggRGB.r - 0.5) * 1.4, isNonGrass);
+        float hw = lerp(5.6, 6.2, isNonGrass) + lerp((BladeNoise.r - 0.5) * 2.2, (SurfAggRGB.r - 0.5) * 1.4, isNonGrass);
         float d = 1e6;
         if (ap.x <= 5257.0 && ap.y <= 3407.0) {{
             d = min(d, min(abs(ap.x - 5250.0), abs(ap.y - 3400.0)));
@@ -786,7 +771,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         }}
         float lineScuff = lerp(mudWear * 0.65, ngWear * 0.45, isNonGrass);
         float chalkMask = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch * (1.0 - lineScuff) * (1.0 - Masks.x * 0.45);
-        float3 chalkCol = lerp(lerp(float3(0.76, 0.78, 0.74), float3(0.86, 0.85, 0.81), isNonGrass), float3(0.88, 0.40, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
+        float3 chalkCol = lerp(lerp(float3(0.56, 0.58, 0.53), float3(0.86, 0.85, 0.81), isNonGrass), float3(0.88, 0.40, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
+        chalkMask *= lerp(saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear), 1.0, max(isNonGrass, saturate(SnowCov)));
         return lerp(turf, chalkCol, chalkMask * lerp(0.82, 0.94, isNonGrass));
         """,
         "BroadcastTurfBaseColor",
@@ -812,22 +798,13 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float rgh = lerp(G1Rgh.r, G4Rgh.r, macroMix);
         rgh = lerp(0.64, 0.88, rgh);
 
-        float pxBand = WorldXY.x / 550.0;
-        float fxBand = frac(pxBand);
-        float sx = lerp(0.5, abs(fmod(floor(pxBand), 2.0)), smoothstep(0.0, 0.028, fxBand) * (1.0 - smoothstep(0.972, 1.0, fxBand)));
-        float pyBand = WorldXY.y / 550.0;
-        float fyBand = frac(pyBand);
-        float sy = lerp(0.5, abs(fmod(floor(pyBand), 2.0)), smoothstep(0.0, 0.028, fyBand) * (1.0 - smoothstep(0.972, 1.0, fyBand)));
-        float stripe = lerp(sx, lerp(sx, sx + sy - 2.0 * sx * sy, 0.35), step(0.5, Pattern));
-        float2 mowBandDir = float2(lerp(1.0, -1.0, sx), 0.0);
-        float2 mowCheckerDir = float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy));
-        float2 mowDir = lerp(mowBandDir, mowCheckerDir / max(length(mowCheckerDir), 0.25), step(0.5, Pattern));
+        {_mowing_stripe_hlsl("WorldXY")}
         float2 camXY = CamVecWS.xy;
         float camLen = max(length(camXY), 1e-4);
         float viewDotMow = dot(camXY / camLen, mowDir);
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.5);
 
-        rgh = clamp(rgh + lerp(0.09, -0.09, stripe) - 0.05 * viewDotMow - 0.08 * grazing, 0.42, 0.94);
+        rgh = clamp(rgh + 0.06 + 0.04 * viewDotMow - 0.03 * grazing, 0.55, 0.96);
 
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
         float wearAmt = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r) * inside, min(LiveWearA * 2.8, 1.0) * 0.85)) * (1.0 - is3G - is4G);
@@ -1023,19 +1000,49 @@ def _mud_rag_hlsl(src: str) -> str:
 
 
 def _mowing_stripe_hlsl(pos_expr: str = "p") -> str:
-    """Smooth ~30 cm mower-roller transition across 550 cm bands/checker (no razor edge cut)."""
+    """FM27 PitchPattern: 0 Horizontal (5.5 m bands), 1 Square (true checker), 2 None. These names are the graphics enum
+    FM.Graphics.StadiumBuilder.Pattern; the match engine byte can be higher (5 in our clips), which is drawn as bands.
+
+    mowDir is the way the blades lean, along the mower's path (Y, across the pitch), with soft edges about 60 cm wide
+    that wander a little. The brightness comes from that lean and the camera, see _stripe_gain_hlsl."""
     return f"""
-        float pxBand = ({pos_expr}).x / 550.0;
+        float2 _mp = ({pos_expr});
+        float pxBand = (_mp.x + (sin(_mp.y * 0.0131 + 1.7) * 0.6 + sin(_mp.y * 0.0371 + 0.4) * 0.4) * 9.0) / 550.0;
         float fxBand = frac(pxBand);
-        float sx = lerp(0.5, abs(fmod(floor(pxBand), 2.0)), smoothstep(0.0, 0.028, fxBand) * (1.0 - smoothstep(0.972, 1.0, fxBand)));
-        float pyBand = ({pos_expr}).y / 550.0;
+        float sx = lerp(0.5, abs(fmod(floor(pxBand), 2.0)), smoothstep(0.0, 0.055, fxBand) * (1.0 - smoothstep(0.945, 1.0, fxBand)));
+        float pyBand = (_mp.y + (sin(_mp.x * 0.0131 + 4.2) * 0.6 + sin(_mp.x * 0.0371 + 2.1) * 0.4) * 9.0) / 550.0;
         float fyBand = frac(pyBand);
-        float sy = lerp(0.5, abs(fmod(floor(pyBand), 2.0)), smoothstep(0.0, 0.028, fyBand) * (1.0 - smoothstep(0.972, 1.0, fyBand)));
-        float checker = lerp(sx, sx + sy - 2.0 * sx * sy, 0.35);
-        float stripe = lerp(sx, checker, step(0.5, Pattern));
-        float2 mowBand = float2(lerp(1.0, -1.0, sx), 0.0);
-        float2 mowCheck = float2(lerp(1.0, -1.0, sx), lerp(0.6, -0.6, sy));
-        float2 mowDir = lerp(mowBand, mowCheck / max(length(mowCheck), 0.25), step(0.5, Pattern));
+        float sy = lerp(0.5, abs(fmod(floor(pyBand), 2.0)), smoothstep(0.0, 0.055, fyBand) * (1.0 - smoothstep(0.945, 1.0, fyBand)));
+        float isSquare = step(0.5, Pattern) * step(Pattern, 1.5);
+        float stripe = lerp(lerp(sx, sx + sy - 2.0 * sx * sy, isSquare), 0.5, step(1.5, Pattern) * step(Pattern, 2.5));
+        float2 mowDir = float2(0.0, stripe * 2.0 - 1.0);
+    """
+
+
+def _stripe_gain_hlsl(amp_expr: str) -> str:
+    """Stripe brightness: grass leaning away from the camera shows its lit blade sides, grass leaning towards it shows
+    tips and shade. Seen along the mowing lines (camera behind the goal) most of the contrast goes, as on TV."""
+    return f"""
+        float stripeFlat = lerp(0.45, 1.0, saturate(1.0 - abs(CamVecWS.z)));
+        float stripeGain = 1.0 - ({amp_expr}) * (0.85 * viewDotMow * stripeFlat - 0.15 * (stripe * 2.0 - 1.0));
+    """
+
+
+def _play_wear_hlsl(pos_expr: str = "p") -> str:
+    """Traffic a good pitch still shows: thinner, yellower grass where players run, and small divots. Needs WearRGB,
+    wearFbm, pitchWearEnv and PitchCond. Gives playWear and divot (0..1)."""
+    return f"""
+        float playWear = smoothstep(0.30, 0.80, WearRGB.r + wearFbm * 0.45) * pitchWearEnv;
+        float2 _dv = ({pos_expr}) / 78.0;
+        float2 _dc = floor(_dv);
+        float _dr = frac(sin(dot(_dc, float2(157.3, 271.9))) * 35761.327);
+        float _da = frac(_dr * 57.31);
+        float _db = frac(_dr * 911.7);
+        float2 _dq = (frac(_dv) - float2(0.22 + 0.56 * _da, 0.22 + 0.56 * _db)) * 78.0;
+        _dq = float2(_dq.x * 0.9 + _dq.y * 0.5, _dq.y * 1.5 - _dq.x * 0.4);
+        float _dsize = lerp(3.5, 10.0, _da * _db);
+        float divot = (1.0 - smoothstep(_dsize * 0.45, _dsize, length(_dq)))
+                    * step(1.0 - lerp(0.05, 0.62, playWear) * (0.75 + (1.0 - saturate(PitchCond))), _dr) * pitchWearEnv;
     """
 
 
@@ -1192,7 +1199,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mel.connect_material_expressions(sheared_xy, "", uv_fine, "A")
 
     uv_clump = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -60)
-    uv_clump.set_editor_property("const_b", 150.0)
+    uv_clump.set_editor_property("const_b", 105.0)
     mel.connect_material_expressions(sheared_xy, "", uv_clump, "A")
 
     s_blade_fine = make_tex_sample(mat, tex["blade_noise"], -120, -200, st_lin, uv_fine)
@@ -1352,17 +1359,24 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
         float isHybrid = step(7.5, SurfType);
         float h = saturate((WorldPos.z - 0.10) / lerp(2.10, 0.95, is4G));
+        // On the TV camera single tufts are smaller than a pixel. Real footage has almost no pixel-size grain there
+        // (0.5% contrast, ours had 1.4%), so the height shading settles to its average with distance.
+        // Measured in centimetres per pixel, so a long lens keeps its texture.
+        float2 cmPx = fwidth(WorldPos.xy);
+        float calm = smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.82;
+        h = lerp(h, 0.66, calm);
+        float fineB = lerp(BladeFine.b, 0.5, calm);
         float2 p = WorldPos.xy;
         float insidePitch = step(-5250.0, p.x) * step(p.x, 5250.0) * step(-3400.0, p.y) * step(p.y, 3400.0);
 
         float g4Lum = max(dot(G4Col.rgb, float3(0.299, 0.587, 0.114)), 0.08);
         float macroVar = clamp(g4Lum / 0.14, 0.78, 1.24);
-        float3 rootTone = float3(0.013, 0.032, 0.001);
-        float3 lushGreen = float3(0.031, 0.092, 0.0025);
-        float3 warmTip = float3(0.062, 0.124, 0.0035);
+        float3 rootTone = float3(0.018, 0.031, 0.004);
+        float3 lushGreen = float3(0.046, 0.086, 0.012);
+        float3 warmTip = float3(0.082, 0.120, 0.020);
         // Surface-specific chlorophyll / synthetic fiber palette
-        lushGreen = lerp(lushGreen, float3(0.026, 0.096, 0.002), isHybrid);
-        warmTip   = lerp(warmTip,   float3(0.054, 0.128, 0.003), isHybrid);
+        lushGreen = lerp(lushGreen, float3(0.041, 0.088, 0.011), isHybrid);
+        warmTip   = lerp(warmTip,   float3(0.074, 0.121, 0.018), isHybrid);
         rootTone  = lerp(rootTone,  float3(0.012, 0.044, 0.014), is3G);
         lushGreen = lerp(lushGreen, float3(0.026, 0.108, 0.030), is3G);
         warmTip   = lerp(warmTip,   float3(0.044, 0.132, 0.036), is3G);
@@ -1371,20 +1385,19 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         warmTip   = lerp(warmTip,   float3(0.034, 0.114, 0.052), is4G);
 
         float3 bladeCol = lerp(rootTone, lushGreen, smoothstep(0.0, 0.52, h));
-        bladeCol = lerp(bladeCol, warmTip, smoothstep(0.52, 1.0, h) * (0.35 + 0.50 * BladeFine.b));
+        bladeCol = lerp(bladeCol, warmTip, smoothstep(0.52, 1.0, h) * (0.35 + 0.50 * fineB));
         bladeCol *= lerp(lerp(0.88, 1.14, macroVar), 1.0, saturate(is3G + is4G) * 0.65);
         bladeCol *= lerp(0.92, 1.08, WearRGB.g);
-        bladeCol *= lerp(0.90, 1.10, BladeClump.b);
+        bladeCol *= lerp(0.90, 1.10, lerp(BladeClump.b, 0.5, calm));
 
         {_mowing_stripe_hlsl("p")}
         float2 camXY = CamVecWS.xy / max(length(CamVecWS.xy), 1e-4);
         float viewDotMow = dot(camXY, mowDir);
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.2);
 
-        float stripeAmp = lerp(0.10, 0.04, is3G) * (1.0 - is4G * 0.75);
-        float stripeGain = lerp(1.0 - stripeAmp, 1.0 + stripeAmp, stripe) * (1.0 + 0.06 * (1.0 - is3G * 0.5 - is4G * 0.7) * viewDotMow * (0.35 + 0.65 * grazing));
+        {_stripe_gain_hlsl("lerp(0.13, 0.05, is3G) * (1.0 - is4G * 0.75)")}
         bladeCol *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.35);
-        bladeCol += grazing * h * 0.014 * float3(0.32, 0.48, 0.20) * lerp(0.85, 1.15, stripe);
+        bladeCol += grazing * h * 0.008 * float3(0.40, 0.50, 0.24);
 
         // 7-tier chlorosis yellowing & muddy scuff matching BroadcastTurf soilLoam (zero dark contour ring!)
         {_pitch_wear_env_hlsl("p")}
@@ -1393,6 +1406,10 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float effSev = wearSev * lerp(1.0, 0.34, isHybrid);
         float yellowAmt = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv * (1.0 - is3G - is4G);
         bladeCol = lerp(bladeCol, float3(0.080, 0.072, 0.026) * lerp(0.88, 1.14, BladeFine.b), yellowAmt * 0.62);
+        {_play_wear_hlsl("p")}
+        bladeCol *= 1.0 + 0.16 * wearFbm;
+        bladeCol = lerp(bladeCol, bladeCol * float3(1.30, 1.02, 1.10), playWear * 0.6 * (1.0 - is3G - is4G));
+        bladeCol = lerp(bladeCol, float3(0.046, 0.038, 0.016), divot * 0.75 * (1.0 - is3G - is4G));
 
         float trample = LiveWearRGB.b;
         float breakNoise = wearFbm * 0.62 + (BladeFine.r - 0.5) * 0.24 + (BladeClump.g - 0.5) * 0.18;
@@ -1423,11 +1440,11 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float2 ap = abs(p);
         float aa = max(1.4, length(fwidth(p)) * 0.80);
         float jitter = (BladeFine.r - 0.5) * 2.4 + (BladeClump.g - 0.5) * 1.4;
-        float hw = 6.3 + jitter;
+        float hw = 5.6 + jitter;
         {_pitch_chalk_sdf_hlsl()}
         float rawLine = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch;
-        float paintHold = smoothstep(0.16, 0.42, h) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.38 * BladeFine.r);
-        float3 lineCol = lerp(float3(0.86, 0.87, 0.83), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
+        float paintHold = smoothstep(0.16, 0.42, h) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.38 * BladeFine.r) * saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear);
+        float3 lineCol = lerp(float3(0.60, 0.615, 0.565), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
         // R5f: orange lines are painted on the snow surface, so they show on every shell layer under snow
         paintHold = lerp(paintHold, 0.95, Masks.y * smoothstep(0.10, 0.40, saturate(SnowCov)) * (1.0 - saturate(mudRag * 1.2)));
         return lerp(bladeCol, lineCol, rawLine * paintHold);
@@ -1461,7 +1478,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         ["WorldPos", "Wetness", "Masks", "BladeFine"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
-        float dryRgh = lerp(0.90, 0.60, h) + (BladeFine.b - 0.5) * 0.08;
+        float dryRgh = lerp(0.92, 0.76, h) + (BladeFine.b - 0.5) * 0.06;
         // Keep wet grass blades fibrous (~0.42) so floodlights don't turn whole stripes into white plastic glare
         float wetRgh = lerp(dryRgh, 0.42, saturate(Wetness) * 0.78);
         return clamp(lerp(wetRgh, 0.72, Masks.y), 0.34, 0.94);
@@ -1481,6 +1498,8 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         ["WorldPos", "LiveWearRGB"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
+        float2 cmPx = fwidth(WorldPos.xy);
+        h = lerp(h, 0.66, smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.82);
         return lerp(0.16, 1.0, pow(h, 0.78)) * (1.0 - 0.20 * LiveWearRGB.b);
         """,
         "TurfShellAO",
@@ -1527,7 +1546,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 120)
     c_met.set_editor_property("r", 0.0)
     c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 200)
-    c_spec.set_editor_property("r", 0.34)
+    c_spec.set_editor_property("r", 0.20)
 
     mel.connect_material_property(shell_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(shell_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
@@ -1730,11 +1749,11 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         float macroVar = clamp(g4Lum / 0.14, 0.78, 1.24);
         float bladeHash = frac(sin(dot(floor(p * 0.45), float2(12.9898, 78.233))) * 43758.5453);
 
-        float3 rootTone = float3(0.013, 0.032, 0.001);
-        float3 lushGreen = float3(0.031, 0.092, 0.0025);
-        float3 warmTip = float3(0.062, 0.126, 0.0035);
-        lushGreen = lerp(lushGreen, float3(0.026, 0.096, 0.002), isHybrid);
-        warmTip   = lerp(warmTip,   float3(0.054, 0.128, 0.003), isHybrid);
+        float3 rootTone = float3(0.018, 0.031, 0.004);
+        float3 lushGreen = float3(0.046, 0.086, 0.012);
+        float3 warmTip = float3(0.082, 0.121, 0.020);
+        lushGreen = lerp(lushGreen, float3(0.041, 0.088, 0.011), isHybrid);
+        warmTip   = lerp(warmTip,   float3(0.074, 0.121, 0.018), isHybrid);
         rootTone  = lerp(rootTone,  float3(0.012, 0.044, 0.014), is3G);
         lushGreen = lerp(lushGreen, float3(0.026, 0.108, 0.030), is3G);
         warmTip   = lerp(warmTip,   float3(0.044, 0.132, 0.036), is3G);
@@ -1748,10 +1767,9 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         float viewDotMow = dot(camXY, mowDir);
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.2);
 
-        float stripeAmp = lerp(0.10, 0.04, is3G);
-        float stripeGain = lerp(1.0 - stripeAmp, 1.0 + stripeAmp, stripe) * (1.0 + 0.06 * (1.0 - is3G * 0.5) * viewDotMow * (0.35 + 0.65 * grazing));
+        {_stripe_gain_hlsl("lerp(0.13, 0.05, is3G)")}
         col *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.35);
-        col += grazing * tip * 0.014 * float3(0.32, 0.48, 0.20) * lerp(0.85, 1.15, stripe);
+        col += grazing * tip * 0.008 * float3(0.40, 0.50, 0.24);
 
         {_pitch_wear_env_hlsl("p")}
         {_wear_fbm_hlsl("p")}
@@ -1759,6 +1777,10 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         float effSev = wearSev * lerp(1.0, 0.34, isHybrid);
         float yellowAmt = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv * (1.0 - is3G);
         col = lerp(col, float3(0.080, 0.072, 0.026) * lerp(0.88, 1.14, bladeHash), yellowAmt * 0.62);
+        {_play_wear_hlsl("p")}
+        col *= 1.0 + 0.16 * wearFbm;
+        col = lerp(col, col * float3(1.30, 1.02, 1.10), playWear * 0.6 * (1.0 - is3G));
+        col = lerp(col, float3(0.046, 0.038, 0.016), divot * 0.75 * (1.0 - is3G));
 
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
         float hotspotEdge = smoothstep(baldThresh - 0.28, baldThresh + 0.28, WearRGB.r + wearFbm * 0.38 + (bladeHash - 0.5) * 0.28) * pitchWearEnv;
@@ -1784,11 +1806,11 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
 
         float2 ap = abs(p);
         float aa = 1.4;
-        float hw = 6.3 + (bladeHash - 0.5) * 2.4;
+        float hw = 5.6 + (bladeHash - 0.5) * 2.4;
         {_pitch_chalk_sdf_hlsl()}
         float rawLine = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch;
-        float paintHold = smoothstep(0.18, 0.45, tip) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.36 * bladeHash);
-        float3 lineCol = lerp(float3(0.86, 0.87, 0.83), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
+        float paintHold = smoothstep(0.18, 0.45, tip) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.36 * bladeHash) * saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear);
+        float3 lineCol = lerp(float3(0.60, 0.615, 0.565), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
         return lerp(col, lineCol, rawLine * paintHold);
         """,
         "TurfClumpColor",
@@ -1832,7 +1854,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         260,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
         ["UV", "Wetness"],
-        "float tip = saturate(UV.x); return clamp(lerp(lerp(0.88, 0.58, tip), 0.40, saturate(Wetness) * 0.78), 0.34, 0.94);",
+        "float tip = saturate(UV.x); return clamp(lerp(lerp(0.90, 0.74, tip), 0.40, saturate(Wetness) * 0.78), 0.34, 0.94);",
         "TurfClumpRoughness",
     )
     mel.connect_material_expressions(uv0, "", clump_rgh, "UV")
@@ -1864,7 +1886,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 60, 220)
     c_met.set_editor_property("r", 0.0)
     c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 60, 300)
-    c_spec.set_editor_property("r", 0.36)
+    c_spec.set_editor_property("r", 0.22)
 
     mel.connect_material_property(clump_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(clump_nrm, "", unreal.MaterialProperty.MP_NORMAL)
