@@ -165,7 +165,7 @@ def coverage(glb, yaw: np.ndarray, offset: np.ndarray, screens: list[dict]) -> N
         right = np.cross([0.0, 0.0, 1.0], s["n"])
         right /= np.linalg.norm(right)
         up = np.cross(s["n"], right)
-        s["_o"] = np.stack([s["c"] + right * s["w"] * a + up * s["h"] * b + s["n"] * 2 for a in np.linspace(-0.49, 0.49, RAYS[0]) for b in np.linspace(-0.48, 0.48, RAYS[1])])
+        s["_o"] = np.stack([s["c"] + right * s["w"] * a + up * s["h"] * b - s["n"] for a in np.linspace(-0.49, 0.49, RAYS[0]) for b in np.linspace(-0.48, 0.48, RAYS[1])])
         s["_hit"] = np.zeros(len(s["_o"]), dtype=bool)
         s["_r"] = np.hypot(s["w"], s["h"]) / 2 + CLEAR_AHEAD_CM
     for mesh_index in sorted(glb.transforms):
