@@ -378,6 +378,13 @@ def main() -> None:
     bridge.advance_atmosphere_for_test(0.95, 19)
     capture("09_cold_snow_broadcast", gantry_cam, gantry_tgt, 39.6)
 
+    # Optional extra (off by default, not a gating shot): the same gantry view in Day Snow for snow look work.
+    if os.environ.get("FM27_R5F_DAY_SNOW") == "1":
+        bridge.set_lighting_preset(1)  # Day Clear light
+        bridge.set_weather_preset(5)   # Snow
+        bridge.advance_atmosphere_for_test(0.95, 19)
+        capture("09b_day_snow_broadcast", gantry_cam, gantry_tgt, 39.6)
+
     # 10. Wide Emirates TV Gantry broadcast in wet Day Rain with 75-min muddy Grass & stained kits
     bridge.set_lighting_preset(1)
     bridge.set_weather_preset(3)

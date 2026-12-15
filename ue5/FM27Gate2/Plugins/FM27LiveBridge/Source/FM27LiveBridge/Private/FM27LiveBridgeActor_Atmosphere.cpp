@@ -406,7 +406,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FogInscatter = (Mode == 3)
 			? FLinearColor(0.14f, 0.18f, 0.25f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.72f, 0.64f, 0.68f, 1.0f) : FLinearColor(0.68f, 0.75f, 0.85f, 1.0f));
-		AutoExposureBias += (Mode == 3) ? -0.20f : ((Mode == 2) ? 0.55f : 0.42f);
+		AutoExposureBias += (Mode == 3) ? -0.20f : ((Mode == 2) ? 0.55f : 1.55f);
 		if (Mode == 2)
 		{
 			FloodIntensityCd = 5500000.0f;
@@ -791,14 +791,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	const bool bShowRain = (RainIntensity > 0.01f) && !bShowSnow;
 	const bool bShowPrecip = bShowRain || bShowSnow;
 	const bool bShowSpray = bShowRain && (EffectiveWetness >= 0.45f);
-	const float PrecipGain = bShowSnow ? 0.82f : ((Mode == 3) ? 0.72f : ((Mode == 2) ? 0.68f : 0.62f));
-	const float PrecipOp = bShowSnow ? FMath::Lerp(0.56f, 0.78f, SnowIntensity) : FMath::Lerp(0.24f, 0.34f, RainIntensity);
+	const float PrecipGain = bShowSnow ? 1.55f : ((Mode == 3) ? 0.72f : ((Mode == 2) ? 0.68f : 0.62f));
+	const float PrecipOp = bShowSnow ? FMath::Lerp(0.86f, 0.98f, SnowIntensity) : FMath::Lerp(0.24f, 0.34f, RainIntensity);
 	const FLinearColor ExposedPrecipTint = PrecipTint * (ExposureScale * PrecipGain);
 	if (IsValid(WeatherPrecipMid))
 	{
 		WeatherPrecipMid->SetVectorParameterValue(TEXT("ParticleColor"), ExposedPrecipTint);
 		WeatherPrecipMid->SetScalarParameterValue(TEXT("ParticleOpacity"), PrecipOp);
-		WeatherPrecipMid->SetScalarParameterValue(TEXT("Softness"), bShowSnow ? 1.45f : 1.70f);
+		WeatherPrecipMid->SetScalarParameterValue(TEXT("Softness"), bShowSnow ? 0.65f : 1.70f);
 	}
 	if (IsValid(WeatherSprayMid))
 	{
@@ -908,7 +908,7 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 	{
 		const int32 MaxCount = PrecipTransforms.Num();
 		const int32 ActiveCount = bShowSnow
-			? FMath::RoundToInt(FMath::Lerp(1600.0f, 3200.0f, LastSnowIntensity))
+			? FMath::RoundToInt(FMath::Lerp(2800.0f, 4200.0f, LastSnowIntensity))
 			: FMath::RoundToInt(FMath::Lerp(2400.0f, static_cast<float>(MaxCount), LastRainIntensity));
 		const double ForwardDist = FMath::Clamp(CamLoc.Z * 1.15, 550.0, 2400.0);
 		const FVector FwdSafe = LastPrecipCamFwd.IsNearlyZero() ? FVector(0.0, 0.93, -0.36) : LastPrecipCamFwd;
@@ -961,7 +961,7 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 			}
 			else
 			{
-				Vel = FVector(WindVec.X * 0.45, WindVec.Y * 0.45, -90.0 - 50.0 * hs);
+				Vel = FVector(WindVec.X * 0.45, WindVec.Y * 0.45, -70.0 - 40.0 * hs);
 				const double FlutterX = 28.0 * FMath::Sin(WeatherSimTime * (1.2 + hs) + hx * 6.283);
 				const double FlutterY = 28.0 * FMath::Cos(WeatherSimTime * (1.0 + hs) + hy * 6.283);
 				Pos.X = WrapCoord(hx * SpanXY + Vel.X * WeatherSimTime + FlutterX, MinX, SpanXY);
@@ -973,7 +973,7 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 					continue;
 				}
 				Rot = FRotator(hs * 180.0f, hx * 360.0f + WeatherSimTime * 25.0f, hy * 90.0f).Quaternion();
-				const float S = 3.2f + 2.6f * hs;
+				const float S = 4.2f + 3.6f * hs;
 				Scale = FVector(S, S, S * 1.15f);
 			}
 			PrecipTransforms[i] = FTransform(Rot, Pos, Scale);
