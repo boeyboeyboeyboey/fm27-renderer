@@ -1325,7 +1325,7 @@ private:
 	int32   EffectiveWeatherMode = 1;  // 1=Clear, 2=Overcast, 3=Rain, 4=HeavyRain, 5=Snow
 	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly
 	bool    bPrevUseTvGantryCamera = true;
-	float   BroadcastFocalMm = 50.0f;
+	float   BroadcastFocalMm = 62.0f; // R5b: was 50; gantry near players 5-6% -> 8-11% of frame height
 	float   BroadcastHeightOffsetCm = 0.0f;
 	float   BroadcastDistOffsetCm = 0.0f;
 	FVector2D StadiumBroadcastCameraOffsetCm = FVector2D::ZeroVector; // distance away from pitch, height

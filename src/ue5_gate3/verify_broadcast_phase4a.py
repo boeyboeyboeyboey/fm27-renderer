@@ -397,14 +397,22 @@ def main() -> None:
 
     # ---- 4. 150-frame live telemetry sweep + Emirates TV Gantry broadcast capture ----
     bridge.reset_motion_polish_telemetry_for_test()
+    bridge.reset_broadcast_camera()
     applied_sweep = step_live_frames(bridge, 150, 0.033)
     require(applied_sweep >= 150, f"Phase4A: telemetry sweep applied only {applied_sweep}/150 live frames")
     telemetry_summary = str(bridge.get_motion_polish_telemetry_summary())
     unreal.log(f"Phase4A 150-frame telemetry (applied={applied_sweep}): {telemetry_summary}")
 
-    gantry_cam = (0.0, -5850.0, 2250.0)
-    gantry_tgt = (0.0, 1200.0, 280.0)
-    s_bc = capture("09_broadcast_emirates_polish", gantry_cam, gantry_tgt, 39.6)
+    # R5b: use the bridge's own TV gantry pose (it follows the ball) instead of a fixed pose, so the
+    # frame matches what live play shows; previously a fixed 39.6 deg hfov camera aimed at (0, 1200, 280).
+    gantry_loc = cam_actor.get_actor_location()
+    gantry_fwd = cam_actor.get_actor_rotation().get_forward_vector()
+    gantry_cam = (gantry_loc.x, gantry_loc.y, gantry_loc.z)
+    gantry_tgt = (gantry_loc.x + gantry_fwd.x * 10000.0, gantry_loc.y + gantry_fwd.y * 10000.0, gantry_loc.z + gantry_fwd.z * 10000.0)
+    gantry_hfov = float(cam_actor.get_cine_camera_component().get_horizontal_field_of_view())
+    s_bc = capture("09_broadcast_emirates_polish", gantry_cam, gantry_tgt, gantry_hfov)
+    s_bc["cam_pos"] = [round(v, 1) for v in gantry_cam]
+    s_bc["hfov"] = round(gantry_hfov, 2)
     s_bc["telemetry_summary"] = telemetry_summary
     s_bc["sweep_frames_applied"] = applied_sweep
 

@@ -140,7 +140,7 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	if (bPrevUseTvGantryCamera != bUseTvGantryCamera)
 	{
 		bPrevUseTvGantryCamera = bUseTvGantryCamera;
-		BroadcastFocalMm = bUseTvGantryCamera ? 50.0f : 35.0f;
+		BroadcastFocalMm = bUseTvGantryCamera ? 62.0f : 35.0f;
 	}
 	const FVector TargetGoal(BallPosCm.X, BallPosCm.Y, 100.0);
 	if (!bHasSmoothTarget || FVector::Dist(TargetGoal, SmoothTargetCm) > 800.0)
@@ -170,7 +170,9 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	const FVector LookPt(
 		FMath::Clamp(SmoothTargetCm.X * 0.92, -4600.0, 4600.0),
 		bUseTvGantryCamera
-			? FMath::Clamp(SmoothTargetCm.Y * 0.72 + 450.0, -2000.0, 2800.0)
+			// R5b: 62 mm lens (half vertical FOV 7.4 deg) needs the look point close to the ball in depth,
+			// or the ball leaves the frame near the touchlines (old 0.72/+450 followed the ball too weakly).
+			? FMath::Clamp(SmoothTargetCm.Y * 0.90 + 350.0, -2900.0, 3300.0)
 			: FMath::Clamp(SmoothTargetCm.Y * 0.75, -2600.0, 2600.0),
 		bUseTvGantryCamera ? 140.0 : 100.0);
 
@@ -225,7 +227,7 @@ void AFM27LiveBridgeActor::AdjustBroadcastCamera(float DeltaFocalMm, float Delta
 void AFM27LiveBridgeActor::ResetBroadcastCamera()
 {
 	bPrevUseTvGantryCamera = bUseTvGantryCamera;
-	BroadcastFocalMm = bUseTvGantryCamera ? 50.0f : 35.0f;
+	BroadcastFocalMm = bUseTvGantryCamera ? 62.0f : 35.0f;
 	BroadcastHeightOffsetCm = 0.0f;
 	BroadcastDistOffsetCm = 0.0f;
 	RefreshCurrentCamera();
