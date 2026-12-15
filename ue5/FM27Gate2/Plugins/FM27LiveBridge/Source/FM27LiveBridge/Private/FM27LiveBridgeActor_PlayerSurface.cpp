@@ -367,6 +367,7 @@ void AFM27LiveBridgeActor::UpdateBreathVapor(float DeltaTime)
 	bBreathHadInstances = true;
 }
 
+#if WITH_EDITOR
 void AFM27LiveBridgeActor::SetAmbientTemperatureForTest(float TempC)
 {
 	AmbientTemperatureC = FMath::Clamp(TempC, -30.0f, 45.0f);
@@ -435,6 +436,7 @@ void AFM27LiveBridgeActor::SetKitFlutterOverrideForTest(float FlutterAmp, float 
 		World->SendAllEndOfFrameUpdates();
 	}
 }
+#endif // WITH_EDITOR
 
 void AFM27LiveBridgeActor::ReseedEffectRngs(int32 Seed)
 {
@@ -442,6 +444,7 @@ void AFM27LiveBridgeActor::ReseedEffectRngs(int32 Seed)
 	BreathRngState = HashCombine(GetTypeHash(Seed), 0x5EED2026u) | 1u;
 }
 
+#if WITH_EDITOR
 void AFM27LiveBridgeActor::ClearPlayerSurfaceStateForTest()
 {
 	ManualKitFlutterOverride = -1.0f;
@@ -453,6 +456,7 @@ void AFM27LiveBridgeActor::ClearPlayerSurfaceStateForTest()
 		World->SendAllEndOfFrameUpdates();
 	}
 }
+#endif // WITH_EDITOR
 
 FString AFM27LiveBridgeActor::GetPlayerSurfaceStats(int32 EntityIndex) const
 {

@@ -348,7 +348,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		{
 			continue;
 		}
-		const FString Label = Act->GetActorLabel();
+		const FString Label = Act->GetActorNameOrLabel();
 		const FString Name = Act->GetName();
 
 		if (!BallActor && (Label == TEXT("MatchBall") || Name.StartsWith(TEXT("MatchBall"))))
@@ -546,7 +546,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			}
 			FString Label;
 #if WITH_EDITOR
-			Label = Sma->GetActorLabel();
+			Label = Sma->GetActorNameOrLabel();
 #else
 			Label = Sma->GetName();
 #endif

@@ -352,7 +352,7 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 		}
 		FString TargetActorLabel;
 #if WITH_EDITOR
-		TargetActorLabel = A->GetActorLabel();
+		TargetActorLabel = A->GetActorNameOrLabel();
 #else
 		TargetActorLabel = A->GetName();
 #endif

@@ -72,6 +72,7 @@
 
 using namespace FM27BridgeInternal;
 
+#if WITH_EDITOR
 void AFM27LiveBridgeActor::ApplyPoseInterpolationForTest(float Alpha)
 {
 	ApplyInterpolatedPoses(static_cast<double>(Alpha));
@@ -200,6 +201,7 @@ FString AFM27LiveBridgeActor::GetMotionPolishTelemetrySummary() const
 		MotionPolishMaxReleaseStepExcessCm,
 		MotionPolishSumReleaseStepExcessCm / FMath::Max(1.0, static_cast<double>(MotionPolishReleaseStepSamples)));
 }
+#endif // WITH_EDITOR
 
 FVector AFM27LiveBridgeActor::GetEntityWorldLocationCm(int32 EntityIndex) const
 {
@@ -232,6 +234,7 @@ FString AFM27LiveBridgeActor::GetEntityMotionStats(int32 EntityIndex) const
 		(EntityIndex < static_cast<int32>(UE_ARRAY_COUNT(EntityMountedRealFaceId)) && EntityMountedRealFaceId[EntityIndex] > 0) ? 1 : 0);
 }
 
+#if WITH_EDITOR
 void AFM27LiveBridgeActor::ResetAnimClocksForTest(float ClockSeconds)
 {
 	const float T = FMath::Clamp(ClockSeconds, 0.0f, 3600.0f);
@@ -244,3 +247,4 @@ void AFM27LiveBridgeActor::ResetAnimClocksForTest(float ClockSeconds)
 	// Rebuilds precipitation instance positions from the reset clock (a zero step does not advance it)
 	UpdateWeatherParticles(0.0f, LastPrecipCamLoc);
 }
+#endif // WITH_EDITOR

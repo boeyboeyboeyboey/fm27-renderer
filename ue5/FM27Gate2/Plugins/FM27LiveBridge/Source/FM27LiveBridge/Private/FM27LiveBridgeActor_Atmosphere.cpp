@@ -626,7 +626,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			continue;
 		}
 #if WITH_EDITOR
-		const FString Label = SL->GetActorLabel();
+		const FString Label = SL->GetActorNameOrLabel();
 		for (int32 TowerIdx = 0; TowerIdx < 4; ++TowerIdx)
 		{
 			if (Label == FString::Printf(TEXT("Light_FloodTower_%d"), TowerIdx))
@@ -1031,6 +1031,7 @@ void AFM27LiveBridgeActor::SetWindDirectionDeg(float InYawDeg, float InStrength0
 	UpdateCrowdShaderParams();
 }
 
+#if WITH_EDITOR
 void AFM27LiveBridgeActor::AdvanceAtmosphereForTest(float TotalSeconds, int32 Steps)
 {
 	const int32 N = FMath::Clamp(Steps, 1, 240);
@@ -1043,6 +1044,7 @@ void AFM27LiveBridgeActor::AdvanceAtmosphereForTest(float TotalSeconds, int32 St
 		UpdateBreathVapor(Dt);
 	}
 }
+#endif // WITH_EDITOR
 
 bool AFM27LiveBridgeActor::ComputePhysicalSolarState(float LocalHour, FRotator& OutKeyRot, float& OutElevDeg, float& OutAzDeg) const
 {

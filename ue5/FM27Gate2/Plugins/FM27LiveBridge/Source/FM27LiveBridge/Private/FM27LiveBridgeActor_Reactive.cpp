@@ -363,7 +363,7 @@ void AFM27LiveBridgeActor::SyncStadiumAdboardsAndScreens(AActor* TargetStadiumAc
 			}
 			FString Label;
 #if WITH_EDITOR
-			Label = A->GetActorLabel();
+			Label = A->GetActorNameOrLabel();
 #else
 			Label = A->GetName();
 #endif

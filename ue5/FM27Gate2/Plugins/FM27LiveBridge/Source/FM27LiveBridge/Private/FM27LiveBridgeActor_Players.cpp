@@ -1602,6 +1602,7 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 #endif
 }
 
+#if WITH_EDITOR
 bool AFM27LiveBridgeActor::TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg)
 {
 	if (IsValid(TestGltfPreviewActor))
@@ -1687,3 +1688,4 @@ bool AFM27LiveBridgeActor::TestLoadGltfMeshFile(const FString& GlbPath, const FV
 	TestGltfPreviewActor = Host;
 	return true;
 }
+#endif // WITH_EDITOR

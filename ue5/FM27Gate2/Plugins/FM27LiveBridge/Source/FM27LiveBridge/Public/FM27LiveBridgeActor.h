@@ -412,8 +412,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	void TriggerGoalNetImpactForTest(const FVector& WorldPosCm, const FVector& PushDir);
 
+#if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
 	void SeedMatchWearForTest(float MatchMinutes = 70.0f);
+#endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
 	void ResetMatchWear();
@@ -427,9 +429,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
 	void SetPitchConditionRating(float Rating0To200);
 
+#if WITH_EDITOR
 	/** BurstKind: 0=Auto from active surface/wetness, 1=Grass mud/turf clods, 2=Wet water splash, 3=3G black rubber crumb, 4=Clay/Gravel/Sand dust & grit. */
 	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
 	void TriggerReactiveDebrisBurstForTest(const FVector& WorldPosCm, const FVector& DirCm, int32 BurstKind = 0, int32 Count = 36);
+#endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Turf")
 	void ClearTurfDebris();
@@ -461,8 +465,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
 	void TriggerCrowdConfettiBurst(int32 Count = 900);
 
+#if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
 	void AdvanceAtmosphereForTest(float TotalSeconds = 4.0f, int32 Steps = 24);
+#endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
 	void SetRoofCutawayOverride(bool bEnabled, float CutYCm = -3350.0f, float MinZCm = 1150.0f);
@@ -508,8 +514,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FM27|Stadium")
 	FString GetReactiveStadiumStats() const;
 
+#if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category = "FM27|Visuals")
 	bool TestLoadGltfMeshFile(const FString& GlbPath, const FVector& SpawnLocCm, const FRotator& SpawnRotDeg);
+#endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|Stadium")
 	bool ReloadDropInStadium();
@@ -583,6 +591,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
 	bool bEnablePoseInterpolation = true;
 
+#if WITH_EDITOR
 	// Applies the interpolated pose (the Tick post-pass code path) at the given alpha: 0 = previous data frame, 1 = latest
 	UFUNCTION(BlueprintCallable, Category = "FM27|MotionPolish")
 	void ApplyPoseInterpolationForTest(float Alpha);
@@ -607,6 +616,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
 	FString GetMotionPolishTelemetrySummary() const;
+#endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintPure, Category = "FM27|MotionPolish")
 	FVector GetEntityWorldLocationCm(int32 EntityIndex) const;
@@ -630,6 +640,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|PlayerSurface")
 	float AmbientTemperatureC = 14.0f;
 
+#if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
 	void SetAmbientTemperatureForTest(float TempC);
 
@@ -644,16 +655,19 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
 	void ClearPlayerSurfaceStateForTest();
+#endif // WITH_EDITOR
 
 	/** Reseed the debris and breath effect RNGs so harness captures are repeatable. */
 	UFUNCTION(BlueprintCallable, Category = "FM27|Test")
 	void ReseedEffectRngs(int32 Seed);
 
+#if WITH_EDITOR
 	/** Test-only: set the crowd, LED and precipitation clocks to ClockSeconds and push them to materials and the precip
 	 *  instances now. These clocks advance once per successful poll, and harness wait loops poll a wall-clock-dependent
 	 *  number of times, so without this the crowd phase and rain positions in captures vary between runs. */
 	UFUNCTION(BlueprintCallable, Category = "FM27|Test")
 	void ResetAnimClocksForTest(float ClockSeconds = 30.0f);
+#endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
 	float GetEffectiveAmbientTemperatureC() const;

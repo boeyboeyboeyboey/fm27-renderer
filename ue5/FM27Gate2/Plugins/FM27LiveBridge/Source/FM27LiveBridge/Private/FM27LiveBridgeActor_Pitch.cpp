@@ -233,6 +233,7 @@ void AFM27LiveBridgeActor::UploadLiveWearRows(int32 MinY, int32 MaxY)
 		});
 }
 
+#if WITH_EDITOR
 void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
 {
 	if (!IsValid(LiveWearTex))
@@ -330,6 +331,7 @@ void AFM27LiveBridgeActor::SeedMatchWearForTest(float MatchMinutes)
 	}
 	UE_LOG(LogTemp, Log, TEXT("[FM27LiveBridge] SeedMatchWearForTest(%.1f min): rows %d..%d, wornPx(A>=32)=%d"), MatchMinutes, MinY, MaxY, NonZeroA);
 }
+#endif // WITH_EDITOR
 
 void AFM27LiveBridgeActor::InitializeTurfClumps()
 {
@@ -1098,12 +1100,14 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 	}
 }
 
+#if WITH_EDITOR
 void AFM27LiveBridgeActor::TriggerReactiveDebrisBurstForTest(const FVector& WorldPosCm, const FVector& DirCm, int32 BurstKind, int32 Count)
 {
 	EmitReactiveDebrisBurst(WorldPosCm, DirCm, BurstKind, Count, 1.0f, true, true);
 	UE_LOG(LogTemp, Log, TEXT("[FM27LiveBridge] TriggerReactiveDebrisBurstForTest(kind=%d, count=%d, solid=%d, mist=%d)"),
 		BurstKind, Count, TurfDebrisParticles.Num(), TurfMistParticles.Num());
 }
+#endif // WITH_EDITOR
 
 void AFM27LiveBridgeActor::UpdateTurfDebris(float DeltaTime)
 {
