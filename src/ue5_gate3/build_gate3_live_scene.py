@@ -1303,6 +1303,11 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float tuftBreak = (BladeFine.r * 0.50 + BladeClump.g * 0.50 + (0.5 + wearFbm) * 0.35);
         float maxH = (1.0 - 0.42 * trample) * saturate(1.0 - mudWear * (1.18 - 0.42 * tuftBreak) - yellowThin * 0.20 - synthMat * 0.22);
 
+        // Stadium packs lay their own grass, track and logos about 1 cm above ours from roughly 2 m outside the lines. Blades
+        // taller than that poked through as blotches, so ours shorten to nothing before it.
+        float outDist = length(max(abs(pW) - float2(5250.0, 3400.0), 0.0)) + (BladeClump.g - 0.5) * 60.0;
+        maxH *= 1.0 - smoothstep(110.0, 190.0, outDist);
+
         float puddle = Masks.x;
         float puddleSub = smoothstep(0.18, 0.86, puddle);
         if (puddleSub > 0.02) {{

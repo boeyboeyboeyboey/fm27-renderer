@@ -209,7 +209,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FogDensity = 0.0045f;
 		FogStartDist = 4000.0f;
 		FogInscatter = FLinearColor(0.84f, 0.66f, 0.48f, 1.0f);
-		AutoExposureBias = -12.4f;
+		AutoExposureBias = -12.0f;
 		FloodIntensityCd = 1800000.0f;
 		bFloodCastShadows = true;
 		StandCanopyCd = 320000.0f;
@@ -255,19 +255,24 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float VolExtinction = (Mode == 3) ? 0.14f : ((Mode == 2) ? 0.10f : 0.0f);
 	float VolDist = (Mode == 3) ? 0.65f : 0.45f;
 	float FloodVolScatter = (Mode == 3) ? 1.0f : ((Mode == 2) ? 0.8f : 0.0f);
-	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : 1.04f);
-	float ColorSaturationVal = (Mode == 2) ? 1.03f : 0.98f;
+	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : 1.09f);
+	float ColorSaturationVal = (Mode == 2) ? 1.03f : ((Mode == 3) ? 0.98f : 1.08f);
 	FLinearColor ColorGainVal = (Mode == 2) ? FLinearColor(1.03f, 0.99f, 0.93f, 1.0f) : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 	float BloomIntensityVal = (Mode == 3) ? 0.34f : ((Mode == 2) ? 0.22f : 0.16f);
 	float BloomThresholdVal = (Mode == 3) ? 1.4f : ((Mode == 2) ? 2.0f : 2.4f);
+	// Broadcast cameras are white-balanced for the match light, so golden hour reads warm, not orange.
+	const float WhiteTempVal = (Mode == 2) ? 5150.0f : 6500.0f;
+	// Softer toe than the film default by day and at golden hour: TV pictures keep detail in shade.
+	const float FilmToeVal = (Mode == 3) ? 0.52f : 0.42f;
 	FLinearColor PrecipTint(0.86f, 0.91f, 0.98f, 1.0f);
 
 	if (WMode == 1 && Mode == 1) // Clear day
 	{
-		// Shadows were 12% as bright as sunlit grass; real matches measure 27-32%. More sky fill lifts them to 20%, and the
-		// exposure cut keeps the sunlit grass where it was. Beyond 1.8x the picture drifts over 30% from the path tracer.
-		SkyIntensity *= 1.8f;
-		AutoExposureBias -= 0.15f;
+		// Shade on grass measured 11-13% of sunlit grass; real matches measure 25-34%, with nearly the same hue as the
+		// sunlit grass. A TV camera's white balance takes most of the blue out of the sky light, so the fill is warmer.
+		SkyIntensity *= 2.6f;
+		SkyTint = FLinearColor(1.25f, 0.98f, 0.98f, 1.0f);
+		AutoExposureBias -= 0.22f;
 	}
 	else if (WMode == 2) // Overcast
 	{
@@ -285,7 +290,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			? FLinearColor(0.13f, 0.16f, 0.22f, 1.0f)
 			: ((Mode == 2) ? FLinearColor(0.74f, 0.56f, 0.50f, 1.0f) : FLinearColor(0.55f, 0.60f, 0.67f, 1.0f));
 		AutoExposureBias += (Mode == 3) ? 0.10f : ((Mode == 2) ? 1.45f : 1.75f);
-		TurfDesat = 0.14f;
+		TurfDesat = 0.02f;
 		EffectiveWetness = (WeatherPreset == 0) ? CachedWetness : 0.15f;
 		if (Mode == 2)
 		{
@@ -303,10 +308,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		{
 			VolExtinction = (Mode == 3) ? 0.25f : 0.12f;
 			FloodVolScatter = (Mode == 3) ? 1.4f : 0.0f;
-			ColorGainVal = FLinearColor(0.96f, 0.98f, 1.02f, 1.0f);
+			ColorGainVal = FLinearColor(1.0f, 0.985f, 0.985f, 1.0f);
 		}
 		ColorContrastVal = 1.06f;
-		ColorSaturationVal = (Mode == 2) ? 1.00f : 0.94f;
+		ColorSaturationVal = (Mode == 2) ? 1.00f : 1.06f;
 	}
 	else if (WMode == 3) // Rain
 	{
@@ -346,7 +351,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FloodVolScatter = (Mode == 3) ? 2.0f : ((Mode == 2) ? 2.2f : 0.0f);
 		ColorContrastVal = 1.08f;
 		ColorSaturationVal = 1.04f;
-		ColorGainVal = (Mode == 2) ? FLinearColor(1.01f, 0.96f, 0.98f, 1.0f) : FLinearColor(0.95f, 0.98f, 1.04f, 1.0f);
+		ColorGainVal = (Mode == 2) ? FLinearColor(1.01f, 0.96f, 0.98f, 1.0f) : FLinearColor(1.0f, 0.985f, 0.99f, 1.0f);
 		BloomIntensityVal = (Mode == 3) ? 0.34f : ((Mode == 2) ? 0.32f : 0.20f);
 		BloomThresholdVal = (Mode == 3) ? 1.6f : ((Mode == 2) ? 1.7f : 2.2f);
 		PrecipTint = (Mode == 3)
@@ -592,7 +597,9 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.bOverride_FilmSlope = true;
 		PostProcessActor->Settings.FilmSlope = 0.86f;
 		PostProcessActor->Settings.bOverride_FilmToe = true;
-		PostProcessActor->Settings.FilmToe = 0.52f;
+		PostProcessActor->Settings.FilmToe = FilmToeVal;
+		PostProcessActor->Settings.bOverride_WhiteTemp = true;
+		PostProcessActor->Settings.WhiteTemp = WhiteTempVal;
 		PostProcessActor->Settings.bOverride_FilmShoulder = true;
 		PostProcessActor->Settings.FilmShoulder = 0.34f;
 		PostProcessActor->Settings.bOverride_ColorSaturation = true;
@@ -613,9 +620,12 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.bOverride_AmbientOcclusionIntensity = true;
 		PostProcessActor->Settings.AmbientOcclusionIntensity = AOIntensityVal;
 		PostProcessActor->Settings.bOverride_MotionBlurAmount = true;
-		PostProcessActor->Settings.MotionBlurAmount = 0.20f;
+		// Half-open shutter of a 50 Hz broadcast camera (10 ms), whatever our own frame rate is. Provisional until motion is checked.
+		PostProcessActor->Settings.MotionBlurAmount = 0.5f;
 		PostProcessActor->Settings.bOverride_MotionBlurMax = true;
-		PostProcessActor->Settings.MotionBlurMax = 1.5f;
+		PostProcessActor->Settings.MotionBlurMax = 3.0f;
+		PostProcessActor->Settings.bOverride_MotionBlurTargetFPS = true;
+		PostProcessActor->Settings.MotionBlurTargetFPS = 50;
 		PostProcessActor->Settings.bOverride_LocalExposureMethod = true;
 		PostProcessActor->Settings.LocalExposureMethod = ELocalExposureMethod::Bilateral;
 		PostProcessActor->Settings.bOverride_LocalExposureHighlightContrastScale = true;
@@ -650,11 +660,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 #endif
 		if (USpotLightComponent* SLC = Cast<USpotLightComponent>(SL->GetLightComponent()))
 		{
-			const FRotator AimRot = (MidfieldTarget - SL->GetActorLocation()).Rotation();
+			// Aimed halfway out from the centre spot with a 40/62 degree cone. With the old aim at the centre and a 20/58 cone
+			// the corners got 6% of the average pitch light; now the darkest spot gets 60% and the stands stay dark.
+			const FVector TowerPos = SL->GetActorLocation();
+			const FRotator AimRot = (MidfieldTarget + FVector(TowerPos.X * 0.5, TowerPos.Y * 0.5, 0.0) - TowerPos).Rotation();
 			SL->SetActorRotation(AimRot);
 			SLC->SetIntensityUnits(ELightUnits::Candelas);
-			SLC->SetInnerConeAngle(20.0f);
-			SLC->SetOuterConeAngle(58.0f);
+			SLC->SetInnerConeAngle(40.0f);
+			SLC->SetOuterConeAngle(62.0f);
 			SLC->SetAttenuationRadius(18500.0f);
 			SLC->SetSourceRadius(250.0f);
 			SLC->bAllowMegaLights = true;
