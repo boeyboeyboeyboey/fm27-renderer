@@ -121,7 +121,12 @@ def apply_disabled_features(bridge, checks):
 
 
 def reseed(bridge, seed=1234):
-    """Call bridge.reseed_effect_rngs(seed) when the bridge has it. Returns True if called."""
+    """Call bridge.reseed_effect_rngs(seed) when the bridge has it, then reset the crowd, LED and precipitation clocks
+    (reset_anim_clocks_for_test): they advance once per poll and wait loops poll a wall-clock-dependent number of
+    times. Returns True if the RNG reseed was called."""
+    clocks = getattr(bridge, "reset_anim_clocks_for_test", None)
+    if callable(clocks):
+        clocks(30.0)
     fn = getattr(bridge, "reseed_effect_rngs", None)
     if callable(fn):
         fn(seed)
@@ -130,7 +135,26 @@ def reseed(bridge, seed=1234):
 
 
 def free_memory():
-    """Run UE garbage collection. Harnesses run inside one script call, so the world never ticks and GC never
-    runs on its own: every stadium a harness loads stays resident until this is called (R2 OOM fix)."""
+    """Run a full UE garbage collection now. Harnesses run inside one script call, so the world never ticks and GC
+    never runs on its own. SystemLibrary.collect_garbage() only requests a GC for the next tick, so it freed nothing
+    here (R3 memory probes: Texture2D 182 -> 534 -> 863 over two stadium loads). The `obj gc` console command collects
+    synchronously and returned object counts to baseline after a stadium unload."""
     if unreal is not None:
-        unreal.SystemLibrary.collect_garbage()
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        unreal.SystemLibrary.execute_console_command(world, "obj gc")
+
+
+def run_block(n):
+    """True when stadium block n should run. Env FM27_BLOCKS is a comma separated list of block numbers; unset or empty
+    runs every block. The runner uses it to split a multi-stadium phase over several UE processes (SUITE_API.md,
+    "Parts"): each stadium load keeps about 4 GB of commit that GC cannot free, so one process cannot load them all."""
+    raw = os.environ.get("FM27_BLOCKS", "").strip()
+    if not raw:
+        return True
+    wanted = {int(part) for part in raw.split(",") if part.strip()}
+    return int(n) in wanted
+
+
+def report_name():
+    """File name for the harness report: env FM27_REPORT_NAME, default report.json (parts write report_part<i>.json)."""
+    return os.environ.get("FM27_REPORT_NAME", "").strip() or "report.json"

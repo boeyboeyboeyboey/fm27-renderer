@@ -5650,6 +5650,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		FFM27MotionPolishConfig PolishCfg;
 		PolishCfg.bEnableTemporalSmoothing = bEnableMotionPolish && bEnableTemporalPoseSmoothing && !bDuplicateFrameSeq;
 		PolishCfg.bEnableFootLockingIK = bEnableMotionPolish && bEnableFootLockingIK;
+		PolishCfg.bLegacyFootLockForTest = bLegacyFootLockForTest;
 		PolishCfg.bEnableInertialTorsoLean = bEnableMotionPolish && bEnableInertialTorsoLean;
 		PolishCfg.bEnableHeadBallTracking = bEnableMotionPolish && bEnableHeadBallTracking;
 		// Goalkeepers track long plays across the half (55 m vs 38 m for outfielders)
@@ -5736,6 +5737,13 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 						++MotionPolishReleaseGapSamples;
 						MotionPolishSumReleaseGapCm += GapCm;
 						MotionPolishMaxReleaseGapCm = FMath::Max(MotionPolishMaxReleaseGapCm, GapCm);
+					}
+					if (PostState.bLastReleaseStepValid[f])
+					{
+						const double StepCm = static_cast<double>(PostState.LastReleaseStepExcessCm[f]);
+						++MotionPolishReleaseStepSamples;
+						MotionPolishSumReleaseStepExcessCm += StepCm;
+						MotionPolishMaxReleaseStepExcessCm = FMath::Max(MotionPolishMaxReleaseStepExcessCm, StepCm);
 					}
 				}
 			}
@@ -9761,6 +9769,9 @@ void AFM27LiveBridgeActor::ResetMotionPolishTelemetryForTest()
 	MotionPolishReleaseGapSamples = 0;
 	MotionPolishSumReleaseGapCm = 0.0;
 	MotionPolishMaxReleaseGapCm = 0.0;
+	MotionPolishReleaseStepSamples = 0;
+	MotionPolishSumReleaseStepExcessCm = 0.0;
+	MotionPolishMaxReleaseStepExcessCm = 0.0;
 }
 
 bool AFM27LiveBridgeActor::ReapplyLastFrameForTest(float DeltaTime)
@@ -9824,7 +9835,7 @@ FString AFM27LiveBridgeActor::GetMotionPolishTelemetrySummary() const
 		? (100.0 * static_cast<double>(MotionPolishLockedSamples) / static_cast<double>(MotionPolishStanceSamples))
 		: 0.0;
 	return FString::Printf(
-		TEXT("samples=%lld stance=%lld locked_pct=%.1f raw_subground=%lld final_subground=%lld raw_sole_err_cm=%.2f final_sole_err_cm=%.2f raw_slip_cm=%.2f final_slip_cm=%.2f slip_reduction_pct=%.1f max_lean_deg=%.2f max_head_look_deg=%.2f teleport_resets=%lld knee_onsets=%lld max_knee_onset_deg=%.2f mean_knee_onset_deg=%.2f release_gap_samples=%lld max_release_gap_cm=%.2f mean_release_gap_cm=%.2f"),
+		TEXT("samples=%lld stance=%lld locked_pct=%.1f raw_subground=%lld final_subground=%lld raw_sole_err_cm=%.2f final_sole_err_cm=%.2f raw_slip_cm=%.2f final_slip_cm=%.2f slip_reduction_pct=%.1f max_lean_deg=%.2f max_head_look_deg=%.2f teleport_resets=%lld knee_onsets=%lld max_knee_onset_deg=%.2f mean_knee_onset_deg=%.2f release_gap_samples=%lld max_release_gap_cm=%.2f mean_release_gap_cm=%.2f release_step_samples=%lld max_release_step_excess_cm=%.2f mean_release_step_excess_cm=%.2f"),
 		MotionPolishSamples,
 		MotionPolishStanceSamples,
 		LockedPct,
@@ -9843,7 +9854,10 @@ FString AFM27LiveBridgeActor::GetMotionPolishTelemetrySummary() const
 		MotionPolishSumKneeOnsetDeg / FMath::Max(1.0, static_cast<double>(MotionPolishKneeOnsetCount)),
 		MotionPolishReleaseGapSamples,
 		MotionPolishMaxReleaseGapCm,
-		MotionPolishSumReleaseGapCm / FMath::Max(1.0, static_cast<double>(MotionPolishReleaseGapSamples)));
+		MotionPolishSumReleaseGapCm / FMath::Max(1.0, static_cast<double>(MotionPolishReleaseGapSamples)),
+		MotionPolishReleaseStepSamples,
+		MotionPolishMaxReleaseStepExcessCm,
+		MotionPolishSumReleaseStepExcessCm / FMath::Max(1.0, static_cast<double>(MotionPolishReleaseStepSamples)));
 }
 
 FVector AFM27LiveBridgeActor::GetEntityWorldLocationCm(int32 EntityIndex) const
@@ -10245,6 +10259,19 @@ void AFM27LiveBridgeActor::ReseedEffectRngs(int32 Seed)
 {
 	DebrisRngState = HashCombine(GetTypeHash(Seed), 0x20261214u) | 1u;
 	BreathRngState = HashCombine(GetTypeHash(Seed), 0x5EED2026u) | 1u;
+}
+
+void AFM27LiveBridgeActor::ResetAnimClocksForTest(float ClockSeconds)
+{
+	const float T = FMath::Clamp(ClockSeconds, 0.0f, 3600.0f);
+	CrowdAnimTime = T;
+	LedAnimTime = T;
+	WeatherSimTime = T;
+	UpdateCrowdShaderParams();
+	// Pushes LedTime (its 1 ms minimum step lands every run on T + 0.001) and the event/hit ages, deterministically
+	UpdateReactiveStadiumSystems(0.0f);
+	// Rebuilds precipitation instance positions from the reset clock (a zero step does not advance it)
+	UpdateWeatherParticles(0.0f, LastPrecipCamLoc);
 }
 
 void AFM27LiveBridgeActor::ClearPlayerSurfaceStateForTest()

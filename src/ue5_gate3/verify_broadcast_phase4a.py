@@ -29,7 +29,7 @@ except NameError:  # __file__ can be missing inside UE
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed, free_memory  # noqa: E402
+from verify_common import Checks, _resolve_prop, apply_disabled_features, disabled_features, require, reseed, free_memory  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -486,6 +486,61 @@ def main() -> None:
 
     actor_sub.destroy_actor(cap)
 
+    # ---- 4b. Old vs new foot-lock A/B on identical recorded frames. Runs after every capture and the interpolation
+    # check so the images and those checks are unaffected; it overwrites the bridge pose state and the telemetry
+    # counters, so the sweep telemetry was already read into telemetry_summary above. ----
+    polish_on()
+    bridge.clear_recorded_test_slots()
+    ab_count = 0
+    ab_deadline = time.time() + 40.0
+    while ab_count < 150 and time.time() < ab_deadline:
+        if bridge.poll_and_apply_now(0.0606):
+            ab_count = int(bridge.record_last_slot_for_test())
+        else:
+            time.sleep(0.005)
+    require(ab_count >= 150, f"Phase4A 4b: recorded only {ab_count}/150 live slots for the foot-lock A/B")
+
+    legacy_attr = _resolve_prop(bridge, "bLegacyFootLockForTest")
+
+    def set_legacy_footlock(flag: bool) -> None:
+        bridge.set_editor_property(legacy_attr, flag)
+        if bridge.get_editor_property(legacy_attr) is not flag:
+            raise RuntimeError(f"Cannot set the bridge legacy foot-lock flag ({legacy_attr})")
+
+    motion_ab: dict[str, dict] = {}
+    try:
+        for mode_name, legacy in (("r3", False), ("legacy", True)):
+            set_legacy_footlock(legacy)
+            for slot_i in range(30):  # warm-up: lock state settles and the previous mode's carry-over state is flushed
+                require(bridge.apply_recorded_test_slot_for_test(slot_i, 0.0606), f"Phase4A 4b: slot {slot_i} did not apply ({mode_name})")
+            bridge.reset_motion_polish_telemetry_for_test()
+            for slot_i in range(30, 150):
+                require(bridge.apply_recorded_test_slot_for_test(slot_i, 0.0606), f"Phase4A 4b: slot {slot_i} did not apply ({mode_name})")
+            summary_ab = str(bridge.get_motion_polish_telemetry_summary())
+            t_ab = parse_telemetry(summary_ab)
+            unreal.log(f"Phase4A 4b {mode_name} (legacy={legacy}) telemetry: {summary_ab}")
+            motion_ab[mode_name] = {
+                "legacy_footlock": legacy,
+                "knee_onsets": t_ab.get("knee_onsets", float("nan")),
+                "max_knee_onset_deg": t_ab.get("max_knee_onset_deg", float("nan")),
+                "mean_knee_onset_deg": t_ab.get("mean_knee_onset_deg", float("nan")),
+                "release_gap_samples": t_ab.get("release_gap_samples", float("nan")),
+                "max_release_gap_cm": t_ab.get("max_release_gap_cm", float("nan")),
+                "mean_release_gap_cm": t_ab.get("mean_release_gap_cm", float("nan")),
+                "release_step_samples": t_ab.get("release_step_samples", float("nan")),
+                "max_release_step_excess_cm": t_ab.get("max_release_step_excess_cm", float("nan")),
+                "mean_release_step_excess_cm": t_ab.get("mean_release_step_excess_cm", float("nan")),
+                "samples": t_ab.get("samples", float("nan")),
+                "locked_pct": t_ab.get("locked_pct", float("nan")),
+                "raw_slip_cm": t_ab.get("raw_slip_cm", float("nan")),
+                "final_slip_cm": t_ab.get("final_slip_cm", float("nan")),
+                "slip_reduction_pct": t_ab.get("slip_reduction_pct", float("nan")),
+                "final_sole_err_cm": t_ab.get("final_sole_err_cm", float("nan")),
+                "telemetry_summary": summary_ab,
+            }
+    finally:
+        set_legacy_footlock(False)
+
     # ---- Checks that only exist inside UE (telemetry numbers, runner displacement). Pixel checks run outside UE
     # from broadcast_checks/phase4a.py. Each check names the FM27_DISABLE_FEATURES entry that should make it fail. ----
     tel = parse_telemetry(telemetry_summary)
@@ -530,8 +585,12 @@ def main() -> None:
             "release_gap_samples": tget("release_gap_samples"),
             "max_release_gap_cm": tget("max_release_gap_cm"),
             "mean_release_gap_cm": tget("mean_release_gap_cm"),
+            "release_step_samples": tget("release_step_samples"),
+            "max_release_step_excess_cm": tget("max_release_step_excess_cm"),
+            "mean_release_step_excess_cm": tget("mean_release_step_excess_cm"),
             "interpolation": interp,
         },
+        "motion_ab": motion_ab,
     }
     checks.finish(out_report, OUT_DIR / "report.json")
     unreal.log("Phase 4A DX12 verification COMPLETE!")

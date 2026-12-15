@@ -49,6 +49,15 @@ PAGEFILE_DRIVE = os.environ.get("FM27_PAGEFILE_DRIVE", "C:\\")
 PAGEFILE_MIN_GROWTH_GB = 6.5
 MEM_GUARD_POLLS = 2
 MEM_GUARD_POLL_S = 2.0
+# Phases whose stadium loads would push one UE process over the memory cap run as several UE processes ("parts") in one
+# run directory. Each stadium load keeps ~4 GB of commit that GC cannot free (a fresh process sits at ~8 GB after its
+# first load), so one process cannot make 5-6 loads under UE_COMMIT_CAP_GB. Each entry is the FM27_BLOCKS value of one
+# part (verify_common.run_block); the harness numbers one stadium load plus its captures as one block. phase3a: blocks
+# 1-6 are 5114336, 676, 5110660, 1040, 102443, 8700726. phase3b: blocks 1-5 are 5114336, 676, 5114336, 102443, 5114336.
+PHASE_PARTS = {
+    "phase3a": ["1,2", "3,4", "5,6"],  # 2 loads per UE process: 3 loads peaked at 24.5 GB with 0.37 GB free commit
+    "phase3b": ["1,2", "3,4,5"],
+}
 
 
 # ---------- paths and commands ----------
@@ -80,7 +89,12 @@ def streamer_command(phase: str, hold_frame: int, live_phases: set[str]) -> list
     return cmd
 
 
-def ue_command(phase: str, out: Path) -> list[str]:
+def part_suffix(part: int | None) -> str:
+    """File-name suffix of one part's logs and report: "" for an unsplit phase, "_part1", "_part2", ..."""
+    return "" if part is None else f"_part{part}"
+
+
+def ue_command(phase: str, out: Path, part: int | None = None) -> list[str]:
     return [
         str(UE),
         str(UPROJECT),
@@ -90,15 +104,21 @@ def ue_command(phase: str, out: Path) -> list[str]:
         "-nosplash",
         "-nopause",
         "-NoSound",
-        f"-abslog={out / 'verify.log'}",
+        f"-abslog={out / f'verify{part_suffix(part)}.log'}",
     ]
 
 
-def phase_env(phase: str, tag: str, disable_features: str | None) -> dict[str, str]:
+def phase_env(phase: str, tag: str, disable_features: str | None, part: int | None = None) -> dict[str, str]:
     env = dict(os.environ)
     env[tag_env_name(phase)] = tag
     if disable_features:
         env["FM27_DISABLE_FEATURES"] = disable_features
+    # A stale FM27_BLOCKS / FM27_REPORT_NAME from the caller's shell must not leak into an unsplit phase.
+    env.pop("FM27_BLOCKS", None)
+    env.pop("FM27_REPORT_NAME", None)
+    if part is not None:
+        env["FM27_BLOCKS"] = PHASE_PARTS[phase][part - 1]
+        env["FM27_REPORT_NAME"] = f"report{part_suffix(part)}.json"
     return env
 
 
@@ -108,8 +128,8 @@ def format_cmd(cmd: list[str]) -> str:
 
 # ---------- process handling ----------
 
-def start_streamer(cmd: list[str], out: Path):
-    log = open(out / "streamer.log", "wb")
+def start_streamer(cmd: list[str], out: Path, suffix: str = ""):
+    log = open(out / f"streamer{suffix}.log", "wb")
     proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
     return proc, log
 
@@ -203,11 +223,16 @@ def memory_guard_reason(pid: int) -> tuple[str | None, float | None, float | Non
     return None, ue, free, disk
 
 
-def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float):
-    """Returns (exit_code or None, stop_reason): stop_reason is None, "timeout" or "memory"."""
-    mem_file = out / "ue_memory.txt"
+def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float, suffix: str = ""):
+    """Returns (exit_code or None, stop_reason): stop_reason is None, "timeout" or "memory".
+    suffix ("_part1", ...) is added to the ue_stdout, ue_memory and ue_memory_timeline file names."""
+    mem_file = out / f"ue_memory{suffix}.txt"
     mem_file.unlink(missing_ok=True)
-    log = open(out / "ue_stdout.log", "wb")
+    log = open(out / f"ue_stdout{suffix}.log", "wb")
+    # One row per guard poll (UTC wall clock, to line up with UE log timestamps): shows where commit climbs
+    timeline = open(out / f"ue_memory_timeline{suffix}.csv", "w", encoding="utf-8")
+    timeline.write("utc,elapsed_s,ue_commit_gb,free_commit_gb,pagefile_drive_free_gb" + "\n")
+    t0 = time.monotonic()
     proc = None
     try:
         proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -226,6 +251,12 @@ def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float):
                 kill_tree(proc)
                 return None, "timeout"
             reason, ue, free, disk = memory_guard_reason(proc.pid)
+            timeline.write(
+                f"{time.strftime('%H:%M:%S', time.gmtime())},{time.monotonic() - t0:.0f},"
+                f"{'' if ue is None else f'{ue:.2f}'},{'' if free is None else f'{free:.2f}'},"
+                f"{'' if disk is None else f'{disk:.1f}'}" + "\n"
+            )
+            timeline.flush()
             if ue is not None:
                 peak_ue = max(peak_ue, ue)
             if free is not None:
@@ -242,6 +273,7 @@ def run_ue(cmd: list[str], env: dict[str, str], out: Path, timeout_s: float):
         raise
     finally:
         log.close()
+        timeline.close()
 
 
 def tail(path: Path, n: int = 5) -> str:
@@ -328,6 +360,115 @@ def grade_golden(mode: str, phase: str, out: Path, args, checks: list[dict]) -> 
         checks.append(check("golden-error", False, f"{type(exc).__name__}: {exc}"))
 
 
+# ---------- parts ----------
+
+def merge_reports(reports: list[dict], part_info: list[dict]) -> dict:
+    """Merge the report dicts of the parts of one phase, in part order.
+
+    "checks" lists are concatenated; numeric "checks_*" counters (checks_failed) are summed; dict values are merged key
+    by key, a later part winning a duplicate key (captures, stadium_stats); anything else (tag, resolution) is taken
+    from the last part that has it. "parts" records which part ran which blocks and what it reported."""
+    merged: dict = {}
+    for report in reports:
+        for key, value in report.items():
+            if key == "checks":
+                merged.setdefault("checks", []).extend(value)
+            elif key.startswith("checks_") and isinstance(value, (int, float)) and not isinstance(value, bool):
+                merged[key] = merged.get(key, 0) + value
+            elif isinstance(value, dict):
+                merged.setdefault(key, {}).update(value)
+            else:
+                merged[key] = value
+    merged["parts"] = part_info
+    return merged
+
+
+def combine_part_files(out: Path, base: str, ext: str, n_parts: int) -> None:
+    """Write out/<base>.<ext> as the part files <base>_part<i>.<ext> one after another, each under a header line."""
+    chunks = []
+    for i in range(1, n_parts + 1):
+        path = out / f"{base}{part_suffix(i)}.{ext}"
+        body = path.read_text(encoding="utf-8", errors="replace") if path.exists() else "(missing)\n"
+        chunks.append(f"=== part {i}: {path.name} ===\n{body}" + ("" if body.endswith("\n") else "\n"))
+    (out / f"{base}.{ext}").write_text("".join(chunks), encoding="utf-8")
+
+
+def run_phase_parts(phase: str, args, out: Path, checks: list[dict], exit_codes: list) -> bool:
+    """Run every part of a phase as its own UE process (own streamer, memory guard and logs), then write the combined
+    verify.log, ue_memory.txt and report.json that grading reads. Returns True when every part ran to the end (a
+    timeout, memory kill or dead streamer adds a failed check and stops the phase before grading). The UE exit code of
+    each part is appended to exit_codes."""
+    blocks = PHASE_PARTS[phase]
+    live = set(args.live_phases)
+    part_info: list[dict] = []
+    all_ran = True
+    for part in range(1, len(blocks) + 1):
+        suffix = part_suffix(part)
+        for stale in (f"report{suffix}.json", f"verify{suffix}.log"):
+            (out / stale).unlink(missing_ok=True)
+        streamer_proc = None
+        streamer_log = None
+        try:
+            streamer_proc, streamer_log = start_streamer(streamer_command(phase, args.hold_frame, live), out, suffix)
+            time.sleep(STREAMER_START_WAIT_S)
+            if streamer_proc.poll() is not None:
+                checks.append(check(
+                    f"streamer-running-part{part}", False,
+                    f"exit {streamer_proc.returncode}: {tail(out / f'streamer{suffix}.log')}",
+                ))
+                all_ran = False
+                break
+            checks.append(check(f"streamer-running-part{part}", True))
+            rc, stop_reason = run_ue(
+                ue_command(phase, out, part),
+                phase_env(phase, args.tag, args.disable_features, part),
+                out,
+                args.timeout_min * 60.0,
+                suffix,
+            )
+            exit_codes.append(rc)
+            part_info.append({"part": part, "blocks": blocks[part - 1], "report": f"report{suffix}.json", "ue_exit_code": rc})
+            if stop_reason == "timeout":
+                checks.append(check(f"ue-finished-part{part}", False, f"timeout after {args.timeout_min} min"))
+                all_ran = False
+                break
+            if stop_reason == "memory":
+                checks.append(check(f"ue-finished-part{part}", False,
+                                    f"killed by memory guard: {tail(out / f'ue_memory{suffix}.txt', 1)}"))
+                all_ran = False
+                break
+        finally:
+            if streamer_proc is not None:
+                stop_process(streamer_proc)
+            if streamer_log is not None:
+                streamer_log.close()
+
+    n_ran = len(part_info)
+    combine_part_files(out, "verify", "log", len(blocks))
+    combine_part_files(out, "ue_memory", "txt", len(blocks))
+    reports, infos = [], []
+    for info in part_info:
+        if not (out / f"verify{part_suffix(info['part'])}.log").exists():
+            checks.append(check(f"log-exists-part{info['part']}", False, f"verify{part_suffix(info['part'])}.log"))
+        rp = out / info["report"]
+        report = None
+        if rp.exists():
+            try:
+                report = json.loads(rp.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                checks.append(check(f"report-readable-part{info['part']}", False, str(exc)))
+        elif all_ran:
+            checks.append(check(f"report-exists-part{info['part']}", False, str(rp)))
+        if report is not None:
+            reports.append(report)
+            infos.append({**info, "checks_failed": report.get("checks_failed")})
+        else:
+            infos.append(info)
+    if reports:
+        (out / "report.json").write_text(json.dumps(merge_reports(reports, infos), indent=2, default=str), encoding="utf-8")
+    return all_ran and n_ran == len(blocks)
+
+
 # ---------- per phase ----------
 
 def reason_text(c: dict) -> str:
@@ -339,7 +480,7 @@ def reason_text(c: dict) -> str:
 def run_phase(phase: str, args) -> dict:
     out = out_dir(phase, args.tag)
     out.mkdir(parents=True, exist_ok=True)
-    for stale in ("report.json", "verify.log"):  # a stale report must not pass a new run
+    for stale in ("report.json", "verify.log", "ue_memory.txt"):  # a stale report must not pass a new run
         (out / stale).unlink(missing_ok=True)
 
     checks: list[dict] = []
@@ -349,30 +490,38 @@ def run_phase(phase: str, args) -> dict:
     streamer_log = None
     live = set(args.live_phases)
     try:
-        streamer_proc, streamer_log = start_streamer(streamer_command(phase, args.hold_frame, live), out)
-        time.sleep(STREAMER_START_WAIT_S)
-        if streamer_proc.poll() is not None:
-            checks.append(check(
-                "streamer-running", False,
-                f"exit {streamer_proc.returncode}: {tail(out / 'streamer.log')}",
-            ))
-        else:
-            checks.append(check("streamer-running", True))
-            ue_rc, stop_reason = run_ue(
-                ue_command(phase, out),
-                phase_env(phase, args.tag, args.disable_features),
-                out,
-                args.timeout_min * 60.0,
-            )
-            if stop_reason == "timeout":
-                checks.append(check("ue-finished", False, f"timeout after {args.timeout_min} min"))
-            elif stop_reason == "memory":
-                checks.append(check("ue-finished", False, f"killed by memory guard: {tail(out / 'ue_memory.txt', 1)}"))
-            else:
+        if phase in PHASE_PARTS:
+            ue_rc = []
+            if run_phase_parts(phase, args, out, checks, ue_rc):
                 grade_log(out, checks)
                 grade_report(out, checks)
                 grade_images(phase, out, checks)
                 grade_golden(args.golden, phase, out, args, checks)
+        else:
+            streamer_proc, streamer_log = start_streamer(streamer_command(phase, args.hold_frame, live), out)
+            time.sleep(STREAMER_START_WAIT_S)
+            if streamer_proc.poll() is not None:
+                checks.append(check(
+                    "streamer-running", False,
+                    f"exit {streamer_proc.returncode}: {tail(out / 'streamer.log')}",
+                ))
+            else:
+                checks.append(check("streamer-running", True))
+                ue_rc, stop_reason = run_ue(
+                    ue_command(phase, out),
+                    phase_env(phase, args.tag, args.disable_features),
+                    out,
+                    args.timeout_min * 60.0,
+                )
+                if stop_reason == "timeout":
+                    checks.append(check("ue-finished", False, f"timeout after {args.timeout_min} min"))
+                elif stop_reason == "memory":
+                    checks.append(check("ue-finished", False, f"killed by memory guard: {tail(out / 'ue_memory.txt', 1)}"))
+                else:
+                    grade_log(out, checks)
+                    grade_report(out, checks)
+                    grade_images(phase, out, checks)
+                    grade_golden(args.golden, phase, out, args, checks)
     except Exception as exc:
         checks.append(check("runner-error", False, f"{type(exc).__name__}: {exc}"))
     finally:
@@ -402,8 +551,17 @@ def print_dry_run(args) -> None:
         print(f"== {phase}")
         print(f"  env: {tag_env_name(phase)}={args.tag}"
               + (f" FM27_DISABLE_FEATURES={args.disable_features}" if args.disable_features else ""))
-        print(f"  streamer: {format_cmd(streamer_command(phase, args.hold_frame, set(args.live_phases)))}")
-        print(f"  ue: {format_cmd(ue_command(phase, out))}")
+        if phase in PHASE_PARTS:
+            for part, blocks in enumerate(PHASE_PARTS[phase], start=1):
+                print(f"  part {part}: FM27_BLOCKS={blocks} FM27_REPORT_NAME=report{part_suffix(part)}.json"
+                      f" (logs verify{part_suffix(part)}.log, ue_stdout{part_suffix(part)}.log,"
+                      f" ue_memory{part_suffix(part)}.txt, ue_memory_timeline{part_suffix(part)}.csv)")
+                print(f"    streamer: {format_cmd(streamer_command(phase, args.hold_frame, set(args.live_phases)))}")
+                print(f"    ue: {format_cmd(ue_command(phase, out, part))}")
+            print("  then: merge part reports into report.json, concatenate part logs into verify.log and ue_memory.txt")
+        else:
+            print(f"  streamer: {format_cmd(streamer_command(phase, args.hold_frame, set(args.live_phases)))}")
+            print(f"  ue: {format_cmd(ue_command(phase, out))}")
         print(f"  harness output: {out}")
         print(f"  golden: {args.golden} {golden_dir(phase, args.golden_name) if args.golden != 'off' else '-'}")
     print(f"suite output: {suite_dir(args.tag)}")

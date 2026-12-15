@@ -32,7 +32,7 @@ except NameError:  # __file__ can be missing inside UE's embedded Python
     _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed, free_memory
+from verify_common import Checks, apply_disabled_features, disabled_features, require, reseed, free_memory, run_block, report_name
 
 ROOT = Path(__file__).resolve().parents[2]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -258,141 +258,181 @@ def main() -> None:
     # Clean Hybrid pitch
     bridge.set_pitch_surface_type(8)
     bridge.set_pitch_condition_rating(190.0)
+    # Was set inside block 1; moved here so a part that skips block 1 has it too (it is also the bridge default).
+    bridge.set_use_tv_gantry_camera(True)
+
+    # The scene is split into numbered stadium blocks: one load_stadium call plus the captures that follow it. Env
+    # FM27_BLOCKS picks the blocks this UE process runs (verify_common.run_block). Each load keeps ~4 GB of commit that
+    # GC cannot free, so the runner runs blocks 1-2 and 3-5 in two processes. State a block relies on from an earlier
+    # block is set again at the start of the block (comment "carried"), and reseed() makes its effect RNGs and
+    # animation clocks independent of the blocks before it, so a part renders the same as a full run would.
+    #   1 Emirates night rain LED (01-03), 2 Anfield red card (04), 3 Emirates pitch furniture + NOAA sun (05-09),
+    #   4 Bombonera sun (10), 5 Emirates match ball (11-12)
+    # Anfield colours and moods (block 2) stay in force through blocks 3-5; Bombonera colours (block 4) through block 5.
+    anfield_colors = (lc(0.78, 0.04, 0.06), lc(0.96, 0.95, 0.94), lc(0.08, 0.34, 0.78), lc(0.96, 0.96, 0.98))
+    bombonera_colors = (lc(0.05, 0.18, 0.54), lc(0.96, 0.78, 0.05), lc(0.84, 0.06, 0.08), lc(0.96, 0.96, 0.96))
 
     # =========================================================================
     # Sheet 1: Reactive LED Perimeter, Live Jumbotrons & Colored MegaLights Bounce
     # =========================================================================
-    load_stadium("5114336")
-    bridge.set_use_tv_gantry_camera(True)
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
-    bridge.set_crowd_team_colors(lc(0.80, 0.05, 0.08), lc(0.96, 0.96, 0.97), lc(0.06, 0.25, 0.76), lc(0.96, 0.86, 0.14))
-    bridge.set_crowd_attendance(0.96, 0.94)
-    bridge.set_crowd_tendency_flags(4)
-    bridge.set_lighting_preset(3)  # Night Floodlights
-    bridge.set_weather_preset(3)   # Rain (wet turf mirrors colored LED MegaLights bounce!)
-
     led_cam = (0.0, -4900.0, 1620.0)
     led_tgt = (0.0, 2600.0, 260.0)
 
-    # 1. Normal Play LED + live scoreboard
-    bridge.set_crowd_moods(3, 0)
-    bridge.set_match_board_event(0, 1, 1, 67, 14, "ARS", "CHE")
-    bridge.advance_atmosphere_for_test(1.2, 8)
-    reseed(bridge)
-    capture("01_night_rain_normal_led", led_cam, led_tgt, 38.0)
-    check_led_stats("01_night_rain_normal_led", 0, screens=True)
+    if run_block(1):
+        load_stadium("5114336")
+        bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+        bridge.set_crowd_team_colors(lc(0.80, 0.05, 0.08), lc(0.96, 0.96, 0.97), lc(0.06, 0.25, 0.76), lc(0.96, 0.86, 0.14))
+        bridge.set_crowd_attendance(0.96, 0.94)
+        bridge.set_crowd_tendency_flags(4)
+        bridge.set_lighting_preset(3)  # Night Floodlights
+        bridge.set_weather_preset(3)   # Rain (wet turf mirrors colored LED MegaLights bounce!)
 
-    # 2. GOAL! LED + jumbotron + crimson/gold MegaLights bounce on wet pitch
-    bridge.set_crowd_moods(53, 57)
-    bridge.set_match_board_event(1, 2, 1, 68, 2, "ARS", "CHE")
-    bridge.advance_atmosphere_for_test(0.35, 6)
-    capture("02_night_rain_goal_led", led_cam, led_tgt, 38.0)
-    check_led_stats("02_night_rain_goal_led", 1, screens=True)
+        # 1. Normal Play LED + live scoreboard
+        bridge.set_crowd_moods(3, 0)
+        bridge.set_match_board_event(0, 1, 1, 67, 14, "ARS", "CHE")
+        bridge.advance_atmosphere_for_test(1.2, 8)
+        reseed(bridge)
+        capture("01_night_rain_normal_led", led_cam, led_tgt, 38.0)
+        check_led_stats("01_night_rain_normal_led", 0, screens=True)
 
-    # 3. VAR CHECK LED + purple/amber jumbotron + amber MegaLights bounce
-    bridge.set_crowd_moods(38, 38)
-    bridge.set_match_board_event(2, 2, 1, 69, 45, "ARS", "CHE")
-    bridge.advance_atmosphere_for_test(0.4, 6)
-    capture("03_night_rain_var_check", led_cam, led_tgt, 38.0)
-    check_led_stats("03_night_rain_var_check", 2, screens=True)
+        # 2. GOAL! LED + jumbotron + crimson/gold MegaLights bounce on wet pitch
+        bridge.set_crowd_moods(53, 57)
+        bridge.set_match_board_event(1, 2, 1, 68, 2, "ARS", "CHE")
+        bridge.advance_atmosphere_for_test(0.35, 6)
+        capture("02_night_rain_goal_led", led_cam, led_tgt, 38.0)
+        check_led_stats("02_night_rain_goal_led", 1, screens=True)
+
+        # 3. VAR CHECK LED + purple/amber jumbotron + amber MegaLights bounce
+        bridge.set_crowd_moods(38, 38)
+        bridge.set_match_board_event(2, 2, 1, 69, 45, "ARS", "CHE")
+        bridge.advance_atmosphere_for_test(0.4, 6)
+        capture("03_night_rain_var_check", led_cam, led_tgt, 38.0)
+        check_led_stats("03_night_rain_var_check", 2, screens=True)
 
     # 4. Anfield Night Rain RED CARD crimson strobe LED + scoreboard
-    load_stadium("676")
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
-    bridge.set_crowd_team_colors(lc(0.78, 0.04, 0.06), lc(0.96, 0.95, 0.94), lc(0.08, 0.34, 0.78), lc(0.96, 0.96, 0.98))
-    bridge.set_lighting_preset(3)
-    bridge.set_weather_preset(3)
-    bridge.set_crowd_moods(29, 21)
-    bridge.set_match_board_event(4, 3, 0, 78, 30, "LIV", "MCI")
-    bridge.advance_atmosphere_for_test(0.3, 6)
-    capture("04_night_red_card_and_sub", led_cam, led_tgt, 38.0)
-    check_led_stats("04_night_red_card_and_sub", 4, screens=False)
+    if run_block(2):
+        load_stadium("676")
+        bridge.set_crowd_attendance(0.96, 0.94)  # carried from block 1
+        bridge.set_crowd_tendency_flags(4)  # carried from block 1
+        bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+        bridge.set_crowd_team_colors(*anfield_colors)
+        bridge.set_lighting_preset(3)
+        bridge.set_weather_preset(3)
+        bridge.set_crowd_moods(29, 21)
+        bridge.set_match_board_event(4, 3, 0, 78, 30, "LIV", "MCI")
+        bridge.advance_atmosphere_for_test(0.3, 6)
+        reseed(bridge)
+        capture("04_night_red_card_and_sub", led_cam, led_tgt, 38.0)
+        check_led_stats("04_night_red_card_and_sub", 4, screens=False)
 
     # =========================================================================
     # Sheet 2: BallContact Pitch-Furniture Physics
     # =========================================================================
-    load_stadium("5114336")
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+    if run_block(3):
+        load_stadium("5114336")
+        bridge.set_crowd_team_colors(*anfield_colors)  # carried from block 2
+        bridge.set_crowd_attendance(0.96, 0.94)  # carried from block 1
+        bridge.set_crowd_tendency_flags(4)  # carried from block 1
+        bridge.set_crowd_moods(29, 21)  # carried from block 2
+        bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
 
-    # 5. Crossbar strike rain-shake (Night Rain, framed perpendicular to impact near peak sin(PostPhase) so both
-    #    vibrating crossbar and cascading shaken-off rainwater droplets/mist at Z=244 cm read clearly!)
-    bridge.set_lighting_preset(3)
-    bridge.set_weather_preset(3)
-    bridge.set_match_board_event(0, 2, 1, 71, 5, "ARS", "CHE")
-    bridge.clear_turf_debris()
-    bridge.trigger_ball_contact_for_test(1, unreal.Vector(-5250.0, 0.0, 244.0), unreal.Vector(-2400.0, 140.0, 200.0))
-    # Advance ~0.125 s so rainwater droplets cascade 10..40 cm off the bar while PostPhase hits a clear vibration peak
-    bridge.advance_atmosphere_for_test(0.125, 8)
-    capture("05_crossbar_rain_shake", (-4720.0, -560.0, 250.0), (-5260.0, 20.0, 215.0), 34.0)
+        # 5. Crossbar strike rain-shake (Night Rain, framed perpendicular to impact near peak sin(PostPhase) so both
+        #    vibrating crossbar and cascading shaken-off rainwater droplets/mist at Z=244 cm read clearly!)
+        bridge.set_lighting_preset(3)
+        bridge.set_weather_preset(3)
+        bridge.set_match_board_event(0, 2, 1, 71, 5, "ARS", "CHE")
+        bridge.clear_turf_debris()
+        reseed(bridge)
+        bridge.trigger_ball_contact_for_test(1, unreal.Vector(-5250.0, 0.0, 244.0), unreal.Vector(-2400.0, 140.0, 200.0))
+        # Advance ~0.125 s so rainwater droplets cascade 10..40 cm off the bar while PostPhase hits a clear vibration peak
+        bridge.advance_atmosphere_for_test(0.125, 8)
+        capture("05_crossbar_rain_shake", (-4720.0, -560.0, 250.0), (-5260.0, 20.0, 215.0), 34.0)
 
-    # 6 & 7. Corner Flag (NE corner: 5250, 3400, 0): Wind Rest vs Impact Cantilever Bend
-    bridge.set_lighting_preset(1)
-    bridge.set_weather_preset(1)
-    bridge.set_wind_direction_deg(25.0, 0.35)
-    bridge.focus_turf_clumps_at(unreal.Vector(5250.0, 3400.0, 0.0))
-    cf_cam = (4910.0, 3060.0, 118.0)
-    cf_tgt = (5265.0, 3415.0, 96.0)
-    bridge.advance_atmosphere_for_test(3.0, 20)  # settle any prior impact
-    capture("06_corner_flag_wind_rest", cf_cam, cf_tgt, 36.0)
+        # 6 & 7. Corner Flag (NE corner: 5250, 3400, 0): Wind Rest vs Impact Cantilever Bend
+        bridge.set_lighting_preset(1)
+        bridge.set_weather_preset(1)
+        bridge.set_wind_direction_deg(25.0, 0.35)
+        bridge.focus_turf_clumps_at(unreal.Vector(5250.0, 3400.0, 0.0))
+        cf_cam = (4910.0, 3060.0, 118.0)
+        cf_tgt = (5265.0, 3415.0, 96.0)
+        bridge.advance_atmosphere_for_test(3.0, 20)  # settle any prior impact
+        capture("06_corner_flag_wind_rest", cf_cam, cf_tgt, 36.0)
 
-    bridge.trigger_ball_contact_for_test(6, unreal.Vector(5250.0, 3400.0, 115.0), unreal.Vector(1450.0, 950.0, 0.0))
-    bridge.advance_atmosphere_for_test(0.01, 1)
-    capture("07_corner_flag_impact_bent", cf_cam, cf_tgt, 36.0)
+        bridge.trigger_ball_contact_for_test(6, unreal.Vector(5250.0, 3400.0, 115.0), unreal.Vector(1450.0, 950.0, 0.0))
+        bridge.advance_atmosphere_for_test(0.01, 1)
+        capture("07_corner_flag_impact_bent", cf_cam, cf_tgt, 36.0)
 
-    # 8. AdHoarding BallContact localized LED glitch & shockwave ripple
-    bridge.set_lighting_preset(3)
-    bridge.set_weather_preset(3)
-    bridge.set_match_board_event(0, 2, 1, 74, 22, "ARS", "CHE")
-    bridge.trigger_ball_contact_for_test(5, unreal.Vector(0.0, 3643.0, 50.0), unreal.Vector(180.0, 1850.0, -40.0))
-    bridge.advance_atmosphere_for_test(0.18, 4)
-    capture("08_adhoarding_led_glitch", (-140.0, 3080.0, 92.0), (0.0, 3650.0, 52.0), 42.0)
+        # 8. AdHoarding BallContact localized LED glitch & shockwave ripple
+        bridge.set_lighting_preset(3)
+        bridge.set_weather_preset(3)
+        bridge.set_match_board_event(0, 2, 1, 74, 22, "ARS", "CHE")
+        bridge.trigger_ball_contact_for_test(5, unreal.Vector(0.0, 3643.0, 50.0), unreal.Vector(180.0, 1850.0, -40.0))
+        bridge.advance_atmosphere_for_test(0.18, 4)
+        capture("08_adhoarding_led_glitch", (-140.0, 3080.0, 92.0), (0.0, 3650.0, 52.0), 42.0)
 
-    # =========================================================================
-    # Sheet 3: NOAA Physical Sun (Northern Winter vs Southern Summer) & IsWinterBall
-    # =========================================================================
-    # 9. Emirates (51.55 N, -0.11 E) Winter Solstice (Day 355), 15:00 GMT -> ~5 deg low grazing winter sun!
-    #    R2: the call used 14.65 (sun ~7.4 deg) while the label and wiki say 15:00; it now uses 15.0, which lowers the
-    #    sun by about 2 deg and changes this image versus the old runs.
-    bridge.set_weather_preset(1)
-    bridge.set_match_board_event(0, 1, 0, 34, 10, "ARS", "TOT")
-    bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 355, 15.0, 0.0, SUN_ON)
-    bridge.advance_atmosphere_for_test(0.5, 4)
-    capture("09_sun_emirates_winter_15h", (0.0, -5850.0, 2250.0), (0.0, 900.0, 180.0), 39.6)
-    check_sun("09_sun_emirates_winter_15h", 51.5549, -0.1084, 355, 15.0, 0.0)
+        # =========================================================================
+        # Sheet 3: NOAA Physical Sun (Northern Winter vs Southern Summer) & IsWinterBall
+        # =========================================================================
+        # 9. Emirates (51.55 N, -0.11 E) Winter Solstice (Day 355), 15:00 GMT -> ~5 deg low grazing winter sun!
+        #    R2: the call used 14.65 (sun ~7.4 deg) while the label and wiki say 15:00; it now uses 15.0, which lowers the
+        #    sun by about 2 deg and changes this image versus the old runs.
+        bridge.set_weather_preset(1)
+        bridge.set_match_board_event(0, 1, 0, 34, 10, "ARS", "TOT")
+        bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 355, 15.0, 0.0, SUN_ON)
+        bridge.advance_atmosphere_for_test(0.5, 4)
+        capture("09_sun_emirates_winter_15h", (0.0, -5850.0, 2250.0), (0.0, 900.0, 180.0), 39.6)
+        check_sun("09_sun_emirates_winter_15h", 51.5549, -0.1084, 355, 15.0, 0.0)
 
     # 10. La Bombonera (-34.64 S, -58.36 W) Southern Hemisphere Summer (Day 355), 16:00 ART (UTC-3) -> high sun from NORTH-WEST!
-    load_stadium("102443")
-    bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
-    bridge.set_crowd_team_colors(lc(0.05, 0.18, 0.54), lc(0.96, 0.78, 0.05), lc(0.84, 0.06, 0.08), lc(0.96, 0.96, 0.96))
-    bridge.set_match_board_event(0, 2, 0, 58, 40, "BOC", "RIV")
-    bridge.set_weather_preset(1)
-    bridge.set_stadium_location_and_solar_time(-34.6356, -58.3648, 90.0, 12.0, 355, 16.0, -3.0, SUN_ON)
-    bridge.advance_atmosphere_for_test(0.5, 4)
-    capture("10_sun_bombonera_summer_16h", (1600.0, -5650.0, 2150.0), (2600.0, 1000.0, 260.0), 42.0)
-    check_sun("10_sun_bombonera_summer_16h", -34.6356, -58.3648, 355, 16.0, -3.0)
+    if run_block(4):
+        load_stadium("102443")
+        bridge.set_crowd_attendance(0.96, 0.94)  # carried from block 1
+        bridge.set_crowd_tendency_flags(4)  # carried from block 1
+        bridge.set_crowd_moods(29, 21)  # carried from block 2
+        bridge.set_lighting_preset(3)  # carried from block 3 (its last lighting call is the night shot 08)
+        bridge.set_wind_direction_deg(25.0, 0.35)  # carried from block 3
+        bridge.focus_turf_clumps_at(unreal.Vector(5250.0, 3400.0, 0.0))  # carried from block 3 (corner flag)
+        bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)
+        bridge.set_crowd_team_colors(*bombonera_colors)
+        bridge.set_match_board_event(0, 2, 0, 58, 40, "BOC", "RIV")
+        bridge.set_weather_preset(1)
+        bridge.set_stadium_location_and_solar_time(-34.6356, -58.3648, 90.0, 12.0, 355, 16.0, -3.0, SUN_ON)
+        bridge.advance_atmosphere_for_test(0.5, 4)
+        reseed(bridge)
+        capture("10_sun_bombonera_summer_16h", (1600.0, -5650.0, 2150.0), (2600.0, 1000.0, 260.0), 42.0)
+        check_sun("10_sun_bombonera_summer_16h", -34.6356, -58.3648, 355, 16.0, -3.0)
 
     # 11 & 12. MatchBall Classic vs Hi-Vis Winter Ball close-up on 3D grass blades
-    load_stadium("5114336")
-    bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 172, 15.0, 0.0, False)
-    bridge.set_lighting_preset(1)
-    bridge.set_weather_preset(1)
-    ball_pos = unreal.Vector(0.0, 0.0, 11.5)
-    ball_actor.set_actor_hidden_in_game(False)
-    ball_actor.set_actor_location_and_rotation(ball_pos, unreal.Rotator(12.0, 38.0, 18.0), False, False)
-    ball_actor.set_actor_scale3d(unreal.Vector(0.22, 0.22, 0.22))
-    bridge.focus_turf_clumps_at(ball_pos)
+    if run_block(5):
+        load_stadium("5114336")
+        bridge.set_crowd_team_colors(*bombonera_colors)  # carried from block 4
+        bridge.set_crowd_attendance(0.96, 0.94)  # carried from block 1
+        bridge.set_crowd_tendency_flags(4)  # carried from block 1
+        bridge.set_crowd_moods(29, 21)  # carried from block 2
+        bridge.set_roof_cutaway_override(True, -3350.0, 1150.0)  # carried from block 4
+        bridge.set_match_board_event(0, 2, 0, 58, 40, "BOC", "RIV")  # carried from block 4
+        bridge.set_wind_direction_deg(25.0, 0.35)  # carried from block 3
+        bridge.set_stadium_location_and_solar_time(51.5549, -0.1084, 90.0, 40.0, 172, 15.0, 0.0, False)
+        bridge.set_lighting_preset(1)
+        bridge.set_weather_preset(1)
+        ball_pos = unreal.Vector(0.0, 0.0, 11.5)
+        ball_actor.set_actor_hidden_in_game(False)
+        ball_actor.set_actor_location_and_rotation(ball_pos, unreal.Rotator(12.0, 38.0, 18.0), False, False)
+        ball_actor.set_actor_scale3d(unreal.Vector(0.22, 0.22, 0.22))
+        bridge.focus_turf_clumps_at(ball_pos)
+        reseed(bridge)
 
-    ball_cam = (0.0, -108.0, 42.0)
-    ball_tgt = (0.0, 0.0, 12.0)
-    bridge.set_is_winter_ball(False)
-    capture("11_matchball_summer_closeup", ball_cam, ball_tgt, 26.0)
+        ball_cam = (0.0, -108.0, 42.0)
+        ball_tgt = (0.0, 0.0, 12.0)
+        bridge.set_is_winter_ball(False)
+        capture("11_matchball_summer_closeup", ball_cam, ball_tgt, 26.0)
 
-    bridge.set_is_winter_ball(True)
-    capture("12_matchball_winter_closeup", ball_cam, ball_tgt, 26.0)
-    checks.check("winter_ball:off:11", stat_field(results["11_matchball_summer_closeup"]["reactive_stats"], "winter_ball") == "no",
-                 value=stat_field(results["11_matchball_summer_closeup"]["reactive_stats"], "winter_ball"), expect="winter_ball=no")
-    checks.check("winter_ball:on:12", stat_field(results["12_matchball_winter_closeup"]["reactive_stats"], "winter_ball") == "yes",
-                 value=stat_field(results["12_matchball_winter_closeup"]["reactive_stats"], "winter_ball"), expect="winter_ball=yes")
+        bridge.set_is_winter_ball(True)
+        capture("12_matchball_winter_closeup", ball_cam, ball_tgt, 26.0)
+        checks.check("winter_ball:off:11", stat_field(results["11_matchball_summer_closeup"]["reactive_stats"], "winter_ball") == "no",
+                     value=stat_field(results["11_matchball_summer_closeup"]["reactive_stats"], "winter_ball"), expect="winter_ball=no")
+        checks.check("winter_ball:on:12", stat_field(results["12_matchball_winter_closeup"]["reactive_stats"], "winter_ball") == "yes",
+                     value=stat_field(results["12_matchball_winter_closeup"]["reactive_stats"], "winter_ball"), expect="winter_ball=yes")
 
     report = {
         "tag": TAG,
@@ -400,7 +440,7 @@ def main() -> None:
         "captures": results,
     }
     unreal.log(f"Phase 3B verification COMPLETE -> {OUT_DIR} ({len(results)} captures)")
-    checks.finish(report, OUT_DIR / "report.json")
+    checks.finish(report, OUT_DIR / report_name())
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@ struct FFM27MotionPolishConfig
 {
 	bool  bEnableTemporalSmoothing = true;
 	bool  bEnableFootLockingIK = true;
+	// pre-R3 foot-lock behaviour (reach clamp, release, Z blend) for A/B tests only
+	bool  bLegacyFootLockForTest = false;
 	bool  bEnableInertialTorsoLean = true;
 	bool  bEnableHeadBallTracking = true;
 	float MaxFootLockDriftCm = 28.0f;
@@ -83,6 +85,8 @@ struct FFM27EntityPoseState
 	int32   ReleaseGapFramesLeft[2] = { 0, 0 };
 	bool    bLastReleaseGapValid[2] = { false, false };
 	float   LastReleaseGapCm[2] = { 0.0f, 0.0f };
+	bool    bLastReleaseStepValid[2] = { false, false };
+	float   LastReleaseStepExcessCm[2] = { 0.0f, 0.0f };
 
 	void Reset()
 	{
@@ -119,6 +123,8 @@ struct FFM27EntityPoseState
 			ReleaseGapFramesLeft[f] = 0;
 			bLastReleaseGapValid[f] = false;
 			LastReleaseGapCm[f] = 0.0f;
+			bLastReleaseStepValid[f] = false;
+			LastReleaseStepExcessCm[f] = 0.0f;
 			LastFootRawSoleZCm[f] = 0.0f;
 			LastFootFinalSoleZCm[f] = 0.0f;
 			LastFootSlipRawCm[f] = 0.0f;

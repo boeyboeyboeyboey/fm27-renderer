@@ -569,6 +569,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
 	bool bEnableFootLockingIK = true;
 
+	// pre-R3 foot-lock behaviour for A/B tests only (default off)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Test")
+	bool bLegacyFootLockForTest = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|MotionPolish")
 	bool bEnableInertialTorsoLean = true;
 
@@ -644,6 +648,12 @@ public:
 	/** Reseed the debris and breath effect RNGs so harness captures are repeatable. */
 	UFUNCTION(BlueprintCallable, Category = "FM27|Test")
 	void ReseedEffectRngs(int32 Seed);
+
+	/** Test-only: set the crowd, LED and precipitation clocks to ClockSeconds and push them to materials and the precip
+	 *  instances now. These clocks advance once per successful poll, and harness wait loops poll a wall-clock-dependent
+	 *  number of times, so without this the crowd phase and rain positions in captures vary between runs. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Test")
+	void ResetAnimClocksForTest(float ClockSeconds = 30.0f);
 
 	UFUNCTION(BlueprintPure, Category = "FM27|PlayerSurface")
 	float GetEffectiveAmbientTemperatureC() const;
@@ -1264,6 +1274,9 @@ private:
 	int64                MotionPolishReleaseGapSamples = 0;
 	double               MotionPolishSumReleaseGapCm = 0.0;
 	double               MotionPolishMaxReleaseGapCm = 0.0;
+	int64                MotionPolishReleaseStepSamples = 0;
+	double               MotionPolishSumReleaseStepExcessCm = 0.0;
+	double               MotionPolishMaxReleaseStepExcessCm = 0.0;
 
 	// Render-rate pose interpolation: the two latest data-frame snapshots per entity (and the ball) plus frame timing
 	TArray<FFM27InterpPose> EntityInterpPrev;

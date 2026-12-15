@@ -18,6 +18,7 @@ from broadcast_checks import (
     mean_hsv,
     run_phase_checks,
 )
+from broadcast_checks.phase4a import _motion_ab_checks
 
 
 def _write_png(path, arr):
@@ -147,6 +148,57 @@ class DisabledFeaturesTests(unittest.TestCase):
             self.assertEqual(verify_common.disabled_features(), {"wear", "clumps", "sun"})
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertEqual(verify_common.disabled_features(), set())
+
+
+def _ab_mode(**overrides):
+    mode = {
+        "knee_onsets": 5, "mean_knee_onset_deg": 2.0, "max_knee_onset_deg": 10.0,
+        "release_gap_samples": 4, "mean_release_gap_cm": 3.0, "max_release_gap_cm": 8.0,
+        "release_step_samples": 4, "mean_release_step_excess_cm": 0.5, "max_release_step_excess_cm": 2.0,
+        "final_sole_err_cm": 0.6, "slip_reduction_pct": 40.0, "locked_pct": 60.0,
+    }
+    mode.update(overrides)
+    return mode
+
+
+def _ab_checks_by_name(ab):
+    return {c["name"]: c for c in _motion_ab_checks(ab)}
+
+
+class MotionAbChecksTests(unittest.TestCase):
+    def test_r3_better_on_everything_passes_all(self):
+        ab = {
+            "legacy": _ab_mode(),
+            "r3": _ab_mode(mean_knee_onset_deg=1.0, max_knee_onset_deg=6.0, mean_release_gap_cm=2.0,
+                           max_release_gap_cm=5.0, mean_release_step_excess_cm=0.2,
+                           max_release_step_excess_cm=1.0, final_sole_err_cm=0.4,
+                           slip_reduction_pct=45.0, locked_pct=60.3),
+        }
+        checks = _ab_checks_by_name(ab)
+        self.assertEqual(set(checks), {
+            "motion:knee_onset_vs_legacy", "motion:release_gap_vs_legacy", "motion:release_step_reported",
+            "motion:sole_err_no_regression", "motion:slip_no_regression", "motion:locked_pct_matches",
+        })
+        for name, c in checks.items():
+            self.assertTrue(c["ok"], name)
+
+    def test_r3_knee_mean_worse_fails_knee_check(self):
+        ab = {"legacy": _ab_mode(), "r3": _ab_mode(mean_knee_onset_deg=2.5)}
+        checks = _ab_checks_by_name(ab)
+        self.assertFalse(checks["motion:knee_onset_vs_legacy"]["ok"])
+        self.assertTrue(checks["motion:release_gap_vs_legacy"]["ok"])
+
+    def test_missing_r3_max_release_gap_fails_release_check(self):
+        r3 = _ab_mode()
+        del r3["max_release_gap_cm"]
+        ab = {"legacy": _ab_mode(), "r3": r3}
+        checks = _ab_checks_by_name(ab)
+        self.assertFalse(checks["motion:release_gap_vs_legacy"]["ok"])
+
+    def test_r3_sole_error_above_1cm_fails_sole_check(self):
+        ab = {"legacy": _ab_mode(final_sole_err_cm=0.6), "r3": _ab_mode(final_sole_err_cm=1.2)}
+        checks = _ab_checks_by_name(ab)
+        self.assertFalse(checks["motion:sole_err_no_regression"]["ok"])
 
 
 if __name__ == "__main__":
