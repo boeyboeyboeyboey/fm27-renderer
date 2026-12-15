@@ -605,7 +605,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         // R5f: opaque snow sheet with ragged cleared patches (hotspot wear + low-noise pockets), not a translucent veil
         float snowCovN = saturate(SnowCov);
         float snowT = lerp(0.92, 0.10, saturate(snowCovN / 0.75));
-        float snowField = n1 * 0.50 + n2 * 0.42 + n3 * 0.06 - smoothstep(0.30, 0.95, WearRGB.r) * 0.20 + (1.0 - insidePitch) * 0.30 + 0.10; // R5f: 52 cm axis-aligned octave cut (it made square green cells)
+        float snowField = n1 * 0.50 + n2 * 0.42 + n3 * 0.06 - smoothstep(0.30, 0.95, WearRGB.r) * 0.20 + (1.0 - insidePitch) * 0.30 + 0.10; // R5f: 52 cm axis-aligned octave down-weighted to 0.06 (at 0.29 it made square green cells)
         float snowMask = smoothstep(snowT - 0.09, snowT + 0.11, snowField) * smoothstep(0.0, 0.22, snowCovN);
         return float2(puddleMask, snowMask);
         """,
@@ -1231,7 +1231,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         // R5f: opaque snow sheet with ragged cleared patches (hotspot wear + low-noise pockets), not a translucent veil
         float snowCovN = saturate(SnowCov);
         float snowT = lerp(0.92, 0.10, saturate(snowCovN / 0.75));
-        float snowField = n1 * 0.50 + n2 * 0.42 + n3 * 0.06 - smoothstep(0.30, 0.95, WearRGB.r) * 0.20 + (1.0 - insidePitch) * 0.30 + 0.10; // R5f: 52 cm axis-aligned octave cut (it made square green cells)
+        float snowField = n1 * 0.50 + n2 * 0.42 + n3 * 0.06 - smoothstep(0.30, 0.95, WearRGB.r) * 0.20 + (1.0 - insidePitch) * 0.30 + 0.10; // R5f: 52 cm axis-aligned octave down-weighted to 0.06 (at 0.29 it made square green cells)
         float snowMask = smoothstep(snowT - 0.09, snowT + 0.11, snowField) * smoothstep(0.0, 0.22, snowCovN);
         return float2(puddleMask, snowMask);
         """,
@@ -5053,7 +5053,7 @@ def main() -> None:
     fb.set_editor_property("sensor_height", 20.25)
     cam_comp.set_editor_property("filmback", fb)
     cam_comp.set_editor_property("constrain_aspect_ratio", False)
-    cam_comp.set_editor_property("current_focal_length", 50.0)
+    cam_comp.set_editor_property("current_focal_length", 62.0)  # R5b gantry lens; the bridge also sets it at runtime
 
     bridge = actor_sub.spawn_actor_from_class(
         unreal.FM27LiveBridgeActor, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0)
