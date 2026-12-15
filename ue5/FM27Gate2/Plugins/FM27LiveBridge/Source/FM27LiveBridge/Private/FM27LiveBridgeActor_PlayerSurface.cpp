@@ -176,6 +176,7 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 	PoseComp->SetCustomPrimitiveDataFloat(5, EntityStainSeed[EntityIndex]);
 	PoseComp->SetCustomPrimitiveDataFloat(6, EntityStainSide[EntityIndex]);
 	PoseComp->SetCustomPrimitiveDataFloat(7, FlutterAmp);
+	PoseComp->SetCustomPrimitiveDataFloat(8, EntityShirtNumber[EntityIndex]);
 
 	// Sync per-player athletic sweat sheen onto body skin, neck, and RealFaces head MIDs
 	if (EntitySkinMats.IsValidIndex(EntityIndex) && IsValid(EntitySkinMats[EntityIndex]))

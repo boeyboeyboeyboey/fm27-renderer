@@ -280,7 +280,7 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "ball_col": import_texture(GEN_DIR / "T_MatchBall_Albedo.png", "T_MatchBall_Albedo", "color"),
         "ball_winter_col": import_texture(GEN_DIR / "T_MatchBall_Winter_Albedo.png", "T_MatchBall_Winter_Albedo", "color"),
         "ball_nrm": import_texture(GEN_DIR / "T_MatchBall_Normal.png", "T_MatchBall_Normal", "normal"),
-        "num_atlas": import_texture(GEN_DIR / "T_ShirtNumbers_Atlas.png", "T_ShirtNumbers_Atlas", "clamp_color"),
+        "num_atlas": import_texture(GEN_DIR / "T_ShirtNumbers_Atlas.png", "T_ShirtNumbers_Atlas", "clamp_linear"),
         "kit_nrm": import_texture(GEN_DIR / "T_KitFabric_Normal.png", "T_KitFabric_Normal", "normal"),
         "fab48_col": import_texture(find_ambientcg_file("Fabric048", "_Color"), "T_Fabric048_Color", "color"),
         "fab48_nrm": import_texture(find_ambientcg_file("Fabric048", "_NormalDX"), "T_Fabric048_Normal", "normal"),
@@ -2955,7 +2955,7 @@ def make_custom_hlsl(
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     """Master kit material: Sortitoutsi kit PNG + AmbientCG micro-knit + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
-    Uses CustomPrimitiveData[0..7] with 0 extra texture samplers (3/16 total).
+    Uses CustomPrimitiveData[0..8]; slot 8 is the shirt number, printed on the back by KitPrint (4/16 samplers).
     """
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_KitCloth"
@@ -3035,6 +3035,70 @@ def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     mul_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -400, 320)
     mel.connect_material_expressions(s_rgh, "", mul_rgh, "A")
     mel.connect_material_expressions(lerp_rgh, "", mul_rgh, "B")
+
+    # Shirt number printed into the cloth, then kit art turned into cloth colour (RGB + roughness in A).
+    cpd_num = _make_cpd_scalar(mat, "ShirtNumber", 8, 0.0, -960, 1140)
+    v_num = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -960, 1220)
+    v_num.set_editor_property("parameter_name", "NumberColor")
+    v_num.set_editor_property("default_value", unreal.LinearColor(0.9, 0.9, 0.9, 1.0))
+    t_num = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -960, 1400)
+    t_num.set_editor_property("texture", tex["num_atlas"])
+    t_num.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    print_hlsl = """
+float print = 0.0;
+int num = (int)floor(ShirtNumber + 0.5);
+if (num > 0 && num < 100) {
+    // Ink width / height of each digit in T_ShirtNumbers_Atlas (printed by generate_shirt_numbers_atlas).
+    const float inkW[10] = { 0.582, 0.312, 0.596, 0.601, 0.673, 0.582, 0.577, 0.572, 0.620, 0.577 };
+    // The back panel is upside down in the kit template, so right and down (seen from behind) are -u and -v.
+    // The digits are 124 template pixels tall, about 24 cm; 1.15 is the panel's width stretch on the body.
+    float2 q = float2(0.5 - UV.x, 0.329 - UV.y) * 1024.0 / (float2(1.15, 1.0) * 124.0); // in digit heights
+    int ones = num % 10;
+    int tens = num / 10;
+    float wO = inkW[ones];
+    float wT = (tens > 0) ? inkW[tens] + 0.09 : 0.0;
+    float total = wO + wT;
+    float2 cell = q * 0.8125;                 // a digit fills 208 of its 256 px cell
+    float2 gx = ddx(cell) * 0.25;
+    float2 gy = ddy(cell) * 0.25;
+    float2 cO = cell - float2((total - wO) * 0.5, 0.0) * 0.8125;
+    float2 cT = cell + float2((total - wT + 0.09) * 0.5, 0.0) * 0.8125;
+    if (abs(cO.x) < 0.5 && abs(cO.y) < 0.5) {
+        float2 uvO = (float2(ones % 4, ones / 4) + 0.5 + cO) * 0.25;
+        print = Texture2DSampleGrad(NumTex, NumTexSampler, uvO, gx, gy).r;
+    }
+    if (tens > 0 && abs(cT.x) < 0.5 && abs(cT.y) < 0.5) {
+        float2 uvT = (float2(tens % 4, tens / 4) + 0.5 + cT) * 0.25;
+        print = max(print, Texture2DSampleGrad(NumTex, NumTexSampler, uvT, gx, gy).r);
+    }
+}
+float3 art = saturate(lerp(KitCol, NumberColor, print));
+// Kit art is drawn to look right on a screen. Under our exposure a mid-tone lights up about three times, so the same
+// value used as cloth colour turns neon. This is the inverse of that rise; white ends near 0.7, as real polyester.
+float3 cloth = art / (2.6 - 1.35 * art);
+float lum = dot(cloth, float3(0.2126, 0.7152, 0.0722));
+cloth = lerp(float3(lum, lum, lum), cloth, KitSaturation) + 0.010;
+return float4(cloth, lerp(BaseRgh, 0.50, print * 0.8));
+"""
+    c_print = make_custom_hlsl(
+        mat, "KitPrint", print_hlsl,
+        [
+            ("KitCol", lerp_col, ""),
+            ("BaseRgh", mul_rgh, ""),
+            ("UV", uv0, ""),
+            ("ShirtNumber", cpd_num, ""),
+            ("NumberColor", v_num, ""),
+            ("NumTex", t_num, ""),
+            ("KitSaturation", make_scalar_param(mat, "KitSaturation", 0.80, -960, 1320), ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -380, -40,
+    )
+    print_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -280, -140)
+    print_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -280, 80)
+    for node, channels in ((print_col, "rgb"), (print_rgh, "a")):
+        for channel in "rgba":
+            node.set_editor_property(channel, channel in channels)
+        mel.connect_material_expressions(c_print, "", node, "")
 
     # Phase 4B Custom HLSL: UV-targeted surface-aware mud/grass/clay/crumb stains + athletic sweat (returns RGB + Roughness in A)
     stain_hlsl = """
@@ -3181,8 +3245,8 @@ return float4(col, saturate(rgh));
     c_stain = make_custom_hlsl(
         mat, "KitSurfaceStainSweat", stain_hlsl,
         [
-            ("BaseCol", lerp_col, ""),
-            ("BaseRgh", mul_rgh, ""),
+            ("BaseCol", print_col, ""),
+            ("BaseRgh", print_rgh, ""),
             ("UV", uv0, ""),
             ("LowerStain", cpd_low, ""),
             ("UpperStain", cpd_upp, ""),
@@ -3967,107 +4031,6 @@ def ensure_realface_eye_mesh(m_eyes: unreal.Material):
     )
     unreal.EditorAssetLibrary.save_asset(eye_path)
     return eye_mesh
-
-
-def build_shirt_number_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
-    mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_ShirtNumber"
-    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
-    reset_material_graph(mat)
-    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-    mat.set_editor_property("opacity_mask_clip_value", 0.42)
-    mat.set_editor_property("two_sided", True)
-
-    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -760, -80)
-    p_tens = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -760, 40)
-    p_tens.set_editor_property("parameter_name", "TensDigit")
-    p_tens.set_editor_property("default_value", 1.0)
-    p_ones = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -760, 140)
-    p_ones.set_editor_property("parameter_name", "OnesDigit")
-    p_ones.set_editor_property("default_value", 0.0)
-    p_two = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -760, 240)
-    p_two.set_editor_property("parameter_name", "IsTwoDigit")
-    p_two.set_editor_property("default_value", 1.0)
-    p_col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -420, -240)
-    p_col.set_editor_property("parameter_name", "NumberColor")
-    p_col.set_editor_property("default_value", unreal.LinearColor(0.95, 0.95, 0.95, 1.0))
-
-    uv_node = make_custom_node(
-        mat,
-        -480,
-        40,
-        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["UV", "Tens", "Ones", "TwoDigit"],
-        """
-        float u = UV.x;
-        float v = UV.y;
-        float mask = 0.0;
-        float atlasU = 0.05;
-        if (TwoDigit < 0.5) {
-            if (u >= 0.22 && u <= 0.78) {
-                float lu = (u - 0.22) / 0.56;
-                float d = clamp(floor(Ones + 0.5), 0.0, 9.0);
-                atlasU = (d + (0.12 + lu * 0.76)) * 0.1;
-                mask = 1.0;
-            }
-        } else {
-            if (u >= 0.08 && u < 0.50) {
-                float lu = (u - 0.08) / 0.42;
-                float d = clamp(floor(Tens + 0.5), 0.0, 9.0);
-                atlasU = (d + (0.12 + lu * 0.76)) * 0.1;
-                mask = 1.0;
-            } else if (u >= 0.50 && u <= 0.92) {
-                float lu = (u - 0.50) / 0.42;
-                float d = clamp(floor(Ones + 0.5), 0.0, 9.0);
-                atlasU = (d + (0.12 + lu * 0.76)) * 0.1;
-                mask = 1.0;
-            }
-        }
-        return float3(atlasU, clamp(v, 0.01, 0.99), mask);
-        """,
-        "ShirtNumberUV",
-    )
-    mel.connect_material_expressions(tc, "", uv_node, "UV")
-    mel.connect_material_expressions(p_tens, "", uv_node, "Tens")
-    mel.connect_material_expressions(p_ones, "", uv_node, "Ones")
-    mel.connect_material_expressions(p_two, "", uv_node, "TwoDigit")
-
-    mask_uv = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -260, -20)
-    mask_uv.set_editor_property("r", True)
-    mask_uv.set_editor_property("g", True)
-    mask_uv.set_editor_property("b", False)
-    mask_uv.set_editor_property("a", False)
-    mel.connect_material_expressions(uv_node, "", mask_uv, "")
-
-    mask_bound = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -260, 120)
-    mask_bound.set_editor_property("r", False)
-    mask_bound.set_editor_property("g", False)
-    mask_bound.set_editor_property("b", True)
-    mask_bound.set_editor_property("a", False)
-    mel.connect_material_expressions(uv_node, "", mask_bound, "")
-
-    s_atlas = make_tex_sample(mat, tex["num_atlas"], -60, -40, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, mask_uv)
-    mul_col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 160, -80)
-    mel.connect_material_expressions(p_col, "", mul_col, "A")
-    mel.connect_material_expressions(s_atlas, "RGB", mul_col, "B")
-
-    mul_alpha = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 160, 80)
-    mel.connect_material_expressions(s_atlas, "A", mul_alpha, "A")
-    mel.connect_material_expressions(mask_bound, "", mul_alpha, "B")
-
-    c_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 160, 200)
-    c_rgh.set_editor_property("r", 0.78)
-    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 160, 280)
-    c_met.set_editor_property("r", 0.0)
-
-    mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(mul_alpha, "", unreal.MaterialProperty.MP_OPACITY_MASK)
-    mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-
-    mel.recompile_material(mat)
-    unreal.EditorAssetLibrary.save_asset(path)
-    return mat
 
 
 def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal.Material]:
@@ -4943,7 +4906,6 @@ def main() -> None:
     m_eyes = build_eye_material(import_eye_texture())
     m_lash = build_lash_material()
     player_extra_slots = {"eyes": m_eyes, "lashline": m_lash}
-    m_num = build_shirt_number_material(tex)
     m_rf_skin = build_realfaces_skin_material()
     m_rf_hair = build_realfaces_hair_material()
     m_fb_hair = build_fallback_hair_material(import_fallback_hair_texture())
@@ -5062,7 +5024,6 @@ def main() -> None:
     bridge.set_editor_property("kit_base_material", m_kit_cloth)
     bridge.set_editor_property("skin_base_material", m_skin)
     bridge.set_editor_property("boots_base_material", m_boots)
-    bridge.set_editor_property("shirt_number_base_material", m_num)
     bridge.set_editor_property("real_face_skin_base_material", m_rf_skin)
     bridge.set_editor_property("real_face_hair_base_material", m_rf_hair)
     bridge.set_editor_property("fallback_hair_base_material", m_fb_hair)

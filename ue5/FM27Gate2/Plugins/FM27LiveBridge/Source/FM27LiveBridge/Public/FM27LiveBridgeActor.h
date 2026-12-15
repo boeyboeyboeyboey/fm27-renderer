@@ -89,9 +89,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<UMaterialInterface> BootsBaseMaterial;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
-	TObjectPtr<UMaterialInterface> ShirtNumberBaseMaterial;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
 	TObjectPtr<UMaterialInterface> RealFaceSkinBaseMaterial;
 
@@ -782,20 +779,12 @@ private:
 	FTransform              FemaleHeadAnchorTransform = FTransform::Identity;
 	TArray<FTransform>      MaleRefCS;
 	TArray<FTransform>      FemaleRefCS;
-	FTransform              MaleBackNumTransform = FTransform::Identity;
-	FTransform              FemaleBackNumTransform = FTransform::Identity;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> EntityActors;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UFM27PoseableMeshComponent>> EntityPoseComps;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UStaticMeshComponent>> EntityNumberComps;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityNumberMats;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> EntityHeadAnchors;
@@ -846,6 +835,9 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UTexture2D>> LoadedKitTextureCache;
+
+	// Average cloth colour behind the shirt number, per loaded kit texture.
+	TMap<const UTexture2D*, FLinearColor> KitBackPanelColors;
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<USkeletalMesh>> RealFaceSkeletalMeshCache;
@@ -942,6 +934,7 @@ private:
 	float EntityUpperStain[FM27_MAX_ENTITIES]{};
 	float EntityExertion[FM27_MAX_ENTITIES]{};
 	float EntityStainSeed[FM27_MAX_ENTITIES]{};
+	float EntityShirtNumber[FM27_MAX_ENTITIES]{}; // printed on the back by the kit material; 0 = none
 	float EntityStainSide[FM27_MAX_ENTITIES]{};
 	double EntityLastSlideStainSec[FM27_MAX_ENTITIES]{};
 	float EntityNextBreathSec[FM27_MAX_ENTITIES]{};

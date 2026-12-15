@@ -301,49 +301,35 @@ def generate_goal_net_alpha(out_path: Path) -> None:
 
 
 def generate_shirt_numbers_atlas(out_path: Path) -> None:
-    # 2560 x 256 RGBA: 10 crisp 256x256 athletic cells for '0'..'9'
-    cell = 256
-    w, h = cell * 10, cell
-    img = Image.new("RGBA", (w, h), (255, 255, 255, 0))
-    draw = ImageDraw.Draw(img)
+    """White coverage mask of the digits 0-9 in a 4x4 grid of 256 px cells (row by row), for the print on the shirt.
 
-    font = None
-    for candidate in (
-        r"C:\Windows\Fonts\bahnschrift.ttf",
-        r"C:\Windows\Fonts\ariblk.ttf",
-        r"C:\Windows\Fonts\arialbd.ttf",
-        r"C:\Windows\Fonts\segoeuib.ttf",
-    ):
-        if Path(candidate).exists():
-            font = ImageFont.truetype(candidate, 204)
-            if candidate.lower().endswith("bahnschrift.ttf"):
-                try:
-                    font.set_variation_by_axes([700, 110])
-                except Exception:
-                    pass
-            break
-    if font is None:
-        font = ImageFont.load_default()
+    Power of two so Unreal builds mipmaps. Every digit is 208 px tall and centred in its cell; the margin keeps
+    neighbours apart in the small mips. Prints the ink widths used by build_kit_cloth_material.
+    """
+    cell, ink_h = 256, 208
+    img = Image.new("L", (cell * 4, cell * 4), 0)
 
-    stroke_w = 3
+    def load(size: int) -> ImageFont.FreeTypeFont:
+        for candidate in ("bahnschrift.ttf", "arialbd.ttf", "segoeuib.ttf"):
+            path = Path(r"C:\Windows\Fonts") / candidate
+            if path.exists():
+                font = ImageFont.truetype(str(path), size)
+                if candidate == "bahnschrift.ttf":
+                    font.set_variation_by_axes([700, 100])
+                return font
+        raise FileNotFoundError("No bold system font for the shirt numbers")
+
+    font = load(1024)
+    widths = []
     for digit in range(10):
-        ch = str(digit)
-        bbox = draw.textbbox((0, 0), ch, font=font, stroke_width=stroke_w)
-        tw = bbox[2] - bbox[0]
-        th = bbox[3] - bbox[1]
-        cx = digit * cell + (cell - tw) * 0.5 - bbox[0]
-        cy = (cell - th) * 0.5 - bbox[1]
-        # Crisp white jersey fill with thin dark border (material multiplies RGB by NumberColor)
-        draw.text(
-            (cx, cy),
-            ch,
-            font=font,
-            fill=(255, 255, 255, 255),
-            stroke_width=stroke_w,
-            stroke_fill=(20, 20, 26, 255),
-        )
-
-    img.save(out_path)
+        big = Image.new("L", (1200, 1400), 0)
+        ImageDraw.Draw(big).text((200, 100), str(digit), font=font, fill=255)
+        ink = big.crop(big.getbbox())
+        w = round(ink.width * ink_h / ink.height)
+        widths.append(round(w / ink_h, 3))
+        img.paste(ink.resize((w, ink_h), Image.LANCZOS), ((digit % 4) * cell + (cell - w) // 2, (digit // 4) * cell + (cell - ink_h) // 2))
+    img.convert("RGB").save(out_path)
+    print("digit widths / height:", widths)
 
 
 def generate_kit_fabric_normal(out_path: Path) -> None:

@@ -434,6 +434,97 @@ void AFM27LiveBridgeActor::LoadKitsConfig()
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded %d kit mappings from %s"), KitConfigToRelativePath.Num(), *ConfigPath);
 }
 
+// Fills every mip of a kit PNG. A player is 30-90 px tall on the TV camera, so a 1024 px kit without mips shimmers and
+// its stripes break up. Colours are averaged in linear light and weighted by alpha, and the empty parts of the template
+// take the colour of their neighbours, so nothing outside the print bleeds into the small mips.
+static void FillKitMipChain(FTexturePlatformData& PlatformData, const TArray<uint8>& RawBGRA, int32 Width, int32 Height)
+{
+	struct FKitMip
+	{
+		int32 W = 0;
+		int32 H = 0;
+		TArray<FLinearColor> Px;
+	};
+
+	TArray<FKitMip> Chain;
+	FKitMip& Top = Chain.AddDefaulted_GetRef();
+	Top.W = Width;
+	Top.H = Height;
+	Top.Px.SetNumUninitialized(Width * Height);
+	const FColor* Src = reinterpret_cast<const FColor*>(RawBGRA.GetData());
+	for (int32 i = 0; i < Width * Height; ++i)
+	{
+		Top.Px[i] = FLinearColor::FromSRGBColor(Src[i]);
+	}
+
+	while (Chain.Last().W > 1 || Chain.Last().H > 1)
+	{
+		FKitMip Next;
+		const FKitMip& Prev = Chain.Last();
+		Next.W = FMath::Max(1, Prev.W / 2);
+		Next.H = FMath::Max(1, Prev.H / 2);
+		Next.Px.SetNumUninitialized(Next.W * Next.H);
+		for (int32 y = 0; y < Next.H; ++y)
+		{
+			for (int32 x = 0; x < Next.W; ++x)
+			{
+				FLinearColor Weighted(0.0f, 0.0f, 0.0f, 0.0f);
+				FLinearColor Plain(0.0f, 0.0f, 0.0f, 0.0f);
+				for (int32 k = 0; k < 4; ++k)
+				{
+					const int32 Sx = FMath::Min(x * 2 + (k & 1), Prev.W - 1);
+					const int32 Sy = FMath::Min(y * 2 + (k >> 1), Prev.H - 1);
+					const FLinearColor C = Prev.Px[Sy * Prev.W + Sx];
+					Plain += C * 0.25f;
+					Weighted += FLinearColor(C.R * C.A, C.G * C.A, C.B * C.A, C.A);
+				}
+				FLinearColor Out = Plain;
+				if (Weighted.A > 0.0f)
+				{
+					Out = FLinearColor(Weighted.R / Weighted.A, Weighted.G / Weighted.A, Weighted.B / Weighted.A, Weighted.A * 0.25f);
+				}
+				Next.Px[y * Next.W + x] = Out;
+			}
+		}
+		Chain.Add(MoveTemp(Next));
+	}
+
+	for (int32 m = Chain.Num() - 2; m >= 0; --m)
+	{
+		const FKitMip& Small = Chain[m + 1];
+		FKitMip& Big = Chain[m];
+		for (int32 y = 0; y < Big.H; ++y)
+		{
+			for (int32 x = 0; x < Big.W; ++x)
+			{
+				FLinearColor& C = Big.Px[y * Big.W + x];
+				const FLinearColor& S = Small.Px[FMath::Min(y / 2, Small.H - 1) * Small.W + FMath::Min(x / 2, Small.W - 1)];
+				if (C.A <= 0.0f && S.A > 0.0f)
+				{
+					C = FLinearColor(S.R, S.G, S.B, C.A);
+				}
+			}
+		}
+	}
+
+	for (int32 m = 0; m < Chain.Num(); ++m)
+	{
+		const FKitMip& Mip = Chain[m];
+		if (m > 0)
+		{
+			PlatformData.Mips.Add(new FTexture2DMipMap(Mip.W, Mip.H));
+		}
+		FByteBulkData& Bulk = PlatformData.Mips[m].BulkData;
+		Bulk.Lock(LOCK_READ_WRITE);
+		FColor* Dst = reinterpret_cast<FColor*>(Bulk.Realloc(static_cast<int64>(Mip.W) * Mip.H * sizeof(FColor)));
+		for (int32 i = 0; i < Mip.W * Mip.H; ++i)
+		{
+			Dst[i] = Mip.Px[i].ToFColorSRGB();
+		}
+		Bulk.Unlock();
+	}
+}
+
 UTexture2D* AFM27LiveBridgeActor::LoadKitPngTexture(const FString& PngPath)
 {
 	if (TObjectPtr<UTexture2D>* Existing = LoadedKitTextureCache.Find(PngPath))
@@ -479,14 +570,27 @@ UTexture2D* AFM27LiveBridgeActor::LoadKitPngTexture(const FString& PngPath)
 	Tex->SRGB = true;
 	Tex->AddressX = TA_Clamp;
 	Tex->AddressY = TA_Clamp;
-	Tex->Filter = TF_Trilinear;
+	Tex->Filter = TF_Default; // the texture group's anisotropic filter
+	Tex->NeverStream = true;
 	if (FTexturePlatformData* PlatformData = Tex->GetPlatformData(); PlatformData && PlatformData->Mips.Num() > 0)
 	{
-		void* MipData = PlatformData->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
-		FMemory::Memcpy(MipData, RawBGRA.GetData(), RawBGRA.Num());
-		PlatformData->Mips[0].BulkData.Unlock();
+		FillKitMipChain(*PlatformData, RawBGRA, Width, Height);
 	}
 	Tex->UpdateResource();
+
+	// Back panel between the shoulder blades, where KitPrint puts the number.
+	FLinearColor BackSum(0.0f, 0.0f, 0.0f, 0.0f);
+	int32 BackCount = 0;
+	const FColor* KitPx = reinterpret_cast<const FColor*>(RawBGRA.GetData());
+	for (int32 y = Height * 27 / 100; y < Height * 39 / 100; y += 2)
+	{
+		for (int32 x = Width * 42 / 100; x < Width * 58 / 100; x += 2)
+		{
+			BackSum += FLinearColor::FromSRGBColor(KitPx[y * Width + x]);
+			++BackCount;
+		}
+	}
+	KitBackPanelColors.Add(Tex, BackSum * (1.0f / FMath::Max(1, BackCount)));
 
 	LoadedKitTextureCache.Add(PngPath, Tex);
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded Sortitoutsi kit PNG %s (%dx%d)"), *PngPath, Width, Height);
@@ -1443,6 +1547,9 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 				KitShirtMats[PairIdx]->SetTextureParameterValue(TEXT("KitTexture"), KitTex);
 			}
 			KitShirtMats[PairIdx]->SetScalarParameterValue(TEXT("UseKitTexture"), UseTex);
+			// FM27's number colour belongs to its own kit; the loaded kit art can have another back colour.
+			const FLinearColor* BackCol = KitTex ? KitBackPanelColors.Find(KitTex) : nullptr;
+			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("NumberColor"), PickContrastingNumberColor(Kit.ShirtNumber, BackCol ? *BackCol : ShirtCol));
 		}
 	};
 
@@ -1508,10 +1615,6 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 				{
 					EntityHeadAnchors[i]->SetRelativeTransform(bWantFemale ? FemaleHeadAnchorTransform : MaleHeadAnchorTransform);
 				}
-				if (EntityNumberComps.IsValidIndex(i) && EntityNumberComps[i])
-				{
-					EntityNumberComps[i]->SetRelativeTransform(bWantFemale ? FemaleBackNumTransform : MaleBackNumTransform);
-				}
 				EntityPoseStates[i].Reset();
 			}
 		}
@@ -1551,20 +1654,8 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		}
 		ApplyEntityHeadAndHair(static_cast<int32>(i), Desc, Meta.EntityAppearances[i], bWantFemale);
 
-		if (EntityNumberComps.IsValidIndex(i) && EntityNumberComps[i])
-		{
-			const bool bShowNum = (Desc.Kind == EFM27EntityKindCode::Player) && (Desc.ShirtNumber > 0) && (Desc.ShirtNumber < 100) && (KitIdx < 4);
-			EntityNumberComps[i]->SetVisibility(bShowNum, false);
-			if (bShowNum && EntityNumberMats.IsValidIndex(i) && EntityNumberMats[i])
-			{
-				const int32 Tens = Desc.ShirtNumber / 10;
-				const int32 Ones = Desc.ShirtNumber % 10;
-				EntityNumberMats[i]->SetScalarParameterValue(TEXT("TensDigit"), static_cast<float>(Tens));
-				EntityNumberMats[i]->SetScalarParameterValue(TEXT("OnesDigit"), static_cast<float>(Ones));
-				EntityNumberMats[i]->SetScalarParameterValue(TEXT("IsTwoDigit"), (Desc.ShirtNumber >= 10) ? 1.0f : 0.0f);
-				EntityNumberMats[i]->SetVectorParameterValue(TEXT("NumberColor"), TeamNumberColors[KitIdx]);
-			}
-		}
+		const bool bShowNum = (Desc.Kind == EFM27EntityKindCode::Player) && (Desc.ShirtNumber > 0) && (Desc.ShirtNumber < 100) && (KitIdx < 4);
+		EntityShirtNumber[i] = bShowNum ? static_cast<float>(Desc.ShirtNumber) : 0.0f;
 	}
 
 	ApplyLightingAndWeather(

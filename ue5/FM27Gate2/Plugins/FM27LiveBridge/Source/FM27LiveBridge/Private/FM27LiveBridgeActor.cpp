@@ -87,61 +87,6 @@ namespace FM27Bridge_Core
 		return TEXT("Day");
 	}
 
-	FTransform ComputeSpine03BackNumberTransform(USkeletalMesh* MannyMesh)
-	{
-		if (!MannyMesh)
-		{
-			return FTransform::Identity;
-		}
-		const FReferenceSkeleton& RefSkel = MannyMesh->GetRefSkeleton();
-		const int32 NumBones = RefSkel.GetNum();
-		const int32 SpineIdx = RefSkel.FindBoneIndex(TEXT("spine_03"));
-		if (SpineIdx == INDEX_NONE)
-		{
-			return FTransform::Identity;
-		}
-
-		const TArray<FTransform>& RefPose = RefSkel.GetRefBonePose();
-		TArray<FVector> CsPos;
-		TArray<FQuat> CsRot;
-		CsPos.SetNum(NumBones);
-		CsRot.SetNum(NumBones);
-		for (int32 i = 0; i < NumBones; ++i)
-		{
-			const int32 P = RefSkel.GetParentIndex(i);
-			const FVector LP = RefPose[i].GetLocation();
-			const FQuat LR = RefPose[i].GetRotation().GetNormalized();
-			if (P < 0)
-			{
-				CsPos[i] = LP;
-				CsRot[i] = LR;
-			}
-			else
-			{
-				CsRot[i] = (CsRot[P] * LR).GetNormalized();
-				CsPos[i] = CsPos[P] + CsRot[P].RotateVector(LP);
-			}
-		}
-
-		const FQuat QSpineCs = CsRot[SpineIdx];
-		// Manny mesh space: +Y is front/chest, -Y is back, +Z is up, +X is mesh-left.
-		// /Engine/BasicShapes/Plane: XY quad with +Z normal. Use right-handed (det=+1) basis:
-		// Plane +X -> -X_mesh, Plane +Y -> -Z_mesh (V=0 at top of back), Plane +Z -> -Y_mesh (outward normal).
-		const FMatrix PlaneBasis(
-			FVector(-1.0, 0.0, 0.0),  // Plane +X -> -X_mesh (right-handed det=+1)
-			FVector(0.0, 0.0, -1.0),  // Plane +Y -> -Z_mesh (V=0 at top of back, V=1 at bottom)
-			FVector(0.0, -1.0, 0.0),  // Plane +Z -> -Y_mesh (outward normal behind back)
-			FVector::ZeroVector);
-		const FQuat QPlaneMesh = PlaneBasis.ToQuat().GetNormalized();
-
-		const bool bHumanThreeSlot = MannyMesh->GetMaterials().Num() >= 3;
-		const FVector BackOffsetCm = bHumanThreeSlot ? FVector(0.0, -13.8, 5.5) : FVector(0.0, -16.8, 5.5);
-		const FVector NumScale = bHumanThreeSlot ? FVector(0.34, 0.31, 0.31) : FVector(0.24, 0.24, 0.24);
-		const FVector RelLoc = QSpineCs.UnrotateVector(BackOffsetCm);
-		const FQuat RelRot = (QSpineCs.Inverse() * QPlaneMesh).GetNormalized();
-		return FTransform(RelRot, RelLoc, NumScale);
-	}
-
 	FTransform ComputeHeadAnchorTransform(USkeletalMesh* Mesh, FName AttachBoneName)
 	{
 		if (!Mesh)
@@ -315,8 +260,6 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	}
 	EntityActors.Empty();
 	EntityPoseComps.Empty();
-	EntityNumberComps.Empty();
-	EntityNumberMats.Empty();
 	EntityHeadAnchors.Empty();
 	EntityFallbackHeadComps.Empty();
 	EntityFallbackHairComps.Empty();
@@ -767,10 +710,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		BootsBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Boots.M_Gate3_Boots"));
 	}
-	if (!ShirtNumberBaseMaterial)
-	{
-		ShirtNumberBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_ShirtNumber.M_Gate3_ShirtNumber"));
-	}
 	if (!RealFaceSkinBaseMaterial)
 	{
 		RealFaceSkinBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_RealFaceSkin.M_Gate3_RealFaceSkin"));
@@ -898,7 +837,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	PrepareBaseMaterial(KitBaseMaterial, true);
 	PrepareBaseMaterial(SkinBaseMaterial, true);
 	PrepareBaseMaterial(BootsBaseMaterial, true);
-	PrepareBaseMaterial(ShirtNumberBaseMaterial, false);
 	PrepareBaseMaterial(RealFaceSkinBaseMaterial, true);
 	PrepareBaseMaterial(RealFaceHairBaseMaterial, true);
 	PrepareBaseMaterial(FallbackHairBaseMaterial, false);
@@ -1123,9 +1061,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		}
 	}
 
-	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
-	MaleBackNumTransform = ComputeSpine03BackNumberTransform(PlayerMeshAsset);
-	FemaleBackNumTransform = bFemaleRigReady ? ComputeSpine03BackNumberTransform(FemalePlayerMeshAsset) : MaleBackNumTransform;
 	MaleHeadAnchorTransform = ComputeHeadAnchorTransform(PlayerMeshAsset, TEXT("head"));
 	FemaleHeadAnchorTransform = bFemaleRigReady ? ComputeHeadAnchorTransform(FemalePlayerMeshAsset, TEXT("head")) : MaleHeadAnchorTransform;
 	auto BuildRefCS = [](const USkeletalMesh* SkMesh, TArray<FTransform>& OutCS)
@@ -1161,8 +1096,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		EntityActors.Reserve(FM27_MAX_ENTITIES);
 		EntityPoseComps.Reserve(FM27_MAX_ENTITIES);
-		EntityNumberComps.Reserve(FM27_MAX_ENTITIES);
-		EntityNumberMats.Reserve(FM27_MAX_ENTITIES);
 		EntityHeadAnchors.Reserve(FM27_MAX_ENTITIES);
 		EntityFallbackHeadComps.Reserve(FM27_MAX_ENTITIES);
 		EntityFallbackHairComps.Reserve(FM27_MAX_ENTITIES);
@@ -1191,27 +1124,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			PoseComp->PrimaryComponentTick.bCanEverTick = false;
 			ApplyPlayerMaterials(static_cast<int32>(i), PoseComp, 0);
 			PoseComp->RegisterComponent();
-
-			UStaticMeshComponent* NumComp = NewObject<UStaticMeshComponent>(Act, TEXT("BackShirtNumber"));
-			UMaterialInstanceDynamic* NumMid = nullptr;
-			NumComp->SetupAttachment(PoseComp, TEXT("spine_03"));
-			if (PlaneMesh)
-			{
-				NumComp->SetStaticMesh(PlaneMesh);
-			}
-			NumComp->SetRelativeTransform(MaleBackNumTransform);
-			NumComp->SetCastShadow(false);
-			NumComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			NumComp->SetVisibility(false, false);
-			if (ShirtNumberBaseMaterial)
-			{
-				NumMid = UMaterialInstanceDynamic::Create(ShirtNumberBaseMaterial, Act);
-				if (NumMid)
-				{
-					NumComp->SetMaterial(0, NumMid);
-				}
-			}
-			NumComp->RegisterComponent();
 
 			USceneComponent* HeadAnchor = NewObject<USceneComponent>(Act, TEXT("HeadAnchor"));
 			HeadAnchor->SetupAttachment(PoseComp, TEXT("head"));
@@ -1293,8 +1205,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			Act->SetActorHiddenInGame(true);
 			EntityActors.Add(Act);
 			EntityPoseComps.Add(PoseComp);
-			EntityNumberComps.Add(NumComp);
-			EntityNumberMats.Add(NumMid);
 			EntityHeadAnchors.Add(HeadAnchor);
 			EntityFallbackHeadComps.Add(FallbackHeadComp);
 			EntityFallbackHairComps.Add(FallbackHairComp);
@@ -1330,10 +1240,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 					: (MaleBodyTypeMeshes.IsValidIndex(BtIdx) && MaleBodyTypeMeshes[BtIdx] ? MaleBodyTypeMeshes[BtIdx].Get() : PlayerMeshAsset.Get());
 				EntityPoseComps[i]->SetSkinnedAssetAndUpdate(InitMesh, true);
 				ApplyPlayerMaterials(i, EntityPoseComps[i], FMath::Max(0, EntityLastKitPair[i]));
-			}
-			if (EntityNumberComps.IsValidIndex(i) && EntityNumberComps[i])
-			{
-				EntityNumberComps[i]->SetRelativeTransform(bIsFem ? FemaleBackNumTransform : MaleBackNumTransform);
 			}
 			if (EntityHeadAnchors.IsValidIndex(i) && EntityHeadAnchors[i])
 			{
