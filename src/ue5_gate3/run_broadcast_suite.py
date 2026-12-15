@@ -45,7 +45,7 @@ TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 # 2. Last resort: system free commit < FREE_COMMIT_FLOOR_GB while the page-file drive has too little space left to grow.
 UE_COMMIT_CAP_GB = 28.0
 FREE_COMMIT_FLOOR_GB = 0.3
-PAGEFILE_DRIVE = os.environ.get("FM27_PAGEFILE_DRIVE", "C:\\")
+PAGEFILE_DRIVE = os.environ.get("FM27_PAGEFILE_DRIVE", "E:\\")
 PAGEFILE_MIN_GROWTH_GB = 6.5
 MEM_GUARD_POLLS = 2
 MEM_GUARD_POLL_S = 2.0
