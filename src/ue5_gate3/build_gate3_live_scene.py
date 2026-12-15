@@ -3369,6 +3369,7 @@ def build_boots_material() -> unreal.Material:
     n_lpos_vs = mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -820, 440)
     n_lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -640, 440)
     mel.connect_material_expressions(n_lpos_vs, "", n_lpos, "")
+    n_buv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -640, 520)
 
     boot_stain_hlsl = """
 struct BootNoise {
@@ -3390,15 +3391,21 @@ float amt = saturate(LowerStain);
 if (amt < 0.005) {
     return float4(BaseCol, BaseRgh);
 }
-// Bind-pose local height above boot sole (0..13 cm) -> 100% invariant when feet lift mid-stride or jump!
+// R5e: caked boots. Noise from the boot UVs and from bind-pose position (either one varies if the other is flat),
+// weak bias toward the sole (bind-pose height above sole 0..13 cm). At LowerStain ~0.9 about 80% of the boot is covered.
 float hGrad = saturate((13.5 - LPos.z) / 11.5);
-float n = bn.vn(LPos.xy * 0.24 + float2(StainSeed * 3.1, LPos.z * 0.35));
-float mask = amt * smoothstep(0.18, 0.72, hGrad * 0.78 + n * 0.42);
-
+float2 q = UV * 110.0 + float2(StainSeed * 3.1, StainSeed * 1.7);
+float nUV = bn.vn(q) * 0.55 + bn.vn(q * 2.3 + 5.1) * 0.30 + bn.vn(q * 5.7 + 9.3) * 0.15;
+float2 qp = LPos.xy * 0.35 + float2(StainSeed * 2.3, LPos.z * 0.45);
+float nPos = bn.vn(qp) * 0.60 + bn.vn(qp * 2.7 + 3.9) * 0.40;
+float n = 0.5 * (nUV + nPos);
+float zone = amt * (0.84 + 0.16 * hGrad);
+float thr = lerp(0.78, 0.30, saturate(zone * 1.1));
+float mask = smoothstep(thr, thr + 0.09, n);
 int sType = (int)round(PitchSurfaceType);
 float wet = saturate(Wetness);
-float3 dirt = lerp(float3(0.11, 0.078, 0.042), float3(0.048, 0.031, 0.017), wet);
-float dirtRgh = lerp(0.88, 0.28, wet);
+float3 dirt = lerp(float3(0.17, 0.108, 0.048), float3(0.095, 0.057, 0.025), wet);
+float dirtRgh = lerp(0.90, 0.66, wet);
 float mult = 1.0;
 if (sType == 2) {
     dirt = float3(0.022, 0.023, 0.025);
@@ -3423,7 +3430,8 @@ if (sType == 2) {
     dirtRgh = lerp(0.92, 0.42, wet);
 }
 float m = saturate(mask * mult);
-return float4(lerp(BaseCol, dirt, m * 0.90), lerp(BaseRgh, dirtRgh, m * 0.85));
+float grain = 0.75 + 0.5 * bn.vn(q * 3.1 + 2.2);
+return float4(lerp(BaseCol, dirt * grain, m * 0.95), lerp(BaseRgh, dirtRgh, m * 0.85));
 """
     c_bstain = make_custom_hlsl(
         mat, "BootSurfaceStain", boot_stain_hlsl,
@@ -3435,6 +3443,7 @@ return float4(lerp(BaseCol, dirt, m * 0.90), lerp(BaseRgh, dirtRgh, m * 0.85));
             ("PitchSurfaceType", s_surf, ""),
             ("Wetness", s_wet, ""),
             ("LPos", n_lpos, ""),
+            ("UV", n_buv, ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -300, 60,
     )
