@@ -246,8 +246,8 @@ void AFM27LiveBridgeActor::InitializeReactiveStadiumSystems()
 					Comp->SetIntensity(36000.0f);
 					Comp->SetSourceWidth(Specs[i].Width);
 					Comp->SetSourceHeight(80.0f);
-					Comp->SetAttenuationRadius(1120.0f);
-					Comp->SetBarnDoorAngle(72.0f);
+					Comp->SetAttenuationRadius(240.0f); // R5h: was 1120; real board spill is a faint 1-2 m gradient, not a band
+					Comp->SetBarnDoorAngle(88.0f); // R5h: was 72; the barn-door cut drew a hard edge on the turf
 					Comp->SetBarnDoorLength(18.0f);
 					Comp->SetLightColor(CrowdHomePrimary);
 					Comp->SetCastShadows(false);
