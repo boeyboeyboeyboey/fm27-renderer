@@ -42,6 +42,11 @@ from fm27_to_ue5.live_bridge_schema import (  # noqa: E402
 )
 
 
+# Clips recorded before BodyType was streamed carry no body type and no weight. Spread the entities over the lean to
+# muscular builds of a professional squad; the old (i % 5) + 1 gave every fifth player the heaviest body.
+DEFAULT_PRO_BODY_TYPES = (3, 2, 3, 4, 3, 1, 3, 2, 4, 3, 3)
+
+
 def _kind_to_code(kind: str) -> int:
     mapping = {
         "Player": LiveEntityKindCode.PLAYER,
@@ -136,6 +141,9 @@ def build_meta_block(
     fog_override: float | None = None,
     wind_override: float | None = None,
     time_of_day_override: float | None = None,
+    home_kit_override: tuple[int, int] | None = None,
+    away_kit_override: tuple[int, int] | None = None,
+    stadium_id: int = 0,
 ) -> MatchMetaBlock:
     meta_dict = clip.meta
     pitch = meta_dict.get("Pitch", {})
@@ -195,6 +203,12 @@ def build_meta_block(
 
     home_kit = meta_dict.get("HomeKit") or {}
     away_kit = meta_dict.get("AwayKit") or {}
+    if home_kit_override:
+        home_kit = {**home_kit, "TeamId": home_kit_override[0], "KitType": home_kit_override[1]}
+    if away_kit_override:
+        away_kit = {**away_kit, "TeamId": away_kit_override[0], "KitType": away_kit_override[1]}
+    if stadium_id > 0:
+        mb.stadium_id = stadium_id
     mb.home_team_id = int(home_kit.get("TeamId", 0))
     mb.away_team_id = int(away_kit.get("TeamId", 0))
     mb.home_outfield_kit_type = int(home_kit.get("KitType", 0))
@@ -279,7 +293,7 @@ def build_meta_block(
                 else:
                     app.body_type = 5
             else:
-                app.body_type = (i % 5) + 1
+                app.body_type = DEFAULT_PRO_BODY_TYPES[i % len(DEFAULT_PRO_BODY_TYPES)]
             if body_type_overrides and i in body_type_overrides:
                 app.body_type = max(1, min(5, int(body_type_overrides[i])))
             app.age = int(ent.get("Age", 24))
@@ -453,6 +467,9 @@ def stream_clip(
     fog_override: float | None = None,
     wind_override: float | None = None,
     time_of_day_override: float | None = None,
+    home_kit_override: tuple[int, int] | None = None,
+    away_kit_override: tuple[int, int] | None = None,
+    stadium_id: int = 0,
     hold_frame: int = -1,
     goal_at_s: float = -1.0,
     goal_side: str = "home",
@@ -501,6 +518,9 @@ def stream_clip(
             fog_override=fog_override,
             wind_override=wind_override,
             time_of_day_override=time_of_day_override,
+            home_kit_override=home_kit_override,
+            away_kit_override=away_kit_override,
+            stadium_id=stadium_id,
         )
         mm[META_OFFSET : META_OFFSET + ctypes.sizeof(MatchMetaBlock)] = bytes(meta)
 
@@ -558,6 +578,14 @@ def stream_clip(
         mm.close()
 
 
+def _parse_kit(text: str) -> tuple[int, int] | None:
+    """"618:1" -> (618, 1); empty -> None."""
+    if not text.strip():
+        return None
+    team, _, kit = text.partition(":")
+    return int(team), int(kit or 0)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Stream a recorded Gate 1 clip into Stage 3A shared memory.")
     parser.add_argument(
@@ -593,6 +621,9 @@ def main() -> int:
     parser.add_argument("--wetness", type=float, default=None, help="Optional WetnessStrength override [0..1]")
     parser.add_argument("--fog", type=float, default=None, help="Optional FogDensity override [0..1]")
     parser.add_argument("--wind", type=float, default=None, help="Optional WindStrength override")
+    parser.add_argument("--home-kit", default="", help="Optional team_id:kit_type override (kit_type 0 home, 1 away, 2 third)")
+    parser.add_argument("--away-kit", default="", help="Optional team_id:kit_type override (kit_type 0 home, 1 away, 2 third)")
+    parser.add_argument("--stadium-id", type=int, default=0, help="Optional stadiums/<id> folder for the live window (5114336 = Emirates)")
     parser.add_argument("--time-of-day", type=float, default=None, help="Optional TimeOfDay override (hours 0..24)")
     parser.add_argument(
         "--hold-frame",
@@ -633,6 +664,9 @@ def main() -> int:
         fog_override=args.fog,
         wind_override=args.wind,
         time_of_day_override=args.time_of_day,
+        home_kit_override=_parse_kit(args.home_kit),
+        away_kit_override=_parse_kit(args.away_kit),
+        stadium_id=args.stadium_id,
         hold_frame=args.hold_frame,
         goal_at_s=args.goal_at,
         goal_side=args.goal_side,
