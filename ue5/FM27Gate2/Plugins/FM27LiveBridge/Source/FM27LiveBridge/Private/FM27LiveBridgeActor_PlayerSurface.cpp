@@ -128,6 +128,41 @@ void AFM27LiveBridgeActor::InitializeBreathVapor()
 	bBreathHadInstances = false;
 }
 
+namespace
+{
+	/** How much of each simulated shirt crease set shows: left arm up, right arm up, back bent (0..1 each). */
+	FVector3f ShirtFoldWeights(const UFM27PoseableMeshComponent& PoseComp)
+	{
+		const TArray<FTransform>& Bones = PoseComp.GetComponentSpaceTransforms();
+		const auto BonePos = [&PoseComp, &Bones](const FName Name, FVector& Out)
+		{
+			const int32 Index = PoseComp.GetBoneIndex(Name);
+			if (!Bones.IsValidIndex(Index))
+			{
+				return false;
+			}
+			Out = Bones[Index].GetLocation();
+			return true;
+		};
+		static const FName Pelvis(TEXT("pelvis")), Neck(TEXT("neck_01"));
+		static const FName UpperL(TEXT("upperarm_l")), LowerL(TEXT("lowerarm_l")), UpperR(TEXT("upperarm_r")), LowerR(TEXT("lowerarm_r"));
+		FVector P, N, UL, LL, UR, LR;
+		if (!BonePos(Pelvis, P) || !BonePos(Neck, N) || !BonePos(UpperL, UL) || !BonePos(LowerL, LL) || !BonePos(UpperR, UR) || !BonePos(LowerR, LR))
+		{
+			return FVector3f::ZeroVector;
+		}
+		const FVector Up = (N - P).GetSafeNormal();
+		// Arm angle from hanging straight down: about 20 degrees in the neutral crease set, 108 in the raised one.
+		const auto Raise = [&Up](const FVector& Shoulder, const FVector& Elbow)
+		{
+			const float Deg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct((Elbow - Shoulder).GetSafeNormal(), -Up), -1.0, 1.0)));
+			return FMath::SmoothStep(30.0f, 95.0f, Deg);
+		};
+		const float LeanDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Up.Z, -1.0, 1.0)));
+		return FVector3f(Raise(UL, LL), Raise(UR, LR), FMath::SmoothStep(12.0f, 42.0f, LeanDeg));
+	}
+}
+
 void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut)
 {
 	if (EntityIndex < 0 || EntityIndex >= static_cast<int32>(FM27_MAX_ENTITIES))
@@ -178,6 +213,10 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 	PoseComp->SetCustomPrimitiveDataFloat(7, FlutterAmp);
 	PoseComp->SetCustomPrimitiveDataFloat(8, EntityShirtNumber[EntityIndex]);
 	PoseComp->SetCustomPrimitiveDataFloat(9, EntityBootStyle[EntityIndex]);
+	const FVector3f Folds = ShirtFoldWeights(*PoseComp);
+	PoseComp->SetCustomPrimitiveDataFloat(10, Folds.X);
+	PoseComp->SetCustomPrimitiveDataFloat(11, Folds.Y);
+	PoseComp->SetCustomPrimitiveDataFloat(12, Folds.Z);
 
 	// Sync per-player athletic sweat sheen onto body skin, neck, and RealFaces head MIDs
 	if (EntitySkinMats.IsValidIndex(EntityIndex) && IsValid(EntitySkinMats[EntityIndex]))

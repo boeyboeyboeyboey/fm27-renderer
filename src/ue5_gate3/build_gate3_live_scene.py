@@ -188,6 +188,11 @@ def import_texture(src_path: Path, ue_name: str, kind: str = "color") -> unreal.
     elif kind == "linear":
         tex.set_editor_property("srgb", False)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+    elif kind == "folds":  # four separate channels, so BC7 rather than BC3
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
+        tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
     elif kind == "vat":
         tex.set_editor_property("srgb", False)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
@@ -297,6 +302,8 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "surf_agg_nrm": import_texture(GEN_DIR / "T_Surface_AggregateNrm.png", "T_Surface_AggregateNrm", "normal"),
         "vat_pos": import_texture(GEN_DIR / "T_Crowd_VAT_Pos.png", "T_Crowd_VAT_Pos", "vat"),
         "vat_nrm": import_texture(GEN_DIR / "T_Crowd_VAT_Nrm.png", "T_Crowd_VAT_Nrm", "vat"),
+        "folds_a": import_texture(GEN_DIR / "T_ShirtFolds_A.png", "T_ShirtFolds_A", "folds"),
+        "folds_b": import_texture(GEN_DIR / "T_ShirtFolds_B.png", "T_ShirtFolds_B", "folds"),
         "skin_masks": import_texture(GEN_DIR / "T_BodySkin_Masks.png", "T_BodySkin_Masks", "linear"),
         "skin_micro": import_texture(GEN_DIR / "T_SkinMicro_Normal.png", "T_SkinMicro_Normal", "normal"),
         "def_white": import_texture(GEN_DIR / "T_DefaultWhite_4x4.png", "T_DefaultWhite_4x4", "linear"),
@@ -2957,7 +2964,8 @@ def make_custom_hlsl(
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     """Master kit material: Sortitoutsi kit PNG + AmbientCG micro-knit + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
-    Uses CustomPrimitiveData[0..8]; slot 8 is the shirt number, printed on the back by KitPrint (4/16 samplers).
+    Uses CustomPrimitiveData[0..8] and [10..12]; slot 8 is the shirt number, printed on the back by KitPrint, and
+    10-12 mix the simulated shirt creases (prepare_shirt_folds.py) with the arms and the back.
     """
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_KitCloth"
@@ -3250,10 +3258,55 @@ rgh = lerp(rgh, stainRgh, totalStain * 0.80);
 
 return float4(col, saturate(rgh));
 """
+    # Shirt creases: slopes (rg) and cavity (b), mixed by pose. The right arm is the left arm set mirrored.
+    folds_hlsl = """
+float4 a = Texture2DSample(TexA, TexASampler, UV);
+float4 b = Texture2DSample(TexB, TexBSampler, UV);
+float2 uvm = float2(1.0 - UV.x, UV.y);
+float4 am = Texture2DSample(TexA, TexASampler, uvm);
+float cavM = Texture2DSample(TexB, TexBSampler, uvm).a;
+float wl = saturate(ArmL);
+float wr = saturate(ArmR);
+float wb = saturate(Bend) * 0.8;
+float wn = saturate(1.0 - 0.75 * max(max(wl, wr), wb));
+float total = max(1.0, (wl + wr + wb + wn) * 0.75);
+float2 s = (a.rg - 0.5) * wn + (a.ba - 0.5) * wl + (am.ba - 0.5) * float2(-1.0, 1.0) * wr + (b.rg - 0.5) * wb;
+float cav = b.b * wn + b.a * wl + cavM * wr;
+return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
+"""
+    tex_objs = []
+    for i, key in enumerate(("folds_a", "folds_b")):
+        t_fold = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -960, 1480 + i * 120)
+        t_fold.set_editor_property("texture", tex[key])
+        t_fold.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        tex_objs.append(t_fold)
+    c_folds = make_custom_hlsl(
+        mat, "ShirtFolds", folds_hlsl,
+        [
+            ("UV", uv0, ""),
+            ("TexA", tex_objs[0], ""),
+            ("TexB", tex_objs[1], ""),
+            ("ArmL", _make_cpd_scalar(mat, "FoldArmL", 10, 0.0, -960, 1720), ""),
+            ("ArmR", _make_cpd_scalar(mat, "FoldArmR", 11, 0.0, -960, 1800), ""),
+            ("Bend", _make_cpd_scalar(mat, "FoldBend", 12, 0.0, -960, 1880), ""),
+            ("FoldAmount", make_scalar_param(mat, "FoldAmount", 1.7, -960, 1960), ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
+    )
+    c_cavity = make_custom_hlsl(
+        mat, "FoldCavity", "return Col * (1.0 - 0.38 * Folds.z);",
+        [("Col", print_col, ""), ("Folds", c_folds, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
+    )
+    c_fold_nrm = make_custom_hlsl(
+        mat, "FoldNormal", "return normalize(float3(BaseNrm.xy + Folds.xy, max(BaseNrm.z, 0.2)));",
+        [("BaseNrm", lerp_nrm, ""), ("Folds", c_folds, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 340,
+    )
     c_stain = make_custom_hlsl(
         mat, "KitSurfaceStainSweat", stain_hlsl,
         [
-            ("BaseCol", print_col, ""),
+            ("BaseCol", c_cavity, ""),
             ("BaseRgh", print_rgh, ""),
             ("UV", uv0, ""),
             ("LowerStain", cpd_low, ""),
@@ -3349,7 +3402,7 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
     c_flutter_nrm = make_custom_hlsl(
         mat, "KitFlutterNrm", flutter_nrm_hlsl,
         [
-            ("BaseNrm", lerp_nrm, ""),
+            ("BaseNrm", c_fold_nrm, ""),
             ("UV", uv0, ""),
             ("Time", n_time, ""),
             ("StainSeed", cpd_seed, ""),
