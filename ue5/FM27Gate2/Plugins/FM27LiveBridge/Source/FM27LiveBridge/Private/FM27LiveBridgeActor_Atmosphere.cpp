@@ -229,11 +229,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FogStartDist = 4200.0f;
 		FogInscatter = FLinearColor(0.10f, 0.14f, 0.21f, 1.0f);
 		AutoExposureBias = -8.25f;
-		FloodIntensityCd = 2800000.0f;
+		FloodIntensityCd = 3300000.0f;
 		bFloodCastShadows = true;
 		FloodColor = FLinearColor(0.96f, 0.98f, 1.0f, 1.0f);
 		FloodSpecScale = 0.72f;
-		StandCanopyCd = 340000.0f;
+		StandCanopyCd = 45000.0f;
 		TurfDesat = 0.06f;
 	}
 
@@ -258,8 +258,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : 1.04f);
 	float ColorSaturationVal = (Mode == 2) ? 1.03f : 0.98f;
 	FLinearColor ColorGainVal = (Mode == 2) ? FLinearColor(1.03f, 0.99f, 0.93f, 1.0f) : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
-	float BloomIntensityVal = (Mode == 3) ? 0.24f : ((Mode == 2) ? 0.22f : 0.16f);
-	float BloomThresholdVal = (Mode == 3) ? 1.8f : ((Mode == 2) ? 2.0f : 2.4f);
+	float BloomIntensityVal = (Mode == 3) ? 0.34f : ((Mode == 2) ? 0.22f : 0.16f);
+	float BloomThresholdVal = (Mode == 3) ? 1.4f : ((Mode == 2) ? 2.0f : 2.4f);
 	FLinearColor PrecipTint(0.86f, 0.91f, 0.98f, 1.0f);
 
 	if (WMode == 2) // Overcast
@@ -328,7 +328,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		{
 			FloodIntensityCd *= 1.10f;
 			FloodSpecScale = 0.74f;
-			StandCanopyCd = (Mode == 3) ? 260000.0f : 0.0f;
+			StandCanopyCd = (Mode == 3) ? 35000.0f : 0.0f;
 		}
 		TurfDesat = 0.10f;
 		TurfBright = 0.98f;
@@ -373,7 +373,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		{
 			FloodIntensityCd *= 1.15f;
 			FloodSpecScale = 0.78f;
-			StandCanopyCd = (Mode == 3) ? 240000.0f : 0.0f;
+			StandCanopyCd = (Mode == 3) ? 32000.0f : 0.0f;
 		}
 		TurfDesat = 0.12f;
 		TurfBright = 0.94f;
@@ -415,7 +415,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		}
 		else
 		{
-			StandCanopyCd = (Mode == 3) ? 260000.0f : 0.0f;
+			StandCanopyCd = (Mode == 3) ? 35000.0f : 0.0f;
 		}
 		TurfDesat = 0.16f;
 		TurfBright = 0.98f;
@@ -448,14 +448,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	if (Mode == 3)
 	{
 		bSolidLowerHemi = true;
-		LowerHemiColor = FLinearColor(20.0f, 24.0f, 20.0f, 1.0f);
+		LowerHemiColor = FLinearColor(10.0f, 12.0f, 10.0f, 1.0f);
 		AOIntensityVal = 0.28f;
 		LocalExpShadow = 0.74f;
 		LocalExpHighlight = 0.92f;
 		StandCanopyCd *= (WMode >= 3) ? 1.35f : 1.05f;
 		if (bClearWeather)
 		{
-			TurfBright *= 0.82f;
+			TurfBright *= 0.92f;
 		}
 	}
 
@@ -590,6 +590,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.FilmShoulder = 0.34f;
 		PostProcessActor->Settings.bOverride_ColorSaturation = true;
 		PostProcessActor->Settings.ColorSaturation = FVector4(ColorSaturationVal, ColorSaturationVal, ColorSaturationVal, 1.0f);
+		// Night: mute the dark end so the stands (and their red) sit well below the lit, saturated pitch.
+		PostProcessActor->Settings.bOverride_ColorSaturationShadows = (Mode == 3);
+		PostProcessActor->Settings.ColorSaturationShadows = FVector4(0.45f, 0.45f, 0.45f, 1.0f);
+		PostProcessActor->Settings.bOverride_ColorCorrectionShadowsMax = (Mode == 3);
+		PostProcessActor->Settings.ColorCorrectionShadowsMax = 0.12f;
 		PostProcessActor->Settings.bOverride_ColorContrast = true;
 		PostProcessActor->Settings.ColorContrast = FVector4(ColorContrastVal, ColorContrastVal, ColorContrastVal, 1.0f);
 		PostProcessActor->Settings.bOverride_ColorGain = true;
