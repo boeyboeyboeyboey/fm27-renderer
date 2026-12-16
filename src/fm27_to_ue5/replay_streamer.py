@@ -129,6 +129,28 @@ def _parse_precip_type(name: str | None, intensity: float) -> int:
     return 0
 
 
+# Hair for replays: the clips hold none. Numbers are places in FM27's own list for players the game made up (see
+# FM27HairStyles.h), grouped by the skin tones they suit and repeated by how common they are.
+_HAIR_LIGHT = ((1, 2), (1, 4), (1, 8), (1, 9), (1, 10), (1, 11), (1, 12), (1, 13), (1, 2), (1, 6), (1, 11), (1, 9), (2, 15), (2, 16), (3, 24), (3, 21))
+_HAIR_DARK = ((1, 1), (1, 3), (1, 5), (1, 6), (1, 7), (1, 1), (1, 6), (1, 5), (1, 7), (1, 6), (2, 14), (2, 17), (2, 18), (2, 20), (3, 25), (3, 22))
+_HAIR_WOMEN = ((3, 15), (3, 17), (3, 19), (3, 23), (2, 4), (2, 7), (3, 26), (2, 12), (1, 2), (3, 21), (2, 5), (3, 15))
+_FACIAL = ((0, 0), (0, 0), (0, 0), (1, 1), (1, 2), (1, 3), (1, 2), (1, 1), (3, 5), (3, 9), (3, 5), (3, 7), (2, 4), (1, 3), (0, 0), (2, 6))
+_COLOURS_LIGHT = ((46, 32, 24), (95, 62, 32), (70, 46, 30), (178, 138, 72), (34, 26, 22), (120, 84, 48), (150, 74, 34))
+_COLOURS_DARK = ((18, 16, 16), (28, 20, 15), (22, 18, 17))
+
+
+def made_up_hair(unique_id: int, slot: int, skin_tone: int, is_male: bool) -> dict[str, object]:
+    """Stable hair, beard and hair colour for one person of a clip."""
+    seed = ((abs(unique_id) * 2654435761 + slot * 97) & 0xFFFFFFFF) >> 8
+    dark = skin_tone >= 12
+    styles = (_HAIR_DARK if dark else _HAIR_LIGHT) if is_male else _HAIR_WOMEN
+    length, index = styles[seed % len(styles)]
+    facial = _FACIAL[(seed >> 5) % len(_FACIAL)] if is_male else (0, 0)
+    colours = _COLOURS_DARK if skin_tone >= 8 else _COLOURS_LIGHT
+    return {"HairLength": length, "HairIndex": index, "FacialHairLength": facial[0], "FacialHairIndex": facial[1],
+            "HairColorRgb": colours[(seed >> 10) % len(colours)]}
+
+
 def build_meta_block(
     clip,
     match_generation: int = 1,
@@ -145,6 +167,7 @@ def build_meta_block(
     away_kit_override: tuple[int, int] | None = None,
     stadium_id: int = 0,
     pitch_pattern: int = -1,
+    look_overrides: dict[int, dict[str, object]] | None = None,
 ) -> MatchMetaBlock:
     meta_dict = clip.meta
     pitch = meta_dict.get("Pitch", {})
@@ -241,6 +264,8 @@ def build_meta_block(
         is_male = bool(ent.get("IsMale", True))
         if female_slots and i in female_slots:
             is_male = False
+        if look_overrides and i in look_overrides:
+            ent = {**ent, **look_overrides[i]}
         flags = 0
         if ent.get("IsGoalkeeper"):
             flags |= LiveEntityDescFlags.IS_GOALKEEPER
@@ -276,7 +301,7 @@ def build_meta_block(
             explicit_skin = ent.get("SkinTone")
             skin_tone = int(explicit_skin) if explicit_skin is not None else ((abs(desc.unique_id) + i * 3) % 20)
             skin_tone = max(0, min(19, skin_tone))
-            app.appearance_flags = int(LiveEntityAppearanceFlags.HAS_APPEARANCE_DATA)
+            app.appearance_flags = int(LiveEntityAppearanceFlags.HAS_APPEARANCE_DATA | LiveEntityAppearanceFlags.IS_REGENERATED)
             app.skin_tone = skin_tone
             app.skin_tone_index = skin_tone
             app.ethnicity = int(ent.get("Ethnicity", skin_tone % 11))
@@ -300,21 +325,13 @@ def build_meta_block(
             if body_type_overrides and i in body_type_overrides:
                 app.body_type = max(1, min(5, int(body_type_overrides[i])))
             app.age = int(ent.get("Age", 24))
-            app.hair_length = int(ent.get("HairLength", 3 if not is_male else ((i % 3) + 1)))
-            app.hair_index = int(ent.get("HairIndex", i % 12))
-            hair_palette = (
-                (28, 20, 15),
-                (95, 62, 32),
-                (178, 138, 72),
-                (18, 16, 16),
-                (74, 44, 28),
-            )
-            hc = hair_palette[i % len(hair_palette)]
-            app.hair_color_rgb[0] = hc[0]
-            app.hair_color_rgb[1] = hc[1]
-            app.hair_color_rgb[2] = hc[2]
-            app.facial_hair_length = int(ent.get("FacialHairLength", i % 3))
-            app.facial_hair_index = int(ent.get("FacialHairIndex", 0))
+            hair = {**made_up_hair(desc.unique_id, i, skin_tone, is_male), **ent}
+            app.hair_length = int(hair["HairLength"])
+            app.hair_index = int(hair["HairIndex"])
+            for j, value in enumerate(hair["HairColorRgb"]):
+                app.hair_color_rgb[j] = int(value)
+            app.facial_hair_length = int(hair["FacialHairLength"])
+            app.facial_hair_index = int(hair["FacialHairIndex"])
     return mb
 
 
@@ -474,6 +491,7 @@ def stream_clip(
     away_kit_override: tuple[int, int] | None = None,
     stadium_id: int = 0,
     pitch_pattern: int = -1,
+    look_overrides: dict[int, dict[str, object]] | None = None,
     hold_frame: int = -1,
     goal_at_s: float = -1.0,
     goal_side: str = "home",
@@ -526,6 +544,7 @@ def stream_clip(
             away_kit_override=away_kit_override,
             stadium_id=stadium_id,
             pitch_pattern=pitch_pattern,
+            look_overrides=look_overrides,
         )
         mm[META_OFFSET : META_OFFSET + ctypes.sizeof(MatchMetaBlock)] = bytes(meta)
 
@@ -630,6 +649,8 @@ def main() -> int:
     parser.add_argument("--away-kit", default="", help="Optional team_id:kit_type override (kit_type 0 home, 1 away, 2 third)")
     parser.add_argument("--pitch-pattern", type=int, default=-1, help="FM27 mowing pattern: 0 Horizontal, 1 Square, 2 None; -1 = as in the clip")
     parser.add_argument("--stadium-id", type=int, default=0, help="Optional stadiums/<id> folder for the live window (5114336 = Emirates)")
+    parser.add_argument("--looks", default="", help="Optional slot=skintone:hairlength:hairindex:faciallength:facialindex:r:g:b, "
+                        "comma separated, to dress single players (numbers as FM27 sends them)")
     parser.add_argument("--time-of-day", type=float, default=None, help="Optional TimeOfDay override (hours 0..24)")
     parser.add_argument(
         "--hold-frame",
@@ -655,6 +676,19 @@ def main() -> int:
         for pair in args.body_type_overrides.split(","):
             k, v = pair.strip().split("=")
             bt_overrides[int(k)] = int(v)
+    looks: dict[int, dict[str, object]] = {}
+    for pair in filter(None, (p.strip() for p in args.looks.split(","))):
+        k, v = pair.split("=")
+        fields = [int(x) for x in v.split(":")]
+        if len(fields) != 8:
+            parser.error(f"--looks {pair}: need 8 numbers, slot=skintone:hairlength:hairindex:faciallength:facialindex:r:g:b")
+        tone, hair_len, hair_idx, face_len, face_idx, *rgb = fields
+        # The schema fields are bytes: out of range values would wrap silently. Index -1 means no FM27 list entry.
+        if not (0 <= tone <= 19 and 0 <= hair_len <= 3 and 0 <= face_len <= 3 and -1 <= hair_idx <= 127
+                and -1 <= face_idx <= 127 and all(0 <= c <= 255 for c in rgb)):
+            parser.error(f"--looks {pair}: a number is out of range")
+        looks[int(k)] = {"SkinTone": tone, "HairLength": hair_len, "HairIndex": hair_idx, "FacialHairLength": face_len,
+                         "FacialHairIndex": face_idx, "HairColorRgb": rgb}
 
     sent = stream_clip(
         Path(args.clip),
@@ -674,6 +708,7 @@ def main() -> int:
         away_kit_override=_parse_kit(args.away_kit),
         stadium_id=args.stadium_id,
         pitch_pattern=args.pitch_pattern,
+        look_overrides=looks or None,
         hold_frame=args.hold_frame,
         goal_at_s=args.goal_at,
         goal_side=args.goal_side,

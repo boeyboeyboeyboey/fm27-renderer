@@ -1473,6 +1473,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 		{
 			FallbackHairComp->SetVisibility(false, false);
 		}
+		ClearEntityOwnHair(EntityIdx);
 		UpdateBodyHeadSections(EntityIdx);
 		return;
 	}
@@ -1494,7 +1495,12 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 			FallbackHeadComp->SetMaterial(0, EntitySkinMats[EntityIdx]);
 		}
 	}
-	if (FallbackHairComp)
+	const bool bOwnHair = bBodyHasOwnHead && ApplyEntityOwnHair(EntityIdx, Desc, App, bIsFemale, ResolveHairLinearColor(App));
+	if (!bOwnHair)
+	{
+		ClearEntityOwnHair(EntityIdx);	// no beard or painted hair left over from an earlier look
+	}
+	if (!bOwnHair && FallbackHairComp)
 	{
 		const int32 HairIdx = ResolveHairMeshIndex(App, bIsFemale);
 		const bool bAllowFallbackHair = bUsingThreeSlotHumanMesh && (bBodyHasOwnHead || FallbackHeadMeshAsset != nullptr);

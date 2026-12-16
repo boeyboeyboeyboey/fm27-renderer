@@ -263,6 +263,9 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	EntityHeadAnchors.Empty();
 	EntityFallbackHeadComps.Empty();
 	EntityFallbackHairComps.Empty();
+	EntityBeardComps.Empty();
+	EntityStyleMats.Empty();
+	EntityBeardMats.Empty();
 	EntityRealFaceComps.Empty();
 	EntityRealFaceEye0Comps.Empty();
 	EntityRealFaceEye1Comps.Empty();
@@ -1347,6 +1350,10 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		if (EntityFallbackHairComps.IsValidIndex(i) && EntityFallbackHairComps[i])
 		{
 			EntityFallbackHairComps[i]->SetVisibility(false, false);
+		}
+		if (EntityBeardComps.IsValidIndex(i) && EntityBeardComps[i])
+		{
+			EntityBeardComps[i]->SetVisibility(false, false);
 		}
 		EntityLastUniqueIds[i] = -1;
 		EntityLastKitPair[i] = -1;

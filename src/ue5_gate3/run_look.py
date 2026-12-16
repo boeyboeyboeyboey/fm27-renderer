@@ -4,7 +4,8 @@
   python src/ue5_gate3/run_look.py --tag s1b --only teleA,A_day_wide
 
 --materials rebuilds only the named materials, by build_gate3_live_scene.py function name without "build_" and
-"_material" ("turf_shells", "kit_cloth", "skin", ...). --players imports the player meshes again. --scene rebuilds the whole scene.
+"_material" ("turf_shells", "kit_cloth", "skin", ...). --players imports the player meshes again, --hair the hair
+styles (prepare_hair_styles.py). --scene rebuilds the whole scene.
 """
 
 from __future__ import annotations
@@ -86,6 +87,7 @@ def main() -> int:
     ap.add_argument("--scene", action="store_true")
     ap.add_argument("--players", action="store_true", help="import the player meshes again")
     ap.add_argument("--materials", default="")
+    ap.add_argument("--hair", action="store_true", help="import the hair styles of players without a face pack head again")
     ap.add_argument("--only", default="", help="comma separated parts of shot names")
     ap.add_argument("--sets", default="A,B")
     ap.add_argument("--before", default="", help="tag to pair with in sheet_before_after.jpg")
@@ -109,6 +111,8 @@ def main() -> int:
         stop_on(ue_python((here / "build_gate3_live_scene.py").as_posix(), out / "build_scene.log"), "scene")
     elif args.materials:
         stop_on(ue_python((here / "rebuild_materials.py").as_posix(), out / "build_materials.log", {"FM27_MATERIALS": args.materials}), "materials")
+    if args.hair:
+        stop_on(ue_python((here / "import_hair_styles.py").as_posix(), out / "import_hair.log"), "hair")
     if args.players:
         stop_on(ue_python((here / "build_gate3_live_scene.py").as_posix(), out / "import_players.log", {"FM27_PLAYERS_ONLY": "1"}), "players")
     if args.no_render:

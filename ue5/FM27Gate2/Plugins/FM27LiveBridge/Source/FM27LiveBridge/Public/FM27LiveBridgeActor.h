@@ -795,6 +795,29 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> EntityFallbackHairComps;
 
+	// Hair styles of players without a face pack head (FM27LiveBridgeActor_Hair.cpp). Loaded the first time one is worn.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EntityBeardComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityStyleMats;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityBeardMats;
+
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<UStaticMesh>> HairStyleMeshes;
+
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<UTexture2D>> HairPaintTextures;
+
+	UStaticMesh* LoadHairStyleMesh(const TCHAR* Style);
+	UTexture2D* LoadHairPaint(const TCHAR* Name);
+	void SetHairPart(UStaticMeshComponent* Comp, TObjectPtr<UMaterialInstanceDynamic>& Mid, UStaticMesh* Mesh, const FVector& Location, double Scale, const FLinearColor& Colour);
+	// Returns false when the styles are not imported; the caller then shows one of the three old ones.
+	bool ApplyEntityOwnHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale, const FLinearColor& Colour);
+	void ClearEntityOwnHair(int32 EntityIdx);
+
 	// Skinned RealFaces heads (Stage B3 Option 2): skeletal followers of EntityPoseComps via SetLeaderPoseComponent.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USkeletalMeshComponent>> EntityRealFaceComps;

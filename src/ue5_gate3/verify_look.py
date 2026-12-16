@@ -56,8 +56,27 @@ TELES = {"teleA": (640.0, 515.0, 6.0), "teleB": (925.0, 570.0, 7.5), "teleC": (1
 HAIR_HEADS = {16: (2000220048, "cropped"), 33: (36152916, "tzolis"), 14: (29179241, "haaland"), 15: (67215284, "cucurella"),
               17: (653054, "modric"), 18: (28116386, "gordon"), 20: (37024025, "vandijk"), 25: (18106083, "doku"),
               27: (18004457, "debruyne"), 28: (43424738, "calafiori"), 30: (45111891, "mitoma"), 19: (98028755, "salah"),
-              32: (None, "nopack")}
-HAIR_LONG_LENS = ("cropped", "cucurella", "debruyne", "mitoma", "salah", "nopack")
+              32: (None, "nopack"),
+              # No-pack players (no faces/glb/<uid>.glb). Each fake uid is brute-forced so the mirrored FM27 PickLook
+              # (FM27Hair::PickLook, FM27HairStyles.h:91-148) gives the style in the comment. HairIndex 250 is out of
+              # range, so the style comes from the Men table: Men[african][length-1][seed % 4].
+              21: (2000600001, "np_messy_beard"),       # light 3, len 1, seed%4=0 -> Men[0][0][0] Messy; beard1 (len 3)
+              22: (2000600006, "np_sidesweep_stache"),  # light 3, len 2, seed%4=2 -> Men[0][1][2] SideSweep; moustache
+              26: (2000600008, "np_curlyfade_goatee"),  # dark 14, len 1, seed%4=1 -> Men[1][0][1] CurlyFade; goatee (len 2)
+              29: (2000600009, "np_coil_stubble"),      # dark 14, len 2, seed%4=1 -> Men[1][1][1] Coil; stubble2 (len 1)
+              31: (2000600007, "np_bobcurly"),          # light 3, len 3, seed%4=2 -> Men[0][2][2] BobCurly; no facial hair
+              34: (2000600003, "np_braids")}            # dark 14, len 3, seed%4=3 -> Men[1][2][3] Braids; no facial hair
+# Looks for the no-pack slots, slot=skintone:hairlength:hairindex:faciallength:facialindex:r:g:b (replay_streamer --looks).
+HAIR_LOOKS = ",".join([
+    "21=3:1:-1:3:5:70:45:25",     # dark brown hair, full beard (Beard1)
+    "22=3:2:-1:2:6:210:175:100",  # blond hair, moustache
+    "26=14:1:-1:2:4:22:20:20",    # black hair, goatee
+    "29=14:2:-1:1:2:25:22:22",    # black hair, stubble (Stubble2)
+    "31=3:3:-1:0:0:140:100:60",   # light brown hair, no facial hair
+    "34=14:3:-1:0:0:20:18:18",    # black hair, no facial hair
+])
+HAIR_LONG_LENS = ("cropped", "cucurella", "debruyne", "mitoma", "salah", "nopack",
+                  "np_messy_beard", "np_sidesweep_stache", "np_curlyfade_goatee", "np_coil_stubble", "np_bobcurly", "np_braids")
 
 
 class Streamer:
@@ -203,7 +222,7 @@ def main() -> None:
 
     def run_hair_set() -> None:
         ids = UIDS + "," + ",".join(f"{slot}={uid}" for slot, (uid, _) in HAIR_HEADS.items() if uid)
-        streamer = Streamer(["--override-unique-ids", ids])
+        streamer = Streamer(["--override-unique-ids", ids, "--looks", HAIR_LOOKS])
         try:
             n = feed(14)
             checks.check("H:frames", n >= 14, value=n, expect=">= 14")

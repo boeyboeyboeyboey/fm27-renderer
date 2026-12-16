@@ -3655,6 +3655,31 @@ return float4(lerp(BaseRgh, 0.27, m), lerp(BaseSpec, 0.55, m), 1.0 - 0.10 * m, 0
     return mul_dark, outs[0], outs[1]
 
 
+def ensure_no_paint_texture() -> unreal.Texture2D:
+    """Black picture for heads without painted hair: the default of the three paint slots of M_Gate3_Skin."""
+    path = "/Game/Gate3/Hair/T_Paint_None"
+    tex = unreal.EditorAssetLibrary.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
+    if tex is None:
+        tex = unreal.EditorAssetLibrary.duplicate_asset("/Engine/EngineResources/Black", path)
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_ALPHA)
+        unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
+    return tex
+
+
+# Hair seen on the skin of a head without a face pack: shaved or parted scalp, stubble and eyebrows (T_Paint_*, head UVs).
+HEAD_PAINT_HLSL = """
+float3 amount = (1.0 - exp(-float3(3.0, 2.2, 3.0) * float3(HairP, FacialP, BrowP))) * step(140.0, LPos.z);
+amount *= float3(0.92, 0.85, 0.95);
+float3 col = lerp(SkinRgb, HairCol * 0.9, amount.x);
+// Stubble is cut hair half inside the skin, so the skin tints it.
+col = lerp(col, lerp(HairCol, col * 0.45, 0.35), amount.y);
+// Fair people's eyebrows are darker than their hair.
+col = lerp(col, HairCol * lerp(0.95, 0.5, saturate(dot(HairCol, float3(0.2126, 0.7152, 0.0722)) * 4.0)), amount.z);
+return float4(col, 1.0 - (1.0 - amount.x) * (1.0 - amount.y) * (1.0 - amount.z));
+"""
+
+
 def build_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     """Human skin for arms, legs and fallback heads, lit with MetaHuman's light bleed (SSP_FM27Skin).
 
@@ -3748,11 +3773,38 @@ return normalize(float3(shape + fine, 1.0));
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 460,
     )
     mel.connect_material_property(n_all, "", unreal.MaterialProperty.MP_NORMAL)
-    c_scatter = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
-    c_scatter.set_editor_property("r", 1.0)
+
+    paint = {}
+    for i, name in enumerate(("HairPaint", "FacialPaint", "BrowPaint")):
+        p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -820, -1000 + 220 * i)
+        p_tex.set_editor_property("parameter_name", name)
+        p_tex.set_editor_property("texture", ensure_no_paint_texture())
+        p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_ALPHA)
+        p_tex.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+        paint[name] = p_tex
+    p_hair = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -820, -520)
+    p_hair.set_editor_property("parameter_name", "HairPaintColor")
+    p_hair.set_editor_property("default_value", unreal.LinearColor(0.03, 0.02, 0.015, 1.0))
+    c_paint = make_custom_hlsl(
+        mat, "HeadPaint", HEAD_PAINT_HLSL,
+        [("SkinRgb", tone_col, ""), ("HairCol", p_hair, "RGB"), ("HairP", paint["HairPaint"], "A"),
+         ("FacialP", paint["FacialPaint"], "A"), ("BrowP", paint["BrowPaint"], "A"), ("LPos", n_lpos, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -200, -420)
+    painted_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -60, -460)
+    cover = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -60, -380)
+    for node, channels in ((painted_col, "rgb"), (cover, "a")):
+        for channel in "rgba":
+            node.set_editor_property(channel, channel in channels)
+        mel.connect_material_expressions(c_paint, "", node, "")
+    painted_rgh = make_custom_hlsl(mat, "HeadPaintRough", "return lerp(Rgh, 0.72, Cover);",
+                                   [("Rgh", tone_rgh, ""), ("Cover", cover, "")],
+                                   unreal.CustomMaterialOutputType.CMOT_FLOAT1, -60, -300)
+    # No light bleed through hair: at full strength the scalp glows like skin.
+    c_scatter = make_custom_hlsl(mat, "ScatterOffHair", "return 1.0 - 0.9 * Cover;", [("Cover", cover, "")],
+                                 unreal.CustomMaterialOutputType.CMOT_FLOAT1, -360, 320)
     mel.connect_material_property(c_scatter, "", unreal.MaterialProperty.MP_OPACITY)
 
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, tone_col, tone_rgh, s_spec, 160.0, 0, -140)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, painted_col, painted_rgh, s_spec, 160.0, 0, -140, cover)
     mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
