@@ -95,14 +95,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
 	TObjectPtr<UMaterialInterface> RealFaceHairBaseMaterial;
 
-	/** Single hairs added to the RealFaces heads (scalp fuzz and loose strands). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
-	TObjectPtr<UMaterialInterface> RealFaceStrandBaseMaterial;
-
-	/** Adds scalp fuzz and loose strands to RealFaces heads when they load. Heads already loaded keep what they have. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
-	bool bRealFaceHairStrands = true;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
 	TObjectPtr<UMaterialInterface> FallbackHairBaseMaterial;
 
@@ -777,9 +769,6 @@ private:
 	void FinishRealFaceLoadTask(UFM27RealFaceLoadTask* Task);
 	friend class UFM27RealFaceLoadTask;
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
-
-	/** Stops drawing the single hairs of heads that are too small on screen for the strand material to show any. Game worlds only. */
-	void UpdateRealFaceStrandVisibility();
 	void ApplyBodyNeckMaterial(int32 EntityIdx) const;
 
 	FFM27SharedMemoryReader Reader;
@@ -809,9 +798,6 @@ private:
 	// Skinned RealFaces heads (Stage B3 Option 2): skeletal followers of EntityPoseComps via SetLeaderPoseComponent.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USkeletalMeshComponent>> EntityRealFaceComps;
-
-	/** Entities whose strand sections are switched off now (see UpdateRealFaceStrandVisibility). */
-	TSet<int32> EntitiesWithoutStrands;
 
 	// RealFace eyeballs: two per entity, attached to PoseComp socket "head". Shown only while a RealFace is mounted.
 	UPROPERTY(Transient)
