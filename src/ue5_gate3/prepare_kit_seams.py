@@ -187,7 +187,7 @@ def main() -> None:
             rib = 0.45 * np.cos(wave)
             t = (r - r.min()) / np.ptp(r)
             edge = np.exp(-((t - 0.92) / 0.07) ** 2)
-            slopes[ys, xs] = np.stack([-np.sin(ang), np.cos(ang)], -1) * rib[:, None]
+            slopes[ys, xs] = np.stack([np.sin(ang), -np.cos(ang)], -1) * rib[:, None]  # minus the rise along the ring
             shade[ys, xs] = (0.93 + 0.07 * np.sin(wave)) * (1.0 - 0.35 * edge)
             double[ys, xs] = 1.0
     out = np.stack([0.5 + slopes[..., 0] / 2, 0.5 + slopes[..., 1] / 2, shade, double], -1)

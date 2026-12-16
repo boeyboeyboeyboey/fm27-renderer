@@ -2997,7 +2997,7 @@ def make_custom_hlsl(
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     """Master kit material: Sortitoutsi kit PNG + our knit, seams and collar ribs + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
-    Uses CustomPrimitiveData[0..8] and [10..12]; slot 8 is the shirt number, printed on the back by KitPrint, and
+    Uses CustomPrimitiveData[0..8] and [10..12] (9 is the boots); slot 8 is the shirt number, printed on the back by KitPrint, and
     10-12 mix the simulated shirt creases (prepare_shirt_folds.py) with the arms and the back.
     """
     mel = unreal.MaterialEditingLibrary
@@ -3117,8 +3117,8 @@ if (num > 0 && num < 100) {
     // Ink width / height of each digit in T_ShirtNumbers_Atlas (printed by generate_shirt_numbers_atlas).
     const float inkW[10] = { 0.582, 0.312, 0.596, 0.601, 0.673, 0.582, 0.577, 0.572, 0.620, 0.577 };
     // The back panel is upside down in the kit template, so right and down (seen from behind) are -u and -v.
-    // The digits are 124 template pixels tall, about 24 cm; 1.15 is the panel's width stretch on the body.
-    float2 q = float2(0.5 - UV.x, 0.329 - UV.y) * 1024.0 / (float2(1.15, 1.0) * 124.0); // in digit heights
+    // The digits are 124 template pixels tall, about 24 cm; 1.02 undoes how the loose shirt stretches the panel sideways.
+    float2 q = float2(0.5 - UV.x, 0.329 - UV.y) * 1024.0 / (float2(1.02, 1.0) * 124.0); // in digit heights
     int ones = num % 10;
     int tens = num / 10;
     float wO = inkW[ones];
@@ -3320,7 +3320,7 @@ float4 a = Texture2DSample(TexA, TexASampler, UV);
 float4 b = Texture2DSample(TexB, TexBSampler, UV);
 // Shorts: their own folds, whatever the arms and the back do.
 if (UV.y > 0.755 && abs(UV.x - 0.5) > 0.19) {
-    return float3((a.rg - 0.5) * 3.0, b.b * 0.4);
+    return float3((a.rg - 0.5) * 3.0, b.b);
 }
 float2 uvm = float2(1.0 - UV.x, UV.y);
 float4 am = Texture2DSample(TexA, TexASampler, uvm);

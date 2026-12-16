@@ -19,6 +19,7 @@ import math
 from pathlib import Path
 import sys
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
 import numpy as np
@@ -32,7 +33,7 @@ OUT_A = ROOT / "assets" / "generated" / "T_ShirtFolds_A.png"
 OUT_B = ROOT / "assets" / "generated" / "T_ShirtFolds_B.png"
 SIZE = 1024
 SLOPE_RANGE = 3.0
-SHORTS_DEPTH = 1.5  # added on top of the mesh, which already has the folds once
+SHORTS_DEPTH = 0.8  # added on top of the mesh, which already has the folds once; at 1.5 white shorts looked stained
 LOOSE = 0.11  # the shirt is cut 11% wider than the body shell, about 110 cm around a 100 cm chest
 FRONT = Vector((0.0, -1.0, 0.0))  # the body looks along -Y in Blender
 
@@ -60,6 +61,11 @@ def load_shirt() -> tuple[bpy.types.Object, bpy.types.Object]:
     for name in ("Body", "Flat_shorts"):
         bpy.data.objects.remove(bpy.data.objects[name], do_unlink=True)
     shirt.name = "Shirt"
+    bm = bmesh.new()
+    bm.from_mesh(shirt.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0025)  # edges far below a millimetre slow the solver down
+    bm.to_mesh(shirt.data)
+    bm.free()
     for p in shirt.data.polygons:
         p.use_smooth = True
     return arm, shirt
@@ -120,6 +126,10 @@ def simulate(name: str, frames: int = 110) -> dict:
     core.data = shirt.data.copy()
     core.name = "Core"
     scene.collection.objects.link(core)
+    core.modifiers.new("Coarse", "DECIMATE").ratio = 0.25  # the collision shape; a fine one makes the solver crawl
+    bpy.context.view_layer.objects.active = core
+    bpy.ops.object.modifier_move_to_index(modifier="Coarse", index=0)
+    bpy.ops.object.modifier_apply(modifier="Coarse")
     nrm = np.empty(len(core.data.vertices) * 3)
     core.data.vertices.foreach_get("normal", nrm)
     co = np.empty_like(nrm)
@@ -132,10 +142,6 @@ def simulate(name: str, frames: int = 110) -> dict:
     bpy.context.view_layer.objects.active = shirt
     for o in scene.objects:
         o.select_set(o == shirt)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.mesh.subdivide(number_cuts=1, smoothness=0.0)
-    bpy.ops.object.mode_set(mode="OBJECT")
 
     neck_z = max(v.co.z for v in shirt.data.vertices)
     pin = shirt.vertex_groups.new(name="Pin")
@@ -287,7 +293,7 @@ def to_texture(tri_v, tri_uv, base, base_n, tilt, cavity) -> tuple[np.ndarray, n
 
 
 def shorts_folds() -> tuple[np.ndarray, np.ndarray]:
-    """Slopes and cavity of the folds already modelled in the artist's shorts, outer faces only."""
+    """Slopes of the narrow folds already modelled in the artist's shorts, outer faces only, and an empty cavity."""
     bpy.ops.wm.open_mainfile(filepath=str(FLAT))
     me = bpy.data.objects["Flat_shorts"].data
     me.calc_loop_triangles()
@@ -308,11 +314,10 @@ def shorts_folds() -> tuple[np.ndarray, np.ndarray]:
     out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
     outer = (face * out).sum(1) > 0.25
     edges = np.array([e.vertices[:] for e in me.edges])
-    broad = smooth(no, edges, 60)
+    broad = smooth(no, edges, 20)  # narrow folds only: wider ones are the shape of the hips
     broad /= np.maximum(np.linalg.norm(broad, axis=1, keepdims=True), 1e-9)
-    height = ((co - smooth(co, edges, 25)) * broad).sum(1) * 100.0
-    print(f"[FOLDS] shorts: {outer.sum()} of {len(outer)} outer faces, fold height p5 {np.percentile(height, 5):.2f} p95 {np.percentile(height, 95):.2f} cm")
-    return to_texture(tri_v[outer], tri_uv[outer], co, broad, SHORTS_DEPTH * (no - broad), np.clip(-height / 0.35, 0.0, 1.0))
+    print(f"[FOLDS] shorts: {outer.sum()} of {len(outer)} outer faces")
+    return to_texture(tri_v[outer], tri_uv[outer], co, broad, SHORTS_DEPTH * (no - broad), np.zeros(len(co)))
 
 
 def save_png(path: Path, rgba: np.ndarray) -> None:

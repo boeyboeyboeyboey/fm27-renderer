@@ -8,6 +8,9 @@ so the outline, the shadows and the folds are real geometry.
   blender.exe -b --factory-startup --python-exit-code 1 --python src/ue5_gate3/prepare_stage_b3_player_meshes.py -- \\
       --variants all --flat-out E:/Projects/fm27-renderer/recordings/ue5/fmlook/drape
   python src/ue5_gate3/solve_kit_drape.py --variant all          (runs this script first)
+
+The shirts are then built by prepare_stage_b3_player_meshes.py. prepare_shirt_folds.py and prepare_kit_seams.py also
+read the flat shirts. The whole order is in wiki/stage-b3-player-assets.md, "Pipeline order".
 """
 
 from __future__ import annotations

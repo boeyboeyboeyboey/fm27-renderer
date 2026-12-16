@@ -210,6 +210,9 @@ def solve(variant: str, steps: int) -> dict:
     shared = np.clip(2.0 * wide.solve(area * shared), 0, 1)[:, None]
     calm = wide.solve(wide.solve(area[:, None] * offset) * area[:, None])
     offset += shared * (calm * (1.0 - 0.45 * shared) - offset)
+    offset = tidy_sleeve_underside(offset, d)
+    for _ in range(2):  # the join between the two, at the armpit
+        offset += shared * (wide.solve(area[:, None] * offset) - offset)
     x = skin + np.einsum("vij,vj->vi", blend[:, :, :3], offset)
     sim_n, _ = vertex_normals(x, tri)
     base_n, _ = vertex_normals(skin, tri)
@@ -219,6 +222,17 @@ def solve(variant: str, steps: int) -> dict:
           f"waist width {np.ptp(skin[waist, 0]) * 100:.0f} -> {np.ptp(x[waist, 0]) * 100:.0f} cm, depth {np.ptp(skin[waist, 1]) * 100:.0f} -> {np.ptp(x[waist, 1]) * 100:.0f} cm")
     return dict(rest=rest, offset=offset, free=(held < 0.02).astype(np.float32), base=skin, base_n=base_n, sim=x, sim_n=sim_n,
                 tri_v=tri, tri_uv=d["tri_uv"], edges=edges, blend=blend)
+
+
+def tidy_sleeve_underside(offset: np.ndarray, d: dict) -> np.ndarray:
+    """Give the part of the sleeve that faces the trunk its cut shape back, at half the extra width.
+
+    The trunk side drags it along: the cuff ended up 4.5 cm higher under the arm and curled over."""
+    row = np.zeros(len(offset))
+    row[d["tri_v"].ravel()] = (1.0 - d["tri_uv"].reshape(-1, 2)[:, 1]) * 1024
+    seam = np.minimum(np.abs(row - 415.0), np.abs(row - 711.0))  # template pixels from the seam under the arm
+    under = smoothstep((135.0 - seam) / 115.0) * smoothstep((d["arm_w"] - 0.55) / 0.35)
+    return offset + under[:, None] * (0.5 * (d["cut"] - d["rest"]) - offset)
 
 
 def blender(*args: str) -> None:

@@ -669,7 +669,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			SLC->SetInnerConeAngle(40.0f);
 			SLC->SetOuterConeAngle(62.0f);
 			SLC->SetAttenuationRadius(18500.0f);
-			SLC->SetSourceRadius(250.0f);
+			// A lamp bank is about 10 m wide. Haze and lit stands also send light back from every side, which four lamps and
+			// one bounce do not: without the extra bounce the shade under an arm was black.
+			SLC->SetSourceRadius(500.0f);
+			SLC->SetIndirectLightingIntensity(Mode == 3 ? 2.5f : 1.0f);
 			SLC->bAllowMegaLights = true;
 			SLC->MegaLightsShadowMethod = EMegaLightsShadowMethod::RayTracing;
 			if (FloodIes)

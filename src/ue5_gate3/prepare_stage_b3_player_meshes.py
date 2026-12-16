@@ -21,6 +21,8 @@ import traceback
 import bmesh
 import bpy
 import mathutils
+from mathutils.bvhtree import BVHTree
+from mathutils.interpolate import poly_3d_calc
 import numpy as np
 
 REPO_ROOT = Path(r"E:\Projects\fm27-renderer")
@@ -1079,6 +1081,67 @@ def split_faces(obj: bpy.types.Object) -> None:
     bm.free()
 
 
+def open_edge_points(me: bpy.types.Mesh) -> np.ndarray:
+    """Points on the rims of an open mesh: collar, cuffs and hem."""
+    loop_edge = np.empty(len(me.loops), dtype=np.int32)
+    me.loops.foreach_get("edge_index", loop_edge)
+    ends = np.array([e.vertices[:] for e in me.edges])
+    return np.unique(ends[np.bincount(loop_edge, minlength=len(ends)) == 1])
+
+
+def panel_border_points(me: bpy.types.Mesh) -> np.ndarray:
+    """Points where the kit picture jumps from one panel to another, with two rings of neighbours, and all rims."""
+    uv = np.empty(len(me.loops) * 2)
+    me.uv_layers[0].data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    vert = np.empty(len(me.loops), dtype=np.int32)
+    me.loops.foreach_get("vertex_index", vert)
+    low, high = np.full((len(me.vertices), 2), 9.0), np.full((len(me.vertices), 2), -9.0)
+    np.minimum.at(low, vert, uv)
+    np.maximum.at(high, vert, uv)
+    border = (high - low).max(1) > 1.0 / 1024
+    border[open_edge_points(me)] = True
+    ends = np.array([e.vertices[:] for e in me.edges])
+    for _ in range(2):
+        touch = ends[border[ends].any(1)]
+        border[touch.ravel()] = True
+    return border
+
+
+def kit_layout(me: bpy.types.Mesh) -> tuple[list, list, np.ndarray]:
+    """Points, triangles and the kit picture coordinates of each triangle corner."""
+    me.calc_loop_triangles()
+    uv = np.empty(len(me.loops) * 2)
+    me.uv_layers[0].data.foreach_get("uv", uv)
+    corner = np.array([t.loops[:] for t in me.loop_triangles])
+    return [v.co.copy() for v in me.vertices], [t.vertices[:] for t in me.loop_triangles], uv.reshape(-1, 2)[corner]
+
+
+def restore_kit_layout(me: bpy.types.Mesh, co: list, tris: list, uv: np.ndarray) -> None:
+    """Read the kit picture coordinates again from the mesh before thinning, which lets them drift by millimetres:
+    printed numbers and logos got wavy edges. Points on panel borders were not thinned and keep theirs."""
+    tree = BVHTree.FromPolygons(co, tris)
+    border = panel_border_points(me)
+    layer = me.uv_layers[0].data
+    fresh = {}
+    for v in me.vertices:
+        if border[v.index]:
+            continue
+        hit, _, face, _ = tree.find_nearest(v.co)
+        a, b, c = (co[i] for i in tris[face])
+        w = np.array(poly_3d_calc([a, b, c], hit))
+        fresh[v.index] = w @ uv[face]
+    moved = []
+    for loop in me.loops:
+        new = fresh.get(loop.vertex_index)
+        if new is not None:
+            step = np.abs(new - np.array(layer[loop.index].uv)).max() * 1024
+            if step < 12.0:  # a larger jump means the nearest triangle lies on another panel
+                layer[loop.index].uv = new
+                moved.append(step)
+    print(f"[drape] kit picture put back by p50 {np.median(moved):.2f} p99 {np.percentile(moved, 99):.2f} px")
+
+
 def soften_armpit_weights(obj: bpy.types.Object) -> None:
     """Spread the change from trunk to arm over a hand's width around the armpit.
 
@@ -1098,6 +1161,10 @@ def soften_armpit_weights(obj: bpy.types.Object) -> None:
         pit = seam[seam[:, 2] < seam[:, 2].min() + 0.03].mean(0)
         dist = np.linalg.norm((co - pit) * [1.0, 1.0, 0.8], axis=1)
         near = np.maximum(near, np.clip((0.15 - dist) / 0.06, 0.0, 1.0))
+    # The cuff belongs to the arm all the way round: pinned to the trunk below, it curled up under the arm.
+    rim = co[[i for i in open_edge_points(me) if arm[i] > 0.5]]
+    to_cuff = np.sqrt(((co[near > 0][:, None] - rim[None]) ** 2).sum(2)).min(1)
+    near[near > 0] *= np.clip((to_cuff - 0.015) / 0.04, 0.0, 1.0)
     size = np.maximum(np.bincount(edges.ravel(), minlength=len(co)), 1)[:, None]
     use = np.nonzero(w[near > 0].sum(0) > 0)[0]
     part = w[:, use]
@@ -1122,6 +1189,8 @@ def apply_kit_drape(obj: bpy.types.Object, tag: str, weight_ref_obj: bpy.types.O
 
     The weights come from the fitted shape: from the loose one, cloth near the arm would pick up the arm."""
     path = DRAPE_DIR / f"{tag.lower()}_drape.npz"
+    if not path.exists():
+        raise RuntimeError(f"{path} is missing: run this script with --flat-out, then solve_kit_drape.py --variant all")
     data = np.load(path)
     split_faces(obj)
     transfer_weights_and_bind(weight_ref_obj, obj)
@@ -1134,19 +1203,24 @@ def apply_kit_drape(obj: bpy.types.Object, tag: str, weight_ref_obj: bpy.types.O
         raise RuntimeError(f"{path.name} was simulated on another shirt: run --flat-out and solve_kit_drape.py again")
     me.vertices.foreach_set("co", (co + data["offset"]).ravel())
     me.update()
+    border = panel_border_points(me)
+    fine_co, fine_tris, fine_uv = kit_layout(me)
     if DRAPE_TRI_KEEP < 1.0:
         keep = obj.vertex_groups.new(name="DrapeThin")
-        for i in np.nonzero(data["free"] > 0.5)[0]:
+        # Thinning across a panel border cut the colour edges of the kit into teeth.
+        for i in np.nonzero((data["free"] > 0.5) & ~border)[0]:
             keep.add([int(i)], 1.0, "REPLACE")
         mod = obj.modifiers.new("DrapeThin", "DECIMATE")
         mod.ratio = DRAPE_TRI_KEEP
         mod.vertex_group = keep.name
+        mod.vertex_group_factor = 1000.0
         bpy.context.view_layer.objects.active = obj
         bpy.ops.object.modifier_apply(modifier=mod.name)
         obj.vertex_groups.remove(obj.vertex_groups["DrapeThin"])
+        restore_kit_layout(obj.data, fine_co, fine_tris, fine_uv)
     for p in obj.data.polygons:
         p.use_smooth = True
-    print(f"[drape] {tag} shirt: {len(obj.data.polygons)} faces, moved p50 {np.median(np.linalg.norm(data['offset'], axis=1)) * 100:.1f} cm")
+    print(f"[drape] {tag} shirt: {len(obj.data.polygons)} faces, {border.mean():.0%} of the points on borders, moved p50 {np.median(np.linalg.norm(data['offset'], axis=1)) * 100:.1f} cm")
 
 
 JERSEY_UV_BAD_MAX_FRAC = 0.01  # build fails if more than this share of a sleeve's faces has collapsed UVs
