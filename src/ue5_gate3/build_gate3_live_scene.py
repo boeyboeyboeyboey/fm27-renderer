@@ -188,11 +188,12 @@ def import_texture(src_path: Path, ue_name: str, kind: str = "color") -> unreal.
     elif kind == "linear":
         tex.set_editor_property("srgb", False)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
-    elif kind == "folds":  # four separate channels, so BC7 rather than BC3
+    elif kind in ("folds", "folds_tile"):  # four separate channels, so BC7 rather than BC3
+        address = unreal.TextureAddress.TA_WRAP if kind == "folds_tile" else unreal.TextureAddress.TA_CLAMP
         tex.set_editor_property("srgb", False)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
-        tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
-        tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+        tex.set_editor_property("address_x", address)
+        tex.set_editor_property("address_y", address)
     elif kind == "vat":
         tex.set_editor_property("srgb", False)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
@@ -288,8 +289,6 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "num_atlas": import_texture(GEN_DIR / "T_ShirtNumbers_Atlas.png", "T_ShirtNumbers_Atlas", "clamp_linear"),
         "kit_nrm": import_texture(GEN_DIR / "T_KitFabric_Normal.png", "T_KitFabric_Normal", "normal"),
         "fab48_col": import_texture(find_ambientcg_file("Fabric048", "_Color"), "T_Fabric048_Color", "color"),
-        "fab48_nrm": import_texture(find_ambientcg_file("Fabric048", "_NormalDX"), "T_Fabric048_Normal", "normal"),
-        "fab48_rgh": import_texture(find_ambientcg_file("Fabric048", "_Roughness"), "T_Fabric048_Roughness", "linear"),
         "fab36_nrm": import_texture(find_ambientcg_file("Fabric036", "_NormalDX"), "T_Fabric036_Normal", "normal"),
         "fab36_rgh": import_texture(find_ambientcg_file("Fabric036", "_Roughness"), "T_Fabric036_Roughness", "linear"),
         "crowd_col": import_texture(GEN_DIR / "T_StadiumCrowd_Albedo.png", "T_StadiumCrowd_Albedo", "color"),
@@ -304,6 +303,8 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "vat_nrm": import_texture(GEN_DIR / "T_Crowd_VAT_Nrm.png", "T_Crowd_VAT_Nrm", "vat"),
         "folds_a": import_texture(GEN_DIR / "T_ShirtFolds_A.png", "T_ShirtFolds_A", "folds"),
         "folds_b": import_texture(GEN_DIR / "T_ShirtFolds_B.png", "T_ShirtFolds_B", "folds"),
+        "kit_seams": import_texture(GEN_DIR / "T_KitSeams.png", "T_KitSeams", "folds"),
+        "kit_knit": import_texture(GEN_DIR / "T_KitKnit.png", "T_KitKnit", "folds_tile"),
         "skin_masks": import_texture(GEN_DIR / "T_BodySkin_Masks.png", "T_BodySkin_Masks", "linear"),
         "skin_micro": import_texture(GEN_DIR / "T_SkinMicro_Normal.png", "T_SkinMicro_Normal", "normal"),
         "skin_crease": import_texture(GEN_DIR / "T_SkinCrease_Normal.png", "T_SkinCrease_Normal", "normal"),
@@ -2994,7 +2995,7 @@ def make_custom_hlsl(
 
 
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
-    """Master kit material: Sortitoutsi kit PNG + AmbientCG micro-knit + Phase 4B per-player
+    """Master kit material: Sortitoutsi kit PNG + our knit, seams and collar ribs + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
     Uses CustomPrimitiveData[0..8] and [10..12]; slot 8 is the shirt number, printed on the back by KitPrint, and
     10-12 mix the simulated shirt creases (prepare_shirt_folds.py) with the arms and the back.
@@ -3049,34 +3050,57 @@ def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     cpd_flt = _make_cpd_scalar(mat, "FlutterAmp", 7, 0.0, -960, 1060)
 
     uv0 = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -960, -400)
-    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1120, 420)
-    tc.set_editor_property("u_tiling", 96.0)
-    tc.set_editor_property("v_tiling", 96.0)
-    s_nrm = make_tex_sample(mat, tex["fab48_nrm"], -880, 380, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, tc)
-    s_fab_rgh = make_tex_sample(mat, tex["fab48_rgh"], -880, 560, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, tc)
+    cloth_tex = []
+    for i, key in enumerate(("kit_knit", "kit_seams")):
+        t_cloth = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -1120, 380 + i * 160)
+        t_cloth.set_editor_property("texture", tex[key])
+        t_cloth.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        cloth_tex.append(t_cloth)
+    # How the kit is made: knit with breathing holes (1 cm a tile, prepare_kit_knit.py), and seams, stitched hems and the
+    # ribbed collar (prepare_kit_seams.py). rg = slopes, b = shade, a = how rough. Socks have their own ribs in KitPrint.
+    c_sewn = make_custom_hlsl(
+        mat, "KitSewn", """
+float4 seam = Texture2DSample(Seams, SeamsSampler, UV);
+float2 px = UV * 1024.0;
+float shirt = step(abs(UV.x - 0.5), 0.262);
+float shorts = (1.0 - shirt) * step(0.765, UV.y);
+float2 k = UV * 198.0; // the template is 1024 pixels for about 198 cm
+float4 knit = Texture2DSample(Knit, KnitSampler, k);
+float squeezed = step(abs(UV.x - 0.5), 0.15) * saturate(3.0 - min(abs(px.y - 538.0), abs(px.y - 655.0)));
+float cloth = saturate(shirt + shorts) * (1.0 - 0.75 * seam.a) * (1.0 - squeezed);
+float2 slope = (knit.rg - 0.5) * 2.0 * cloth * KnitAmount + (seam.rg - 0.5) * 2.0 * SeamAmount;
+float shade = lerp(1.0, knit.b, cloth * 0.75) * lerp(1.0, seam.b, SeamAmount);
+// Seen from far the loops are smaller than a pixel and only their spread is left: rougher, never glossier.
+float tiny = saturate(max(fwidth(k.x), fwidth(k.y)) * 1.6);
+return float4(slope, shade, 0.94 + 0.10 * cloth * tiny + 0.08 * seam.a);
+""",
+        [
+            ("UV", uv0, ""),
+            ("Knit", cloth_tex[0], ""),
+            ("Seams", cloth_tex[1], ""),
+            ("KnitAmount", make_scalar_param(mat, "KnitAmount", 0.55, -1120, 700), ""),
+            ("SeamAmount", make_scalar_param(mat, "SeamAmount", 1.0, -1120, 780), ""),
+        ],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -880, 420,
+    )
 
-    # Blend fabric normal 82% toward flat (0,0,1) so jersey looks like breathable micro-knit, not padded quilting
-    c_flat_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -880, 200)
-    c_flat_nrm.set_editor_property("constant", unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
-    c_nrm_blend = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -880, 310)
-    c_nrm_blend.set_editor_property("r", 0.82)
-    lerp_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -620, 340)
-    mel.connect_material_expressions(s_nrm, "RGB", lerp_nrm, "A")
-    mel.connect_material_expressions(c_flat_nrm, "", lerp_nrm, "B")
-    mel.connect_material_expressions(c_nrm_blend, "", lerp_nrm, "Alpha")
-
-    lerp_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -580, 480)
-    c_rlo = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -740, 680)
-    c_rlo.set_editor_property("r", 0.90)
-    c_rhi = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -740, 750)
-    c_rhi.set_editor_property("r", 1.08)
-    mel.connect_material_expressions(c_rlo, "", lerp_rgh, "A")
-    mel.connect_material_expressions(c_rhi, "", lerp_rgh, "B")
-    mel.connect_material_expressions(s_fab_rgh, "R", lerp_rgh, "Alpha")
-
-    mul_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -400, 320)
-    mel.connect_material_expressions(s_rgh, "", mul_rgh, "A")
-    mel.connect_material_expressions(lerp_rgh, "", mul_rgh, "B")
+    # Sponsor and badge are a plastic film pressed onto the chest: where the art differs from its own blur, it shines more.
+    p_soft = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -960, 200)
+    p_soft.set_editor_property("parameter_name", "KitTexture")
+    p_soft.set_editor_property("texture", tex["fab48_col"])
+    p_soft.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    p_soft.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+    p_soft.set_editor_property("const_mip_value", 6)
+    mul_rgh = make_custom_hlsl(
+        mat, "KitRoughness", """
+float2 c = abs(UV - float2(0.5, 0.765));
+float chest = saturate((0.115 - c.x) * 40.0) * saturate((0.10 - c.y) * 40.0);
+float film = chest * saturate((distance(Art, Soft) - 0.25) * 4.0) * saturate(UseKit);
+return Rgh * Sewn.a * lerp(1.0, 0.68, film);
+""",
+        [("Rgh", s_rgh, ""), ("Sewn", c_sewn, ""), ("UV", uv0, ""), ("Art", p_tex, "RGB"), ("Soft", p_soft, "RGB"), ("UseKit", s_use, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1, -400, 320,
+    )
 
     # Shirt number printed into the cloth, then kit art turned into cloth colour (RGB + roughness in A).
     cpd_num = _make_cpd_scalar(mat, "ShirtNumber", 8, 0.0, -960, 1140)
@@ -3333,13 +3357,13 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
     )
     c_cavity = make_custom_hlsl(
-        mat, "FoldCavity", "return Col * (1.0 - 0.16 * Folds.z);",
-        [("Col", print_col, ""), ("Folds", c_folds, "")],
+        mat, "FoldCavity", "return Col * (1.0 - 0.16 * Folds.z) * Sewn.b;",
+        [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
     )
     c_fold_nrm = make_custom_hlsl(
-        mat, "FoldNormal", "return normalize(float3(BaseNrm.xy + Folds.xy, max(BaseNrm.z, 0.2)));",
-        [("BaseNrm", lerp_nrm, ""), ("Folds", c_folds, "")],
+        mat, "FoldNormal", "return normalize(float3(Sewn.xy + Folds.xy, 1.0));",
+        [("Sewn", c_sewn, ""), ("Folds", c_folds, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 340,
     )
     c_stain = make_custom_hlsl(
