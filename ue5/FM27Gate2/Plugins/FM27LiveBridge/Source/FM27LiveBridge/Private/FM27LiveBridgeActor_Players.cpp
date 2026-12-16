@@ -1,4 +1,5 @@
 #include "FM27LiveBridgeActor.h"
+#include "FM27HairStrands.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
 #include "FM27RealFaceLoadTask.h"
@@ -35,6 +36,7 @@
 #include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -324,11 +326,21 @@ static int32 FindRealFaceHairSlot(const USkeletalMesh* Mesh)
 			return SlotIdx;
 		}
 	}
-	if (Mats.Num() == 2 && !Mats[1].MaterialSlotName.ToString().Contains(TEXT("FaceSkinNeckBT")))
+	if (Mats.Num() == 2 && !Mats[1].MaterialSlotName.ToString().Contains(TEXT("FaceSkinNeckBT"))
+		&& !Mats[1].MaterialSlotName.ToString().EndsWith(FM27HairStrands::FuzzSlotName))
 	{
 		return 1;
 	}
 	return INDEX_NONE;
+}
+
+// Slot whose name ends with Suffix, or INDEX_NONE.
+static int32 FindRealFaceSlotBySuffix(const USkeletalMesh* Mesh, const TCHAR* Suffix)
+{
+	return Mesh ? Mesh->GetMaterials().IndexOfByPredicate([Suffix](const FSkeletalMaterial& Mat)
+	{
+		return Mat.MaterialSlotName.ToString().EndsWith(Suffix, ESearchCase::IgnoreCase);
+	}) : INDEX_NONE;
 }
 
 // RealFace lowest-neck band slot for one male body type (0..4), or INDEX_NONE.
@@ -932,6 +944,7 @@ void AFM27LiveBridgeActor::CompleteRealFaceLoad(int32 UniqueId, UglTFRuntimeAsse
 	OutSkinTex = nullptr;
 	OutHairTex = nullptr;
 	OutNeckTex = nullptr;
+	FM27HairStrands::DisableShadows(FaceMesh);
 
 	const TArray<FSkeletalMaterial>& FaceMats = FaceMesh->GetMaterials();
 	if (FaceMats.IsValidIndex(0) && FaceMats[0].MaterialInterface)
@@ -1221,7 +1234,22 @@ void AFM27LiveBridgeActor::HandleRealFaceAssetLoaded(UFM27RealFaceLoadTask* Task
 	FillRealFaceMeshConfig(MeshConfig, this, BodySkeleton);
 	FglTFRuntimeSkeletalMeshAsync OnMesh;
 	OnMesh.BindUFunction(Task, GET_FUNCTION_NAME_CHECKED(UFM27RealFaceLoadTask, OnMeshLoaded));
-	Asset->LoadSkeletalMeshAsync(0, 0, OnMesh, MeshConfig);
+	TSharedPtr<FglTFRuntimeParser> Parser = Asset->GetParser();
+	if (!bRealFaceHairStrands || !RealFaceStrandBaseMaterial || !Parser)
+	{
+		Asset->LoadSkeletalMeshAsync(0, 0, OnMesh, MeshConfig);
+		return;
+	}
+	Async(EAsyncExecution::Thread, [Parser, MeshConfig, OnMesh, UniqueId = Task->UniqueId]()
+	{
+		FglTFRuntimeMeshLOD LOD;
+		if (Parser->LoadMeshAsRuntimeLOD(0, LOD, MeshConfig.MaterialsConfig))
+		{
+			FM27HairStrands::AddTo(LOD, *Parser, UniqueId);
+		}
+		// With an empty LOD this reports no mesh, the same as a failed normal load.
+		Parser->LoadSkeletalMeshFromRuntimeLODsAsync({ MoveTemp(LOD) }, 0, OnMesh, MeshConfig);
+	});
 }
 
 void AFM27LiveBridgeActor::HandleRealFaceMeshLoaded(UFM27RealFaceLoadTask* Task, USkeletalMesh* Mesh)
@@ -1315,7 +1343,18 @@ USkeletalMesh* AFM27LiveBridgeActor::LoadOrGetRealFaceMesh(int32 UniqueId, UText
 	FglTFRuntimeSkeletalMeshConfig MeshConfig;
 	FillRealFaceMeshConfig(MeshConfig, this, BodySkeleton);
 
-	USkeletalMesh* FaceMesh = Asset->LoadSkeletalMesh(0, 0, MeshConfig);
+	USkeletalMesh* FaceMesh = nullptr;
+	FglTFRuntimeMeshLOD StrandLOD;
+	if (bRealFaceHairStrands && RealFaceStrandBaseMaterial && Asset->GetParser()
+		&& Asset->GetParser()->LoadMeshAsRuntimeLOD(0, StrandLOD, MeshConfig.MaterialsConfig))
+	{
+		FM27HairStrands::AddTo(StrandLOD, *Asset->GetParser(), UniqueId);
+		FaceMesh = Asset->GetParser()->LoadSkeletalMeshFromRuntimeLODs({ StrandLOD }, 0, MeshConfig);
+	}
+	else
+	{
+		FaceMesh = Asset->LoadSkeletalMesh(0, 0, MeshConfig);
+	}
 	const double LoadT2 = FPlatformTime::Seconds();
 	if (!FaceMesh)
 	{
@@ -1405,6 +1444,23 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 				else if (RealFaceMesh->GetMaterials()[HairSlot].MaterialInterface)
 				{
 					RealFaceComp->SetMaterial(HairSlot, RealFaceMesh->GetMaterials()[HairSlot].MaterialInterface);
+				}
+			}
+			if (EntitiesWithoutStrands.Remove(EntityIdx) > 0)
+			{
+				RealFaceComp->ShowAllMaterialSections(0);
+			}
+			// Single hairs take their colour from the picture they grow on: the painted scalp or the hair cards.
+			const TPair<const TCHAR*, UTexture*> StrandSlots[] = { { FM27HairStrands::FuzzSlotName, SkinTex }, { FM27HairStrands::StraySlotName, HairTex } };
+			for (const TPair<const TCHAR*, UTexture*>& Strand : StrandSlots)
+			{
+				const int32 StrandSlot = FindRealFaceSlotBySuffix(RealFaceMesh, Strand.Key);
+				UMaterialInstanceDynamic* StrandMid = (StrandSlot != INDEX_NONE && RealFaceStrandBaseMaterial && Strand.Value)
+					? UMaterialInstanceDynamic::Create(RealFaceStrandBaseMaterial, RealFaceComp) : nullptr;
+				if (StrandMid)
+				{
+					StrandMid->SetTextureParameterValue(TEXT("HairTexture"), Strand.Value);
+					RealFaceComp->SetMaterial(StrandSlot, StrandMid);
 				}
 			}
 #if WITH_EDITOR
@@ -1798,3 +1854,61 @@ bool AFM27LiveBridgeActor::TestLoadGltfMeshFile(const FString& GlbPath, const FV
 	return true;
 }
 #endif // WITH_EDITOR
+
+void AFM27LiveBridgeActor::UpdateRealFaceStrandVisibility()
+{
+	const UWorld* World = GetWorld();
+	const APlayerController* Player = (World && World->IsGameWorld()) ? World->GetFirstPlayerController() : nullptr;
+	if (!Player || !Player->PlayerCameraManager)
+	{
+		return;
+	}
+	int32 ViewWidth = 0;
+	int32 ViewHeight = 0;
+	Player->GetViewportSize(ViewWidth, ViewHeight);
+	const FMinimalViewInfo& View = Player->PlayerCameraManager->GetCameraCacheView();
+	if (ViewHeight <= 0 || View.AspectRatio <= 0.0f)
+	{
+		return;
+	}
+	const int32 NumOffBefore = EntitiesWithoutStrands.Num();
+	// The view keeps the camera's vertical angle, whatever shape the window has.
+	const double CmPerPixelPerCm = 2.0 * FMath::Tan(FMath::DegreesToRadians(View.FOV * 0.5)) / (View.AspectRatio * ViewHeight);
+	for (int32 i = 0; i < EntityRealFaceComps.Num(); ++i)
+	{
+		USkeletalMeshComponent* Head = EntityRealFaceComps[i];
+		if (!IsValid(Head) || !Head->IsVisible() || !Head->GetSkeletalMeshAsset())
+		{
+			continue;
+		}
+		// The strand material shows none above 0.45 cm per pixel. The gap keeps a head at the limit from switching every frame:
+		// each switch rebuilds its render state.
+		const double PixelCm = FVector::Dist(View.Location, Head->Bounds.Origin) * CmPerPixelPerCm;
+		const bool bOff = EntitiesWithoutStrands.Contains(i);
+		const bool bWantOff = PixelCm > (bOff ? 0.45 : 0.55);
+		if (bWantOff == bOff)
+		{
+			continue;
+		}
+		for (const TCHAR* Suffix : { FM27HairStrands::FuzzSlotName, FM27HairStrands::StraySlotName })
+		{
+			const int32 Slot = FindRealFaceSlotBySuffix(Head->GetSkeletalMeshAsset(), Suffix);
+			if (Slot != INDEX_NONE)
+			{
+				Head->ShowMaterialSection(Slot, Slot, !bWantOff, 0);
+			}
+		}
+		if (bWantOff)
+		{
+			EntitiesWithoutStrands.Add(i);
+		}
+		else
+		{
+			EntitiesWithoutStrands.Remove(i);
+		}
+	}
+	if (EntitiesWithoutStrands.Num() != NumOffBefore)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[RealFace] hair strands switched off on %d of %d heads"), EntitiesWithoutStrands.Num(), EntityRealFaceComps.Num());
+	}
+}

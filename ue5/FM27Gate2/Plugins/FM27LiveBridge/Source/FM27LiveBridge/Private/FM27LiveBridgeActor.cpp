@@ -264,6 +264,7 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	EntityFallbackHeadComps.Empty();
 	EntityFallbackHairComps.Empty();
 	EntityRealFaceComps.Empty();
+	EntitiesWithoutStrands.Empty();
 	EntityRealFaceEye0Comps.Empty();
 	EntityRealFaceEye1Comps.Empty();
 	EntityHairMats.Empty();
@@ -718,6 +719,10 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		RealFaceHairBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_RealFaceHair.M_Gate3_RealFaceHair"));
 	}
+	if (!RealFaceStrandBaseMaterial)
+	{
+		RealFaceStrandBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_RealFaceStrands.M_Gate3_RealFaceStrands"));
+	}
 	if (!FallbackHairBaseMaterial)
 	{
 		FallbackHairBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_FallbackHair.M_Gate3_FallbackHair"));
@@ -839,6 +844,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	PrepareBaseMaterial(BootsBaseMaterial, true);
 	PrepareBaseMaterial(RealFaceSkinBaseMaterial, true);
 	PrepareBaseMaterial(RealFaceHairBaseMaterial, true);
+	PrepareBaseMaterial(RealFaceStrandBaseMaterial, true);
 	PrepareBaseMaterial(FallbackHairBaseMaterial, false);
 	PrepareBaseMaterial(WeatherParticleBaseMaterial, false, true);
 	PrepareBaseMaterial(PitchSurfaceMid, false);
@@ -2262,6 +2268,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 	TickPoseInterpolation();
 	FlushDeferredBallEvents();
+	UpdateRealFaceStrandVisibility();
 }
 
 bool AFM27LiveBridgeActor::ShouldDeferBallEvents() const

@@ -4144,6 +4144,20 @@ return normalize(world - N * dot(world, N) + float3(0.0, 0.0, 1e-5));
 """
 
 
+# The hair model lights the square root of this colour times about 0.58 (KajiyaKayDiffuseAttenuation), which turns black
+# hair grey and red hair ash. This curve gives the picture's own brightness back (0.16 -> 0.165, 0.35 -> 0.33), so cards
+# match the hair painted on the scalp. Near black it fades to grey with a small floor: there the 8-bit colour buffer
+# rounds green and blue to zero first, and black hair came out dark red.
+HAIR_COLOUR_HLSL = """
+float3 c = max(Col * Tint, 0.0);
+float l = max(dot(c, float3(0.2126, 0.7152, 0.0722)), 1e-4);
+// In half shade the light model multiplies the colour cast in again. A power of 1.8 on that too made fair hair orange.
+float b = 2.2 * pow(l, 1.8);
+float3 cast = lerp(float3(1.0, 1.0, 1.0), pow(c / l, 1.5), smoothstep(0.0, 0.004, b));
+return min(b * cast + 0.0004, 0.95);
+"""
+
+
 def build_realfaces_hair_material() -> unreal.Material:
     """Hair cards of the face pack heads: Unreal's hair light model, strand direction read from the card picture, and
     soft strand edges (the cut is dithered over frames and TSR averages it)."""
@@ -4169,18 +4183,7 @@ def build_realfaces_hair_material() -> unreal.Material:
     p_tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
 
     c_col = make_custom_hlsl(
-        # The hair model lights the square root of this colour times about 0.58 (KajiyaKayDiffuseAttenuation), which turns
-        # black hair grey and red hair ash. This curve gives the picture's own brightness back (0.16 -> 0.165, 0.35 ->
-        # 0.33), so cards match the hair painted on the scalp. Near black it fades to grey with a small floor: there the
-        # 8-bit colour buffer rounds green and blue to zero first, and black hair came out dark red.
-        mat, "HairColour", """
-float3 c = max(Col * Tint, 0.0);
-float l = max(dot(c, float3(0.2126, 0.7152, 0.0722)), 1e-4);
-// In half shade the light model multiplies the colour cast in again. A power of 1.8 on that too made fair hair orange.
-float b = 2.2 * pow(l, 1.8);
-float3 cast = lerp(float3(1.0, 1.0, 1.0), pow(c / l, 1.5), smoothstep(0.0, 0.004, b));
-return min(b * cast + 0.0004, 0.95);
-""", [("Col", p_tex, "RGB"), ("Tint", p_tint, "RGB")],
+        mat, "HairColour", HAIR_COLOUR_HLSL, [("Col", p_tex, "RGB"), ("Tint", p_tint, "RGB")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, -80)
     mel.connect_material_property(c_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
@@ -4217,6 +4220,77 @@ return min(b * cast + 0.0004, 0.95);
         if not mel.connect_material_property(node, "", prop):
             raise RuntimeError(f"M_Gate3_RealFaceHair: could not connect {name}")
     mat.set_editor_property("used_with_static_lighting", True)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_realfaces_strands_material() -> unreal.Material:
+    """Single hairs on the face pack heads (FM27HairStrands.cpp): opaque ribbons that turn to the camera. A hair thinner
+    than a pixel is drawn one pixel wide and proportionally fewer hairs are kept, so there is nothing to dither."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_RealFaceStrands"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_HAIR)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("tangent_space_normal", False)
+
+    uv0 = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -980, -80)
+    uv1 = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -980, 300)
+    uv1.set_editor_property("coordinate_index", 1)
+    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -760, -80)
+    p_tex.set_editor_property("parameter_name", "HairTexture")
+    p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    # One colour per strand, so there is nothing to blur. Smaller mips mix in the dark around the hairs.
+    p_tex.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+    p_tex.set_editor_property("const_mip_value", 0)
+    mel.connect_material_expressions(uv0, "", p_tex, "UVs")
+    p_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -760, 180)
+    p_tint.set_editor_property("parameter_name", "HairTint")
+    p_tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    c_vary = make_custom_hlsl(mat, "HairVary", "return Tint * lerp(0.75, 1.2, frac(Uv1.y * 7.31));",
+                              [("Tint", p_tint, "RGB"), ("Uv1", uv1, "")],
+                              unreal.CustomMaterialOutputType.CMOT_FLOAT3, -560, 180)
+    c_col = make_custom_hlsl(mat, "HairColour", HAIR_COLOUR_HLSL, [("Col", p_tex, "RGB"), ("Tint", c_vary, "")],
+                             unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, -80)
+    mel.connect_material_property(c_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    # The mesh carries the strand direction in the vertex normal.
+    n_dir = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, -760, 420)
+    mel.connect_material_property(n_dir, "", unreal.MaterialProperty.MP_NORMAL)
+
+    n_pos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -760, 520)
+    n_cam = mel.create_material_expression(mat, unreal.MaterialExpressionCameraPositionWS, -760, 620)
+    p_wid = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -760, 700)
+    p_wid.set_editor_property("parameter_name", "StrandWidthCm")
+    p_wid.set_editor_property("default_value", 0.030)
+    c_wpo = make_custom_hlsl(mat, "StrandWidth", """
+float3 to_cam = Cam - Pos;
+float dist = max(length(to_cam), 1.0);
+float pixel = 2.0 * dist / (abs(ResolvedView.ViewToClip[1][1]) * ResolvedView.ViewSizeAndInvSize.y);   // cm
+float wide = max(Width, pixel);
+float keep = saturate(Width / wide * 1.15);
+float shown = saturate((keep - Uv1.y) * 12.0);      // a strand about to be dropped gets thin first, it does not pop
+shown *= saturate((0.45 - pixel) * 5.0);            // a head under about 60 pixels tall shows none
+float3 side = cross(normalize(Dir), to_cam / dist);
+return side * (0.5 * wide * shown * Uv1.x / max(length(side), 0.05));
+""", [("Pos", n_pos, ""), ("Cam", n_cam, ""), ("Dir", n_dir, ""), ("Uv1", uv1, ""), ("Width", p_wid, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, 520)
+    mel.connect_material_property(c_wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+
+    for name, default, prop, y in (
+        ("HairRoughness", 0.40, unreal.MaterialProperty.MP_ROUGHNESS, 140),
+        ("HairScatter", 0.8, unreal.MaterialProperty.MP_METALLIC, 200),
+        ("HairSpecular", 0.09, unreal.MaterialProperty.MP_SPECULAR, 260),
+    ):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -180, y)
+        node.set_editor_property("parameter_name", name)
+        node.set_editor_property("default_value", default)
+        if not mel.connect_material_property(node, "", prop):
+            raise RuntimeError(f"M_Gate3_RealFaceStrands: could not connect {name}")
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
@@ -5307,7 +5381,8 @@ def main() -> None:
         # Rebuild and save only the two RealFaces materials; Map_Gate3_Live.umap is not loaded or saved.
         build_realfaces_skin_material(import_all_textures())
         build_realfaces_hair_material()
-        unreal.log("Stage B3 RealFaces materials-only rebuild COMPLETE (M_Gate3_RealFaceSkin, M_Gate3_RealFaceHair)!")
+        build_realfaces_strands_material()
+        unreal.log("Stage B3 RealFaces materials-only rebuild COMPLETE (M_Gate3_RealFaceSkin, M_Gate3_RealFaceHair, M_Gate3_RealFaceStrands)!")
         return
 
     if os.environ.get("FM27_PLAYERS_ONLY") == "1":
@@ -5363,6 +5438,7 @@ def main() -> None:
     player_extra_slots = {"eyes": m_eyes, "lashline": m_lash}
     m_rf_skin = build_realfaces_skin_material(tex)
     m_rf_hair = build_realfaces_hair_material()
+    build_realfaces_strands_material()
     m_fb_hair = build_fallback_hair_material(import_fallback_hair_texture())
     m_particle = build_weather_particle_material()
     mats = build_simple_materials(tex)
