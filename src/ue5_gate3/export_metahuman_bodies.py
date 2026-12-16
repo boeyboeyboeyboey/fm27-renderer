@@ -30,7 +30,11 @@ FOOTBALLER_CM = {
     "female_bt2": ( 1.2,  0.30,  88.0, 70.0,  94.0, 55.0, 36.0, 27.5),
     "female_bt3": ( 1.2,  0.60,  91.0, 73.0,  97.0, 57.0, 37.0, 29.0),
     "female_bt4": ( 1.2,  0.80,  94.0, 76.0, 100.0, 59.0, 38.0, 30.0),
+    # Not player bodies: lean, very muscular ones whose surface prepare_limb_normals.py bakes into a normal map.
+    "male_muscle":   (-1.5, 2.30, 103.0, 80.0,  97.0, 58.5, 39.5, 35.5),
+    "female_muscle": ( 1.2, 1.90,  89.0, 69.0,  93.0, 55.5, 36.5, 28.5),
 }
+LEAN = {"male_muscle": -2.4, "female_muscle": -1.8}  # the fat slider, left free on the player bodies
 # Kept from the preset body, so the RealFaces neck and the collar still meet the body where they did.
 KEEP_FROM_PRESET = ("neck", "neck_base", "neck_length", "shoulder_height")
 LABELS = [s.strip() for s in os.environ.get("FM27_BODY_LABELS", "").split(",") if s.strip()]
@@ -90,6 +94,8 @@ def main() -> None:
                 ("female_bt2",  0.70, 168.0, 0.54, -0.10),
                 ("female_bt3",  0.70, 168.0, 0.66,  0.00),
                 ("female_bt4",  0.70, 168.0, 0.55,  0.25),
+                ("male_muscle",  -0.70, 180.0, 0.58, -0.15),
+                ("female_muscle", 0.70, 168.0, 0.54, -0.10),
             )
             for label, sex_dir, height_cm, musc_frac, fat_dir in presets:
                 if LABELS and label not in LABELS:
@@ -148,6 +154,8 @@ def main() -> None:
                             FOOTBALLER_CM[label],
                         ))
                         targets["height"] = height_cm
+                        if label in LEAN:
+                            targets["fat"] = LEAN[label]
                         for key in KEEP_FROM_PRESET:
                             targets[key] = float(fitted[key].target_measurement)
                         for key, constraint in fitted.items():

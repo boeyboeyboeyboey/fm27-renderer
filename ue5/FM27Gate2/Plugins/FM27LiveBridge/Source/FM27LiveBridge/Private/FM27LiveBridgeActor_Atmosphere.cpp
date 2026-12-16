@@ -734,7 +734,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 
 	// Dynamic wet kit/skin/boot specular response
 	const float KitWetRgh = FMath::Lerp(0.76f, 0.36f, EffectiveWetness);
-	const float SkinWetRgh = FMath::Lerp(0.58f, 0.24f, EffectiveWetness);
+	const float SkinWetRgh = FMath::Lerp(0.56f, 0.36f, EffectiveWetness);
 	const float BootWetRgh = FMath::Lerp(0.36f, 0.12f, EffectiveWetness);
 	LastSkinWetRgh = SkinWetRgh;
 	for (UMaterialInstanceDynamic* KitMid : KitShirtMats)
@@ -762,9 +762,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			const float Swt = (bEnablePlayerSweat && sIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
 				? FMath::Clamp(FMath::Max(EntityExertion[sIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
 				: 0.0f;
-			const float EffRgh = FMath::Min(SkinWetRgh, FMath::Lerp(0.60f, 0.34f, Swt));
-			SkinMid->SetScalarParameterValue(TEXT("Roughness"), EffRgh);
-			SkinMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.52f, FMath::Max(EffectiveWetness * 0.5f, Swt)));
+			SkinMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
+			SkinMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
 			if (EntityPoseComps.IsValidIndex(sIdx) && IsValid(EntityPoseComps[sIdx]))
 			{
 				EntityPoseComps[sIdx]->SetCustomPrimitiveDataFloat(2, Swt);
@@ -780,8 +779,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 				const float Swt = (bEnablePlayerSweat && rIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
 					? FMath::Clamp(FMath::Max(EntityExertion[rIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
 					: 0.0f;
-				RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.60f, 0.45f, Swt)));
-				RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
+				RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
+				RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
 			}
 		}
 	}
@@ -793,8 +792,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			const float Swt = (bEnablePlayerSweat && nIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
 				? FMath::Clamp(FMath::Max(EntityExertion[nIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
 				: 0.0f;
-			NeckMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.60f, 0.45f, Swt)));
-			NeckMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
+			NeckMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
+			NeckMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
 		}
 	}
 	if (IsValid(PlayerBootsMid))

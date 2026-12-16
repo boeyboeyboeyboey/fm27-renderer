@@ -147,6 +147,8 @@ def main() -> None:
             free_memory()
             bridge.poll_and_apply_now(0.033)
             reseed(bridge)
+            # Exertion builds up over the first half: A looks like minute 15, B like minute 25 and later.
+            bridge.seed_player_exertion_for_test(0.45 if label == "A" else 0.9, 0.15, 0.04)
             for cond, lighting, weather in conditions:
                 bridge.set_lighting_preset(lighting)
                 bridge.set_weather_preset(weather)

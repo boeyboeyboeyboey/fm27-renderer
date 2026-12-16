@@ -1349,7 +1349,7 @@ private:
 	float                LastEffectiveWetness = 0.0f;
 	float                LastRainIntensity = 0.0f;
 	float                LastSnowIntensity = 0.0f;
-	float                LastSkinWetRgh = 0.58f;
+	float                LastSkinWetRgh = 0.56f;
 	void                 UpdateWeatherParticles(float DeltaTime, const FVector& CamLoc);
 
 	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night

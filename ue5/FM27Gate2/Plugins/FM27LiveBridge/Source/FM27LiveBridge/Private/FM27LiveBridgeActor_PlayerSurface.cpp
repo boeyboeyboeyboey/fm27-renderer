@@ -221,23 +221,24 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 	// Sync per-player athletic sweat sheen onto body skin, neck, and RealFaces head MIDs
 	if (EntitySkinMats.IsValidIndex(EntityIndex) && IsValid(EntitySkinMats[EntityIndex]))
 	{
-		const float EffRgh = FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.34f, Sweat));
-		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), EffRgh);
-		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat); // R5g streaks/beads layer
-		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.52f, FMath::Max(LastEffectiveWetness * 0.5f, Sweat)));
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat); // broken film and beads
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("FemaleShape"), EntityIsFemale[EntityIndex] ? 1.0f : 0.0f);
 	}
 	if (EntityNeckMats.IsValidIndex(EntityIndex) && IsValid(EntityNeckMats[EntityIndex]))
 	{
-		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.45f, Sweat)));
-		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
+		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat);
+		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
 	}
 	if (EntityRealFaceComps.IsValidIndex(EntityIndex) && IsValid(EntityRealFaceComps[EntityIndex]))
 	{
 		if (UMaterialInstanceDynamic* RFMid = Cast<UMaterialInstanceDynamic>(EntityRealFaceComps[EntityIndex]->GetMaterial(0)))
 		{
-			RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.60f, 0.45f, Sweat)));
+			RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
 			RFMid->SetScalarParameterValue(TEXT("SweatLevel"), Sweat);
-			RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.44f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+			RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
 		}
 	}
 }

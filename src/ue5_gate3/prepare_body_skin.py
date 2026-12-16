@@ -53,7 +53,8 @@ def main() -> None:
 
     packed = np.stack([blotch, pigment, joints, pale], axis=-1)
     Image.fromarray((packed * 255 + 0.5).astype(np.uint8), "RGBA").save(OUT / "T_BodySkin_Masks.png")
-    Image.open(SRC / "T_SkinMicroNormal.png").convert("RGB").resize((SIZE, SIZE), Image.LANCZOS).save(OUT / "T_SkinMicro_Normal.png")
+    for src, dst in (("T_SkinMicroNormal.png", "T_SkinMicro_Normal.png"), ("T_SkinMicro3_N.png", "T_SkinCrease_Normal.png")):
+        Image.open(SRC / src).convert("RGB").resize((SIZE, SIZE), Image.LANCZOS).save(OUT / dst)
 
 
 if __name__ == "__main__":

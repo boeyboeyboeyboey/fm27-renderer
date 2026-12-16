@@ -259,7 +259,7 @@ def smooth(values: np.ndarray, edges: np.ndarray, rounds: int) -> np.ndarray:
 
 
 def bake(d: dict) -> tuple[np.ndarray, np.ndarray]:
-    """Creases as texture-space slopes (u right, v down as in Unreal) and a 0..1 cavity, SIZE x SIZE."""
+    """Creases as texture-space slopes and a 0..1 cavity."""
     # Keep the creases, drop the wide shape change (the mesh silhouette does not have it).
     tilt = d["sim_n"] - d["base_n"]
     tilt -= 0.75 * smooth(tilt, d["edges"], 140)
@@ -277,17 +277,21 @@ def bake(d: dict) -> tuple[np.ndarray, np.ndarray]:
     tilt *= fade
     valley = smooth(height, d["edges"], 2) - smooth(height, d["edges"], 22)
     cavity = np.clip(-valley / 0.55, 0.0, 1.0) * fade
+    return to_texture(d["tri_v"], d["tri_uv"], d["base"], d["base_n"], tilt, cavity[:, 0])
 
+
+def to_texture(tri_v, tri_uv, base, base_n, tilt, cavity) -> tuple[np.ndarray, np.ndarray]:
+    """Per-point normal tilts (and one mask) as texture-space slopes (u right, v down as in Unreal), SIZE x SIZE."""
     slopes = np.zeros((SIZE, SIZE, 2))
     cav = np.zeros((SIZE, SIZE))
     weight = np.zeros((SIZE, SIZE))
-    for tv, tuv in zip(d["tri_v"], d["tri_uv"]):
+    for tv, tuv in zip(tri_v, tri_uv):
         p = tuv * [1.0, -1.0] + [0.0, 1.0]  # Unreal v
         e1, e2 = p[1] - p[0], p[2] - p[0]
         det = e1[0] * e2[1] - e1[1] * e2[0]
         if abs(det) < 1e-9:
             continue
-        q1, q2 = d["base"][tv[1]] - d["base"][tv[0]], d["base"][tv[2]] - d["base"][tv[0]]
+        q1, q2 = base[tv[1]] - base[tv[0]], base[tv[2]] - base[tv[0]]
         tan = (q1 * e2[1] - q2 * e1[1]) / det
         bit = (q2 * e1[0] - q1 * e2[0]) / det
         tan /= max(np.linalg.norm(tan), 1e-9)
@@ -295,8 +299,8 @@ def bake(d: dict) -> tuple[np.ndarray, np.ndarray]:
         corner = np.empty((3, 3))
         for k, v in enumerate(tv):
             t = tilt[v]
-            nz = max(0.35, 1.0 + t @ d["base_n"][v])
-            corner[k] = (t @ tan / nz, t @ bit / nz, cavity[v, 0])
+            nz = max(0.35, 1.0 + t @ base_n[v])
+            corner[k] = (t @ tan / nz, t @ bit / nz, cavity[v])
         px = p * SIZE
         x0, y0 = np.floor(px.min(0) - 0.5).astype(int)
         x1, y1 = np.ceil(px.max(0) + 0.5).astype(int)

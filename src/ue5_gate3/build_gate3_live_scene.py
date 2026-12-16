@@ -306,6 +306,9 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "folds_b": import_texture(GEN_DIR / "T_ShirtFolds_B.png", "T_ShirtFolds_B", "folds"),
         "skin_masks": import_texture(GEN_DIR / "T_BodySkin_Masks.png", "T_BodySkin_Masks", "linear"),
         "skin_micro": import_texture(GEN_DIR / "T_SkinMicro_Normal.png", "T_SkinMicro_Normal", "normal"),
+        "skin_crease": import_texture(GEN_DIR / "T_SkinCrease_Normal.png", "T_SkinCrease_Normal", "normal"),
+        "limb_slopes": import_texture(GEN_DIR / "T_LimbShape_S.png", "T_LimbShape_S", "folds"),
+        "limb_masks": import_texture(GEN_DIR / "T_LimbShape_M.png", "T_LimbShape_M", "folds"),
         "def_white": import_texture(GEN_DIR / "T_DefaultWhite_4x4.png", "T_DefaultWhite_4x4", "linear"),
         "def_white_col": import_texture(GEN_DIR / "T_DefaultWhite_4x4.png", "T_DefaultWhiteCol_4x4", "color"),
         "def_flat_nrm": import_texture(GEN_DIR / "T_DefaultFlatNormal_4x4.png", "T_DefaultFlatNormal_4x4", "normal"),
@@ -3474,19 +3477,7 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
     return mat
 
 
-def _add_skin_sweat_sheen(mat, color_node, rgh_node, spec_node, x: int, y: int):
-    """R5g: exertion-driven wet-skin layer shared by M_Gate3_Skin and M_Gate3_RealFaceSkin.
-
-    SweatLevel (scalar parameter, set per player by the actor) drives vertical sweat streaks and small beads where
-    the surface faces up (forehead, cheekbones, nose bridge, shoulders, forearms): roughness drops to ~0.18, specular
-    rises and the albedo darkens slightly. 0 = untouched skin. Returns (colour, roughness, specular) output nodes."""
-    mel = unreal.MaterialEditingLibrary
-    s_swt = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x - 220, y + 200)
-    s_swt.set_editor_property("parameter_name", "SweatLevel")
-    s_swt.set_editor_property("default_value", 0.0)
-    n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 220, y + 300)
-    n_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, x - 220, y + 380)
-    sheen_hlsl = """
+SKIN_NOISE_HLSL = """
 struct SwNoise {
     float h2(float2 p) {
         p = frac(p * float2(123.34, 456.21));
@@ -3504,15 +3495,89 @@ struct SwNoise {
     }
 };
 SwNoise sw;
+"""
+
+# Photographed skin is more saturated than our tones in the light parts and shifts less when it is already dark.
+# Face, neck and limbs all go through this, so they keep matching.
+SKIN_TONE_HLSL = """
+struct SkinTone {
+    float3 rich(float3 c) {
+        float l = max(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.002);
+        return l * pow(max(c / l, 0.02), lerp(1.06, 1.30, smoothstep(0.06, 0.40, l)));
+    }
+};
+SkinTone tone;
+"""
+
+
+def ensure_skin_profile() -> unreal.SubsurfaceProfile:
+    """The light bleed and the two highlights of Epic's MetaHuman skin (SSP_skin_unified), as our own asset."""
+    path = f"{MAT_PKG}/SSP_FM27Skin"
+    profile = ensure_clean_asset(path, unreal.SubsurfaceProfile, unreal.SubsurfaceProfileFactory())
+    s = profile.get_editor_property("settings")
+    for key, value in (
+        ("surface_albedo", unreal.LinearColor(1.0, 1.0, 1.0, 1.0)),
+        ("mean_free_path_color", unreal.LinearColor(0.35, 0.135624, 0.0875, 1.0)),
+        ("mean_free_path_distance", 0.30),
+        ("world_unit_scale", 0.1),
+        ("tint", unreal.LinearColor(1.0, 1.0, 1.0, 1.0)),
+        ("extinction_scale", 18.6),
+        ("normal_scale", 0.30),
+        ("distance_scale", 10.0),
+        ("scattering_distribution", 0.5),
+        ("ior", 1.55),
+        ("roughness0", 0.80),
+        ("roughness1", 1.10),
+        ("lobe_mix", 0.50),
+        ("transmission_tint_color", unreal.LinearColor(0.10, 0.033, 0.0, 1.0)),
+    ):
+        s.set_editor_property(key, value)
+    profile.set_editor_property("settings", s)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return profile
+
+
+def _split_channels(mat, node, x: int, y: int) -> list:
+    mel = unreal.MaterialEditingLibrary
+    outs = []
+    for i, ch in enumerate("rgba"):
+        m_ = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, x, y + i * 80)
+        for c in "rgba":
+            m_.set_editor_property(c, c == ch)
+        mel.connect_material_expressions(node, "", m_, "")
+        outs.append(m_)
+    return outs
+
+
+def _add_skin_sweat_sheen(mat, color_node, rgh_node, spec_node, cm_per_uv: float, x: int, y: int):
+    """Exertion-driven wet-skin layer shared by M_Gate3_Skin and M_Gate3_RealFaceSkin.
+
+    SweatLevel (scalar parameter, set per player by the actor) lays a thin broken film on the skin and small beads where
+    it faces up. Sizes are in cm, so limbs and faces match whatever their texture layout: cm_per_uv is the size of the
+    whole layout on the body. 0 = untouched skin. Returns (colour, roughness, specular) output nodes."""
+    mel = unreal.MaterialEditingLibrary
+    s_swt = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x - 220, y + 200)
+    s_swt.set_editor_property("parameter_name", "SweatLevel")
+    s_swt.set_editor_property("default_value", 0.0)
+    n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 220, y + 300)
+    n_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, x - 220, y + 380)
+    c_cm = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, x - 220, y + 460)
+    c_cm.set_editor_property("r", cm_per_uv)
+    sheen_hlsl = SKIN_NOISE_HLSL + """
 float s = saturate(Sweat);
 if (s < 0.01) {
     return float4(BaseRgh, BaseSpec, 1.0, 0.0);
 }
-float streak = smoothstep(0.46 - 0.18 * s, 0.74 - 0.18 * s, sw.fbm(UV * float2(30.0, 46.0)));
-float bead = smoothstep(0.74, 0.90, sw.vn(UV * 120.0 + 3.7));
-float gate = smoothstep(-0.15, 0.45, N.z);
-float m = saturate((streak * 0.8 + bead * 0.9) * (0.15 + 0.85 * gate) * s * 1.2);
-return float4(lerp(BaseRgh, 0.18, m), lerp(BaseSpec, 0.85, m), lerp(1.0, 0.86, m * 0.7), 0.0);
+float2 cm = UV * CmPerUV;
+float px = max(length(fwidth(cm)), 1e-4);   // cm on the body per pixel; the fine pattern becomes its average far away
+float nearView = 1.0 - smoothstep(0.10, 0.45, px);
+float film = smoothstep(0.62 - 0.30 * s, 0.92 - 0.30 * s, sw.fbm(cm * float2(0.55, 0.85)));
+float grain = sw.vn(cm * 4.2);              // the film breaks over the skin, about 2 mm
+film *= lerp(0.62, smoothstep(0.25, 0.80, grain), nearView);
+float bead = smoothstep(0.80, 0.93, sw.vn(cm * 3.1 + 3.7)) * nearView;
+float up = smoothstep(-0.25, 0.55, N.z);
+float m = saturate((film * 0.75 + bead * 0.8) * (0.35 + 0.65 * up) * s);
+return float4(lerp(BaseRgh, 0.27, m), lerp(BaseSpec, 0.55, m), 1.0 - 0.10 * m, 0.0);
 """
     c_sheen = make_custom_hlsl(
         mat, "SkinSweatSheen", sheen_hlsl,
@@ -3522,16 +3587,11 @@ return float4(lerp(BaseRgh, 0.18, m), lerp(BaseSpec, 0.85, m), lerp(1.0, 0.86, m
             ("Sweat", s_swt, ""),
             ("BaseRgh", rgh_node, ""),
             ("BaseSpec", spec_node, ""),
+            ("CmPerUV", c_cm, ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, x, y,
     )
-    outs = []
-    for i, ch in enumerate("rgb"):
-        m_ = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, x + 220, y + i * 80)
-        for c in "rgba":
-            m_.set_editor_property(c, c == ch)
-        mel.connect_material_expressions(c_sheen, "", m_, "")
-        outs.append(m_)
+    outs = _split_channels(mat, c_sheen, x + 220, y)
     mul_dark = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 440, y)
     mel.connect_material_expressions(color_node, "", mul_dark, "A")
     mel.connect_material_expressions(outs[2], "", mul_dark, "B")
@@ -3539,13 +3599,16 @@ return float4(lerp(BaseRgh, 0.18, m), lerp(BaseSpec, 0.85, m), lerp(1.0, 0.86, m
 
 
 def build_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
-    """Subsurface human skin for arms, legs and fallback heads: the player's tone with blotches, redder knees, elbows
-    and hands, a paler inner arm (T_BodySkin_Masks), pores, and the sweat layer."""
+    """Human skin for arms, legs and fallback heads, lit with MetaHuman's light bleed (SSP_FM27Skin).
+
+    The player's tone with blotches, redder knees, elbows and hands, and a paler inner arm (T_BodySkin_Masks); muscles,
+    tendons, kneecaps, knuckles and nails (T_LimbShape_*, FemaleShape picks the body); pores, creases and sweat."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_Skin"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
-    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE_PROFILE)
+    mat.set_editor_property("subsurface_profile", ensure_skin_profile())
 
     v_skin = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -360, -140)
     v_skin.set_editor_property("parameter_name", "SkinColor")
@@ -3565,8 +3628,11 @@ def build_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     n_lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -820, 60)
     mel.connect_material_expressions(n_lpos_vs, "", n_lpos, "")
     t_mask = make_tex_sample(mat, tex["skin_masks"], -820, -300, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-    tone_hlsl = """
-float3 col = SkinCol;
+    t_limb_s = make_tex_sample(mat, tex["limb_slopes"], -820, 760, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    t_limb_m = make_tex_sample(mat, tex["limb_masks"], -820, 1000, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    s_fem = make_scalar_param(mat, "FemaleShape", 0.0, -820, 1240)
+    tone_hlsl = SKIN_TONE_HLSL + """
+float3 col = tone.rich(SkinCol);
 float dark = saturate(1.0 - dot(col, float3(0.2126, 0.7152, 0.0722)) * 2.6);
 float body = step(LPos.z, 140.0);   // the head shares this material but not the body's UV layout
 float blood = (Masks.r - 0.5) * lerp(0.35, 1.0, body);
@@ -3576,7 +3642,14 @@ float pale = MaskA * body;
 col *= 1.0 + float3(0.10, -0.12, -0.15) * blood * (1.0 - 0.5 * dark) + 0.16 * pigment;
 col *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.97, 0.80, 0.78), float3(0.78, 0.76, 0.76), dark), joints * 0.8);
 col = lerp(col, col * 1.25 + 0.012, pale * (0.30 + 0.55 * dark));
-return float4(max(col, 0.0), BaseRgh + joints * 0.06 - pigment * 0.10);
+// Blood shows in the hollows between muscles; skin stretched over bone and tendon is paler.
+float hollow = lerp(Limb.r, Limb.g, Fem) * body;
+float raised = LimbA * body;
+col *= lerp(float3(1.0, 1.0, 1.0), float3(0.90, 0.78, 0.76), hollow * 0.75);
+col *= 1.0 + raised * float3(0.05, 0.07, 0.07);
+float nail = smoothstep(0.35, 0.75, Limb.b) * body;
+col = lerp(col, lerp(col, float3(0.62, 0.40, 0.34), 0.45) * 1.12, nail);
+return float4(max(col, 0.0), lerp(BaseRgh + joints * 0.08 + hollow * 0.05 - raised * 0.04 - pigment * 0.10, 0.36, nail));
 """
     c_tone = make_custom_hlsl(
         mat, "BodySkinTone", tone_hlsl,
@@ -3586,6 +3659,9 @@ return float4(max(col, 0.0), BaseRgh + joints * 0.06 - pigment * 0.10);
             ("Masks", t_mask, "RGB"),
             ("MaskA", t_mask, "A"),
             ("LPos", n_lpos, ""),
+            ("Limb", t_limb_m, "RGB"),
+            ("LimbA", t_limb_m, "A"),
+            ("Fem", s_fem, ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -560, -140,
     )
@@ -3596,31 +3672,34 @@ return float4(max(col, 0.0), BaseRgh + joints * 0.06 - pigment * 0.10);
             node.set_editor_property(channel, channel in channels)
         mel.connect_material_expressions(c_tone, "", node, "")
 
-    # Pores, about 1 mm: they break up the highlight in close shots and fade out through the mipmaps on the TV camera.
+    # Pores about 1 mm and the fine creases of knees, elbows and hands; they fade out through the mipmaps on the TV
+    # camera, where the limb shape carries the shading.
     uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -820, 420)
     uv_micro.set_editor_property("u_tiling", 24.0)
     uv_micro.set_editor_property("v_tiling", 24.0)
     t_micro = make_tex_sample(mat, tex["skin_micro"], -640, 420, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, uv_micro)
-    c_flat = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -640, 620)
-    c_flat.set_editor_property("constant", unreal.LinearColor(0.0, 0.0, 1.0, 1.0))
-    n_micro = mel.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -360, 460)
-    n_micro.set_editor_property("const_alpha", 0.45)
-    mel.connect_material_expressions(t_micro, "RGB", n_micro, "A")
-    mel.connect_material_expressions(c_flat, "", n_micro, "B")
-    mel.connect_material_property(n_micro, "", unreal.MaterialProperty.MP_NORMAL)
+    t_crease = make_tex_sample(mat, tex["skin_crease"], -640, 620, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, uv_micro)
+    n_all = make_custom_hlsl(
+        mat, "SkinNormal", """
+float body = step(LPos.z, 140.0);
+float2 shape = (lerp(LimbS.rg, float2(LimbS.b, LimbSA), Fem) - 0.5) * lerp(3.6, 2.6, Fem) * body;
+float2 fine = Micro.xy / max(Micro.z, 0.3) * 0.70 + Crease.xy / max(Crease.z, 0.3) * (0.35 + 1.3 * Joints * body);
+return normalize(float3(shape + fine, 1.0));
+""",
+        [("LPos", n_lpos, ""), ("LimbS", t_limb_s, "RGB"), ("LimbSA", t_limb_s, "A"), ("Fem", s_fem, ""),
+         ("Micro", t_micro, "RGB"), ("Crease", t_crease, "RGB"), ("Joints", t_mask, "B")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 460,
+    )
+    mel.connect_material_property(n_all, "", unreal.MaterialProperty.MP_NORMAL)
+    c_scatter = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
+    c_scatter.set_editor_property("r", 1.0)
+    mel.connect_material_property(c_scatter, "", unreal.MaterialProperty.MP_OPACITY)
 
-    mul_sss = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -180, 300)
-    c_sss = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 320)
-    c_sss.set_editor_property("r", 0.32)
-    mel.connect_material_expressions(tone_col, "", mul_sss, "A")
-    mel.connect_material_expressions(c_sss, "", mul_sss, "B")
-
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, tone_col, tone_rgh, s_spec, 0, -140)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, tone_col, tone_rgh, s_spec, 160.0, 0, -140)
     mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(sw_spec, "", unreal.MaterialProperty.MP_SPECULAR)
-    mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mat.set_editor_property("used_with_static_lighting", True)
@@ -3846,56 +3925,101 @@ def build_lash_material() -> unreal.Material:
     return mat
 
 
-def build_realfaces_skin_material() -> unreal.Material:
-    """Subsurface skin material for glTFRuntime RealFaces heads matching M_Gate3_Skin."""
+def build_realfaces_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    """Skin for glTFRuntime RealFaces heads and their necks, matching M_Gate3_Skin.
+
+    The face is only a photo, so stubble, pores, brows and lips get their relief and their uneven shine from the local
+    contrast of that photo, plus the same pores as the limbs."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_RealFaceSkin"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
-    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE_PROFILE)
+    mat.set_editor_property("subsurface_profile", ensure_skin_profile())
 
-    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -560, -120)
-    p_tex.set_editor_property("parameter_name", "FaceTexture")
-    p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    p_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -560, 80)
+    uv0 = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1100, -120)
+    p_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -900, 520)
     p_tint.set_editor_property("parameter_name", "SkinTint")
     p_tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
 
-    mul_col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -280, -60)
-    mel.connect_material_expressions(p_tex, "RGB", mul_col, "A")
-    mel.connect_material_expressions(p_tint, "RGB", mul_col, "B")
+    def face_sample(label: str, offset: tuple[float, float], bias: float, y: int):
+        uv = uv0
+        if offset != (0.0, 0.0):
+            uv = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, -960, y)
+            off = mel.create_material_expression(mat, unreal.MaterialExpressionConstant2Vector, -1100, y + 60)
+            off.set_editor_property("r", offset[0])
+            off.set_editor_property("g", offset[1])
+            mel.connect_material_expressions(uv0, "", uv, "A")
+            mel.connect_material_expressions(off, "", uv, "B")
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -780, y)
+        node.set_editor_property("parameter_name", "FaceTexture")
+        node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        mel.connect_material_expressions(uv, "", node, "UVs")
+        if bias:
+            node.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_BIAS)
+            node.set_editor_property("const_mip_value", bias)
+        return node
 
-    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -360, 100)
+    step = 1.5 / 1024.0
+    t_here = face_sample("here", (0.0, 0.0), 0.0, -220)
+    t_right = face_sample("right", (step, 0.0), 0.0, 0)
+    t_down = face_sample("down", (0.0, step), 0.0, 180)
+    t_wide = face_sample("wide", (0.0, 0.0), 4.0, 360)
+
+    uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -960, 700)
+    uv_micro.set_editor_property("u_tiling", 6.0)
+    uv_micro.set_editor_property("v_tiling", 6.0)
+    t_micro = make_tex_sample(mat, tex["skin_micro"], -780, 700, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, uv_micro)
+
+    s_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -560, 100)
     s_rgh.set_editor_property("parameter_name", "Roughness")
-    s_rgh.set_editor_property("default_value", 0.62)
+    s_rgh.set_editor_property("default_value", 0.55)
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 180)
     c_met.set_editor_property("r", 0.0)
     s_spec = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -360, 260)
     s_spec.set_editor_property("parameter_name", "Specular")
     s_spec.set_editor_property("default_value", 0.36)
 
-    mul_sss = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -140, 320)
-    c_sss = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 340)
-    c_sss.set_editor_property("r", 0.32)
-    mel.connect_material_expressions(mul_col, "", mul_sss, "A")
-    mel.connect_material_expressions(c_sss, "", mul_sss, "B")
+    # Roughness floor: without it the rain drive turned the smooth neck into a near-white stripe on the nape.
+    c_face = make_custom_hlsl(
+        mat, "FaceSkinTone", SKIN_TONE_HLSL + """
+float3 w = float3(0.2126, 0.7152, 0.0722);
+float rel = dot(Here, w) / max(dot(Wide, w), 0.004);   // below 1: pores, stubble, brows, creases
+float dry = saturate((1.0 - rel) * 2.2);
+return float4(tone.rich(Here) * Tint, max(BaseRgh, 0.40) + 0.16 * dry - 0.05 * saturate((rel - 1.0) * 3.0));
+""",
+        [("Here", t_here, "RGB"), ("Wide", t_wide, "RGB"), ("Tint", p_tint, "RGB"), ("BaseRgh", s_rgh, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -420, -200,
+    )
+    face_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -220, -260)
+    face_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -220, -120)
+    for node, channels in ((face_col, "rgb"), (face_rgh, "a")):
+        for channel in "rgba":
+            node.set_editor_property(channel, channel in channels)
+        mel.connect_material_expressions(c_face, "", node, "")
 
-    # Stage 2 (Option 2): heads are skinned skeletal followers of the body, so the Option 1 dual-quaternion
-    # WPO neck node is gone and the material must compile for skeletal meshes.
-    # Roughness floor: the wet-weather drive (Roughness down to 0.24) turned the smooth neck cylinder into a
-    # near-white specular stripe on the nape; 0.45 keeps a soft wet sheen without the stripe.
-    rgh_floor = mel.create_material_expression(mat, unreal.MaterialExpressionMax, -200, 100)
-    c_rgh_floor = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 30)
-    c_rgh_floor.set_editor_property("r", 0.45)
-    mel.connect_material_expressions(s_rgh, "", rgh_floor, "A")
-    mel.connect_material_expressions(c_rgh_floor, "", rgh_floor, "B")
+    n_face = make_custom_hlsl(
+        mat, "FaceSkinNormal", """
+float3 w = float3(0.2126, 0.7152, 0.0722);
+float h = dot(Here, w), k = 1.0 / max(dot(Wide, w), 0.02);
+float2 slope = float2(h - dot(Right, w), h - dot(Down, w)) * k;   // dark spots sit lower
+slope = clamp(slope * 1.1, -0.35, 0.35);
+return normalize(float3(slope + Micro.xy / max(Micro.z, 0.3) * 0.70, 1.0));
+""",
+        [("Here", t_here, "RGB"), ("Right", t_right, "RGB"), ("Down", t_down, "RGB"), ("Wide", t_wide, "RGB"),
+         ("Micro", t_micro, "RGB")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, 420,
+    )
+    mel.connect_material_property(n_face, "", unreal.MaterialProperty.MP_NORMAL)
+    c_scatter = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 340)
+    c_scatter.set_editor_property("r", 1.0)
+    mel.connect_material_property(c_scatter, "", unreal.MaterialProperty.MP_OPACITY)
 
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, mul_col, rgh_floor, s_spec, 40, -200)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, face_col, face_rgh, s_spec, 40.0, 40, -200)
     mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(sw_spec, "", unreal.MaterialProperty.MP_SPECULAR)
-    mel.connect_material_property(mul_sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
     mat.set_editor_property("used_with_static_lighting", True)
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)
@@ -5025,7 +5149,7 @@ def build_lighting_and_postprocess(
 def main() -> None:
     if os.environ.get("FM27_REALFACE_MATS_ONLY") == "1":
         # Rebuild and save only the two RealFaces materials; Map_Gate3_Live.umap is not loaded or saved.
-        build_realfaces_skin_material()
+        build_realfaces_skin_material(import_all_textures())
         build_realfaces_hair_material()
         unreal.log("Stage B3 RealFaces materials-only rebuild COMPLETE (M_Gate3_RealFaceSkin, M_Gate3_RealFaceHair)!")
         return
@@ -5081,7 +5205,7 @@ def main() -> None:
     m_eyes = build_eye_material(import_eye_texture())
     m_lash = build_lash_material()
     player_extra_slots = {"eyes": m_eyes, "lashline": m_lash}
-    m_rf_skin = build_realfaces_skin_material()
+    m_rf_skin = build_realfaces_skin_material(tex)
     m_rf_hair = build_realfaces_hair_material()
     m_fb_hair = build_fallback_hair_material(import_fallback_hair_texture())
     m_particle = build_weather_particle_material()

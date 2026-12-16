@@ -16,6 +16,7 @@ ROOT = "/MetaHumanCharacter/"
 TEXTURES = [
     "Textures/T_Gray_Body_D",
     "Lookdev_UHM/Skin/Textures/T_SkinMicroNormal",
+    "Lookdev_UHM/Skin/Textures/T_SkinMicro3_N",
     *[f"Lookdev_UHM/Skin/Textures/Skin_Regions/T_region_body_{c}" for c in "BC"],
     "Lookdev_UHM/Skin/Textures/Skin_Regions/T_region_noises",
 ]
