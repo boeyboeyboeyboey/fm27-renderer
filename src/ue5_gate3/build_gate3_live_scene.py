@@ -3294,6 +3294,10 @@ return float4(col, saturate(rgh));
     folds_hlsl = """
 float4 a = Texture2DSample(TexA, TexASampler, UV);
 float4 b = Texture2DSample(TexB, TexBSampler, UV);
+// Shorts: their own folds, whatever the arms and the back do.
+if (UV.y > 0.755 && abs(UV.x - 0.5) > 0.19) {
+    return float3((a.rg - 0.5) * 3.0, b.b * 0.4);
+}
 float2 uvm = float2(1.0 - UV.x, UV.y);
 float4 am = Texture2DSample(TexA, TexASampler, uvm);
 float cavM = Texture2DSample(TexB, TexBSampler, uvm).a;
@@ -3312,21 +3316,24 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
         t_fold.set_editor_property("texture", tex[key])
         t_fold.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
         tex_objs.append(t_fold)
+    cpd_arm_l = _make_cpd_scalar(mat, "FoldArmL", 10, 0.0, -960, 1720)
+    cpd_arm_r = _make_cpd_scalar(mat, "FoldArmR", 11, 0.0, -960, 1800)
+    cpd_bend = _make_cpd_scalar(mat, "FoldBend", 12, 0.0, -960, 1880)
     c_folds = make_custom_hlsl(
         mat, "ShirtFolds", folds_hlsl,
         [
             ("UV", uv0, ""),
             ("TexA", tex_objs[0], ""),
             ("TexB", tex_objs[1], ""),
-            ("ArmL", _make_cpd_scalar(mat, "FoldArmL", 10, 0.0, -960, 1720), ""),
-            ("ArmR", _make_cpd_scalar(mat, "FoldArmR", 11, 0.0, -960, 1800), ""),
-            ("Bend", _make_cpd_scalar(mat, "FoldBend", 12, 0.0, -960, 1880), ""),
-            ("FoldAmount", make_scalar_param(mat, "FoldAmount", 1.7, -960, 1960), ""),
+            ("ArmL", cpd_arm_l, ""),
+            ("ArmR", cpd_arm_r, ""),
+            ("Bend", cpd_bend, ""),
+            ("FoldAmount", make_scalar_param(mat, "FoldAmount", 1.35, -960, 1960), ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
     )
     c_cavity = make_custom_hlsl(
-        mat, "FoldCavity", "return Col * (1.0 - 0.38 * Folds.z);",
+        mat, "FoldCavity", "return Col * (1.0 - 0.16 * Folds.z);",
         [("Col", print_col, ""), ("Folds", c_folds, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
     )
@@ -3420,6 +3427,28 @@ return (trail * 1.10 + billow * 0.65) * (amp * mask * 1.35);
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 960,
     )
 
+    # The shirt mesh is draped for an upright player. Leaning forward, the front drops away from the stomach; a raised
+    # arm pulls the hem up on its side. Centimetres, straight down or up, so both layers of the shirt move together.
+    hang_hlsl = """
+float2 px = UV * 1024.0;
+float side = abs(UV.x - 0.5);
+float torso = saturate((0.165 - side) * 40.0);
+float front = torso * saturate((px.y - 730.0) / 250.0);
+float back = torso * saturate((430.0 - px.y) / 280.0);
+float drop = saturate(Bend) * front * front * lerp(1.0, 0.35, smoothstep(0.05, 0.13, side)) * 5.5;
+float arm = (UV.x > 0.5) ? saturate(ArmL) : saturate(ArmR);
+float lift = arm * max(front, back) * smoothstep(0.01, 0.12, side) * 3.0;
+return float3(0.0, 0.0, lift - drop);
+"""
+    c_hang = make_custom_hlsl(
+        mat, "ShirtHang", hang_hlsl,
+        [("UV", uv0, ""), ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("Bend", cpd_bend, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 1160,
+    )
+    c_move = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, 40, 1000)
+    mel.connect_material_expressions(c_flutter_wpo, "", c_move, "A")
+    mel.connect_material_expressions(c_hang, "", c_move, "B")
+
     # Matching subtle dynamic fabric wrinkle normal perturbation during wind/sprint
     flutter_nrm_hlsl = """
 float amp = saturate(FlutterAmp);
@@ -3461,7 +3490,7 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_fuzz, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    mel.connect_material_property(c_flutter_wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    mel.connect_material_property(c_move, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
 
     cloth_prop = getattr(unreal.MaterialProperty, "MP_CLOTH", None) or getattr(unreal.MaterialProperty, "MP_CUSTOM_DATA0", None)
     if cloth_prop is not None:

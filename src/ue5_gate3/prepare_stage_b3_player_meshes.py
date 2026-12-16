@@ -21,6 +21,7 @@ import traceback
 import bmesh
 import bpy
 import mathutils
+import numpy as np
 
 REPO_ROOT = Path(r"E:\Projects\fm27-renderer")
 MANNY_REF_PATH = REPO_ROOT / "recordings" / "ue5" / "manny_ref_full.json"
@@ -39,6 +40,7 @@ ALL_VARIANTS = tuple(f"{g}_bt{bt}" for g in ("male", "female") for bt in range(5
 ARTIST_SHORTS_GLB = REPO_ROOT / "downloads" / "khaki_short-sleeved_shorts_sports_suit.glb"  # third-party, glTF importer only
 ARTIST_JERSEY_GLB = REPO_ROOT / "downloads" / "free_tee_design.glb"  # third-party, glTF importer only
 ARTIST_SHORTS_R3 = dict(hem_z=0.62, crotch_z=0.66, ease_loose=0.020)  # r3 fit; looseness 0.038 -> 0.020 (user, 2026-12-05: skirt look on female bodies)
+ARTIST_SHORTS_LOOSE_MALE = 0.034  # men's match shorts stand clear of the thigh (plan approved 2026-12-16)
 SHORTS_Z_BOT_GENERATED = 0.618
 
 
@@ -1054,6 +1056,99 @@ def add_solidify_rim(obj: bpy.types.Object, thickness_m: float = 0.003) -> None:
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
+DRAPE_DIR = REPO_ROOT / "recordings" / "ue5" / "fmlook" / "drape"
+DRAPE_TRI_KEEP = 0.42  # triangles kept after the fold shape is on (faces are split in 4 first)
+FLAT_PARTS: dict[str, bpy.types.Object] = {}  # the single-layer kit before folds, kept for --flat-out
+
+
+def keep_flat_part(obj: bpy.types.Object, part: str) -> None:
+    flat = obj.copy()
+    flat.data = obj.data.copy()
+    flat.name = f"Flat_{part}"
+    flat.modifiers.clear()
+    bpy.context.collection.objects.link(flat)
+    FLAT_PARTS[part] = flat
+
+
+def split_faces(obj: bpy.types.Object) -> None:
+    """Every edge in two. The simulation and the builder both do this, so their points stay in the same order."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def soften_armpit_weights(obj: bpy.types.Object) -> None:
+    """Spread the change from trunk to arm over a hand's width around the armpit.
+
+    The body's own weights change within two centimetres there, which tears cloth into spikes when the arm goes up."""
+    me = obj.data
+    names = [vg.name for vg in obj.vertex_groups]
+    w = np.zeros((len(me.vertices), len(names)))
+    for v in me.vertices:
+        for g in v.groups:
+            w[v.index, g.group] = g.weight
+    co = np.array([v.co[:] for v in me.vertices])
+    edges = np.array([e.vertices[:] for e in me.edges])
+    arm = w[:, [i for i, n in enumerate(names) if n.startswith(("upperarm", "lowerarm"))]].sum(1)
+    near = np.zeros(len(co))
+    for sign in (1.0, -1.0):
+        seam = co[(np.abs(arm - 0.5) < 0.25) & (co[:, 0] * sign > 0)]
+        pit = seam[seam[:, 2] < seam[:, 2].min() + 0.03].mean(0)
+        dist = np.linalg.norm((co - pit) * [1.0, 1.0, 0.8], axis=1)
+        near = np.maximum(near, np.clip((0.15 - dist) / 0.06, 0.0, 1.0))
+    size = np.maximum(np.bincount(edges.ravel(), minlength=len(co)), 1)[:, None]
+    use = np.nonzero(w[near > 0].sum(0) > 0)[0]
+    part = w[:, use]
+    for _ in range(90):
+        total = np.zeros_like(part)
+        np.add.at(total, edges[:, 0], part[edges[:, 1]])
+        np.add.at(total, edges[:, 1], part[edges[:, 0]])
+        part += 0.6 * near[:, None] * (total / size - part)
+    part /= np.maximum(part.sum(1, keepdims=True), 1e-9)
+    for i in np.nonzero(near > 0)[0]:
+        keep = np.argsort(part[i])[-8:]
+        share = part[i][keep] / part[i][keep].sum()
+        for g in me.vertices[i].groups[:]:
+            obj.vertex_groups[g.group].remove([int(i)])
+        for k, s in zip(keep, share):
+            if s > 0.002:
+                obj.vertex_groups[int(use[k])].add([int(i)], float(s), "REPLACE")
+
+
+def apply_kit_drape(obj: bpy.types.Object, tag: str, weight_ref_obj: bpy.types.Object) -> None:
+    """Give the shirt the shape of its own cloth simulation (solve_kit_drape.py), then thin out the triangles.
+
+    The weights come from the fitted shape: from the loose one, cloth near the arm would pick up the arm."""
+    path = DRAPE_DIR / f"{tag.lower()}_drape.npz"
+    data = np.load(path)
+    split_faces(obj)
+    transfer_weights_and_bind(weight_ref_obj, obj)
+    soften_armpit_weights(obj)
+    me = obj.data
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    if len(co) != len(data["rest"]) or np.abs(co - data["rest"]).max() > 2e-4:
+        raise RuntimeError(f"{path.name} was simulated on another shirt: run --flat-out and solve_kit_drape.py again")
+    me.vertices.foreach_set("co", (co + data["offset"]).ravel())
+    me.update()
+    if DRAPE_TRI_KEEP < 1.0:
+        keep = obj.vertex_groups.new(name="DrapeThin")
+        for i in np.nonzero(data["free"] > 0.5)[0]:
+            keep.add([int(i)], 1.0, "REPLACE")
+        mod = obj.modifiers.new("DrapeThin", "DECIMATE")
+        mod.ratio = DRAPE_TRI_KEEP
+        mod.vertex_group = keep.name
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        obj.vertex_groups.remove(obj.vertex_groups["DrapeThin"])
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    print(f"[drape] {tag} shirt: {len(obj.data.polygons)} faces, moved p50 {np.median(np.linalg.norm(data['offset'], axis=1)) * 100:.1f} cm")
+
+
 JERSEY_UV_BAD_MAX_FRAC = 0.01  # build fails if more than this share of a sleeve's faces has collapsed UVs
 SLEEVE_CAP_SOFT_PX = 14.0  # sleeve cap behind the shoulder pivot fits in this many px, clear of the collar ring
 
@@ -1264,6 +1359,7 @@ def build_jersey_mesh(
     neck: dict,
     skin_ref_obj: bpy.types.Object,
     hem_z: float = HEM_Z_M,
+    drape_tag: str | None = None,
 ) -> bpy.types.Object:
     """Fitted offset shell of the real torso + short-sleeve surface with a crew neckline and rolled collar band."""
     arm_groups = {
@@ -1345,6 +1441,9 @@ def build_jersey_mesh(
         clearance_ref=skin_ref_obj,
     )
     project_jersey_uvs(jersey_obj, joints, neck, hem_z=hem_z)
+    keep_flat_part(jersey_obj, "jersey")
+    if drape_tag:
+        apply_kit_drape(jersey_obj, drape_tag, skin_ref_obj)
     add_solidify_rim(jersey_obj, JERSEY_THICKNESS_M)
     return jersey_obj
 
@@ -1454,7 +1553,7 @@ def build_artist_jersey_mesh(
     return obj
 
 
-def build_artist_shorts_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
+def build_artist_shorts_mesh(human_obj: bpy.types.Object, male: bool = False) -> bpy.types.Object:
     """Artist shorts: the round-r3 fit of the Style3D GLB to human_obj (posed and head-free, as build_player_variant
     leaves it), then the same Sortitoutsi kit UVs as the generated shorts. Weights are bound by build_player_variant."""
     if not ARTIST_SHORTS_GLB.is_file():
@@ -1464,7 +1563,8 @@ def build_artist_shorts_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
         sys.path.insert(0, fit_dir)
     import fit_artist_garment
 
-    verts, tris, _metrics = fit_artist_garment.fit_shorts_geometry(human_obj, ARTIST_SHORTS_GLB, **ARTIST_SHORTS_R3)
+    verts, tris, _metrics = fit_artist_garment.fit_shorts_geometry(human_obj, ARTIST_SHORTS_GLB,
+                                                                  **dict(ARTIST_SHORTS_R3, **({"ease_loose": ARTIST_SHORTS_LOOSE_MALE} if male else {})))
     LAST_SHORTS_METRICS.clear()
     LAST_SHORTS_METRICS.update(_shorts_metrics_summary(_metrics, len(tris)))
     me = bpy.data.meshes.new("ShortsMesh")
@@ -2800,6 +2900,7 @@ def build_player_variant(
     eyes_from: Path | None = None,
     eye_style: str = "painted",
     lashes: str = "line",
+    flat_out: Path | None = None,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -2871,14 +2972,24 @@ def build_player_variant(
         head_obj = assemble_head_pieces(seg_parts)
 
     jersey_hem_z = HEM_Z_FEMALE_M if tag.lower().startswith("female") else HEM_Z_M
-    shorts_obj = build_artist_shorts_mesh(human_obj) if shorts_mode == "artist" else build_shorts_mesh(human_obj)
-    jersey_obj = build_artist_jersey_mesh(human_obj, shorts_obj, joints, neck) if jersey_mode == "artist" else build_jersey_mesh(human_obj, joints, neck, weight_ref_obj, hem_z=jersey_hem_z)
+    FLAT_PARTS.clear()
+    drape_tag = None if flat_out else tag
+    shorts_obj = build_artist_shorts_mesh(human_obj, male=tag.lower().startswith("male")) if shorts_mode == "artist" else build_shorts_mesh(human_obj)
+    if shorts_mode == "artist":
+        keep_flat_part(shorts_obj, "shorts")
+    jersey_obj = build_artist_jersey_mesh(human_obj, shorts_obj, joints, neck) if jersey_mode == "artist" else build_jersey_mesh(human_obj, joints, neck, weight_ref_obj, hem_z=jersey_hem_z, drape_tag=drape_tag)
+    if flat_out:
+        return save_flat_kit(flat_out / f"flat_{tag.lower()}.blend", weight_ref_obj, bones_meta)
+    for flat in FLAT_PARTS.values():
+        bpy.data.objects.remove(flat, do_unlink=True)
     socks_obj = build_socks_mesh(human_obj)
     boots_obj = build_boots_mesh(human_obj)
 
     skin_faces_removed = trim_covered_skin(human_obj, joints, neck, keep_upper_z=(1.32 if jersey_mode == "artist" else None), hem_z=jersey_hem_z)
 
     for part in (jersey_obj, shorts_obj, socks_obj, boots_obj):
+        if part is jersey_obj and jersey_mode != "artist":
+            continue  # bound on the fitted shape in apply_kit_drape
         transfer_weights_and_bind(weight_ref_obj, part)
     bpy.data.objects.remove(weight_ref_obj, do_unlink=True)
 
@@ -3077,6 +3188,32 @@ def build_player_variant(
     return info
 
 
+def save_flat_kit(path: Path, body: bpy.types.Object, bones_meta: list[dict]) -> dict:
+    """Body, single-layer shirt and shorts with weights and the game skeleton, in metres, for prepare_kit_drape.py."""
+    arm = build_exact_manny_armature(bones_meta)
+    arm.scale = (0.01, 0.01, 0.01)
+    bpy.ops.object.select_all(action="DESELECT")
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    keep = [arm, body, *FLAT_PARTS.values()]
+    for part in FLAT_PARTS.values():
+        split_faces(part)
+        transfer_weights_and_bind(body, part)
+    for obj in list(bpy.data.objects):
+        if obj not in keep:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    body.name = "Body"
+    for obj in keep[1:]:
+        obj.parent = None
+        obj.modifiers.clear()
+        obj.modifiers.new("Armature", "ARMATURE").object = arm
+    path.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(path), compress=True)
+    print(f"[drape] flat kit saved: {path.name}")
+    return {"flat": str(path), "points": {k: len(o.data.vertices) for k, o in FLAT_PARTS.items()}}
+
+
 def build_fallback_hair_caps(out_dir: Path = ASSETS_DIR) -> dict:
     """Build 3 clean static hair-cap meshes fitted to SM_FM27_FallbackHead (in cm) with strand UVs."""
     results = {}
@@ -3197,6 +3334,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--lashes", choices=list(LASH_MODES), default="line",
                     help="painted mode only: line (default) deletes the lash cards and marks a simple upper-lid "
                          "LashLine slot; cards keeps the peeled lash cards in the Eyelashes slot")
+    ap.add_argument("--flat-out", default=None,
+                    help="only write the kit before its folds, for prepare_kit_drape.py, to this folder")
     args = ap.parse_args(argv)
     if args.eyes_from is not None:
         if not args.keep_head:
@@ -3218,6 +3357,15 @@ def main() -> None:
     manny_meta = json.loads(MANNY_REF_PATH.read_text(encoding="utf-8"))
     bones_meta = manny_meta["bones"]
     mbones = {b["name"]: b for b in bones_meta}
+
+    if args.flat_out:
+        for variant in args.variant_list:
+            gender, bt = variant.split("_bt")
+            tag = f"{gender.capitalize()}_BT{bt}"
+            info = build_player_variant(tag, ASSETS_DIR / f"mh_fullbody_{gender}_bt{bt}_raw.fbx", out_dir / "unused.fbx", bones_meta,
+                                        mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, flat_out=Path(args.flat_out))
+            print("FLAT_KIT:", json.dumps(info))
+        return
 
     if out_dir == ASSETS_DIR and args.variants == "all":
         report_path = OUT_REPORT_JSON

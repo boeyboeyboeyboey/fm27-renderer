@@ -1,7 +1,8 @@
 """Simulate a loose football shirt on our own body in three playing poses and bake only the creases into the kit layout.
 
-The shirt mesh in the game keeps its shape: M_Gate3_KitCloth adds these creases to the lighting (slopes and cavities)
-and mixes the poses per player from the arm and back angles (custom primitive data 10-12).
+The big folds are in the shirt mesh itself (solve_kit_drape.py). M_Gate3_KitCloth adds these finer creases to the
+lighting (slopes and cavities) and mixes the poses per player from the arm and back angles (custom primitive data 10-12).
+The shorts part of the pictures holds the folds the artist modelled into the shorts, made deeper.
 
   "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup --python-exit-code 1 \\
       --python src/ue5_gate3/prepare_shirt_folds.py -- [--poses neutral,arm,bend] [--preview <folder>]
@@ -18,7 +19,6 @@ import math
 from pathlib import Path
 import sys
 
-import bmesh
 import bpy
 from mathutils import Matrix, Vector
 import numpy as np
@@ -26,12 +26,13 @@ import numpy as np
 sys.stdout.reconfigure(line_buffering=True)
 
 ROOT = Path(__file__).resolve().parents[2]
-BODY_FBX = ROOT / "downloads" / "stage_b_assets" / "SKM_FM27_Player_Male_BT2.fbx"
+FLAT = ROOT / "recordings" / "ue5" / "fmlook" / "drape" / "flat_male_bt2.blend"
 CACHE = ROOT / "recordings" / "ue5" / "fmlook" / "folds"
 OUT_A = ROOT / "assets" / "generated" / "T_ShirtFolds_A.png"
 OUT_B = ROOT / "assets" / "generated" / "T_ShirtFolds_B.png"
 SIZE = 1024
 SLOPE_RANGE = 3.0
+SHORTS_DEPTH = 1.5  # added on top of the mesh, which already has the folds once
 LOOSE = 0.11  # the shirt is cut 11% wider than the body shell, about 110 cm around a 100 cm chest
 FRONT = Vector((0.0, -1.0, 0.0))  # the body looks along -Y in Blender
 
@@ -52,67 +53,16 @@ POSES = {
 
 
 def load_shirt() -> tuple[bpy.types.Object, bpy.types.Object]:
-    """Import the body and return (armature, single-layer shirt with skin weights), in metres."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.fbx(filepath=str(BODY_FBX))
+    """The fitted single-layer shirt with skin weights and its armature, in metres (builder with --flat-out)."""
+    bpy.ops.wm.open_mainfile(filepath=str(FLAT))
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-    body = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: len(o.data.vertices))
-    if arm.animation_data:
-        arm.animation_data_clear()
-    for o in bpy.data.objects:
-        o.select_set(o in (arm, body))
-    bpy.context.view_layer.objects.active = arm
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-
-    shoulder = {s: arm.data.bones[f"upperarm_{s}"].head_local.copy() for s in "lr"}
-    elbow = {s: arm.data.bones[f"lowerarm_{s}"].head_local.copy() for s in "lr"}
-    kit = [m.name for m in body.data.materials].index("KitCloth")
-    bm = bmesh.new()
-    bm.from_mesh(body.data)
-    uv = bm.loops.layers.uv[0]
-    drop = []
-    for f in bm.faces:
-        us = [l[uv].uv for l in f.loops]
-        c = f.calc_center_median()
-        keep = f.material_index == kit and c.z > 0.90 and min(p.x for p in us) > 0.246 and max(p.x for p in us) < 0.754
-        if keep and max(p.y for p in us) < 0.262 and not all(0.336 < p.x < 0.664 for p in us):
-            keep = False  # shorts
-        if keep:
-            side = "l" if c.x > 0 else "r"
-            axis_p, axis_d = Vector((0.0, shoulder[side].y, c.z)), None
-            if abs(c.x) > abs(shoulder[side].x) + 0.015:
-                d = (elbow[side] - shoulder[side]).normalized()
-                axis_p = shoulder[side] + d * (c - shoulder[side]).dot(d)
-            out = c - axis_p
-            keep = f.normal.dot(out.normalized()) > 0.0  # outer layer only
-        if not keep:
-            drop.append(f)
-    bmesh.ops.delete(bm, geom=drop, context="FACES")
-    # Loose scraps of the inner layer or the rim: keep the largest connected piece.
-    bm.faces.ensure_lookup_table()
-    left, best = set(bm.faces), []
-    while left:
-        stack = [left.pop()]
-        piece = list(stack)
-        while stack:
-            for e in stack.pop().edges:
-                for g in e.link_faces:
-                    if g in left:
-                        left.discard(g)
-                        stack.append(g)
-                        piece.append(g)
-        if len(piece) > len(best):
-            best = piece
-    keep_set = set(best)
-    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in keep_set], context="FACES")
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0003)
-    print(f"[FOLDS] single layer: {len(bm.faces)} faces, {len(bm.verts)} points")
-    bm.to_mesh(body.data)
-    bm.free()
-    body.name = "Shirt"
-    for p in body.data.polygons:
+    shirt = bpy.data.objects["Flat_jersey"]
+    for name in ("Body", "Flat_shorts"):
+        bpy.data.objects.remove(bpy.data.objects[name], do_unlink=True)
+    shirt.name = "Shirt"
+    for p in shirt.data.polygons:
         p.use_smooth = True
-    return arm, body
+    return arm, shirt
 
 
 def turn(arm, name: str, rot: Matrix) -> None:
@@ -336,6 +286,35 @@ def to_texture(tri_v, tri_uv, base, base_n, tilt, cavity) -> tuple[np.ndarray, n
     return slopes, cav
 
 
+def shorts_folds() -> tuple[np.ndarray, np.ndarray]:
+    """Slopes and cavity of the folds already modelled in the artist's shorts, outer faces only."""
+    bpy.ops.wm.open_mainfile(filepath=str(FLAT))
+    me = bpy.data.objects["Flat_shorts"].data
+    me.calc_loop_triangles()
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    no = np.empty_like(co).ravel()
+    me.vertices.foreach_get("normal", no)
+    no = no.reshape(-1, 3)
+    tri_v = np.array([t.vertices[:] for t in me.loop_triangles])
+    uv = np.empty(len(me.loops) * 2)
+    me.uv_layers[0].data.foreach_get("uv", uv)
+    tri_uv = uv.reshape(-1, 2)[np.array([t.loops[:] for t in me.loop_triangles])]
+    face = np.cross(co[tri_v[:, 1]] - co[tri_v[:, 0]], co[tri_v[:, 2]] - co[tri_v[:, 0]])
+    face /= np.maximum(np.linalg.norm(face, axis=1, keepdims=True), 1e-12)
+    mid = co[tri_v].mean(1)
+    out = mid - np.stack([np.sign(mid[:, 0]) * 0.09 * np.clip((0.88 - mid[:, 2]) / 0.12, 0, 1), np.full(len(mid), -0.015), mid[:, 2]], 1)
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+    outer = (face * out).sum(1) > 0.25
+    edges = np.array([e.vertices[:] for e in me.edges])
+    broad = smooth(no, edges, 60)
+    broad /= np.maximum(np.linalg.norm(broad, axis=1, keepdims=True), 1e-9)
+    height = ((co - smooth(co, edges, 25)) * broad).sum(1) * 100.0
+    print(f"[FOLDS] shorts: {outer.sum()} of {len(outer)} outer faces, fold height p5 {np.percentile(height, 5):.2f} p95 {np.percentile(height, 95):.2f} cm")
+    return to_texture(tri_v[outer], tri_uv[outer], co, broad, SHORTS_DEPTH * (no - broad), np.clip(-height / 0.35, 0.0, 1.0))
+
+
 def save_png(path: Path, rgba: np.ndarray) -> None:
     img = bpy.data.images.new(path.stem, SIZE, SIZE, alpha=True, float_buffer=False)
     img.colorspace_settings.name = "Non-Color"
@@ -364,6 +343,11 @@ def main() -> None:
         if name in again or not cache.exists():
             np.savez_compressed(cache, **simulate(name))
         layers[name] = bake(dict(np.load(cache)))
+
+    rows, cols = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    legs = (rows > 0.755) & (np.abs(cols - 0.5) > 0.19)
+    slopes, cavity = shorts_folds()
+    layers["neutral"][0][legs], layers["neutral"][1][legs] = np.clip(slopes[legs], -0.45, 0.45), cavity[legs]
 
     def enc(slope):
         return 0.5 + slope / SLOPE_RANGE
