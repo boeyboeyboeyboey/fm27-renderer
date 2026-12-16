@@ -4,6 +4,8 @@ Renders the same frame of the test clip under several conditions and lenses, so 
 stage before it and with the reference stills:
   set A  Emirates, clip kits (Brighton blue v Arsenal red): five conditions wide, two telephoto views, two close-ups
   set B  Anfield, swapped kits (Liverpool away white v Chelsea away black), checked pitch: overcast and night
+  set H  hair: twelve heads with very different hair on the Emirates players, front and back, day and night, plus the
+         same heads on a long lens from the TV gantry. Its pictures use the live window's anti-aliasing (TSR).
 
 It starts and stops its own replay streamer, because set B needs another one with other kits. Run with run_look.py.
 Env: FM27_LOOK_TAG, FM27_LOOK_SETS (default "A,B"), FM27_LOOK_ONLY (comma separated name parts), FM27_PY (system
@@ -48,6 +50,14 @@ CONDITIONS_W = [("heavyrain", 1, 4), ("snow", 1, 5), ("goldovercast", 2, 2), ("g
                 ("nightrain", 3, 3), ("nightheavyrain", 3, 4), ("nightsnow", 3, 5)]
 # Telephoto views: pixel in the 1280x720 wide frame to centre on, and the horizontal field of view.
 TELES = {"teleA": (640.0, 515.0, 6.0), "teleB": (925.0, 570.0, 7.5), "teleC": (1070.0, 360.0, 8.0)}
+
+
+# Set H: entity slot -> face pack head. Slot 32 has no face pack head, so it shows our own hair.
+HAIR_HEADS = {16: (2000220048, "cropped"), 33: (36152916, "tzolis"), 14: (29179241, "haaland"), 15: (67215284, "cucurella"),
+              17: (653054, "modric"), 18: (28116386, "gordon"), 20: (37024025, "vandijk"), 25: (18106083, "doku"),
+              27: (18004457, "debruyne"), 28: (43424738, "calafiori"), 30: (45111891, "mitoma"), 19: (98028755, "salah"),
+              32: (None, "nopack")}
+HAIR_LONG_LENS = ("cropped", "cucurella", "debruyne", "mitoma", "salah", "nopack")
 
 
 class Streamer:
@@ -191,7 +201,48 @@ def main() -> None:
         finally:
             streamer.stop()
 
+    def run_hair_set() -> None:
+        ids = UIDS + "," + ",".join(f"{slot}={uid}" for slot, (uid, _) in HAIR_HEADS.items() if uid)
+        streamer = Streamer(["--override-unique-ids", ids])
+        try:
+            n = feed(14)
+            checks.check("H:frames", n >= 14, value=n, expect=">= 14")
+            bridge.set_use_tv_gantry_camera(True)
+            bridge.reset_broadcast_camera()
+            require(bridge.load_custom_stadium_for_test(str(ROOT / "stadiums" / "5114336")), "stadium did not load")
+            free_memory()
+            bridge.poll_and_apply_now(0.033)
+            reseed(bridge)
+            bridge.seed_player_exertion_for_test(0.45, 0.15, 0.04)
+            flags = [unreal.EngineShowFlagsSetting(show_flag_name="TemporalAA", enabled=True)]
+            cc.set_editor_property("show_flag_settings", flags)
+            anchors = {}
+            for actor in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Actor):  # the players are transient
+                label = actor.get_actor_label()
+                if label.startswith("FM27_Entity_") and int(label[-2:]) in HAIR_HEADS:
+                    anchors[int(label[-2:])] = next(
+                        c for c in actor.get_components_by_class(unreal.SceneComponent) if c.get_name() == "HeadAnchor")
+            require(len(anchors) == len(HAIR_HEADS), f"found {len(anchors)} of {len(HAIR_HEADS)} players")
+            for cond, lighting, weather in (("day", 1, 1), ("night", 3, 1)):
+                bridge.set_lighting_preset(lighting)
+                bridge.set_weather_preset(weather)
+                bridge.advance_atmosphere_for_test(0.0, 1)
+                gantry = cam.get_actor_location()
+                for slot, (_, name) in HAIR_HEADS.items():
+                    place = anchors[slot].get_world_transform()
+                    # The anchor sits 148 cm up the upright body; the face looks along its +Y axis.
+                    head = unreal.MathLibrary.transform_location(place, unreal.Vector(0.0, 1.0, 17.0))
+                    for side, off in (("front", unreal.Vector(85.0, 125.0, 12.0)), ("back", unreal.Vector(-70.0, -130.0, 30.0))):
+                        pos = head + unreal.MathLibrary.transform_direction(place, off)
+                        snap(f"H_{cond}_{name}_{side}", pos, look_at(pos, head), 27.0)
+                    if name in HAIR_LONG_LENS:
+                        snap(f"H_{cond}_{name}_lens", gantry, look_at(gantry, head), 1.6)
+        finally:
+            streamer.stop()
+
     try:
+        if "H" in SETS:
+            run_hair_set()
         if "A" in SETS:
             run_set("A", "5114336", [], CONDITIONS_A, True)
         if "B" in SETS:

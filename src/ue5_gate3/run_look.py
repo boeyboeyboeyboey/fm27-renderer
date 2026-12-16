@@ -69,6 +69,7 @@ def sheets(tag: str, before: str | None) -> None:
     grid([p for p in shots if "wide" in p.stem], 3, 800, "sheet_wide.jpg")
     grid([p for p in shots if "tele" in p.stem], 3, 800, "sheet_tele.jpg")
     grid([p for p in shots if "close" in p.stem], 2, 800, "sheet_close.jpg")
+    grid(sorted(out.glob("H_*.png")), 6, 480, "sheet_hair.jpg")
     if before:
         pairs: list[Path] = []
         for path in shots:

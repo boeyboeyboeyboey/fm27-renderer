@@ -3602,16 +3602,20 @@ def _split_channels(mat, node, x: int, y: int) -> list:
     return outs
 
 
-def _add_skin_sweat_sheen(mat, color_node, rgh_node, spec_node, cm_per_uv: float, x: int, y: int):
+def _add_skin_sweat_sheen(mat, color_node, rgh_node, spec_node, cm_per_uv: float, x: int, y: int, dry_node=None):
     """Exertion-driven wet-skin layer shared by M_Gate3_Skin and M_Gate3_RealFaceSkin.
 
     SweatLevel (scalar parameter, set per player by the actor) lays a thin broken film on the skin and small beads where
     it faces up. Sizes are in cm, so limbs and faces match whatever their texture layout: cm_per_uv is the size of the
-    whole layout on the body. 0 = untouched skin. Returns (colour, roughness, specular) output nodes."""
+    whole layout on the body. 0 = untouched skin. dry_node (0..1) keeps the sheen off, used for painted hair.
+    Returns (colour, roughness, specular) output nodes."""
     mel = unreal.MaterialEditingLibrary
     s_swt = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x - 220, y + 200)
     s_swt.set_editor_property("parameter_name", "SweatLevel")
     s_swt.set_editor_property("default_value", 0.0)
+    if dry_node is not None:
+        s_swt = make_custom_hlsl(mat, "SweatOffHair", "return Sweat * (1.0 - 0.9 * Dry);", [("Sweat", s_swt, ""), ("Dry", dry_node, "")],
+                                 unreal.CustomMaterialOutputType.CMOT_FLOAT1, x - 110, y + 200)
     n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 220, y + 300)
     n_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, x - 220, y + 380)
     c_cm = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, x - 220, y + 460)
@@ -4019,6 +4023,23 @@ def build_realfaces_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     t_down = face_sample("down", (0.0, step), 0.0, 180)
     t_wide = face_sample("wide", (0.0, 0.0), 4.0, 360)
 
+    # Hair painted on the head (scalp, sides, beard) is not skin. Measured on 220 heads, the scalp has 1-25% of the
+    # brightness of the nose and bare skin 78% or more. The nose sits at the same place on every face texture.
+    uv_nose = mel.create_material_expression(mat, unreal.MaterialExpressionConstant2Vector, -960, 560)
+    uv_nose.set_editor_property("r", 0.5)
+    uv_nose.set_editor_property("g", 0.435)
+    t_nose = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -780, 540)
+    t_nose.set_editor_property("parameter_name", "FaceTexture")
+    t_nose.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    t_nose.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+    t_nose.set_editor_property("const_mip_value", 6)
+    mel.connect_material_expressions(uv_nose, "", t_nose, "UVs")
+    c_hair = make_custom_hlsl(
+        mat, "PaintedHair", """
+float3 w = float3(0.2126, 0.7152, 0.0722);
+return 1.0 - smoothstep(0.30, 0.62, dot(Wide, w) / max(dot(Nose, w), 0.01));
+""", [("Wide", t_wide, "RGB"), ("Nose", t_nose, "RGB")], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -560, 560)
+
     uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -960, 700)
     uv_micro.set_editor_property("u_tiling", 6.0)
     uv_micro.set_editor_property("v_tiling", 6.0)
@@ -4039,9 +4060,11 @@ def build_realfaces_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 float3 w = float3(0.2126, 0.7152, 0.0722);
 float rel = dot(Here, w) / max(dot(Wide, w), 0.004);   // below 1: pores, stubble, brows, creases
 float dry = saturate((1.0 - rel) * 2.2);
-return float4(tone.rich(Here) * Tint, max(BaseRgh, 0.40) + 0.16 * dry - 0.05 * saturate((rel - 1.0) * 3.0));
+float rgh = max(BaseRgh, 0.40) + 0.16 * dry - 0.05 * saturate((rel - 1.0) * 3.0);
+return float4(tone.rich(Here) * Tint, lerp(rgh, max(rgh, 0.62), Hair));
 """,
-        [("Here", t_here, "RGB"), ("Wide", t_wide, "RGB"), ("Tint", p_tint, "RGB"), ("BaseRgh", s_rgh, "")],
+        [("Here", t_here, "RGB"), ("Wide", t_wide, "RGB"), ("Tint", p_tint, "RGB"), ("BaseRgh", s_rgh, ""),
+         ("Hair", c_hair, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -420, -200,
     )
     face_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -220, -260)
@@ -4056,19 +4079,20 @@ return float4(tone.rich(Here) * Tint, max(BaseRgh, 0.40) + 0.16 * dry - 0.05 * s
 float3 w = float3(0.2126, 0.7152, 0.0722);
 float h = dot(Here, w), k = 1.0 / max(dot(Wide, w), 0.02);
 float2 slope = float2(h - dot(Right, w), h - dot(Down, w)) * k;   // dark spots sit lower
-slope = clamp(slope * 1.1, -0.35, 0.35);
-return normalize(float3(slope + Micro.xy / max(Micro.z, 0.3) * 0.70, 1.0));
+slope = clamp(slope * lerp(1.1, 1.6, Hair), -0.5, 0.5);
+return normalize(float3(slope + Micro.xy / max(Micro.z, 0.3) * 0.70 * (1.0 - Hair), 1.0));
 """,
         [("Here", t_here, "RGB"), ("Right", t_right, "RGB"), ("Down", t_down, "RGB"), ("Wide", t_wide, "RGB"),
-         ("Micro", t_micro, "RGB")],
+         ("Micro", t_micro, "RGB"), ("Hair", c_hair, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, 420,
     )
     mel.connect_material_property(n_face, "", unreal.MaterialProperty.MP_NORMAL)
-    c_scatter = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -360, 340)
-    c_scatter.set_editor_property("r", 1.0)
+    # No light bleed through hair: at full strength the scalp glows like skin.
+    c_scatter = make_custom_hlsl(mat, "ScatterOffHair", "return 1.0 - 0.9 * Hair;", [("Hair", c_hair, "")],
+                                 unreal.CustomMaterialOutputType.CMOT_FLOAT1, -360, 340)
     mel.connect_material_property(c_scatter, "", unreal.MaterialProperty.MP_OPACITY)
 
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, face_col, face_rgh, s_spec, 40.0, 40, -200)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, face_col, face_rgh, s_spec, 40.0, 40, -200, c_hair)
     mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
@@ -4080,39 +4104,118 @@ return normalize(float3(slope + Micro.xy / max(Micro.z, 0.3) * 0.70, 1.0));
     return mat
 
 
+# Direction of the strands at this pixel, in world space. The card textures run every way (straight, curled, sideways), so
+# the direction is read from the picture: brightness changes across a strand, not along it. Four gradients around the
+# pixel are averaged as a structure tensor; where the picture says nothing the strand follows V.
+HAIR_STRAND_HLSL = """
+uint tw, th;
+Tex.GetDimensions(tw, th);
+float2 size = float2(tw, th);
+float2 gx = ddx(UV) * size, gy = ddy(UV) * size;
+float lod = clamp(0.5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1.0)), 0.0, 5.0);
+float2 px = exp2(lod) * 1.25 / size;
+float f[9];
+for (int i = 0; i < 9; ++i) {
+    float4 t = Texture2DSampleLevel(Tex, TexSampler, UV + px * float2(i % 3 - 1, i / 3 - 1), lod);
+    f[i] = t.a * (0.35 + 2.0 * dot(t.rgb, float3(0.3, 0.6, 0.1)));
+}
+float3 j = 0.0;
+for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x < 2; ++x) {
+        int k = y * 3 + x;
+        float2 g = float2(f[k + 1] + f[k + 4] - f[k] - f[k + 3], f[k + 3] + f[k + 4] - f[k] - f[k + 1]);
+        j += float3(g.x * g.x, g.y * g.y, g.x * g.y);
+    }
+}
+float sure = length(float2(j.x - j.y, 2.0 * j.z)) / max(j.x + j.y, 1e-5);
+float ang = 0.5 * atan2(2.0 * j.z, j.x - j.y);
+float2 along = float2(-sin(ang), cos(ang));                  // texels, at a right angle to the change
+along = normalize(lerp(float2(0.0, 1.0), along * (along.y < 0.0 ? -1.0 : 1.0), smoothstep(0.15, 0.5, sure)));
+float2 tuv = along / size;
+
+float3 pos = Parameters.WorldPosition_CamRelative;
+float3 px1 = ddx(pos), py1 = ddy(pos);
+float2 ux = ddx(UV), uy = ddy(UV);
+float3 world = (px1 * uy.y - py1 * ux.y) * tuv.x + (py1 * ux.x - px1 * uy.x) * tuv.y;
+world *= (ux.x * uy.y - ux.y * uy.x) < 0.0 ? -1.0 : 1.0;
+world = normalize(world + 1e-12);
+// That is flat per triangle. The smooth vertex normal bends it round the head, or the sheen shows the triangles.
+return normalize(world - N * dot(world, N) + float3(0.0, 0.0, 1e-5));
+"""
+
+
 def build_realfaces_hair_material() -> unreal.Material:
-    """Two-sided masked hair material for glTFRuntime RealFaces hair cards with clean shadow masking."""
+    """Hair cards of the face pack heads: Unreal's hair light model, strand direction read from the card picture, and
+    soft strand edges (the cut is dithered over frames and TSR averages it)."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_RealFaceHair"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-    mat.set_editor_property("opacity_mask_clip_value", 0.35)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_HAIR)
+    mat.set_editor_property("opacity_mask_clip_value", 0.333)
     mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("tangent_space_normal", False)
 
-    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -540, -80)
+    uv0 = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -980, 60)
+    p_tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -760, -80)
     p_tex.set_editor_property("parameter_name", "HairTexture")
     p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    p_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -540, 120)
+    p_obj = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObjectParameter, -760, 420)
+    p_obj.set_editor_property("parameter_name", "HairTexture")
+    p_obj.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    p_tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -760, 180)
     p_tint.set_editor_property("parameter_name", "HairTint")
     p_tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
 
-    mul_col = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -260, -20)
-    mel.connect_material_expressions(p_tex, "RGB", mul_col, "A")
-    mel.connect_material_expressions(p_tint, "RGB", mul_col, "B")
+    c_col = make_custom_hlsl(
+        # The hair model lights the square root of this colour times about 0.58 (KajiyaKayDiffuseAttenuation), which turns
+        # black hair grey and red hair ash. This curve gives the picture's own brightness back (0.16 -> 0.165, 0.35 ->
+        # 0.33), so cards match the hair painted on the scalp. Near black it fades to grey with a small floor: there the
+        # 8-bit colour buffer rounds green and blue to zero first, and black hair came out dark red.
+        mat, "HairColour", """
+float3 c = max(Col * Tint, 0.0);
+float l = max(dot(c, float3(0.2126, 0.7152, 0.0722)), 1e-4);
+// In half shade the light model multiplies the colour cast in again. A power of 1.8 on that too made fair hair orange.
+float b = 2.2 * pow(l, 1.8);
+float3 cast = lerp(float3(1.0, 1.0, 1.0), pow(c / l, 1.5), smoothstep(0.0, 0.004, b));
+return min(b * cast + 0.0004, 0.95);
+""", [("Col", p_tex, "RGB"), ("Tint", p_tint, "RGB")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, -80)
+    mel.connect_material_property(c_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    c_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 140)
-    c_rgh.set_editor_property("r", 0.85)
-    c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 220)
-    c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -260, 300)
-    c_spec.set_editor_property("r", 0.28)
+    # Only about one pixel at the rim of a strand fades. Fading the whole alpha range left salt-and-pepper grain on long
+    # lenses, where most of a card is half covered and TSR cannot average that many changing pixels.
+    c_cut = make_custom_hlsl(
+        mat, "HairCover", "return saturate((A - 0.33) / clamp(fwidth(A), 0.12, 0.40) + 0.5);", [("A", p_tex, "A")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1, -420, 40)
+    dither = mel.create_material_expression(mat, unreal.MaterialExpressionMaterialFunctionCall, -180, 40)
+    dither.set_editor_property("material_function", unreal.load_asset(
+        "/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA"))
+    mel.connect_material_expressions(c_cut, "", dither, "Alpha Threshold")
+    # Shadow maps keep a plain cut: a pattern that changes every frame would make them flicker.
+    shadow = mel.create_material_expression(mat, unreal.MaterialExpressionShadowReplace, 60, 40)
+    mel.connect_material_expressions(dither, "", shadow, "Default")
+    mel.connect_material_expressions(c_cut, "", shadow, "Shadow")
+    mel.connect_material_property(shadow, "", unreal.MaterialProperty.MP_OPACITY_MASK)
 
-    mel.connect_material_property(mul_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(p_tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
-    mel.connect_material_property(c_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    n_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, -760, 560)
+    c_dir = make_custom_hlsl(
+        mat, "HairStrandDirection", HAIR_STRAND_HLSL, [("Tex", p_obj, ""), ("UV", uv0, ""), ("N", n_nrm, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, 420)
+    mel.connect_material_property(c_dir, "", unreal.MaterialProperty.MP_NORMAL)
+
+    for name, default, prop, y in (
+        ("HairRoughness", 0.40, unreal.MaterialProperty.MP_ROUGHNESS, 140),
+        ("HairScatter", 0.8, unreal.MaterialProperty.MP_METALLIC, 200),   # this pin is scatter: it carries the hair's
+        # colour. Below 1 because the night lamps all wrap round the head and add up.
+        ("HairSpecular", 0.09, unreal.MaterialProperty.MP_SPECULAR, 260),
+    ):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -180, y)
+        node.set_editor_property("parameter_name", name)
+        node.set_editor_property("default_value", default)
+        if not mel.connect_material_property(node, "", prop):
+            raise RuntimeError(f"M_Gate3_RealFaceHair: could not connect {name}")
     mat.set_editor_property("used_with_static_lighting", True)
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)
