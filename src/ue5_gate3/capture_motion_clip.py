@@ -26,6 +26,21 @@ Env vars:
   FM27_CLIP_RUNNER         optional entity index to film (default: largest on-pitch displacement in the window)
   FM27_CLIP_SKIP_FRAMES    with FM27_CLIP_SYNC_DIR: applied frames to skip after go before recording (default 0).
                            Clip frame 0 is a placeholder slot, so the default window starts with players jumping in.
+  FM27_CLIP_LIGHT / FM27_CLIP_WEATHER   bridge lighting and weather preset index (default 1 / 1 = Day Clear / Clear)
+  FM27_CLIP_STADIUM        stadium folder (default stadiums/5114336, Emirates)
+
+Footage mode (real-speed, any fps; started by render_footage.py, which also feeds the slots):
+  FM27_FOOTAGE_PLAN        path to plan.json: output frames as (clip slot, alpha) pairs, see render_footage.py. Output frame
+                           j is rendered from the bridge's own pose interpolation between two data frames, so motion is
+                           even at any fps. Broadcast = the C++ TV gantry rig re-evaluated at every output frame (the
+                           bridge only moves it once per data frame), side = a trackside camera that follows the ball.
+  FM27_FEED_PORT           socket of the slot feeder in render_footage.py
+  FM27_CLIP_VIEWS          comma list of views (broadcast, side), default both
+  FM27_CLIP_BROADCAST_FOV  horizontal FOV override in degrees (default: from the BroadcastCamera lens and filmback)
+  FM27_CLIP_SIDE_Y / _Z / _FOV   trackside camera (default y -3900 cm, z 200 cm, 38 deg)
+  FM27_CLIP_FAST_PNG       1 (default) writes PNGs with the engine's ImageWriteQueue, 0 uses the slow Python writer
+  FM27_CLIP_ANIMATE        1 (default) advances crowd, LED and effect clocks by 1/fps every frame
+  FM27_CLIP_PNG_CHECK      1 also writes frame 0 with the Python writer as check_python.png for a pixel comparison
 """
 
 from __future__ import annotations
@@ -34,6 +49,7 @@ import json
 import math
 import os
 from pathlib import Path
+import socket
 import struct
 import time
 import zlib
@@ -52,7 +68,10 @@ OUT_ROOT = Path(os.environ.get("FM27_CLIP_OUT_ROOT", "E:/Projects/fm27-renderer/
 SYNC_DIR = os.environ.get("FM27_CLIP_SYNC_DIR", "")
 FORCED_RUNNER = int(os.environ.get("FM27_CLIP_RUNNER", "-1"))
 SKIP_FRAMES = int(os.environ.get("FM27_CLIP_SKIP_FRAMES", "0"))
-STADIUM_PATH = "E:/Projects/fm27-renderer/stadiums/5114336"
+STADIUM_PATH = os.environ.get("FM27_CLIP_STADIUM", "E:/Projects/fm27-renderer/stadiums/5114336")
+LIGHT_PRESET = int(os.environ.get("FM27_CLIP_LIGHT", "1"))
+WEATHER_PRESET = int(os.environ.get("FM27_CLIP_WEATHER", "1"))
+PLAN_PATH = os.environ.get("FM27_FOOTAGE_PLAN", "")
 BASE_FPS = 16.5
 ENTITY_SCAN = 50
 # Pitch bounds in cm (105 m x 68 m, centred on origin), with a margin for players at the touchline.
@@ -155,9 +174,9 @@ def main() -> None:
     bridge.set_pitch_surface_type(8)
     bridge.set_pitch_condition_rating(185.0)
     bridge.set_use_tv_gantry_camera(True)
-    bridge.set_lighting_preset(1)  # Day Clear
-    bridge.set_weather_preset(1)   # Clear
-    bridge.set_crowd_team_colors(lc(0.78, 0.05, 0.07), lc(0.95, 0.95, 0.96), lc(0.06, 0.25, 0.72), lc(0.96, 0.85, 0.14))
+    bridge.set_lighting_preset(LIGHT_PRESET)  # 1 = Day Clear
+    bridge.set_weather_preset(WEATHER_PRESET)  # 1 = Clear
+    # Crowd colours come from the match's kits (ApplyKitMetadata); do not override them here.
     bridge.set_crowd_attendance(0.95, 0.93)
     bridge.set_crowd_moods(3, 0)
     bridge.set_crowd_tendency_flags(4)
@@ -321,4 +340,313 @@ def main() -> None:
     unreal.log(f"capture_motion_clip: done, output under {out_root}")
 
 
-main()
+# ---------------------------------------------------------------------------------------------------------------------
+# Footage mode
+# ---------------------------------------------------------------------------------------------------------------------
+GANTRY_SMOOTH_RATE = 2.2  # 1/s, FM27LiveBridgeActor_Camera.cpp:154
+
+
+class FeedClient:
+    def __init__(self, port: int) -> None:
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=60)
+        self.rfile = self.sock.makefile("rb")
+
+    def feed(self, idx: int) -> None:
+        self.sock.sendall(f"{idx}\n".encode())
+        if self.rfile.readline().strip() != b"ok":
+            raise RuntimeError(f"slot feeder did not confirm slot {idx}")
+
+
+class SmoothedBall:
+    """Follows the ball like FM27LiveBridgeActor_Camera.cpp:145-156 (snap when more than 8 m away, else exp smoothing)."""
+
+    def __init__(self) -> None:
+        self.p: tuple[float, float] | None = None
+
+    def step(self, bx: float, by: float, dt: float) -> tuple[float, float]:
+        if self.p is None or math.hypot(bx - self.p[0], by - self.p[1]) > 800.0:  # the C++ test is 3D with z = 100 on both
+            self.p = (bx, by)
+        else:
+            a = 1.0 - math.exp(-GANTRY_SMOOTH_RATE * min(max(dt, 0.001), 0.1))
+            self.p = (self.p[0] + a * (bx - self.p[0]), self.p[1] + a * (by - self.p[1]))
+        return self.p
+
+
+def clampf(v: float, lo: float, hi: float) -> float:
+    return min(max(v, lo), hi)
+
+
+def gantry_camera(sx: float, sy: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """TV gantry position and look point, FM27LiveBridgeActor_Camera.cpp:158-177 with the default (zero) user offsets."""
+    pos = (clampf(sx * 0.78, -3600.0, 3600.0), -5850.0 + clampf(sy * 0.15, -350.0, 500.0), 2250.0)
+    look = (clampf(sx * 0.92, -4600.0, 4600.0), clampf(sy * 0.90 + 350.0, -2900.0, 3300.0), 140.0)
+    return pos, look
+
+
+def make_png_writer(world, rt):
+    """Returns write(path, force_python=False). Engine ImageWriteQueue when available, else the slow Python writer."""
+    use_fast = os.environ.get("FM27_CLIP_FAST_PNG", "1") != "0" and hasattr(unreal, "ImageWriteBlueprintLibrary")
+    opts = None
+    if use_fast:
+        try:
+            opts = unreal.ImageWriteOptions()
+            opts.set_editor_property("format", unreal.DesiredImageFormat.PNG)
+            opts.set_editor_property("overwrite_file", True)
+            opts.set_editor_property("async_", False)
+            opts.set_editor_property("compression_quality", 0)
+        except Exception as exc:  # pragma: no cover - depends on the engine build
+            unreal.log_warning(f"capture_motion_clip: ImageWriteOptions unavailable ({exc}), using the Python PNG writer")
+            use_fast = False
+
+    def write(path: Path, force_python: bool = False) -> None:
+        if use_fast and not force_python:
+            unreal.ImageWriteBlueprintLibrary.export_to_disk(rt, str(path), opts)
+        else:
+            write_png(path, unreal.RenderingLibrary.read_render_target(world, rt, normalize=False))
+
+    unreal.log(f"capture_motion_clip: PNG writer = {'ImageWriteQueue' if use_fast else 'python'}")
+    return write
+
+
+def footage_main():
+    """Generator: yields once per saved frame so the driver can let the engine tick (see run_footage)."""
+    plan = json.loads(Path(PLAN_PATH).read_text(encoding="utf-8"))
+    fps = float(plan["fps"])
+    dt_out = 1.0 / fps
+    first_slot, last_slot = int(plan["first_slot"]), int(plan["last_slot"])
+    frames = plan["frames"]
+    views_wanted = [v for v in os.environ.get("FM27_CLIP_VIEWS", "broadcast,side").split(",") if v]
+    fm27_cams = (plan.get("cameras") or {}).get("fm27")  # per plan frame, written by render_footage.add_fm27_cameras
+    if "fm27" in views_wanted and (fm27_cams is None or len(fm27_cams) != len(frames)):
+        raise RuntimeError("plan.json has no fm27 cameras for this range; rerun render_footage.py with fm27 in --views")
+    animate = os.environ.get("FM27_CLIP_ANIMATE", "1") != "0"
+    feed = FeedClient(int(os.environ["FM27_FEED_PORT"])).feed
+    side_y = float(os.environ.get("FM27_CLIP_SIDE_Y", "-3900"))
+    side_z = float(os.environ.get("FM27_CLIP_SIDE_Z", "200"))
+    side_fov = float(os.environ.get("FM27_CLIP_SIDE_FOV", "38"))
+    t_start = time.time()
+    TICK_EVERY = int(os.environ.get("FM27_CLIP_TICK_EVERY", "1"))
+
+    level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    if not level_sub.load_level(MAP_PATH):
+        raise RuntimeError(f"Failed to load {MAP_PATH}")
+    world = level_sub.get_current_level().get_world()
+    all_actors = actor_sub.get_all_level_actors()
+    bridge = next((a for a in all_actors if a.get_class().get_name() == "FM27LiveBridgeActor"), None)
+    cam_actor = next((a for a in all_actors if a.get_actor_label() == "BroadcastCamera"), None)
+    ppv = next((a for a in all_actors if a.get_actor_label() == "PostProcess_BroadcastTV"), None)
+    ball_actor = next((a for a in all_actors if a.get_actor_label() == "MatchBall"), None)
+    if not bridge or not cam_actor or not ppv:
+        raise RuntimeError("Missing FM27LiveBridgeActor, BroadcastCamera, or PostProcess_BroadcastTV")
+    if ball_actor is None:
+        raise RuntimeError("No actor labelled MatchBall in the level; cannot follow the ball")
+    try:
+        bridge.set_editor_property("show_hud", False)  # bShowHud: the HUD only draws in a game viewport, never in a capture
+    except Exception as exc:
+        unreal.log_warning(f"capture_motion_clip: could not switch the HUD off: {exc}")
+    if not bridge.initialize_live_rig():
+        raise RuntimeError("FM27LiveBridgeActor.initialize_live_rig() returned False")
+    rng_fn = getattr(bridge, "reseed_effect_rngs", None)
+    if callable(rng_fn):
+        rng_fn(1234)
+
+    def poll_fed(idx: int, tries: int = 400) -> None:
+        feed(idx)
+        for _ in range(tries):
+            if bridge.poll_and_apply_now(dt_out):
+                return
+            time.sleep(0.005)
+        raise RuntimeError(f"bridge did not apply fed slot {idx}")
+
+    # Settle on the first slot, as main() does on the live stream.
+    for _ in range(10):
+        poll_fed(first_slot)
+    for _ in range(45):
+        poll_fed(first_slot)
+        time.sleep(0.04)
+    if not bridge.load_custom_stadium_for_test(STADIUM_PATH):
+        raise RuntimeError(f"Failed loading stadium {STADIUM_PATH}")
+    lc = lambda r, g, b: unreal.LinearColor(r, g, b, 1.0)
+    bridge.set_pitch_surface_type(8)
+    bridge.set_pitch_condition_rating(185.0)
+    bridge.set_use_tv_gantry_camera(True)
+    bridge.set_lighting_preset(LIGHT_PRESET)
+    bridge.set_weather_preset(WEATHER_PRESET)
+    # Crowd colours come from the match's kits (ApplyKitMetadata); do not override them here.
+    bridge.set_crowd_attendance(0.95, 0.93)
+    bridge.set_crowd_moods(3, 0)
+    bridge.set_crowd_tendency_flags(4)
+    bridge.advance_atmosphere_for_test(0.5, 4)
+    pending = getattr(bridge, "get_pending_real_face_load_count", None)
+    if callable(pending):
+        deadline = time.time() + 180.0
+        while pending() > 0 and time.time() < deadline:
+            poll_fed(first_slot)
+            time.sleep(0.1)
+        unreal.log(f"capture_motion_clip: real face loads pending after wait: {pending()}")
+
+    rt = unreal.RenderingLibrary.create_render_target2d(
+        world, WIDTH, HEIGHT, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
+    cap = actor_sub.spawn_actor_from_class(unreal.SceneCapture2D, unreal.Vector(0, -5850, 2250), unreal.Rotator(0, -20, 90))
+    cc = cap.capture_component2d
+    cc.set_editor_property("texture_target", rt)
+    cc.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_TONE_CURVE_HDR)
+    cc.set_editor_property("capture_every_frame", False)
+    cc.set_editor_property("capture_on_movement", False)
+    cc.set_editor_property("always_persist_rendering_state", True)
+    try:
+        cc.set_editor_property("use_ray_tracing_if_enabled", True)
+    except Exception:
+        pass
+    write_frame = make_png_writer(world, rt)
+
+    # Record the slots the plan needs, one by one, in clip order.
+    bridge.clear_recorded_test_slots()
+    for idx in range(first_slot, last_slot + 1):
+        poll_fed(idx)
+        recorded = int(bridge.record_last_slot_for_test())
+    if recorded != last_slot - first_slot + 1:
+        raise RuntimeError(f"Recorded {recorded} slots, expected {last_slot - first_slot + 1}")
+    unreal.log(f"capture_motion_clip: recorded slots {first_slot}..{last_slot} ({recorded})")
+
+    # Broadcast lens: horizontal FOV from the BroadcastCamera's focal length and filmback (what the live view uses).
+    bc_fov = float(os.environ.get("FM27_CLIP_BROADCAST_FOV", "0"))
+    if bc_fov <= 0.0:
+        try:
+            cine = cam_actor.get_cine_camera_component()
+            focal = float(cine.get_editor_property("current_focal_length"))
+            sensor_w = float(cine.get_editor_property("filmback").get_editor_property("sensor_width"))
+            bc_fov = math.degrees(2.0 * math.atan(sensor_w / (2.0 * focal)))
+            unreal.log(f"capture_motion_clip: broadcast lens {focal:.1f} mm on {sensor_w:.2f} mm sensor -> hfov {bc_fov:.2f} deg")
+        except Exception as exc:
+            bc_fov = math.degrees(2.0 * math.atan(36.0 / (2.0 * 62.0)))  # 62 mm lens, 36 mm filmback (FM27LiveBridgeActor.cpp:558)
+            unreal.log_warning(f"capture_motion_clip: lens read failed ({exc}), using hfov {bc_fov:.2f} deg")
+
+    out_root = OUT_ROOT / TAG
+    sample_idx = range(ENTITY_SCAN)
+    # The bridge's own Tick would re-run its wall-clock pose interpolation and atmosphere between our frames; this loop
+    # drives both itself (apply_pose_interpolation_for_test, advance_atmosphere_for_test), so keep the actor out of the
+    # engine ticks that run between frames (see run_footage).
+    bridge.set_actor_tick_enabled(False)
+    for view in views_wanted:
+        out_dir = out_root / view
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for old in out_dir.glob("frame_*.png"):
+            old.unlink()
+        if callable(rng_fn):
+            rng_fn(1234)
+        sm = SmoothedBall()
+        applied_k = -1
+        log_rows: list[dict] = []
+        t_view = time.time()
+        saved = 0
+        fov = bc_fov if view == "broadcast" else side_fov
+        sync_capture_ppv(cc, ppv)
+        for fi, fr in enumerate(frames):
+            k = int(fr["slot"]) - first_slot
+            while applied_k < k:
+                applied_k += 1
+                bridge.apply_recorded_test_slot_for_test(applied_k, 1.0 / 16.5)
+            bridge.apply_pose_interpolation_for_test(float(fr["alpha"]))
+            ball = ball_actor.get_actor_location()
+            sx, sy = sm.step(float(ball.x), float(ball.y), dt_out)
+            frame_fov = fov
+            if view == "fm27":
+                # Recorded FM27 camera (plan cameras.fm27): location in UE cm, rotator (pitch, yaw, roll), horizontal FOV.
+                # Same setters as the gantry branch: SceneCapture2D location/rotation and fov_angle (horizontal degrees).
+                cp = fm27_cams[fi]
+                cam_pos = tuple(cp["loc"])
+                cam_rot = unreal.Rotator(cp["rot"][2], cp["rot"][0], cp["rot"][1])  # Rotator(roll, pitch, yaw)
+                frame_fov = cp["hfov"]
+            elif view == "broadcast":
+                cam_pos, look = gantry_camera(sx, sy)
+                cam_rot = look_at_rotator(cam_pos, look)
+            else:
+                cam_pos, look = (sx, side_y, side_z), (sx, sy * 0.9, 100.0)
+                cam_rot = look_at_rotator(cam_pos, look)
+            if animate:
+                bridge.advance_atmosphere_for_test(dt_out, 1)
+            if fr["j"] < 0:
+                continue  # run-in: the simulation state advances, nothing is saved
+            cap.set_actor_location_and_rotation(unreal.Vector(*cam_pos), cam_rot, False, False)
+            cc.set_editor_property("fov_angle", frame_fov)
+            warm = FIRST_WARMUP if saved == 0 else STEP_WARMUP
+            for _ in range(warm):
+                cc.capture_scene()
+            write_frame(out_dir / f"frame_{saved:06d}.png")
+            if saved == 0 and os.environ.get("FM27_CLIP_PNG_CHECK") == "1":
+                write_frame(out_dir.parent / f"check_python_{view}.png", force_python=True)
+            ents = {}
+            for idx in sample_idx:
+                if not is_hidden(bridge, idx):
+                    loc = bridge.get_entity_world_location_cm(idx)
+                    ents[str(idx)] = [round(float(loc.x), 2), round(float(loc.y), 2), round(float(loc.z), 2)]
+            log_rows.append({"j": fr["j"], "t": fr["t"], "slot": fr["slot"], "alpha": fr["alpha"],
+                             "ball": [round(float(ball.x), 3), round(float(ball.y), 3), round(float(ball.z), 3)],
+                             "cam": [round(v, 2) for v in cam_pos],
+                             "cam_rot": [round(cam_rot.roll, 4), round(cam_rot.pitch, 4), round(cam_rot.yaw, 4)],
+                             "ents": ents})
+            saved += 1
+            if saved % 20 == 0:
+                unreal.log(f"capture_motion_clip: {view} {saved}/{plan['frame_count']} frames, "
+                           f"{(time.time() - t_view) / saved:.2f} s/frame")
+            if TICK_EVERY > 0 and saved % TICK_EVERY == 0:
+                yield
+        wall = time.time() - t_view
+        meta = {
+            "tag": TAG, "view": view, "mode": "footage", "fps": fps, "fps_source": "footage plan (time-based sampling)",
+            "frame_count": saved, "width": WIDTH, "height": HEIGHT, "start_s": plan["start_s"], "end_s": plan["end_s"],
+            "slots": [first_slot, last_slot], "hfov_deg": fov if view != "fm27" else "per frame, plan cameras.fm27",
+            "lighting_preset": LIGHT_PRESET, "weather_preset": WEATHER_PRESET,
+            "stadium": STADIUM_PATH, "seconds_per_frame": round(wall / max(saved, 1), 3), "view_wall_s": round(wall, 1),
+            "frames_log": log_rows,
+        }
+        (out_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        unreal.log(f"capture_motion_clip: {view}: {saved} frames in {wall:.0f} s ({wall / max(saved, 1):.2f} s/frame)")
+    unreal.log(f"capture_motion_clip: footage done in {time.time() - t_start:.0f} s, output under {out_root}")
+
+
+def run_footage() -> None:
+    """Footage mode needs real engine frames between captures. scene captures allocate render-thread and RHI resources
+    (about 13 MB per saved frame at 1920x1080) that are only released at the engine's frame end, and a script that
+    renders all frames inside one blocking Python call never lets a frame end happen (UE private commit passed 28 GB
+    after about 350 frames). So footage_main is a generator and a Slate post-tick callback advances it one frame per
+    engine tick. This needs the script started by `-ExecCmds="py <file>"`: with -ExecutePythonScript the engine quits
+    right after the script returns, and the script must call quit_editor itself. FM27_FOOTAGE_NO_TICK=1 runs the generator to the end in one call (old behaviour)."""
+    gen = footage_main()
+    if os.environ.get("FM27_FOOTAGE_NO_TICK") == "1":
+        try:
+            for _ in gen:
+                pass
+        except BaseException:
+            import traceback
+            unreal.log_error("capture_motion_clip: footage failed\n" + traceback.format_exc())
+        unreal.SystemLibrary.quit_editor()
+        return
+    state = {"handle": None, "done": False, "busy": False}
+
+    def finish() -> None:
+        state["done"] = True
+        unreal.unregister_slate_post_tick_callback(state["handle"])
+        unreal.SystemLibrary.quit_editor()
+
+    def tick(_dt: float) -> None:
+        if state["done"] or state["busy"]:
+            return  # nested ticks run inside blocking engine calls (level load, texture waits) while the generator is active
+        state["busy"] = True
+        try:
+            next(gen)
+        except StopIteration:
+            finish()
+        except BaseException:
+            import traceback
+            unreal.log_error("capture_motion_clip: footage failed\n" + traceback.format_exc())
+            finish()
+        finally:
+            state["busy"] = False
+
+    state["handle"] = unreal.register_slate_post_tick_callback(tick)
+
+
+run_footage() if PLAN_PATH else main()

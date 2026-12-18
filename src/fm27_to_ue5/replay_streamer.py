@@ -345,6 +345,52 @@ def next_frame_index(idx: int, frame_total: int, hold_idx: int = -1) -> Tuple[in
     return nxt, False
 
 
+def advance_ball(clip, seconds: float, times) -> None:
+    """Replace clip.ball_pos and clip.ball_rot with the ball at time t + seconds for every frame t in `times`.
+
+    `times` is the per-frame clip time axis the renderer interpolates on (render_footage.clip_timeline, which
+    collapses cuts to zero length), not raw match_times. Positions are lerped and quaternions nlerped (xyzw, shortest
+    arc) between the two frames around the target time. Targets past either end hold the first or last value.
+    Frame count and all other clip arrays are unchanged.
+    """
+    tp = np.asarray(times, dtype=np.float64)
+    n = int(tp.shape[0])
+    if n == 0:
+        return
+    if clip.ball_pos.shape[0] != n or clip.ball_rot.shape[0] != n:
+        raise ValueError(f"times has {n} entries but the clip has {clip.ball_pos.shape[0]} ball frames")
+    if np.any(np.diff(tp) < 0.0):
+        raise ValueError("times must be non-decreasing")
+
+    target = np.clip(tp + float(seconds), tp[0], tp[-1])
+    if n == 1:
+        j = np.zeros(n, dtype=np.int64)
+        alpha = np.zeros(n, dtype=np.float64)
+    else:
+        j = np.clip(np.searchsorted(tp, target, side="right") - 1, 0, n - 2)
+        span = tp[j + 1] - tp[j]
+        safe = np.where(span > 1e-9, span, 1.0)
+        alpha = np.where(span > 1e-9, (target - tp[j]) / safe, 0.0)
+        alpha = np.clip(alpha, 0.0, 1.0)
+    j1 = np.minimum(j + 1, n - 1)
+
+    pos = clip.ball_pos.astype(np.float64)
+    a = alpha[:, None]
+    new_pos = pos[j] * (1.0 - a) + pos[j1] * a
+
+    rot = clip.ball_rot.astype(np.float64)
+    q0 = rot[j]
+    q1 = rot[j1]
+    flip = np.sum(q0 * q1, axis=1) < 0.0
+    q1 = np.where(flip[:, None], -q1, q1)
+    q = q0 * (1.0 - a) + q1 * a
+    qn = np.linalg.norm(q, axis=1, keepdims=True)
+    q = np.where(qn > 1e-12, q / np.where(qn > 1e-12, qn, 1.0), rot[j])
+
+    clip.ball_pos = new_pos.astype(clip.ball_pos.dtype)
+    clip.ball_rot = q.astype(clip.ball_rot.dtype)
+
+
 def build_frame_slot(
     clip, frame_idx: int, frame_seq: int, match_generation: int = 1, zero_velocity: bool = False
 ) -> FrameSlot:
@@ -367,9 +413,11 @@ def build_frame_slot(
 
     bpos = clip.ball_pos[frame_idx]
     brot = clip.ball_rot[frame_idx]
-    # Gate 1 GetBallWorldTransform(1.0f) records bottom-of-ball (grass=0); live FM27 Ball.transform is sphere center (+0.11m).
+    # Legacy clips record the playback ball at bottom-of-ball (Gate 1 GetBallWorldTransform(1.0f), grass=0); live FM27
+    # Ball.transform is the sphere centre, so those get +0.11 m. Clips with "BallCentre": true already store the centre.
+    ball_lift = 0.0 if clip.meta.get("BallCentre") is True else 0.11
     slot.ball.pos[0] = float(bpos[0])
-    slot.ball.pos[1] = float(bpos[1]) + 0.11
+    slot.ball.pos[1] = float(bpos[1]) + ball_lift
     slot.ball.pos[2] = float(bpos[2])
     for i in range(4):
         slot.ball.rot[i] = float(brot[i])

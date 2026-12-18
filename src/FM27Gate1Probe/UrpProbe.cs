@@ -65,7 +65,9 @@ internal static class UrpProbe
             ? $"enabled={grass.m_enabled} height={grass.m_grassHeight:F3} maxDist={grass.m_maxGrassDistance:F1} minSize={grass.m_minSizeOnScreen:F3} shader={(grass.m_grassMaterial != null && grass.m_grassMaterial.shader != null ? grass.m_grassMaterial.shader.name : "null")}"
             : "none";
 
-        var qm = pls != null ? pls.m_urpQualityManager : null;
+        // Since the 9 Dec 2026 patch m_urpQualityManager is the IURPQualityManager interface, which has no RenderScale or MSAA.
+        var qmi = pls != null ? pls.m_urpQualityManager : null;
+        var qm = qmi != null ? qmi.TryCast<URPQualityManager>() : null;
         string urpDesc = qm != null
             ? $"tier={qm.CurrentQualityTier} scale={qm.RenderScale:F2} MSAA={qm.MSAA} Shadows={qm.Shadows} " +
               $"RadiantGI={qm.RadiantGI} UmbraFeature={(URPQualityManager.s_umbraRendererFeature != null)} RadiantFeature={(URPQualityManager.s_radiantGIRendererFeature != null)}"

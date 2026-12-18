@@ -98,6 +98,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
 	TObjectPtr<UMaterialInterface> FallbackHairBaseMaterial;
 
+	/** Epic hair, beards and brows for players without a face-pack head (hair stage 3). Off: the three fallback styles. Read every frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Faces")
+	bool bEpicHair = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27")
 	TObjectPtr<AActor> BallActor;
 

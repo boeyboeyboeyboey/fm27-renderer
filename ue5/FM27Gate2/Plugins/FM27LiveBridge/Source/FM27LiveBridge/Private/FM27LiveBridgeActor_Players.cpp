@@ -1495,7 +1495,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 			FallbackHeadComp->SetMaterial(0, EntitySkinMats[EntityIdx]);
 		}
 	}
-	const bool bOwnHair = bBodyHasOwnHead && ApplyEntityOwnHair(EntityIdx, Desc, App, bIsFemale, ResolveHairLinearColor(App));
+	const bool bOwnHair = bEpicHair && bBodyHasOwnHead && ApplyEntityOwnHair(EntityIdx, Desc, App, bIsFemale, ResolveHairLinearColor(App));
 	if (!bOwnHair)
 	{
 		ClearEntityOwnHair(EntityIdx);	// no beard or painted hair left over from an earlier look

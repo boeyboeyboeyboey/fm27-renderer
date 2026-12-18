@@ -6,6 +6,7 @@ Usage:
   python make_motion_video.py --before <dir> --after <dir> --out <mp4> \
       [--label-before "Before (data rate)"] [--label-after "After (interpolated + IK fixes)"]
   python make_motion_video.py --single <dir> --out <mp4> [--label "..."]
+  python make_motion_video.py --single <dir> --out <mp4> --footage     # CRF 18, preset slow, BT.709, no label, no re-save
 
 Each <dir> holds frame_%04d.png files and a meta.json whose "fps" sets the output rate.
 Writes <mp4> plus a 4-frame contact sheet JPG next to it (frames at 0%, 33%, 66%, 100%).
@@ -103,12 +104,19 @@ def compose(
     return canvas
 
 
-def encode(frame_dir: Path, fps: float, out_mp4: Path) -> None:
+def encode(frame_dir: Path, fps: float, out_mp4: Path, pattern: str = "frame_%06d.png", crf: int = 20,
+           preset: str = "medium", bt709: bool = False) -> None:
     cmd = [
         FFMPEG, "-y", "-loglevel", "error",
         "-framerate", f"{fps:.4f}",
-        "-i", str(frame_dir / "frame_%06d.png"),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+        "-i", str(frame_dir / pattern),
+        "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
+    ]
+    if bt709:
+        # RGB frames: say which matrix was used so players decode HD colours correctly
+        cmd += ["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_primaries", "bt709",
+                "-color_trc", "bt709", "-color_range", "tv"]
+    cmd += [
         "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         "-r", f"{fps:.4f}",
         str(out_mp4),
@@ -126,6 +134,24 @@ def write_contact_sheet(frames: list[Image.Image], out_jpg: Path) -> None:
     for i, img in enumerate(picks):
         sheet.paste(img.resize((cell_w, cell_h), Image.LANCZOS), ((i % 2) * cell_w, (i // 2) * cell_h))
     sheet.save(out_jpg, "JPEG", quality=92)
+
+
+def run_footage(frames: list[Path], fps: float, out_mp4: Path) -> None:
+    """Clean footage: the PNGs go to ffmpeg as they are (no label, no re-save). CRF 18, preset slow, yuv420p, +faststart."""
+    first = Image.open(frames[0])
+    if first.width % 2 or first.height % 2:
+        raise SystemExit(f"yuv420p needs even dimensions, got {first.size}")
+    digits = len(frames[0].stem.split("_")[-1])
+    expected = [frames[0].with_name(f"frame_{i:0{digits}d}.png") for i in range(len(frames))]
+    if frames != expected:
+        raise SystemExit("frames are not a gap-free frame_<n>.png sequence starting at 0; ffmpeg would drop frames")
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    encode(frames[0].parent, fps, out_mp4, pattern=f"frame_%0{digits}d.png", crf=18, preset="slow", bt709=True)
+    picks = [Image.open(frames[round(p * (len(frames) - 1))]).convert("RGB") for p in (0.0, 0.33, 0.66, 1.0)]
+    sheet_path = out_mp4.with_name(out_mp4.stem + "_contact.jpg")
+    write_contact_sheet(picks, sheet_path)
+    print(f"wrote {out_mp4} ({len(frames)} frames at {fps:.3f} fps, CRF 18 slow)")
+    print(f"wrote {sheet_path}")
 
 
 def run(frame_paths_a: list[Path], frame_paths_b: list[Path] | None, fps: float, out_mp4: Path,
@@ -169,13 +195,21 @@ def main() -> None:
     ap.add_argument("--label-before", default="Before (data rate)")
     ap.add_argument("--label-after", default="After (interpolated + IK fixes)")
     ap.add_argument("--label", default="")
+    ap.add_argument("--footage", action="store_true", help="with --single: clean footage encode (CRF 18, slow, no label)")
     args = ap.parse_args()
 
+    if args.footage and not args.single:
+        ap.error("--footage needs --single")
     if args.single:
         if args.before or args.after:
             ap.error("--single cannot be combined with --before/--after")
         frames, fps = load_sequence(args.single)
-        run(frames, None, fps, args.out, (args.label, ""))
+        if args.footage:
+            if args.label:
+                ap.error("--footage writes no on-screen text; drop --label")
+            run_footage(frames, fps, args.out)
+        else:
+            run(frames, None, fps, args.out, (args.label, ""))
         return
 
     if not (args.before and args.after):

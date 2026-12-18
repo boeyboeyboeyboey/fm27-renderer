@@ -48,6 +48,19 @@ CONDITIONS_B = [("overcast", 1, 2), ("night", 3, 1), ("day", 1, 1)]
 # Set W (only when asked for): every weather that sets A and B leave out, wide view only.
 CONDITIONS_W = [("heavyrain", 1, 4), ("snow", 1, 5), ("goldovercast", 2, 2), ("goldrain", 2, 3), ("nightovercast", 3, 2),
                 ("nightrain", 3, 3), ("nightheavyrain", 3, 4), ("nightsnow", 3, 5)]
+
+
+def h_conditions() -> list[tuple[str, int, int]]:
+    """Picture set H conditions. FM27_H_CONDITIONS="day,rain,..." picks names from A and W; unset means day and night."""
+    raw = os.environ.get("FM27_H_CONDITIONS", "").strip()
+    if not raw:
+        return [("day", 1, 1), ("night", 3, 1)]
+    table = {name: (name, lighting, weather) for name, lighting, weather in CONDITIONS_A + CONDITIONS_W}
+    names = [n.strip() for n in raw.split(",") if n.strip()]
+    unknown = [n for n in names if n not in table]
+    if unknown:
+        raise SystemExit(f"FM27_H_CONDITIONS: unknown {', '.join(unknown)}; valid: {', '.join(table)}")
+    return [table[n] for n in names]
 # Telephoto views: pixel in the 1280x720 wide frame to centre on, and the horizontal field of view.
 TELES = {"teleA": (640.0, 515.0, 6.0), "teleB": (925.0, 570.0, 7.5), "teleC": (1070.0, 360.0, 8.0)}
 
@@ -120,6 +133,7 @@ def main() -> None:
     cam = next(a for a in actors if a.get_actor_label() == "BroadcastCamera")
     ppv = next(a for a in actors if a.get_actor_label() == "PostProcess_BroadcastTV")
     cine = cam.get_cine_camera_component()
+    h_set = h_conditions()  # validate FM27_H_CONDITIONS before the scene work starts
     checks = Checks()
     report: dict[str, object] = {"shots": {}, "hold": HOLD}
 
@@ -242,7 +256,7 @@ def main() -> None:
                     anchors[int(label[-2:])] = next(
                         c for c in actor.get_components_by_class(unreal.SceneComponent) if c.get_name() == "HeadAnchor")
             require(len(anchors) == len(HAIR_HEADS), f"found {len(anchors)} of {len(HAIR_HEADS)} players")
-            for cond, lighting, weather in (("day", 1, 1), ("night", 3, 1)):
+            for cond, lighting, weather in h_set:
                 bridge.set_lighting_preset(lighting)
                 bridge.set_weather_preset(weather)
                 bridge.advance_atmosphere_for_test(0.0, 1)

@@ -34,9 +34,12 @@ public sealed class Plugin : BasePlugin
     public override void Load()
     {
         PluginLog = Log;
+        var maxClipSeconds = Config.Bind("Recorder", "MaxClipSeconds", 60f,
+            "Match seconds per F9 clip. Recording stops after this many match seconds or on a second F9.");
+        MatchClipRecorder.SetMaxClipDurationSeconds(maxClipSeconds.Value);
         _harmony = new Harmony("com.fm27renderer.gate1probe");
         _harmony.PatchAll(typeof(Hooks));
-        Log.LogInfo("FM27 Gate 1 Probe loaded. Match hotkeys: F8=Inspect, F9=Record 60s clip, F10=Toggle URP override, F11=Toggle live bridge.");
+        Log.LogInfo($"FM27 Gate 1 Probe loaded. Match hotkeys: F8=Inspect, F9=Record {(int)MatchClipRecorder.MaxClipDurationSeconds}s clip, F10=Toggle URP override, F11=Toggle live bridge.");
     }
 
     public override bool Unload()
@@ -162,6 +165,16 @@ public sealed class Plugin : BasePlugin
             catch (Exception ex)
             {
                 LogRateLimited("CinemachineLateUpdate", ex);
+            }
+
+            // Own try: an error in the live link or the URP probe must not drop recorded camera frames.
+            try
+            {
+                MatchClipRecorder.OnCinemachineLateUpdate(__instance);
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("RecorderCamera", ex);
             }
         }
 

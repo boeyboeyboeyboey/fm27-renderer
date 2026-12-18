@@ -93,7 +93,10 @@ def main() -> int:
     ap.add_argument("--before", default="", help="tag to pair with in sheet_before_after.jpg")
     ap.add_argument("--no-render", action="store_true")
     ap.add_argument("--streamer-args", default="")
+    ap.add_argument("--h-conditions", default="", help="comma separated condition names for set H, e.g. day,rain,nightsnow (default day,night)")
     args = ap.parse_args()
+    if args.h_conditions:
+        os.environ["FM27_H_CONDITIONS"] = args.h_conditions  # inherited by the UE process through ue_python
     out = LOOK / args.tag
     out.mkdir(parents=True, exist_ok=True)
 

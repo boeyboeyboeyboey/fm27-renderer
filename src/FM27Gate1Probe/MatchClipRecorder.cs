@@ -10,6 +10,7 @@ using FM.Match.Animation;
 using SI.Match;
 using SI.Marshalling;
 using SIShared.Skinning;
+using Unity.Cinemachine;
 using Unity.Collections;
 using Unity.Mathematics;
 using UnityEngine;
@@ -20,7 +21,14 @@ internal static class MatchClipRecorder
 {
     private const string OutputDir = @"E:\Projects\fm27-renderer\recordings";
     private const float TargetSampleIntervalSeconds = 1.0f / 30.0f;
-    private const float MaxClipDurationSeconds = 60.0f;
+    private static float _maxClipDurationSeconds = 60.0f;
+
+    internal static float MaxClipDurationSeconds => _maxClipDurationSeconds;
+
+    internal static void SetMaxClipDurationSeconds(float seconds)
+    {
+        _maxClipDurationSeconds = Math.Clamp(seconds, 10f, 3600f);
+    }
 
     private static Match3DAnimation _latestAnim;
     private static bool _loggedMatchSummary;
@@ -31,6 +39,15 @@ internal static class MatchClipRecorder
     private static FileStream _binStream;
     private static string _binPath;
 
+    private const int CameraRecordSize = 72;
+    private static FileStream _camStream;
+    private static BinaryWriter _camWriter;
+    private static string _camPath;
+    private static System.Diagnostics.Stopwatch _camClock;
+    private static int _camSamples;
+    private static int _camLastFrame = -1;
+    private static double _lastFlushSeconds;
+
     private static float _startMatchTime;
     private static float _lastSampledMatchTime;
     private static int _frameCount;
@@ -40,6 +57,8 @@ internal static class MatchClipRecorder
     private static bool _loggedUnsafeCrossCheck;
 
     private static ClipMetadata _metadata;
+    private static string _firstBallSource;
+    private static int _ballSourceMismatchFrames;
     private static readonly List<SampleFrameDto> _sampleFrames = new(3);
     private static readonly HashSet<string> _seenEventKeys = new();
 
@@ -144,16 +163,31 @@ internal static class MatchClipRecorder
         _binWriter.Write(_capturedBoneCount);
         _binWriter.Write(_capturedBoneFloat4Count);
 
+        _camPath = Path.Combine(OutputDir, $"{_clipBaseName}.camera.bin");
+        _camStream = new FileStream(_camPath, FileMode.Create, FileAccess.Write, FileShare.Read, 262144);
+        _camWriter = new BinaryWriter(_camStream, Encoding.UTF8, leaveOpen: false);
+        _camWriter.Write(Encoding.ASCII.GetBytes("FM27CAM1"));
+        _camWriter.Write(1);
+        _camWriter.Write(UnityEngine.Screen.width);
+        _camWriter.Write(UnityEngine.Screen.height);
+        _camWriter.Write(CameraRecordSize);
+        _camSamples = 0;
+        _camLastFrame = -1;
+        _lastFlushSeconds = 0.0;
+        _camClock = System.Diagnostics.Stopwatch.StartNew();
+
         _frameCount = 0;
         _startMatchTime = _latestAnim.m_currentFrame != null ? _latestAnim.m_currentFrame._CurrentTime_k__BackingField : 0f;
         _lastSampledMatchTime = -9999f;
         _loggedUnsafeCrossCheck = false;
         _sampleFrames.Clear();
         _seenEventKeys.Clear();
+        _firstBallSource = null;
+        _ballSourceMismatchFrames = 0;
         _metadata = CaptureMetadata(_latestAnim, animState);
         _recording = true;
 
-        log?.LogInfo($"[Recorder] Started 60s recording -> {_binPath} (EntityCount={_capturedEntityCount}, BoneCount={_capturedBoneCount}, BoneFloat4={_capturedBoneFloat4Count})");
+        log?.LogInfo($"[Recorder] Started {(int)_maxClipDurationSeconds}s recording -> {_binPath} (EntityCount={_capturedEntityCount}, BoneCount={_capturedBoneCount}, BoneFloat4={_capturedBoneFloat4Count})");
     }
 
     internal static void StopRecording(string reason)
@@ -179,6 +213,21 @@ internal static class MatchClipRecorder
             _binStream = null;
         }
 
+        try
+        {
+            _camWriter?.Flush();
+            _camWriter?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogRateLimited("StopRecording.CameraWriter", ex);
+        }
+        finally
+        {
+            _camWriter = null;
+            _camStream = null;
+        }
+
         if (_metadata == null || string.IsNullOrEmpty(_clipBaseName))
             return;
 
@@ -186,6 +235,11 @@ internal static class MatchClipRecorder
         _metadata.RecordedFrames = _frameCount;
         _metadata.DurationSeconds = _frameCount > 0 ? Math.Max(0f, _lastSampledMatchTime - _startMatchTime) : 0f;
         _metadata.EndMatchTime = _lastSampledMatchTime;
+        _metadata.CameraFile = _camPath != null ? Path.GetFileName(_camPath) : null;
+        _metadata.CameraSamples = _camSamples;
+        _metadata.BallSource = _firstBallSource;
+        _metadata.BallSourceMismatchFrames = _ballSourceMismatchFrames;
+        _metadata.BallCentre = _firstBallSource == "scene_transform" || _firstBallSource == "scene_position";
 
         string metaPath = Path.Combine(OutputDir, $"{_clipBaseName}.meta.json");
         string samplePath = Path.Combine(OutputDir, $"{_clipBaseName}.sample.json");
@@ -206,7 +260,7 @@ internal static class MatchClipRecorder
             long metaBytes = new FileInfo(metaPath).Length;
             long sampleBytes = new FileInfo(samplePath).Length;
             log?.LogInfo(
-                $"[Recorder] Stopped ({reason}). Frames={_frameCount}, MatchDuration={_metadata.DurationSeconds:F2}s, Events={_metadata.Events.Count}. " +
+                $"[Recorder] Stopped ({reason}). Frames={_frameCount}, CameraSamples={_metadata.CameraSamples}, MatchDuration={_metadata.DurationSeconds:F2}s, Events={_metadata.Events.Count}. " +
                 $"Files: bin={binBytes}B ({_binPath}), meta={metaBytes}B, sample={sampleBytes}B");
         }
         catch (Exception ex)
@@ -217,6 +271,83 @@ internal static class MatchClipRecorder
         {
             _metadata = null;
             _clipBaseName = null;
+        }
+    }
+
+    // Records FM27's final camera (the brain output, else Camera.main) once per frame while recording.
+    // Layout per record (72 bytes, little-endian): see camera.bin header in StartRecording.
+    internal static void OnCinemachineLateUpdate(CinemachineBrain brain)
+    {
+        if (!_recording || _camWriter == null)
+            return;
+
+        int frame = UnityEngine.Time.frameCount;
+        if (frame == _camLastFrame)
+            return;
+
+        UnityEngine.Camera cam = brain != null ? brain.OutputCamera : null;
+        byte source = 0;
+        if (cam == null)
+        {
+            cam = UnityEngine.Camera.main;
+            source = 1;
+        }
+
+        if (cam == null)
+            return;
+
+        UnityEngine.Transform tr = cam.transform;
+        if (tr == null)
+            return;
+
+        UnityEngine.Vector3 pos = tr.position;
+        UnityEngine.Quaternion rot = tr.rotation;
+        float fov = cam.fieldOfView;
+        float nearClip = cam.nearClipPlane;
+        float farClip = cam.farClipPlane;
+        float aspect = cam.aspect;
+
+        if (!float.IsFinite(pos.x) || !float.IsFinite(pos.y) || !float.IsFinite(pos.z) ||
+            !float.IsFinite(rot.x) || !float.IsFinite(rot.y) || !float.IsFinite(rot.z) || !float.IsFinite(rot.w) ||
+            !float.IsFinite(fov) || !float.IsFinite(nearClip) || !float.IsFinite(farClip) || !float.IsFinite(aspect))
+        {
+            return;
+        }
+
+        var anim = _latestAnim;
+        float matchTime = float.NaN;
+        if (anim != null && anim.m_currentFrame != null)
+            matchTime = anim.m_currentFrame._CurrentTime_k__BackingField;
+
+        double wallSeconds = _camClock != null ? _camClock.Elapsed.TotalSeconds : 0.0;
+        double unityTime = UnityEngine.Time.timeAsDouble;
+
+        _camWriter.Write(wallSeconds);   // double, 8 B
+        _camWriter.Write(unityTime);     // double, 8 B
+        _camWriter.Write(matchTime);     // float, 4 B
+        _camWriter.Write(frame);         // int32, 4 B
+        _camWriter.Write(new byte[] { source, 0, 0, 0 }); // byte source + 3 pad, 4 B
+        _camWriter.Write(pos.x);
+        _camWriter.Write(pos.y);
+        _camWriter.Write(pos.z);
+        _camWriter.Write(rot.x);
+        _camWriter.Write(rot.y);
+        _camWriter.Write(rot.z);
+        _camWriter.Write(rot.w);
+        _camWriter.Write(fov);
+        _camWriter.Write(nearClip);
+        _camWriter.Write(farClip);
+        _camWriter.Write(aspect);
+
+        _camLastFrame = frame;
+        _camSamples++;
+
+        // Flush both files about once a second, so a crash keeps the data and the files keep growing while the clip runs.
+        if (wallSeconds - _lastFlushSeconds >= 1.0)
+        {
+            _camWriter.Flush();
+            _binWriter?.Flush();
+            _lastFlushSeconds = wallSeconds;
         }
     }
 
@@ -239,7 +370,7 @@ internal static class MatchClipRecorder
             int tLen = animState.m_transformList != null ? animState.m_transformList.Count : -1;
             Plugin.PluginLog?.LogInfo(
                 $"[Recorder] Active match detected: EntityCount={animState.EntityCount}, BoneCount={animState.BoneCount}, " +
-                $"WorldTransforms={wLen}, BoneTransforms={bLen}, ParentBoneIndices={pLen}, TransformList={tLen}. Press F9 to record 60s.");
+                $"WorldTransforms={wLen}, BoneTransforms={bLen}, ParentBoneIndices={pLen}, TransformList={tLen}. Press F9 to record {(int)_maxClipDurationSeconds}s.");
         }
 
         if (!_recording || _binWriter == null)
@@ -262,7 +393,11 @@ internal static class MatchClipRecorder
         _lastSampledMatchTime = matchTime;
         CollectFrameEvents(frame);
 
-        var (ballPos, ballRot) = ReadBallTransform(anim);
+        var (ballPos, ballRot, ballSource) = ReadBallTransform(anim);
+        if (_frameCount == 0)
+            _firstBallSource = ballSource;
+        else if (ballSource != _firstBallSource)
+            _ballSourceMismatchFrames++;
         var worldArr = animState.WorldTransforms;
         int worldCount = worldArr.IsCreated ? worldArr.Length : 0;
         var boneArr = animState.BoneTransforms;
@@ -318,24 +453,28 @@ internal static class MatchClipRecorder
             _sampleFrames.Add(BuildSampleFrame(frame, matchTime, ballPos, ballRot, worldArr, boneArr, _capturedEntityCount, _capturedBoneCount));
 
         _frameCount++;
-        if (matchTime - _startMatchTime >= MaxClipDurationSeconds)
-            StopRecording("completed_60s");
+        if (matchTime - _startMatchTime >= _maxClipDurationSeconds)
+            StopRecording($"completed_{(int)_maxClipDurationSeconds}s");
     }
 
-    private static (Vector3 pos, Quaternion rot) ReadBallTransform(Match3DAnimation anim)
+    // Same order as LiveBridgeEmitter: the drawn ball first, the playback controller last.
+    private static (Vector3 pos, Quaternion rot, string source) ReadBallTransform(Match3DAnimation anim)
     {
+        var ball = anim.m_scene != null ? anim.m_scene.Ball : null;
+        if (ball != null && ball.transform != null)
+            return (ball.transform.position, ball.transform.rotation, "scene_transform");
+
+        if (ball != null)
+            return (ball.Position, Quaternion.identity, "scene_position");
+
         var controller = anim.m_setup != null ? anim.m_setup.MatchPlaybackController : null;
         if (controller != null)
         {
             RigidTransform rt = controller.GetBallWorldTransform(1.0f);
-            return (new Vector3(rt.pos.x, rt.pos.y, rt.pos.z), new Quaternion(rt.rot.value.x, rt.rot.value.y, rt.rot.value.z, rt.rot.value.w));
+            return (new Vector3(rt.pos.x, rt.pos.y, rt.pos.z), new Quaternion(rt.rot.value.x, rt.rot.value.y, rt.rot.value.z, rt.rot.value.w), "playback_controller");
         }
 
-        var ball = anim.m_scene != null ? anim.m_scene.Ball : null;
-        if (ball != null)
-            return (ball.Position, ball.transform != null ? ball.transform.rotation : Quaternion.identity);
-
-        return (Vector3.zero, Quaternion.identity);
+        return (Vector3.zero, Quaternion.identity, "none");
     }
 
     private static void CollectFrameEvents(MatchFrame frame)
@@ -582,6 +721,11 @@ internal static class MatchClipRecorder
         public float EndMatchTime { get; set; }
         public float DurationSeconds { get; set; }
         public int RecordedFrames { get; set; }
+        public string CameraFile { get; set; }
+        public int CameraSamples { get; set; }
+        public string BallSource { get; set; }
+        public int BallSourceMismatchFrames { get; set; }
+        public bool BallCentre { get; set; }
         public int EntityCount { get; set; }
         public int BoneCount { get; set; }
         public int WorldTransformsLength { get; set; }
