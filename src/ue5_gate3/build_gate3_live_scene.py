@@ -2289,14 +2289,16 @@ def build_stadium_pbr_material(
     mel.connect_material_property(t_ao, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     mel.connect_material_property(em_node, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
-    sps_cls = getattr(unreal, "MaterialExpressionShadowPassSwitch", None)
-    if sps_cls is not None:
-        sps = mel.create_material_expression(mat, sps_cls, 40, 620)
-        mel.connect_material_expressions(cam_mask_node, "", sps, "Default")
-        mel.connect_material_expressions(base_mask_node, "", sps, "Shadow")
-        mel.connect_material_property(sps, "", unreal.MaterialProperty.MP_OPACITY_MASK)
-    else:
-        mel.connect_material_property(cam_mask_node, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    # The editor's "ShadowPassSwitch" node is the class UMaterialExpressionShadowReplace (UE 5.8
+    # MaterialExpressionShadowReplace.h). Until 18 Dec 2026 this looked up the display name, got None and wired the
+    # cutaway mask to every pass, so the cut stand and roof cast no shadow. Fail instead of falling back.
+    sps_cls = getattr(unreal, "MaterialExpressionShadowReplace", None)
+    if sps_cls is None:
+        raise RuntimeError("unreal.MaterialExpressionShadowReplace missing: the roof cutaway would remove shadow casters")
+    sps = mel.create_material_expression(mat, sps_cls, 40, 620)
+    mel.connect_material_expressions(cam_mask_node, "", sps, "Default")
+    mel.connect_material_expressions(base_mask_node, "", sps, "Shadow")
+    mel.connect_material_property(sps, "", unreal.MaterialProperty.MP_OPACITY_MASK)
 
     mat.set_editor_property("used_with_static_lighting", True)
     mel.recompile_material(mat)
