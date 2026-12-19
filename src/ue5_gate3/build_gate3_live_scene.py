@@ -366,6 +366,26 @@ def make_custom_node(
     return node
 
 
+def add_grass_warmth(mat, col_node, x: int, y: int):
+    """Raise the red of the green pixels by GrassWarmth (0 = unchanged). White lines, mud and snow are not green and keep their colour."""
+    mel = unreal.MaterialEditingLibrary
+    node = make_custom_node(
+        mat,
+        x,
+        y,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["Col", "Warmth"],
+        """
+        float green = saturate((Col.g - max(Col.r, Col.b)) / max(Col.g, 0.0001) * 6.0);
+        return float3(Col.r * (1.0 + Warmth * green), Col.g, Col.b);
+        """,
+        "GrassWarmth",
+    )
+    mel.connect_material_expressions(col_node, "", node, "Col")
+    mel.connect_material_expressions(make_scalar_param(mat, "GrassWarmth", 0.0, x - 200, y + 80), "", node, "Warmth")
+    return node
+
+
 def ensure_floodlight_ies_profile() -> unreal.TextureLightProfile:
     IES_FLOODLIGHT_PATH.parent.mkdir(parents=True, exist_ok=True)
     # Deterministic IESNA LM-63-2002 broad symmetric stadium floodlight beam, smooth rolloff 60-80 deg.
@@ -945,7 +965,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 80, 460)
     c_met.set_editor_property("r", 0.0)
-    mul_sub = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 260, -80)
+    turf_col = add_grass_warmth(mat, turf_col, 260, -240)
+    mul_sub = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 460, -80)
     mul_sub.set_editor_property("const_b", 0.22)
     mel.connect_material_expressions(turf_col, "", mul_sub, "A")
 
@@ -1479,6 +1500,8 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mel.connect_material_expressions(p_cond, "", shell_col, "PitchCond")
     mel.connect_material_expressions(p_surf, "", shell_col, "SurfType")
 
+    shell_col = add_grass_warmth(mat, shell_col, 360, -240)
+
     shell_rgh = make_custom_node(
         mat,
         140,
@@ -1841,6 +1864,8 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
     mel.connect_material_expressions(p_snow, "", clump_col, "SnowCov")
     mel.connect_material_expressions(p_cond, "", clump_col, "PitchCond")
     mel.connect_material_expressions(p_surf, "", clump_col, "SurfType")
+
+    clump_col = add_grass_warmth(mat, clump_col, 60, -240)
 
     clump_nrm = make_custom_node(
         mat,

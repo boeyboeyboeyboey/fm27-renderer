@@ -755,6 +755,9 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	}
 	const int32 EffSurface = GetEffectivePitchSurfaceType();
 	const float EffCondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
+	// Clear days only: on TV sunlit grass has more red in it than ours. One colour cannot match sun and shade (red/green 0.88
+	// and 0.77 on TV); this matches the sun and closes about half the gap in the shade. Golden hour and night turn yellow with it.
+	const float GrassWarmth = (Mode == 1 && WMode == 1) ? 0.15f : 0.0f;
 	auto PushTurfParams = [&](UMaterialInstanceDynamic* Mid)
 	{
 		if (!IsValid(Mid))
@@ -765,6 +768,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		Mid->SetScalarParameterValue(TEXT("PitchPattern"), static_cast<float>(CachedPitchPattern));
 		Mid->SetScalarParameterValue(TEXT("TurfDesaturation"), TurfDesat);
 		Mid->SetScalarParameterValue(TEXT("TurfBrightness"), TurfBright);
+		Mid->SetScalarParameterValue(TEXT("GrassWarmth"), GrassWarmth);
 		Mid->SetScalarParameterValue(TEXT("SnowCoverage"), SnowCoverage);
 		Mid->SetScalarParameterValue(TEXT("RainRipples"), RainRipples);
 		Mid->SetScalarParameterValue(TEXT("WindStrength"), FMath::Clamp(CachedWindStrength, 0.15f, 1.0f));
