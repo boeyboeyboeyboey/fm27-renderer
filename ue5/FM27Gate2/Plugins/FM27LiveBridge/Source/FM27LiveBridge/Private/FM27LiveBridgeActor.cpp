@@ -271,6 +271,7 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	EntityRealFaceEye1Comps.Empty();
 	EntityHairMats.Empty();
 	EntitySkinMats.Empty();
+	EntityOwnFaceMats.Empty();
 	EntityNeckMats.Empty();
 	bRigInitialized = false;
 }

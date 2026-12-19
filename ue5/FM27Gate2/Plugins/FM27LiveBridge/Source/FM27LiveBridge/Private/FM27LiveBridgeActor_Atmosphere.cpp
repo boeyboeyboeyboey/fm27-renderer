@@ -813,6 +813,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 				: 0.0f;
 			SkinMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
 			SkinMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
+			if (UMaterialInstanceDynamic* HeadMid = GetEntityHeadSkin(sIdx); HeadMid != SkinMid)
+			{
+				HeadMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
+				HeadMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
+			}
 			if (EntityPoseComps.IsValidIndex(sIdx) && IsValid(EntityPoseComps[sIdx]))
 			{
 				EntityPoseComps[sIdx]->SetCustomPrimitiveDataFloat(2, Swt);

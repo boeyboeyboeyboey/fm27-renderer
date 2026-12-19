@@ -5,12 +5,14 @@
 
 --materials rebuilds only the named materials, by build_gate3_live_scene.py function name without "build_" and
 "_material" ("turf_shells", "kit_cloth", "skin", ...). --players imports the player meshes again, --hair the hair
-styles (prepare_hair_styles.py). --scene rebuilds the whole scene.
+styles (prepare_hair_styles.py). --faces makes the generated faces of players without a face pack head again
+(own_faces.py; needs Epic's "MetaHuman Creator Core Data"). --scene rebuilds the whole scene.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -18,17 +20,21 @@ import subprocess
 import sys
 import time
 
+import own_faces
+
 ROOT = Path(__file__).resolve().parents[2]
 UE_ROOT = Path("E:/Epic Games/UE_5.8/Engine")
 UE = UE_ROOT / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe"
 UPROJECT = ROOT / "ue5" / "FM27Gate2" / "FM27Gate2.uproject"
 LOOK = ROOT / "recordings" / "ue5" / "look"
+FACE_PROJECT = ROOT / "downloads" / "stage_b_assets" / "faces" / "mh_project" / "MHFace.uproject"
 ERROR_RE = re.compile(r"Traceback|Failed to compile Material|error X\d+|: error:|LogPython: Error")
 
 
-def ue_python(script: str, log: Path, env: dict[str, str] | None = None, timeout_s: int = 2400) -> list[str]:
+def ue_python(script: str, log: Path, env: dict[str, str] | None = None, timeout_s: int = 2400,
+              project: Path = UPROJECT) -> list[str]:
     """Run a Python script in a headless editor. Returns the error lines of its log."""
-    cmd = [str(UE), str(UPROJECT), f"-ExecutePythonScript={script}", "-dx12", "-unattended", "-nosplash", "-nopause",
+    cmd = [str(UE), str(project), f"-ExecutePythonScript={script}", "-dx12", "-unattended", "-nosplash", "-nopause",
            "-NoSound", f"-abslog={log}"]
     t0 = time.time()
     proc = subprocess.run(cmd, env={**os.environ, **(env or {})}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -88,6 +94,7 @@ def main() -> int:
     ap.add_argument("--players", action="store_true", help="import the player meshes again")
     ap.add_argument("--materials", default="")
     ap.add_argument("--hair", action="store_true", help="import the hair styles of players without a face pack head again")
+    ap.add_argument("--faces", action="store_true", help="make and import the generated faces of players without a face pack head again")
     ap.add_argument("--only", default="", help="comma separated parts of shot names")
     ap.add_argument("--sets", default="A,B")
     ap.add_argument("--before", default="", help="tag to pair with in sheet_before_after.jpg")
@@ -116,6 +123,15 @@ def main() -> int:
         stop_on(ue_python((here / "rebuild_materials.py").as_posix(), out / "build_materials.log", {"FM27_MATERIALS": args.materials}), "materials")
     if args.hair:
         stop_on(ue_python((here / "import_hair_styles.py").as_posix(), out / "import_hair.log"), "hair")
+    if args.faces:
+        # The face generator needs a plugin the game project does not use, so it runs in a throwaway project.
+        FACE_PROJECT.parent.mkdir(parents=True, exist_ok=True)
+        plugins = ("PythonScriptPlugin", "EditorScriptingUtilities", "MetaHumanCharacter")
+        FACE_PROJECT.write_text(json.dumps({"FileVersion": 3, "EngineAssociation": "5.8",
+                                            "Plugins": [{"Name": p, "Enabled": True} for p in plugins]}), encoding="utf-8")
+        stop_on(ue_python((here / "generate_own_faces.py").as_posix(), out / "generate_faces.log", project=FACE_PROJECT), "face generator")
+        own_faces.pack()
+        stop_on(ue_python((here / "import_own_faces.py").as_posix(), out / "import_faces.log"), "face import")
     if args.players:
         stop_on(ue_python((here / "build_gate3_live_scene.py").as_posix(), out / "import_players.log", {"FM27_PLAYERS_ONLY": "1"}), "players")
     if args.no_render:

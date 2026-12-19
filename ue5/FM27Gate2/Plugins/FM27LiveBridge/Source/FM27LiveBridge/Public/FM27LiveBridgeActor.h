@@ -822,6 +822,20 @@ private:
 	bool ApplyEntityOwnHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale, const FLinearColor& Colour);
 	void ClearEntityOwnHair(int32 EntityIdx);
 
+	// Generated faces of players without a face pack head (FM27LiveBridgeActor_Faces.cpp): one skin per player for the
+	// body's Head and Neck slots, null while the player has a face pack head or the faces are not imported.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EntityOwnFaceMats;
+
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<UMaterialInterface>> OwnFaceSkins;
+
+	UMaterialInterface* LoadOwnFaceSkin(const FString& Name);
+	void ApplyEntityOwnFace(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
+	void ClearEntityOwnFace(int32 EntityIdx);
+	// The skin on the body's own head: the generated face, else the plain body skin.
+	UMaterialInstanceDynamic* GetEntityHeadSkin(int32 EntityIdx) const;
+
 	// Skinned RealFaces heads (Stage B3 Option 2): skeletal followers of EntityPoseComps via SetLeaderPoseComponent.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USkeletalMeshComponent>> EntityRealFaceComps;

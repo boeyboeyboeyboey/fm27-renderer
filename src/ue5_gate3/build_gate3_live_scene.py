@@ -3844,6 +3844,112 @@ return normalize(float3(shape + fine, 1.0));
     return mat
 
 
+# The face picture of a generated head, tinted to the player. It only gives differences from its own average colour, so
+# the player keeps the tone FM27 sends; the neck has its own average, so it meets the body without an edge.
+HEAD_FACE_HLSL = SKIN_TONE_HLSL + """
+float neck = smoothstep(0.66, 0.82, UV.y);
+float3 ratio = clamp(Face / max(lerp(FaceMean, NeckMean, neck), 0.01), 0.0, 2.5);
+// The generator's lips are bluer than its skin, which looks like lipstick on our tones.
+ratio.b = lerp(ratio.b, min(ratio.b, ratio.g), 0.75 * saturate((ratio.r / max(ratio.g, 0.05) - 1.12) * 4.0));
+float grey = dot(ratio, float3(0.2126, 0.7152, 0.0722));
+ratio = lerp(float3(grey, grey, grey), ratio, 0.62);   // full detail in brightness, calmer differences in colour
+return tone.rich(SkinCol) * lerp(float3(1.0, 1.0, 1.0), ratio, lerp(1.0, 0.6, neck));
+"""
+
+# Dry skin: the forehead, nose and cheekbones are oilier than the cheeks and jaw, and pores and creases are rough.
+HEAD_SHINE_HLSL = """
+float cav = saturate(Cavity);
+return float2(clamp(BaseRgh + 0.04 - 0.12 * Oily + 0.30 * (1.0 - cav), 0.14, 0.95), BaseSpec * lerp(0.55, 1.0, cav));
+"""
+
+
+def build_head_skin_material() -> unreal.Material:
+    """M_Gate3_HeadSkin: head and neck of players without a face pack head, with a generated face (own_faces.py).
+
+    Colour, normal and cavity come from the face's material instance (import_own_faces.py); the tone, hair paint, wetness
+    and sweat come from the bridge under the same parameter names as M_Gate3_Skin."""
+    mel = unreal.MaterialEditingLibrary
+    sampler = unreal.MaterialSamplerType
+    zones = unreal.EditorAssetLibrary.load_asset("/Game/Gate3/Faces/T_Face_Zones")
+    if zones is None:
+        raise RuntimeError("T_Face_Zones is missing: run run_look.py --faces")
+    mat = ensure_clean_asset(f"{MAT_PKG}/M_Gate3_HeadSkin", unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE_PROFILE)
+    mat.set_editor_property("subsurface_profile", ensure_skin_profile())
+
+    def param(name, texture, kind, y):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -1000, y)
+        node.set_editor_property("parameter_name", name)
+        node.set_editor_property("texture", texture)
+        node.set_editor_property("sampler_type", kind)
+        return node
+
+    def mask(source, channels, x, y):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, x, y)
+        for channel in "rgba":
+            node.set_editor_property(channel, channel in channels)
+        mel.connect_material_expressions(source, "", node, "")
+        return node
+
+    def texture(name):
+        return unreal.EditorAssetLibrary.load_asset(f"{TEX_PKG}/{name}")
+
+    skin = make_vector_param(mat, "SkinColor", (0.46, 0.28, 0.20, 1.0), -1300, -300)
+    face_mean = make_vector_param(mat, "FaceMean", (1.0, 1.0, 1.0, 1.0), -1300, -160)
+    neck_mean = make_vector_param(mat, "NeckMean", (1.0, 1.0, 1.0, 1.0), -1300, -20)
+    roughness = make_scalar_param(mat, "Roughness", 0.56, -1300, 120)
+    specular = make_scalar_param(mat, "Specular", 0.36, -1300, 200)
+    uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1300, 280)
+    face = param("FaceColor", texture("T_DefaultWhiteCol_4x4"), sampler.SAMPLERTYPE_COLOR, -300)
+    face_normal = param("FaceNormal", texture("T_DefaultFlatNormal_4x4"), sampler.SAMPLERTYPE_NORMAL, 500)
+    t_zones = make_tex_sample(mat, zones, -1000, 200, sampler.SAMPLERTYPE_MASKS)
+    uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1300, 760)
+    uv_micro.set_editor_property("u_tiling", 24.0)
+    uv_micro.set_editor_property("v_tiling", 24.0)
+    micro = make_tex_sample(mat, texture("T_SkinMicro_Normal"), -1000, 760, sampler.SAMPLERTYPE_NORMAL, uv_micro)
+
+    f1, f2, f3, f4 = (getattr(unreal.CustomMaterialOutputType, f"CMOT_FLOAT{i}") for i in (1, 2, 3, 4))
+    colour = make_custom_hlsl(mat, "HeadFace", HEAD_FACE_HLSL,
+                              [("SkinCol", skin, ""), ("Face", face, "RGB"), ("FaceMean", face_mean, ""), ("NeckMean", neck_mean, ""),
+                               ("UV", uv, "")], f3, -700, -300)
+    lpos_vs = mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -1300, -900)
+    lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -1000, -900)
+    mel.connect_material_expressions(lpos_vs, "", lpos, "")
+    paint = {}
+    for i, name in enumerate(("HairPaint", "FacialPaint", "BrowPaint")):
+        paint[name] = param(name, ensure_no_paint_texture(), sampler.SAMPLERTYPE_ALPHA, -1700 + 240 * i)
+        paint[name].set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+    hair = make_vector_param(mat, "HairPaintColor", (0.03, 0.02, 0.015, 1.0), -1300, -1100)
+    painted = make_custom_hlsl(mat, "HeadPaint", HEAD_PAINT_HLSL,
+                               [("SkinRgb", colour, ""), ("HairCol", hair, "RGB"), ("HairP", paint["HairPaint"], "A"),
+                                ("FacialP", paint["FacialPaint"], "A"), ("BrowP", paint["BrowPaint"], "A"), ("LPos", lpos, "")],
+                               f4, -450, -500)
+    painted_rgb, cover = mask(painted, "rgb", -250, -500), mask(painted, "a", -250, -400)
+    shine = make_custom_hlsl(mat, "HeadShine", HEAD_SHINE_HLSL,
+                             [("BaseRgh", roughness, ""), ("BaseSpec", specular, ""), ("Oily", t_zones, "R"), ("Cavity", face, "A")],
+                             f2, -700, 120)
+    painted_rgh = make_custom_hlsl(mat, "HeadPaintRough", "return lerp(Rgh, 0.72, Cover);",
+                                   [("Rgh", mask(shine, "r", -500, 120), ""), ("Cover", cover, "")], f1, -250, 100)
+    scatter = make_custom_hlsl(mat, "ScatterOffHair", "return 1.0 - 0.9 * Cover;", [("Cover", cover, "")], f1, -250, 320)
+    normal = make_custom_hlsl(mat, "HeadNormal",
+                              "return normalize(float3(Face.xy / max(Face.z, 0.3) + Micro.xy / max(Micro.z, 0.3) * 0.45, 1.0));",
+                              [("Face", face_normal, "RGB"), ("Micro", micro, "RGB")], f3, -450, 560)
+    metallic = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -250, 220)
+    metallic.set_editor_property("r", 0.0)
+    # Same sweat as the limbs and the face pack heads.
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, painted_rgb, painted_rgh, mask(shine, "g", -500, 220), 160.0, 0, -140, cover)
+    for node, prop in ((sw_col, unreal.MaterialProperty.MP_BASE_COLOR), (sw_rgh, unreal.MaterialProperty.MP_ROUGHNESS),
+                       (sw_spec, unreal.MaterialProperty.MP_SPECULAR), (metallic, unreal.MaterialProperty.MP_METALLIC),
+                       (normal, unreal.MaterialProperty.MP_NORMAL), (scatter, unreal.MaterialProperty.MP_OPACITY)):
+        mel.connect_material_property(node, "", prop)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
+    mat.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(f"{MAT_PKG}/M_Gate3_HeadSkin")
+    return mat
+
+
 def build_boots_material() -> unreal.Material:
     """Synthetic leather/knit athletic boot material with Phase 4B per-player surface-aware mud/clay/crumb coating."""
     mel = unreal.MaterialEditingLibrary

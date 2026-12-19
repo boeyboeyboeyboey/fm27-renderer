@@ -72,13 +72,13 @@ void AFM27LiveBridgeActor::ClearEntityOwnHair(int32 EntityIdx)
 		EntityBeardComps[EntityIdx]->SetVisibility(false, false);
 	}
 	// The body's neck shares the head's material and layout: without this a face pack head gets stubble on the neck.
-	if (EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
+	if (UMaterialInstanceDynamic* SkinMid = GetEntityHeadSkin(EntityIdx))
 	{
 		if (UTexture2D* None = LoadHairPaint(nullptr))
 		{
 			for (const TCHAR* Slot : { TEXT("HairPaint"), TEXT("FacialPaint"), TEXT("BrowPaint") })
 			{
-				EntitySkinMats[EntityIdx]->SetTextureParameterValue(Slot, None);
+				SkinMid->SetTextureParameterValue(Slot, None);
 			}
 		}
 	}
@@ -87,7 +87,7 @@ void AFM27LiveBridgeActor::ClearEntityOwnHair(int32 EntityIdx)
 bool AFM27LiveBridgeActor::ApplyEntityOwnHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale, const FLinearColor& Colour)
 {
 	UStaticMeshComponent* HairComp = EntityFallbackHairComps.IsValidIndex(EntityIdx) ? EntityFallbackHairComps[EntityIdx] : nullptr;
-	UMaterialInstanceDynamic* SkinMid = EntitySkinMats.IsValidIndex(EntityIdx) ? EntitySkinMats[EntityIdx] : nullptr;
+	UMaterialInstanceDynamic* SkinMid = GetEntityHeadSkin(EntityIdx);
 	const FM27Hair::FLook Look = FM27Hair::PickLook(App, bIsFemale, Desc.Kind == EFM27EntityKindCode::Manager, Desc.UniqueId);
 	UStaticMesh* HairMesh = Look.Hair ? LoadHairStyleMesh(Look.Hair) : nullptr;
 	if (!HairComp || !SkinMid || (Look.Hair && !HairMesh) || !LoadHairPaint(Look.BrowPaint))

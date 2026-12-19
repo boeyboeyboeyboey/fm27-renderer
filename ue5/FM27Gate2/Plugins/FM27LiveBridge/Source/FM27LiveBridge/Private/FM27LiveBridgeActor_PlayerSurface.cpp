@@ -226,6 +226,12 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
 		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("FemaleShape"), EntityIsFemale[EntityIndex] ? 1.0f : 0.0f);
 	}
+	if (EntityOwnFaceMats.IsValidIndex(EntityIndex) && IsValid(EntityOwnFaceMats[EntityIndex]))
+	{
+		EntityOwnFaceMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
+		EntityOwnFaceMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat);
+		EntityOwnFaceMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+	}
 	if (EntityNeckMats.IsValidIndex(EntityIndex) && IsValid(EntityNeckMats[EntityIndex]))
 	{
 		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));

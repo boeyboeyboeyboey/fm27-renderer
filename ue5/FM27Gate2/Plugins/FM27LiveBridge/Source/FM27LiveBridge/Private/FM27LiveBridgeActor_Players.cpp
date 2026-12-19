@@ -692,11 +692,12 @@ void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMe
 			PoseComp->SetMaterial(BootsSlot, PlayerBootsMid);
 		}
 		const int32 HeadSlot = FindBodySlotExact(PoseComp, TEXT("Head"));
-		if (HeadSlot != INDEX_NONE && EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
+		UMaterialInstanceDynamic* HeadMid = GetEntityHeadSkin(EntityIdx);
+		if (HeadSlot != INDEX_NONE && HeadMid)
 		{
-			PoseComp->SetMaterial(HeadSlot, EntitySkinMats[EntityIdx]);
+			PoseComp->SetMaterial(HeadSlot, HeadMid);
 		}
-		// Neck slot: the RealFace neck MID when one is mounted, else the body skin (see ApplyBodyNeckMaterial).
+		// Neck slot: the RealFace neck MID when one is mounted, else the head's skin (see ApplyBodyNeckMaterial).
 		// UpdateBodyHeadSections runs right after this and calls the same helper, so the order is safe.
 		ApplyBodyNeckMaterial(EntityIdx);
 	}
@@ -708,8 +709,8 @@ void AFM27LiveBridgeActor::ApplyPlayerMaterials(int32 EntityIdx, UFM27PoseableMe
 	UpdateBodyHeadSections(EntityIdx);
 }
 
-// Body Neck slot material. A mounted RealFace with its own neck texture gets its neck MID; anything else gets the
-// per-player body skin MID. Called from the body-material pass (replaces the old direct neck assignment) and from
+// Body Neck slot material. A mounted RealFace with its own neck texture gets its neck MID; anything else gets the skin
+// of the body's own head (GetEntityHeadSkin). Called from the body-material pass (replaces the old direct neck assignment) and from
 // UpdateBodyHeadSections, so the slot is correct after every mount, unmount or body rebuild.
 void AFM27LiveBridgeActor::ApplyBodyNeckMaterial(int32 EntityIdx) const
 {
@@ -729,9 +730,9 @@ void AFM27LiveBridgeActor::ApplyBodyNeckMaterial(int32 EntityIdx) const
 	{
 		PoseComp->SetMaterial(NeckSlot, NeckMid);
 	}
-	else if (EntitySkinMats.IsValidIndex(EntityIdx) && EntitySkinMats[EntityIdx])
+	else if (UMaterialInstanceDynamic* HeadMid = GetEntityHeadSkin(EntityIdx))
 	{
-		PoseComp->SetMaterial(NeckSlot, EntitySkinMats[EntityIdx]);
+		PoseComp->SetMaterial(NeckSlot, HeadMid);
 	}
 }
 
@@ -1473,6 +1474,7 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 		{
 			FallbackHairComp->SetVisibility(false, false);
 		}
+		ClearEntityOwnFace(EntityIdx);
 		ClearEntityOwnHair(EntityIdx);
 		UpdateBodyHeadSections(EntityIdx);
 		return;
@@ -1494,6 +1496,14 @@ void AFM27LiveBridgeActor::ApplyEntityHeadAndHair(
 		{
 			FallbackHeadComp->SetMaterial(0, EntitySkinMats[EntityIdx]);
 		}
+	}
+	if (bBodyHasOwnHead)
+	{
+		ApplyEntityOwnFace(EntityIdx, Desc, App, bIsFemale);	// before the hair, which is painted on this skin
+	}
+	else
+	{
+		ClearEntityOwnFace(EntityIdx);
 	}
 	const bool bOwnHair = bEpicHair && bBodyHasOwnHead && ApplyEntityOwnHair(EntityIdx, Desc, App, bIsFemale, ResolveHairLinearColor(App));
 	if (!bOwnHair)
@@ -1707,6 +1717,7 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 #if WITH_EDITOR
 	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
 	{
+		FAssetCompilingManager::Get().FinishAllCompilation();	// face and hair pictures first used by this match
 		if (GShaderCompilingManager)
 		{
 			GShaderCompilingManager->FinishAllCompilation();
