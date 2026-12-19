@@ -3,7 +3,10 @@
 import math
 from hashlib import sha1, sha256
 from io import BytesIO
+from pathlib import Path
 import struct
+import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -809,6 +812,31 @@ class PitchReferenceTests(unittest.TestCase):
         self.assertAlmostEqual(pts[1][1], 0.0, places=4)
 
 
+class PublishTests(unittest.TestCase):
+    def test_failed_geometry_analysis_leaves_the_folder_as_it_was(self):
+        """A model without its settings would load with sun and rain under a closed roof."""
+        import stadium_to_glb
+        glb = SimpleNamespace(gltf={"meshes": []}, materials=[], material_report=[], pitch_reference={}, to_bytes=lambda roots: b"new")
+        checks = SimpleNamespace(analyze_stadium_phase3=MagicMock(return_value=({"roof_closed": True}, {})))
+        with TemporaryDirectory() as folder:
+            source = Path(folder, "ground.bundle")
+            source.write_bytes(b"")
+            out = Path(folder, "out")
+            argv = ["stadium_to_glb.py", str(source), "--output-dir", str(out)]
+            with patch.object(sys, "argv", argv), patch.dict(sys.modules, {"stadium_pack_checks": checks}), \
+                    patch.object(stadium_to_glb, "convert", return_value=(glb, [], [], [0, 0, 0])), \
+                    patch.object(stadium_to_glb, "reverse_runtime_tangents", return_value=False), patch("builtins.print"):
+                stadium_to_glb.main()
+                self.assertEqual(sorted(p.name for p in out.iterdir()), ["stadium.glb", "stadium.json"])
+                settings = (out / "stadium.json").read_bytes()
+                self.assertIn(b'"roof_closed": true', settings)
+                glb.to_bytes = lambda roots: b"newer"
+                checks.analyze_stadium_phase3.side_effect = ValueError("bad mesh")
+                with self.assertRaises(SystemExit):
+                    stadium_to_glb.main()
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["stadium.glb", "stadium.json"])
+            self.assertEqual((out / "stadium.glb").read_bytes(), b"new")
+            self.assertEqual((out / "stadium.json").read_bytes(), settings)
 
 
 if __name__ == "__main__":

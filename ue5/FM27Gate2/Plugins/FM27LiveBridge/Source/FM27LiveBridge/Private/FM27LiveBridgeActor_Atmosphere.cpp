@@ -197,6 +197,20 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		LastComputedSunAzimuthDeg = 180.0f;
 	}
 
+	// Under a closed roof the weather stays outside: rain and snow only leave the grey daylight that comes through glass.
+	if (bStadiumRoofClosed)
+	{
+		WMode = FMath::Min(WMode, 2);
+	}
+	// No daylight either: the stadium's own lamps light the match whatever the hour, weather or chosen preset.
+	if (bStadiumIndoorLighting)
+	{
+		Mode = 3;
+		WMode = 1;
+	}
+	EffectiveLightingMode = Mode;
+	EffectiveWeatherMode = WMode;
+
 	if (Mode == 2) // Golden Hour (late afternoon sun + warm evening stadium floodlights)
 	{
 		KeyRot = FRotator(-24.0, 26.0, 0.0);
@@ -451,7 +465,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PrecipTint = FLinearColor(0.95f, 0.97f, 1.0f, 1.0f);
 	}
 
-	if (WeatherPreset == 0 && CachedFogDensity > 0.01f)
+	if (bStadiumRoofClosed)
+	{
+		EffectiveWetness = 0.0f;
+	}
+	else if (WeatherPreset == 0 && CachedFogDensity > 0.01f)
 	{
 		FogDensity = FMath::Max(FogDensity, 0.0020f + CachedFogDensity * 0.025f);
 	}
@@ -464,6 +482,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float LocalExpShadow = (Mode == 1 && bClearWeather) ? 0.62f : 0.70f;
 	float LocalExpHighlight = 0.86f;
 	float StandCanopyRadius = 11000.0f;
+	float StandCanopyHeight = 2200.0f;
 	if (Mode == 3)
 	{
 		bSolidLowerHemi = true;
@@ -475,6 +494,16 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		if (bClearWeather)
 		{
 			TurfBright *= 0.92f;
+		}
+		if (bStadiumIndoorLighting)
+		{
+			// A hall keeps its house lights on and its roof throws light back, so every tier is lit. These lamps fade slowly
+			// instead of with the square of the distance, which left the upper tiers black. The pitch lamps give back what
+			// the house lights add to the grass.
+			StandCanopyCd = 200.0f;
+			StandCanopyRadius = 26000.0f;
+			StandCanopyHeight = 3500.0f;
+			FloodIntensityCd *= 0.86f;
 		}
 	}
 
@@ -709,6 +738,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		}
 		if (UPointLightComponent* PLC = Cast<UPointLightComponent>(PL->GetLightComponent()))
 		{
+			const FVector LampPos = PL->GetActorLocation();
+			PL->SetActorLocation(FVector(LampPos.X, LampPos.Y, StandCanopyHeight));
+			PLC->SetUseInverseSquaredFalloff(!bStadiumIndoorLighting);
+			PLC->SetLightFalloffExponent(1.0f);
 			PLC->SetIntensityUnits(ELightUnits::Candelas);
 			PLC->SetAttenuationRadius(StandCanopyRadius);
 			PLC->SetSourceRadius(150.0f);
@@ -875,14 +908,17 @@ void AFM27LiveBridgeActor::SetLightingPreset(int32 PresetIndex)
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }
 
-void AFM27LiveBridgeActor::SetStadiumPitchDayShade(float Shade)
+void AFM27LiveBridgeActor::SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting)
 {
-	if (FMath::IsNearlyEqual(Shade, StadiumPitchDayShade))
+	if (FMath::IsNearlyEqual(PitchDayShade, StadiumPitchDayShade)
+		&& bRoofClosed == bStadiumRoofClosed && bIndoorLighting == bStadiumIndoorLighting)
 	{
 		return;
 	}
-	StadiumPitchDayShade = Shade;
-	// The stadium loads after the match lighting is applied, so the exposure has to be set again.
+	StadiumPitchDayShade = PitchDayShade;
+	bStadiumRoofClosed = bRoofClosed;
+	bStadiumIndoorLighting = bIndoorLighting;
+	// The stadium loads after the match lighting is applied, so the lighting has to be set again.
 	ApplyLightingAndWeather(
 		CachedTimeOfDay,
 		CachedWetness,

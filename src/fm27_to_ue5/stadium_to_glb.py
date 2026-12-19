@@ -1682,8 +1682,10 @@ def main():
         spec["broadcast_height_offset_cm"] = args.broadcast_height_offset_cm
     output = glb.to_bytes(roots)
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    # The renderer loads any stadium.glb, even without stadium.json, so the name is only given once the analysis passed.
     glb_path = args.output_dir / "stadium.glb"
-    glb_path.write_bytes(output)
+    unchecked_path = args.output_dir / "stadium.glb.unchecked"
+    unchecked_path.write_bytes(output)
     phase3_report = None
     if not args.no_phase3_hints:
         try:
@@ -1691,12 +1693,13 @@ def main():
                 from .stadium_pack_checks import analyze_stadium_phase3
             except ImportError:
                 from stadium_pack_checks import analyze_stadium_phase3
-            phase3_hints, phase3_report = analyze_stadium_phase3(glb_path, spec)
+            phase3_hints, phase3_report = analyze_stadium_phase3(unchecked_path, spec)
             spec.update(phase3_hints)
         except Exception as exc:
-            print(f"WARNING: Phase 3 geometry analysis failed: {exc}", file=sys.stderr)
-            phase3_report = {"error": str(exc)}
+            unchecked_path.unlink()
+            raise SystemExit(f"Geometry analysis failed, nothing written: {exc} (to run it separately: --no-phase3-hints, then refresh_stadiums_phase3.py --write-hints)") from exc
     (args.output_dir / "stadium.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    unchecked_path.replace(glb_path)
     stats = {
         "source": args.source.name, "member": args.member, "center_on": args.center_on, "spec": spec,
         "renderers": meshes, "materials": glb.material_report, "embedded_textures": len(glb.gltf.get("images", ())),

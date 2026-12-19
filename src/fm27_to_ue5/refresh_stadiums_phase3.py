@@ -7,6 +7,8 @@ zero human or LLM input) using stadium_pack_checks.analyze_stadium_phase3:
   would leave low or deep-overhang South roofs in frame.
 - Measures the share of the pitch in shade under the Day Clear sun and computes
   pitch_day_shade where it is large enough to change the exposure.
+- Measures how much sky the centre spot sees and sets roof_closed (no rain or snow)
+  and indoor_lighting (floodlit at any time of day) where the roof is shut.
 - Validates automatic crowd seat-tier coverage (C_* / audi_seat_mat or sloped
   stand fallback) and estimated spectator counts.
 - Flags broken or outlier world bounds (e.g. >5 km stray coordinates like 838).
@@ -31,12 +33,14 @@ try:
     from .stadium_pack_checks import (
         PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM,
         PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM,
+        PHASE3_HINT_KEYS,
         analyze_stadium_phase3,
     )
 except ImportError:
     from stadium_pack_checks import (
         PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM,
         PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM,
+        PHASE3_HINT_KEYS,
         analyze_stadium_phase3,
     )
 
@@ -81,10 +85,10 @@ def _spec_transform_key(spec: dict) -> tuple:
 
 
 def _apply_hints_to_spec(spec: dict, hints: dict) -> tuple[dict, bool]:
-    """Return (updated_spec, changed) applying deterministic roof cutaway and pitch shade hints."""
+    """Return (updated_spec, changed) applying the deterministic geometry hints."""
     updated = dict(spec)
     changed = False
-    for key in ("roof_cutaway_y_cm", "roof_cutaway_min_z_cm", "pitch_day_shade"):
+    for key in PHASE3_HINT_KEYS:
         if key in hints:
             if updated.get(key) != hints[key]:
                 updated[key] = hints[key]
@@ -239,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--write-hints",
         action="store_true",
-        help="Write non-default roof_cutaway_y_cm / roof_cutaway_min_z_cm / pitch_day_shade hints into stadium.json in place",
+        help="Write the geometry hints (roof cutaway, pitch shade, closed roof, indoor lighting) into stadium.json in place",
     )
     parser.add_argument(
         "--report",

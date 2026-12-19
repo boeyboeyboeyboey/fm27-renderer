@@ -635,7 +635,7 @@ void AFM27LiveBridgeActor::RestoreDefaultStadium()
 	RoofCutawayMinZCm = 1150.0f;
 	RoofHighCutawayYCm = -950.0f;
 	RoofHighCutawayMinZCm = 4350.0f;
-	SetStadiumPitchDayShade(0.0f);
+	SetStadiumLightingFacts(0.0f, false, false);
 	UpdateStadiumRoofCutawayMpc(false);
 	SetNativePitchDepthBias(false);
 	SetActorTreeHidden(DefaultStadiumRoot, false);
@@ -673,6 +673,8 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 	FVector2D BroadcastCameraOffsetCm = FVector2D::ZeroVector;
 	FVector2D NativePitchHalfExtentsCm = FVector2D::ZeroVector;
 	double PitchDayShade = 0.0;
+	bool bRoofClosed = false;
+	bool bIndoorLighting = false;
 
 	FString JsonStr;
 	if (FPaths::FileExists(SpecJsonPath) && FFileHelper::LoadFileToString(JsonStr, *SpecJsonPath))
@@ -738,6 +740,8 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 				RoofCutawayMinZCm = FMath::Clamp(static_cast<float>(CutMinZ), 450.0f, 4500.0f);
 			}
 			Obj->TryGetNumberField(TEXT("pitch_day_shade"), PitchDayShade);
+			Obj->TryGetBoolField(TEXT("roof_closed"), bRoofClosed);
+			Obj->TryGetBoolField(TEXT("indoor_lighting"), bIndoorLighting);
 		}
 	}
 
@@ -748,7 +752,9 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 		bReverseTangents, BroadcastCameraOffsetCm, NativePitchHalfExtentsCm, Label);
 	if (bLoaded)
 	{
-		SetStadiumPitchDayShade(FMath::IsFinite(PitchDayShade) ? FMath::Clamp(static_cast<float>(PitchDayShade), 0.0f, 1.0f) : 0.0f);
+		SetStadiumLightingFacts(
+			FMath::IsFinite(PitchDayShade) ? FMath::Clamp(static_cast<float>(PitchDayShade), 0.0f, 1.0f) : 0.0f,
+			bRoofClosed, bIndoorLighting);
 	}
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 	return bLoaded;
@@ -788,7 +794,7 @@ void AFM27LiveBridgeActor::ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 
 					TargetPath, FVector::ZeroVector, FRotator::ZeroRotator, 1.0f, true, false, false,
 					false, FVector2D::ZeroVector, FVector2D::ZeroVector, FPaths::GetBaseFilename(TargetPath)))
 				{
-					SetStadiumPitchDayShade(0.0f);
+					SetStadiumLightingFacts(0.0f, false, false);
 					return;
 				}
 			}

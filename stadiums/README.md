@@ -29,9 +29,11 @@ Place custom `.glb` or `.gltf` stadiums here for automatic runtime loading in Un
 }
 ```
 
-`roof_cutaway_y_cm` and `roof_cutaway_min_z_cm` are optional Phase 3C South TV-gantry roof cutaway hints emitted automatically by `stadium_pack_checks.py` and `stadium_to_glb.py` when a low or overhanging South roof blocks the broadcast sightline (omitted when the UE defaults `-3350` / `1150` suffice). Pass `--no-phase3-hints` to `stadium_to_glb.py` to skip hint analysis. To audit or refresh `roof_cutaway_*` hints across an existing converted library offline, run `python src/fm27_to_ue5/refresh_stadiums_phase3.py --write`.
+`roof_cutaway_y_cm` and `roof_cutaway_min_z_cm` are optional Phase 3C South TV-gantry roof cutaway hints emitted automatically by `stadium_pack_checks.py` and `stadium_to_glb.py` when a low or overhanging South roof blocks the broadcast sightline (omitted when the UE defaults `-3350` / `1150` suffice). Pass `--no-phase3-hints` to `stadium_to_glb.py` to skip hint analysis. To audit or refresh `roof_cutaway_*` hints across an existing converted library offline, run `python src/fm27_to_ue5/refresh_stadiums_phase3.py --write-hints`.
 
 `pitch_day_shade` is optional: the share of the pitch (0 to 1) that the stadium shades under the Day Clear sun. The same two scripts write it when it is at least 0.55, and the bridge then brightens clear-day exposure by up to 0.75 stop (full at 0.8). Evening, night and other weathers ignore it.
+
+`roof_closed` and `indoor_lighting` are optional and written by the same scripts from how much sky the centre spot sees. `roof_closed` (at most 5% open sky) keeps rain, snow, fog and wet grass out. `indoor_lighting` (also at most 20% counting glass as open) uses the floodlit look at any hour and in any weather. A ground whose roof is modelled open gets neither.
 
 `native_pitch_half_extents_cm` can shrink the visible native turf for a stadium that supplies opaque surrounding ground. It takes two numbers in `[X, Y]` order, measured in centimetres from midfield. Volos uses `[5720, 3790]`. An omitted or invalid setting keeps the full native footprint. The collider and goals stay in place.
 
@@ -45,8 +47,11 @@ Run from the project root with UnityPy installed in `downloads/.unitypy/`.
   --member 'BepInEx/plugins/CustomStadium/GREEK LEAGUES/oficrete.bundle' `
   --output-dir stadiums/687597 --center-on st081_pitch_0 `
   --exclude-mesh st081_pitch_0 --exclude-mesh st081_pitch_1 `
-  --broadcast-distance-offset-cm -1500 --broadcast-height-offset-cm 950
+  --broadcast-distance-offset-cm -1500 --broadcast-height-offset-cm 950 --no-phase3-hints
+python src/fm27_to_ue5/refresh_stadiums_phase3.py --only 687597 --write-hints
 ```
+
+The second command measures the roof, shade and daylight settings and needs the system Python with NumPy. The batch converter below does both steps itself.
 
 The command reads the selected archive member. It centers the stands on the bundled field and keeps the UE pitch and goals. The converter sets `reverse_tangents` for OFI Crete so Unreal lights its authored normal maps in the correct direction. Team ID `687597` comes from `BepInEx/plugins/StadiumInjection/team_mappings.txt:420` in the pack.
 

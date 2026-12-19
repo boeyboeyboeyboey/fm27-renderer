@@ -1239,6 +1239,8 @@ def convert_member(member: dict, *, archive: Path, converter_python: Path, stadi
         "--center-on", "st081_pitch_0",
         "--exclude-mesh", "st081_pitch_0", "--exclude-mesh", "st081_pitch_1",
         "--report", str(report_path),
+        # The UnityPy Python has no NumPy; assess_stadium below writes the geometry settings, after any field rotation.
+        "--no-phase3-hints",
     ]
     try:
         converter_sha256 = sha256_file(CONVERTER)

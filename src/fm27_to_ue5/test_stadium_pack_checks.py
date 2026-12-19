@@ -431,6 +431,44 @@ class StadiumPackChecksTests(unittest.TestCase):
         spec, changed = _apply_hints_to_spec({"pitch_day_shade": 0.8}, {})
         self.assertEqual((spec, changed), ({}, True))
 
+    def test_closed_roof_and_indoor_lighting_come_from_the_open_sky(self):
+        def quad(a, b, c, d):
+            return [a, b, c, a, c, d]
+
+        def hall(roof_x):  # a box 180 x 140 m and 45 m high; the roof spans x from -9000 to roof_x
+            x, y, z = 9000, 7000, 4500
+            return (quad((-x, -y, z), (roof_x, -y, z), (roof_x, y, z), (-x, y, z))
+                    + quad((-x, -y, 0), (x, -y, 0), (x, -y, z), (-x, -y, z)) + quad((-x, y, 0), (x, y, 0), (x, y, z), (-x, y, z))
+                    + quad((-x, -y, 0), (-x, y, 0), (-x, y, z), (-x, -y, z)) + quad((x, -y, 0), (x, y, 0), (x, y, z), (x, -y, z)))
+
+        def glass(doc):
+            doc["materials"][0]["alphaMode"] = "BLEND"
+
+        def measure(vertices, **kwargs):
+            return analyze_stadium_phase3(self.path, self.export(vertices, name="hall", **kwargs)["spec"])
+
+        hints, p3 = measure(hall(9000))
+        self.assertLess(p3["pitch_open_sky_or_glass"], 0.01)
+        self.assertEqual((hints["roof_closed"], hints["indoor_lighting"]), (True, True))
+
+        # The same hall in glass keeps rain out but lets the day in.
+        hints, p3 = measure(hall(9000), edit_doc=glass)
+        self.assertLess(p3["pitch_open_sky"], 0.01)
+        self.assertGreater(p3["pitch_open_sky_or_glass"], 0.99)
+        self.assertTrue(hints["roof_closed"])
+        self.assertNotIn("indoor_lighting", hints)
+
+        # Half a roof is open: the open half of the view holds most of half the sky light.
+        hints, p3 = measure(hall(0))
+        self.assertAlmostEqual(p3["pitch_open_sky"], 0.40, delta=0.05)
+        self.assertNotIn("roof_closed", hints)
+
+        # Roof cables 20 cm wide, 4 m apart, hide only their own width.
+        cables = [v for y in range(-9000, 9000, 400) for v in quad((-9000, y, 4500), (9000, y, 4500), (9000, y + 20, 4500), (-9000, y + 20, 4500))]
+        hints, p3 = measure(cables)
+        self.assertGreater(p3["pitch_open_sky"], 0.85)
+        self.assertNotIn("roof_closed", hints)
+
     def test_phase3_deep_south_overhang_over_pitch_emits_custom_y_hint(self):
         # Cantilevered South roof overhanging playing pitch at Y=-3200..-2400, Z=1600.
         overhang = [

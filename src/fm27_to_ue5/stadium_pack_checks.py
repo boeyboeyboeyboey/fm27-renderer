@@ -70,6 +70,17 @@ DAY_SUN_FORWARD = (
     -math.sin(math.radians(46.0)),
 )
 MIN_PITCH_DAY_SHADE = 0.55
+# Share of the sky light the centre spot gets past the stadium. Over 385 models the closed roofs measure 0 to 0.002 and
+# the next one 0.26; counting glass as open, the two unglazed halls are at 0 and 0.14 and the next model at 0.26.
+MAX_CLOSED_ROOF_OPEN_SKY = 0.05
+MAX_INDOOR_DAYLIGHT = 0.20
+SKY_VIEW_CELLS = 300
+SKY_VIEW_EXTENT = 4.0  # tangent of the angle from straight up: 76 degrees, below that are the stands
+SKY_VIEW_MIN_Z_CM = 300.0
+# Every stadium.json key the geometry analysis owns: written when it applies, removed when it does not.
+PHASE3_HINT_KEYS = (
+    "roof_cutaway_y_cm", "roof_cutaway_min_z_cm", "pitch_day_shade", "roof_closed", "indoor_lighting",
+)
 PHASE3_HIGH_CUTAWAY_Z_CM = 4350.0
 PHASE3_MAX_REASONABLE_COORD_CM = 2_000_000.0  # 20 km keeps 5-15 km mountain backdrops, catches 100 km+ stray meshes
 PHASE3_MIN_SEAT_AREA_M2 = 150.0
@@ -540,6 +551,85 @@ def pitch_day_shade(glb: _GlbGeometry, yaw: np.ndarray, offset: np.ndarray) -> f
     return float(shaded.mean())
 
 
+def _clip_above(tris: np.ndarray, min_z: float) -> np.ndarray:
+    """Cut triangles (n, 3, 3) at a height and keep the part above it."""
+    above = tris[..., 2] > min_z
+    count = above.sum(axis=1)
+    parts = [tris[count == 3]]
+
+    def cut(p: np.ndarray, q: np.ndarray) -> np.ndarray:
+        t = (min_z - p[:, 2:]) / (q[:, 2:] - p[:, 2:])
+        return p + t * (q - p)
+
+    for wanted, odd in ((1, above), (2, ~above)):  # odd: the one corner on its own side of the cut
+        group = tris[count == wanted]
+        if not len(group):
+            continue
+        lone = odd[count == wanted].argmax(axis=1)
+        rows = np.arange(len(group))
+        a, b, c = (group[rows, (lone + step) % 3] for step in range(3))
+        ab, ac = cut(a, b), cut(a, c)
+        if wanted == 1:
+            parts.append(np.stack([a, ab, ac], axis=1))
+        else:
+            parts.append(np.stack([ab, b, c], axis=1))
+            parts.append(np.stack([ab, c, ac], axis=1))
+    return np.concatenate(parts)
+
+
+def _fill_cells(grid: np.ndarray, tris: np.ndarray) -> None:
+    """Mark the cells of a square grid whose centre lies inside a triangle (n, 3, 2), in cell units."""
+    size = len(grid)
+    low = np.clip(np.ceil(tris.min(axis=1) - 0.5), 0, size).astype(int)
+    high = np.clip(np.floor(tris.max(axis=1) - 0.5) + 1, 0, size).astype(int)
+    keep = (high > low).all(axis=1)
+    tris, low, span = tris[keep], low[keep], (high - low)[keep]
+    cells = span.prod(axis=1)
+    batches = np.cumsum(cells) // 2_000_000
+    for batch in np.unique(batches):
+        chosen = batches == batch
+        counts = cells[chosen]
+        owner = np.repeat(np.arange(len(counts)), counts)
+        step = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts)
+        width = span[chosen][owner, 0]
+        x, y = low[chosen][owner, 0] + step % width, low[chosen][owner, 1] + step // width
+        corners = tris[chosen][owner]
+        sides = []
+        for k in range(3):
+            p, q = corners[:, k], corners[:, (k + 1) % 3]
+            sides.append((q[:, 0] - p[:, 0]) * (y + 0.5 - p[:, 1]) - (q[:, 1] - p[:, 1]) * (x + 0.5 - p[:, 0]))
+        inside = np.all([s >= 0.0 for s in sides], axis=0) | np.all([s <= 0.0 for s in sides], axis=0)
+        grid[y[inside], x[inside]] = True
+
+
+def pitch_open_sky(glb: _GlbGeometry, yaw: np.ndarray, offset: np.ndarray) -> tuple[float, float]:
+    """Share of the sky light that reaches the centre spot: (through open air only, through open air or glass).
+
+    The model is projected onto a level plane above the spot (x/z, y/z), so a thin cable hides only its own width.
+    Glass is alphaMode BLEND; cut-out textures count as solid.
+    """
+    solid = np.zeros((SKY_VIEW_CELLS, SKY_VIEW_CELLS), dtype=bool)
+    glass = np.zeros_like(solid)
+    materials = glb.doc.get("materials", ())
+    for mesh_index in glb.transforms:
+        basis, position = glb._ue_transform(mesh_index, yaw, offset)
+        primitives = glb.doc["meshes"][mesh_index]["primitives"]
+        for primitive, (_accessor, local, indices) in zip(primitives, glb._primitives(mesh_index)):
+            points = local @ basis.T + position
+            # Written as "not within" so that broken (NaN) vertices are skipped too
+            if not np.abs(points).max() <= PHASE3_MAX_REASONABLE_COORD_CM or points[:, 2].max() <= SKY_VIEW_MIN_Z_CM:
+                continue
+            tris = _clip_above(points[indices], SKY_VIEW_MIN_Z_CM)
+            view = tris[..., :2] / tris[..., 2:]
+            view = view[(view.max(axis=1) > -SKY_VIEW_EXTENT).all(axis=1) & (view.min(axis=1) < SKY_VIEW_EXTENT).all(axis=1)]
+            is_glass = materials[primitive["material"]].get("alphaMode") == "BLEND"
+            _fill_cells(glass if is_glass else solid, (view + SKY_VIEW_EXTENT) * (SKY_VIEW_CELLS / (2 * SKY_VIEW_EXTENT)))
+    centres = (np.arange(SKY_VIEW_CELLS) + 0.5) * (2 * SKY_VIEW_EXTENT / SKY_VIEW_CELLS) - SKY_VIEW_EXTENT
+    weight = 1.0 / (1.0 + centres[None] ** 2 + centres[:, None] ** 2) ** 2  # light on the level pitch per cell
+    total = weight.sum()
+    return float(weight[~(solid | glass)].sum() / total), float(weight[~solid].sum() / total)
+
+
 def analyze_phase3_geometry(
     glb: _GlbGeometry,
     yaw: np.ndarray,
@@ -552,7 +642,9 @@ def analyze_phase3_geometry(
     Mirrors FM27LiveBridgeActor.cpp rules 1:1 with zero human or LLM input.
     Returns (spec_hints, report_dict), where spec_hints only includes non-default
     roof_cutaway_y_cm / roof_cutaway_min_z_cm overrides when required by geometry,
-    and pitch_day_shade where the stadium shades enough of the pitch to change the exposure.
+    pitch_day_shade where the stadium shades enough of the pitch to change the exposure,
+    roof_closed where no rain or snow can fall on the pitch, and indoor_lighting where
+    too little daylight comes in to light it.
     """
     scaled_yaw = np.asarray(yaw, dtype=float) * float(scale)
     offset_arr = np.asarray(offset, dtype=float)
@@ -832,6 +924,11 @@ def analyze_phase3_geometry(
     day_shade = pitch_day_shade(glb, scaled_yaw, offset_arr)
     if day_shade >= MIN_PITCH_DAY_SHADE:
         hints["pitch_day_shade"] = round(day_shade, 2)
+    open_sky, open_or_glass = pitch_open_sky(glb, scaled_yaw, offset_arr)
+    if open_sky <= MAX_CLOSED_ROOF_OPEN_SKY:
+        hints["roof_closed"] = True
+        if open_or_glass <= MAX_INDOOR_DAYLIGHT:
+            hints["indoor_lighting"] = True
 
     # 3. Material PBR texture coverage summary
     materials = glb.doc.get("materials", ())
@@ -859,6 +956,8 @@ def analyze_phase3_geometry(
         "roof_cutaway_min_z_cm": cutaway_min_z,
         "uses_custom_roof_cutaway": uses_custom_roof_cutaway,
         "pitch_day_shade": round(day_shade, 3),
+        "pitch_open_sky": round(open_sky, 3),
+        "pitch_open_sky_or_glass": round(open_or_glass, 3),
         "glb_screen_meshes": glb_screen_meshes,
         "glb_pitchside_adboard_meshes": glb_pitchside_adboard_meshes,
         "uses_fascia_fallback_scoreboard": glb_screen_meshes == 0,
@@ -1125,9 +1224,8 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path, *, allow_best_eff
     phase3_hints, phase3_report = analyze_phase3_geometry(
         glb, yaw, offset, scale=float(spec.get("scale", 1.0)),
     )
-    spec.pop("roof_cutaway_y_cm", None)
-    spec.pop("roof_cutaway_min_z_cm", None)
-    spec.pop("pitch_day_shade", None)
+    for key in PHASE3_HINT_KEYS:
+        spec.pop(key, None)
     spec.update(phase3_hints)
 
     dkey, hkey = "broadcast_distance_offset_cm", "broadcast_height_offset_cm"

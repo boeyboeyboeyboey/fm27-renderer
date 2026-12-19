@@ -1176,7 +1176,11 @@ private:
 	float RoofHighCutawayMinZCm = 4350.0f;
 	/** Share of the pitch the stadium shades in the Day Clear sun (stadium.json pitch_day_shade, absent below 0.55). */
 	float StadiumPitchDayShade = 0.0f;
-	void SetStadiumPitchDayShade(float Shade);
+	/** stadium.json roof_closed: no rain, snow, fog or wet grass reaches the pitch. */
+	bool bStadiumRoofClosed = false;
+	/** stadium.json indoor_lighting: no useful daylight either, so the floodlit look is used at any hour. */
+	bool bStadiumIndoorLighting = false;
+	void SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting);
 	float ManualWindStrengthOverride = -1.0f;
 	int32 SpawnedCrowdTotalCount = 0;
 	int32 SpawnedCrowdHomeCount = 0;

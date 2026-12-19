@@ -2061,7 +2061,7 @@ void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSl
 	{
 		CamLabel = TEXT("Free-Fly [C]");
 	}
-	const TCHAR* LightLabel = LightingModeLabel(EffectiveLightingMode);
+	const TCHAR* LightLabel = bStadiumIndoorLighting ? TEXT("Indoor") : LightingModeLabel(EffectiveLightingMode);
 	const TCHAR* WeatherLabel = WeatherModeLabel(EffectiveWeatherMode);
 	if (LatestSlot != nullptr)
 	{
