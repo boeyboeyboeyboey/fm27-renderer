@@ -17,7 +17,7 @@ from .stadium_pack_checks import (
     analyze_stadium_phase3,
     assess_stadium,
 )
-from .refresh_stadiums_phase3 import run_audit
+from .refresh_stadiums_phase3 import _apply_hints_to_spec, run_audit
 
 
 def _report(glb_size, world_vertices, center, y_long, name):
@@ -402,6 +402,34 @@ class StadiumPackChecksTests(unittest.TestCase):
         report2 = self.export(west_shed, name="west_shed_roof")
         hints2, _p3_2 = analyze_stadium_phase3(self.path, report2["spec"])
         self.assertEqual(hints2, {})
+
+    def test_pitch_day_shade_follows_the_sun_and_is_only_written_when_it_matters(self):
+        def slab(x0, x1, y0, y1, z):
+            return [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y0, z), (x1, y1, z), (x0, y1, z)]
+
+        # The Day Clear sun throws the shadow of a slab at 3000 cm 2457 cm east and 1535 cm north.
+        dx, dy = 2457, 1535
+        covered = slab(-5250 - dx, 5250 - dx, -3400 - dy, 1700 - dy, 3000)  # shades y from -3400 to 1700: 51 of 68 m
+        report = self.export(covered, name="dome_roof")
+        hints, p3 = analyze_stadium_phase3(self.path, report["spec"])
+        self.assertAlmostEqual(p3["pitch_day_shade"], 0.75, delta=0.02)
+        self.assertAlmostEqual(hints["pitch_day_shade"], 0.75, delta=0.02)
+        self.assertFalse(p3["uses_custom_roof_cutaway"])
+
+        half = slab(-5250 - dx, 0 - dx, -3400 - dy, 3400 - dy, 3000)  # shades the west half
+        report = self.export(half, name="dome_roof")
+        hints, p3 = analyze_stadium_phase3(self.path, report["spec"])
+        self.assertAlmostEqual(p3["pitch_day_shade"], 0.5, delta=0.02)
+        self.assertNotIn("pitch_day_shade", hints)
+
+        # One roof triangle far larger than the pitch still covers every cell.
+        report = self.export([(-90000, -60000, 3000), (90000, -60000, 3000), (0, 90000, 3000)], name="dome_roof")
+        hints, p3 = analyze_stadium_phase3(self.path, report["spec"])
+        self.assertEqual(p3["pitch_day_shade"], 1.0)
+
+        # A refresh drops a hint that no longer applies.
+        spec, changed = _apply_hints_to_spec({"pitch_day_shade": 0.8}, {})
+        self.assertEqual((spec, changed), ({}, True))
 
     def test_phase3_deep_south_overhang_over_pitch_emits_custom_y_hint(self):
         # Cantilevered South roof overhanging playing pitch at Y=-3200..-2400, Z=1600.

@@ -31,6 +31,8 @@ Place custom `.glb` or `.gltf` stadiums here for automatic runtime loading in Un
 
 `roof_cutaway_y_cm` and `roof_cutaway_min_z_cm` are optional Phase 3C South TV-gantry roof cutaway hints emitted automatically by `stadium_pack_checks.py` and `stadium_to_glb.py` when a low or overhanging South roof blocks the broadcast sightline (omitted when the UE defaults `-3350` / `1150` suffice). Pass `--no-phase3-hints` to `stadium_to_glb.py` to skip hint analysis. To audit or refresh `roof_cutaway_*` hints across an existing converted library offline, run `python src/fm27_to_ue5/refresh_stadiums_phase3.py --write`.
 
+`pitch_day_shade` is optional: the share of the pitch (0 to 1) that the stadium shades under the Day Clear sun. The same two scripts write it when it is at least 0.55, and the bridge then brightens clear-day exposure by up to 0.75 stop (full at 0.8). Evening, night and other weathers ignore it.
+
 `native_pitch_half_extents_cm` can shrink the visible native turf for a stadium that supplies opaque surrounding ground. It takes two numbers in `[X, Y]` order, measured in centimetres from midfield. Volos uses `[5720, 3790]`. An omitted or invalid setting keeps the full native footprint. The collider and goals stay in place.
 
 ## Convert OFI Crete from the BassyBoy pack

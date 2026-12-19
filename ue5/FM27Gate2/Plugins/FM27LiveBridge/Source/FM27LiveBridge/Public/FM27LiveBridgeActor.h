@@ -1174,6 +1174,9 @@ private:
 	float RoofCutawayMinZCm = 1150.0f;
 	float RoofHighCutawayYCm = -950.0f;
 	float RoofHighCutawayMinZCm = 4350.0f;
+	/** Share of the pitch the stadium shades in the Day Clear sun (stadium.json pitch_day_shade, absent below 0.55). */
+	float StadiumPitchDayShade = 0.0f;
+	void SetStadiumPitchDayShade(float Shade);
 	float ManualWindStrengthOverride = -1.0f;
 	int32 SpawnedCrowdTotalCount = 0;
 	int32 SpawnedCrowdHomeCount = 0;

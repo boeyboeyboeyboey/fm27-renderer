@@ -5,13 +5,15 @@ zero human or LLM input) using stadium_pack_checks.analyze_stadium_phase3:
 - Measures South TV-gantry overhead sightline blockers and computes per-stadium
   roof_cutaway_y_cm / roof_cutaway_min_z_cm overrides when defaults (-3350 / 1150)
   would leave low or deep-overhang South roofs in frame.
+- Measures the share of the pitch in shade under the Day Clear sun and computes
+  pitch_day_shade where it is large enough to change the exposure.
 - Validates automatic crowd seat-tier coverage (C_* / audi_seat_mat or sloped
   stand fallback) and estimated spectator counts.
 - Flags broken or outlier world bounds (e.g. >5 km stray coordinates like 838).
 - Counts GLB giant screens (*elbd* / *scoreboard*) and pitchside static adboards.
 
-With --write-hints, updates stadium.json in place ONLY when roof cutaway hints
-change, preserving hardlinks/aliases safely by writing atomically per folder
+With --write-hints, updates stadium.json in place ONLY when one of these hints
+changes, preserving hardlinks/aliases safely by writing atomically per folder
 without touching .glb files or stadium_pack_batch.py progress ledgers.
 """
 
@@ -79,10 +81,10 @@ def _spec_transform_key(spec: dict) -> tuple:
 
 
 def _apply_hints_to_spec(spec: dict, hints: dict) -> tuple[dict, bool]:
-    """Return (updated_spec, changed) applying deterministic roof cutaway hints."""
+    """Return (updated_spec, changed) applying deterministic roof cutaway and pitch shade hints."""
     updated = dict(spec)
     changed = False
-    for key in ("roof_cutaway_y_cm", "roof_cutaway_min_z_cm"):
+    for key in ("roof_cutaway_y_cm", "roof_cutaway_min_z_cm", "pitch_day_shade"):
         if key in hints:
             if updated.get(key) != hints[key]:
                 updated[key] = hints[key]
@@ -237,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--write-hints",
         action="store_true",
-        help="Write non-default roof_cutaway_y_cm / roof_cutaway_min_z_cm hints into stadium.json in place",
+        help="Write non-default roof_cutaway_y_cm / roof_cutaway_min_z_cm / pitch_day_shade hints into stadium.json in place",
     )
     parser.add_argument(
         "--report",

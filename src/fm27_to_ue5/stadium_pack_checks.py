@@ -62,6 +62,14 @@ PHASE3_DEFAULT_ROOF_CUTAWAY_Y_CM = -3350.0
 PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM = 1150.0
 PHASE3_ROOF_CUTAWAY_Y_RANGE_CM = (-6000.0, -1200.0)
 PHASE3_ROOF_CUTAWAY_MIN_Z_RANGE_CM = (450.0, 4500.0)
+# Day Clear sun direction, FRotator(-46, 32, 0) in FM27LiveBridgeActor_Atmosphere.cpp, and the share of the pitch in
+# shade where its exposure rule starts. Below that the hint would do nothing, so it is not written.
+DAY_SUN_FORWARD = (
+    math.cos(math.radians(46.0)) * math.cos(math.radians(32.0)),
+    math.cos(math.radians(46.0)) * math.sin(math.radians(32.0)),
+    -math.sin(math.radians(46.0)),
+)
+MIN_PITCH_DAY_SHADE = 0.55
 PHASE3_HIGH_CUTAWAY_Z_CM = 4350.0
 PHASE3_MAX_REASONABLE_COORD_CM = 2_000_000.0  # 20 km keeps 5-15 km mountain backdrops, catches 100 km+ stray meshes
 PHASE3_MIN_SEAT_AREA_M2 = 150.0
@@ -483,6 +491,55 @@ def _weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> flo
     return float(v[min(idx, len(v) - 1)])
 
 
+def pitch_day_shade(glb: _GlbGeometry, yaw: np.ndarray, offset: np.ndarray) -> float:
+    """Share of the pitch (1 m cells) in the stadium's shade under the Day Clear sun.
+
+    Glass (alphaMode BLEND) casts no shadow in the renderer and is skipped. Open truss work counts as solid.
+    """
+    width, depth = 2 * PITCH_HALF_X // 100, 2 * PITCH_HALF_Y // 100
+    shaded = np.zeros((depth, width), dtype=bool)
+    centre_x, centre_y = np.meshgrid(np.arange(width) + 0.5, np.arange(depth) + 0.5)
+    slope = np.array(DAY_SUN_FORWARD[:2]) / -DAY_SUN_FORWARD[2]
+    materials = glb.doc.get("materials", ())
+    for mesh_index in glb.transforms:
+        basis, position = glb._ue_transform(mesh_index, yaw, offset)
+        primitives = glb.doc["meshes"][mesh_index]["primitives"]
+        for primitive, (_accessor, local, indices) in zip(primitives, glb._primitives(mesh_index)):
+            if materials[primitive["material"]].get("alphaMode") == "BLEND":
+                continue
+            points = local @ basis.T + position
+            if np.abs(points).max() > PHASE3_MAX_REASONABLE_COORD_CM:
+                continue
+            # Where each corner's shadow lands, in pitch cells
+            cells = (points[:, :2] + slope * points[:, 2:] + (PITCH_HALF_X, PITCH_HALF_Y)) / 100.0
+            above = points[:, 2][indices].mean(axis=1) > 200.0
+            tris = cells[indices[above]]
+            low, high = tris.min(axis=1), tris.max(axis=1)
+            tris = tris[(high > 0.0).all(axis=1) & (low < (width, depth)).all(axis=1)]
+            span = (tris.max(axis=1) - tris.min(axis=1)).max(axis=1)
+            # Sample each triangle about twice per cell; steps per side grow with its size
+            for min_span, max_span, steps in ((-1.0, 0.5, 1), (0.5, 2.0, 4), (2.0, 8.0, 14), (8.0, np.inf, 160)):
+                group = tris[(span > min_span) & (span <= max_span)]
+                i, j = np.meshgrid(np.arange(steps + 1), np.arange(steps + 1))
+                inside = i + j <= steps
+                u, v = i[inside] / steps, j[inside] / steps
+                weights = np.stack([1.0 - u - v, u, v], axis=1)
+                batch = max(1, 2_000_000 // len(weights))
+                for start in range(0, len(group), batch):
+                    spots = np.einsum("kv,tvc->tkc", weights, group[start:start + batch]).reshape(-1, 2)
+                    x, y = np.floor(spots[:, 0]).astype(int), np.floor(spots[:, 1]).astype(int)
+                    on_pitch = (x >= 0) & (x < width) & (y >= 0) & (y < depth)
+                    shaded[y[on_pitch], x[on_pitch]] = True
+            # Above 80 m the samples are more than a cell apart, so test the cell centres against the triangle too
+            for a, b, c in tris[span > 80.0]:
+                sides = [
+                    (q[0] - p[0]) * (centre_y - p[1]) - (q[1] - p[1]) * (centre_x - p[0])
+                    for p, q in ((a, b), (b, c), (c, a))
+                ]
+                shaded |= np.all([s >= 0.0 for s in sides], axis=0) | np.all([s <= 0.0 for s in sides], axis=0)
+    return float(shaded.mean())
+
+
 def analyze_phase3_geometry(
     glb: _GlbGeometry,
     yaw: np.ndarray,
@@ -494,7 +551,8 @@ def analyze_phase3_geometry(
 
     Mirrors FM27LiveBridgeActor.cpp rules 1:1 with zero human or LLM input.
     Returns (spec_hints, report_dict), where spec_hints only includes non-default
-    roof_cutaway_y_cm / roof_cutaway_min_z_cm overrides when required by geometry.
+    roof_cutaway_y_cm / roof_cutaway_min_z_cm overrides when required by geometry,
+    and pitch_day_shade where the stadium shades enough of the pitch to change the exposure.
     """
     scaled_yaw = np.asarray(yaw, dtype=float) * float(scale)
     offset_arr = np.asarray(offset, dtype=float)
@@ -769,6 +827,11 @@ def analyze_phase3_geometry(
         hints["roof_cutaway_y_cm"] = cutaway_y
     if cutaway_min_z != PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM:
         hints["roof_cutaway_min_z_cm"] = cutaway_min_z
+    uses_custom_roof_cutaway = bool(hints)
+
+    day_shade = pitch_day_shade(glb, scaled_yaw, offset_arr)
+    if day_shade >= MIN_PITCH_DAY_SHADE:
+        hints["pitch_day_shade"] = round(day_shade, 2)
 
     # 3. Material PBR texture coverage summary
     materials = glb.doc.get("materials", ())
@@ -794,7 +857,8 @@ def analyze_phase3_geometry(
         "south_low_roof_area_m2": round(low_area_cm2 / 10_000.0, 1),
         "roof_cutaway_y_cm": cutaway_y,
         "roof_cutaway_min_z_cm": cutaway_min_z,
-        "uses_custom_roof_cutaway": bool(hints),
+        "uses_custom_roof_cutaway": uses_custom_roof_cutaway,
+        "pitch_day_shade": round(day_shade, 3),
         "glb_screen_meshes": glb_screen_meshes,
         "glb_pitchside_adboard_meshes": glb_pitchside_adboard_meshes,
         "uses_fascia_fallback_scoreboard": glb_screen_meshes == 0,
@@ -1063,6 +1127,7 @@ def _assess(data: mmap.mmap, conversion: dict, glb_path: Path, *, allow_best_eff
     )
     spec.pop("roof_cutaway_y_cm", None)
     spec.pop("roof_cutaway_min_z_cm", None)
+    spec.pop("pitch_day_shade", None)
     spec.update(phase3_hints)
 
     dkey, hkey = "broadcast_distance_offset_cm", "broadcast_height_offset_cm"

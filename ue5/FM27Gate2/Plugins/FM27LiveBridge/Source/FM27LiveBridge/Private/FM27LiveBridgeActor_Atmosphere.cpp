@@ -273,6 +273,13 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		SkyIntensity *= 2.6f;
 		SkyTint = FLinearColor(1.25f, 0.98f, 0.98f, 1.0f);
 		AutoExposureBias -= 0.22f;
+		// TV cameras open up when most of the view is in shade: over 21 real matches shaded grass is 0.07 (linear) at
+		// about half shade, 0.09 near 70% and 0.12 near 81%, and ours was 0.07 throughout. The share of the pitch stands in
+		// for the view so the picture does not pump as the camera pans. It is measured for the preset sun only.
+		if (!bUsePhysicalSunPosition)
+		{
+			AutoExposureBias += 0.75f * FMath::Clamp((StadiumPitchDayShade - 0.55f) / 0.25f, 0.0f, 1.0f);
+		}
 	}
 	else if (WMode == 2) // Overcast
 	{
@@ -552,8 +559,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 				SLC->SetRealTimeCapture(false);
 				SLC->MarkRenderStateDirty();
 			}
-			SLC->SetIntensity(SkyIntensity);
-			SLC->SetLightColor(SkyTint);
+			// SetLightColor stores 8 bits per channel and cuts anything above 1, so the part above 1 goes into the intensity.
+			const float TintPeak = FMath::Max3(1.0f, SkyTint.R, FMath::Max(SkyTint.G, SkyTint.B));
+			SLC->SetIntensity(SkyIntensity * TintPeak);
+			SLC->SetLightColor(FLinearColor(SkyTint.R / TintPeak, SkyTint.G / TintPeak, SkyTint.B / TintPeak, 1.0f));
 		}
 	}
 	if (HeightFogActor)
@@ -864,6 +873,24 @@ void AFM27LiveBridgeActor::SetLightingPreset(int32 PresetIndex)
 		CachedPrecipType,
 		CachedPrecipIntensity);
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
+}
+
+void AFM27LiveBridgeActor::SetStadiumPitchDayShade(float Shade)
+{
+	if (FMath::IsNearlyEqual(Shade, StadiumPitchDayShade))
+	{
+		return;
+	}
+	StadiumPitchDayShade = Shade;
+	// The stadium loads after the match lighting is applied, so the exposure has to be set again.
+	ApplyLightingAndWeather(
+		CachedTimeOfDay,
+		CachedWetness,
+		CachedPitchPattern,
+		CachedFogDensity,
+		CachedWindStrength,
+		CachedPrecipType,
+		CachedPrecipIntensity);
 }
 
 void AFM27LiveBridgeActor::CycleWeatherPreset()
