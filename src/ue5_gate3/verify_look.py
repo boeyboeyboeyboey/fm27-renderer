@@ -28,7 +28,7 @@ import unreal
 _HERE = Path("E:/Projects/fm27-renderer/src/ue5_gate3")
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from verify_common import Checks, free_memory, require, reseed
+from verify_common import Checks, finish_realface_eyes, free_memory, require, reseed
 
 ROOT = _HERE.parents[1]
 MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
@@ -136,6 +136,7 @@ def main() -> None:
     h_set = h_conditions()  # validate FM27_H_CONDITIONS before the scene work starts
     checks = Checks()
     report: dict[str, object] = {"shots": {}, "hold": HOLD}
+    finish_realface_eyes(checks)
 
     for cmd in ("r.RayTracing.SceneCaptures 1", "r.Lumen.HardwareRayTracing 1", "r.Shadow.Virtual.Enable 1",
                 "r.MegaLights.Allowed 1", "r.MegaLights.HardwareRayTracing 1"):

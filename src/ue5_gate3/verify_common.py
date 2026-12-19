@@ -144,6 +144,19 @@ def free_memory():
         unreal.SystemLibrary.execute_console_command(world, "obj gc")
 
 
+def finish_realface_eyes(checks):
+    """Wait until the face-pack eyeball can be drawn; call once, before the first capture. UE finishes a mesh and a
+    material over later engine frames, and a harness that runs inside one script call never reaches one, so face-pack
+    players were captured with empty eye sockets (look/h0 to hs4, 16 and 17 Dec 2026). Reading the bounds finishes the
+    mesh and get_statistics() compiles the material; both block until done."""
+    mesh = unreal.EditorAssetLibrary.load_asset("/Game/Gate3/Characters/SM_FM27_RealFaceEye")
+    radius = mesh.get_bounds().sphere_radius if mesh else 0.0
+    checks.check("eyes:mesh", radius > 0.0, value=round(radius, 3), expect="bounds radius > 0")
+    material = unreal.EditorAssetLibrary.load_asset("/Game/Gate3/Materials/M_Gate3_RealFaceEye")
+    count = unreal.MaterialEditingLibrary.get_statistics(material).num_pixel_shader_instructions if material else 0
+    checks.check("eyes:material", count > 0, value=count, expect="compiled, pixel instructions > 0")
+
+
 def run_block(n):
     """True when stadium block n should run. Env FM27_BLOCKS is a comma separated list of block numbers; unset or empty
     runs every block. The runner uses it to split a multi-stadium phase over several UE processes (SUITE_API.md,
