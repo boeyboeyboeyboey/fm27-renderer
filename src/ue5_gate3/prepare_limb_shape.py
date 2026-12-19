@@ -71,13 +71,21 @@ def detail(d: dict, label: str) -> tuple[np.ndarray, np.ndarray]:
     return to_texture(d["tri_v"], d["tri_uv"], d["co"], d["nrm"], tilt, height)
 
 
+def calm_knees(a: np.ndarray) -> np.ndarray:
+    """Half strength around the kneecaps: the hollows beside them look like bruises."""
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE] / SIZE
+    xx = np.minimum(xx, 1.0 - xx)
+    keep = 1.0 - 0.55 * np.exp(-((xx - 0.115) ** 2 + (yy - 0.655) ** 2) / (2 * 0.08 ** 2))
+    return a * keep.reshape(SIZE, SIZE, *[1] * (a.ndim - 2))
+
+
 def main() -> None:
     slopes, hollows, raised = [], [], []
     for sex in ("male", "female"):
         s_own, h_own = detail(load(SRC / f"mh_body_{sex}_bt2_raw.fbx"), f"{sex} player")
         s_lean, h_lean = detail(load(SRC / f"mh_body_{sex}_muscle_raw.fbx"), f"{sex} muscle")
-        slopes.append(np.clip(GAIN * s_lean - 0.6 * s_own, -1.0, 1.0))  # the game mesh still has part of its own shape
-        hollows.append(np.clip(-h_lean / 0.9, 0.0, 1.0))
+        slopes.append(calm_knees(np.clip(GAIN * s_lean - 0.6 * s_own, -1.0, 1.0)))  # the game mesh still has part of its own shape
+        hollows.append(calm_knees(np.clip(-h_lean / 0.9, 0.0, 1.0)))
         raised.append(np.clip(h_lean / 0.9, 0.0, 1.0))
         print(f"[LIMB] {sex}: slope p95 {np.percentile(np.abs(slopes[-1]), 95):.3f}")
     nails = bpy.data.images.load(str(SRC / "mh_skin" / "T_region_body_C.1002.png"))

@@ -305,11 +305,13 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "folds_b": import_texture(GEN_DIR / "T_ShirtFolds_B.png", "T_ShirtFolds_B", "folds"),
         "kit_seams": import_texture(GEN_DIR / "T_KitSeams.png", "T_KitSeams", "folds"),
         "kit_knit": import_texture(GEN_DIR / "T_KitKnit.png", "T_KitKnit", "folds_tile"),
-        "skin_masks": import_texture(GEN_DIR / "T_BodySkin_Masks.png", "T_BodySkin_Masks", "linear"),
+        "skin_light": import_texture(GEN_DIR / "T_BodySkin_Light.png", "T_BodySkin_Light", "folds_tile"),
+        "skin_dark": import_texture(GEN_DIR / "T_BodySkin_Dark.png", "T_BodySkin_Dark", "folds_tile"),
+        "skin_relief": import_texture(GEN_DIR / "T_BodySkin_Normal.png", "T_BodySkin_Normal", "normal"),
         "skin_micro": import_texture(GEN_DIR / "T_SkinMicro_Normal.png", "T_SkinMicro_Normal", "normal"),
-        "skin_crease": import_texture(GEN_DIR / "T_SkinCrease_Normal.png", "T_SkinCrease_Normal", "normal"),
-        "limb_slopes": import_texture(GEN_DIR / "T_LimbShape_S.png", "T_LimbShape_S", "folds"),
-        "limb_masks": import_texture(GEN_DIR / "T_LimbShape_M.png", "T_LimbShape_M", "folds"),
+        # The bodies' UVs sit one tile to the right (UDIM 1002): clamped, every limb would sample the edge of the map.
+        "limb_slopes": import_texture(GEN_DIR / "T_LimbShape_S.png", "T_LimbShape_S", "folds_tile"),
+        "limb_masks": import_texture(GEN_DIR / "T_LimbShape_M.png", "T_LimbShape_M", "folds_tile"),
         "def_white": import_texture(GEN_DIR / "T_DefaultWhite_4x4.png", "T_DefaultWhite_4x4", "linear"),
         "def_white_col": import_texture(GEN_DIR / "T_DefaultWhite_4x4.png", "T_DefaultWhiteCol_4x4", "color"),
         "def_flat_nrm": import_texture(GEN_DIR / "T_DefaultFlatNormal_4x4.png", "T_DefaultFlatNormal_4x4", "normal"),
@@ -3710,8 +3712,8 @@ return float4(col, 1.0 - (1.0 - amount.x) * (1.0 - amount.y) * (1.0 - amount.z))
 def build_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     """Human skin for arms, legs and fallback heads, lit with MetaHuman's light bleed (SSP_FM27Skin).
 
-    The player's tone with blotches, redder knees, elbows and hands, and a paler inner arm (T_BodySkin_Masks); muscles,
-    tendons, kneecaps, knuckles and nails (T_LimbShape_*, FemaleShape picks the body); pores, creases and sweat."""
+    The player's tone with the colour differences, creases and relief of Epic's scanned body skin (prepare_body_skin.py);
+    muscles, kneecaps and nails (T_LimbShape_*, FemaleShape picks the body); pores and sweat."""
     mel = unreal.MaterialEditingLibrary
     path = f"{MAT_PKG}/M_Gate3_Skin"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
@@ -3736,44 +3738,40 @@ def build_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     n_lpos_vs = mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -1000, 60)
     n_lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -820, 60)
     mel.connect_material_expressions(n_lpos_vs, "", n_lpos, "")
-    t_mask = make_tex_sample(mat, tex["skin_masks"], -820, -300, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    t_light = make_tex_sample(mat, tex["skin_light"], -820, -520, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    t_dark = make_tex_sample(mat, tex["skin_dark"], -820, -300, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    t_relief = make_tex_sample(mat, tex["skin_relief"], -640, 620, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
     t_limb_s = make_tex_sample(mat, tex["limb_slopes"], -820, 760, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     t_limb_m = make_tex_sample(mat, tex["limb_masks"], -820, 1000, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     s_fem = make_scalar_param(mat, "FemaleShape", 0.0, -820, 1240)
-    tone_hlsl = SKIN_TONE_HLSL + """
-float3 col = tone.rich(SkinCol);
-float dark = saturate(1.0 - dot(col, float3(0.2126, 0.7152, 0.0722)) * 2.6);
+    # One picture for light and one for dark skin (pale palms), mixed for the tones in between. A = 1 on plain skin.
+    c_skin = make_custom_hlsl(
+        mat, "BodySkinPicture", """
+float light = smoothstep(0.10, 0.30, dot(SkinCol, float3(0.2126, 0.7152, 0.0722)));
 float body = step(LPos.z, 140.0);   // the head shares this material but not the body's UV layout
-float blood = (Masks.r - 0.5) * lerp(0.35, 1.0, body);
-float pigment = (Masks.g - 0.5) * lerp(0.35, 1.0, body);
-float joints = Masks.b * body;
-float pale = MaskA * body;
-col *= 1.0 + float3(0.10, -0.12, -0.15) * blood * (1.0 - 0.5 * dark) + 0.16 * pigment;
-col *= lerp(float3(1.0, 1.0, 1.0), lerp(float3(0.97, 0.80, 0.78), float3(0.78, 0.76, 0.76), dark), joints * 0.8);
-col = lerp(col, col * 1.25 + 0.012, pale * (0.30 + 0.55 * dark));
-// Blood shows in the hollows between muscles; skin stretched over bone and tendon is paler.
-float hollow = lerp(Limb.r, Limb.g, Fem) * body;
-float raised = LimbA * body;
-col *= lerp(float3(1.0, 1.0, 1.0), float3(0.90, 0.78, 0.76), hollow * 0.75);
-col *= 1.0 + raised * float3(0.05, 0.07, 0.07);
+float4 skin = lerp(float4(Dark, DarkA), float4(Light, LightA), light);
+return lerp(float4(1.0, 1.0, 1.0, 1.0), float4(skin.rgb * skin.rgb * 2.5, skin.a), body);   // TONE_MAX
+""",
+        [("SkinCol", v_skin, ""), ("LPos", n_lpos, ""), ("Light", t_light, "RGB"), ("LightA", t_light, "A"),
+         ("Dark", t_dark, "RGB"), ("DarkA", t_dark, "A")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, -700, -420)
+    tone_hlsl = SKIN_TONE_HLSL + """
+float body = step(LPos.z, 140.0);
+float3 col = tone.rich(SkinCol) * Skin.rgb;
+float hollow = lerp(Limb.r, Limb.g, Fem) * body;   // blood shows in the hollows between muscles
+col *= lerp(float3(1.0, 1.0, 1.0), float3(0.93, 0.86, 0.84), hollow * 0.75);
 float nail = smoothstep(0.35, 0.75, Limb.b) * body;
-col = lerp(col, lerp(col, float3(0.62, 0.40, 0.34), 0.45) * 1.12, nail);
-return float4(max(col, 0.0), lerp(BaseRgh + joints * 0.08 + hollow * 0.05 - raised * 0.04 - pigment * 0.10, 0.36, nail));
+col = lerp(col, lerp(col, float3(0.62, 0.40, 0.34), 0.10) * 1.08, nail);
+return float4(max(col, 0.0), lerp(BaseRgh + 0.20 * (1.0 - Skin.a), 0.36, nail));
 """
     c_tone = make_custom_hlsl(
         mat, "BodySkinTone", tone_hlsl,
-        [
-            ("SkinCol", v_skin, ""),
-            ("BaseRgh", s_rgh, ""),
-            ("Masks", t_mask, "RGB"),
-            ("MaskA", t_mask, "A"),
-            ("LPos", n_lpos, ""),
-            ("Limb", t_limb_m, "RGB"),
-            ("LimbA", t_limb_m, "A"),
-            ("Fem", s_fem, ""),
-        ],
+        [("SkinCol", v_skin, ""), ("BaseRgh", s_rgh, ""), ("Skin", c_skin, ""), ("LPos", n_lpos, ""),
+         ("Limb", t_limb_m, "RGB"), ("Fem", s_fem, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -560, -140,
     )
+    c_spec = make_custom_hlsl(mat, "CreaseSpecular", "return Spec * lerp(0.6, 1.0, Skin.a);",
+                              [("Spec", s_spec, ""), ("Skin", c_skin, "")], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -200, 220)
     tone_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -300, -220)
     tone_rgh = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -300, -100)
     for node, channels in ((tone_col, "rgb"), (tone_rgh, "a")):
@@ -3781,22 +3779,23 @@ return float4(max(col, 0.0), lerp(BaseRgh + joints * 0.08 + hollow * 0.05 - rais
             node.set_editor_property(channel, channel in channels)
         mel.connect_material_expressions(c_tone, "", node, "")
 
-    # Pores about 1 mm and the fine creases of knees, elbows and hands; they fade out through the mipmaps on the TV
-    # camera, where the limb shape carries the shading.
+    # Pores about 1 mm and the scanned relief fade out through the mipmaps on the TV camera, where the limb shape
+    # carries the shading.
     uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -820, 420)
     uv_micro.set_editor_property("u_tiling", 24.0)
     uv_micro.set_editor_property("v_tiling", 24.0)
     t_micro = make_tex_sample(mat, tex["skin_micro"], -640, 420, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, uv_micro)
-    t_crease = make_tex_sample(mat, tex["skin_crease"], -640, 620, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, uv_micro)
     n_all = make_custom_hlsl(
         mat, "SkinNormal", """
 float body = step(LPos.z, 140.0);
-float2 shape = (lerp(LimbS.rg, float2(LimbS.b, LimbSA), Fem) - 0.5) * lerp(3.6, 2.6, Fem) * body;
-float2 fine = Micro.xy / max(Micro.z, 0.3) * 0.70 + Crease.xy / max(Crease.z, 0.3) * (0.35 + 1.3 * Joints * body);
-return normalize(float3(shape + fine, 1.0));
+float2 shape = (lerp(LimbS.rg, float2(LimbS.b, LimbSA), Fem) - 0.5) * lerp(2.3, 1.7, Fem);
+shape /= 1.0 + 1.5 * length(shape);   // deep hollows beside the kneecap would read as bruises
+float2 relief = Relief.xy / max(Relief.z, 0.3) * lerp(1.0, 0.65, Fem);
+float2 pores = Micro.xy / max(Micro.z, 0.3) * lerp(0.70, 0.45, body);
+return normalize(float3((shape + relief) * body + pores, 1.0));
 """,
         [("LPos", n_lpos, ""), ("LimbS", t_limb_s, "RGB"), ("LimbSA", t_limb_s, "A"), ("Fem", s_fem, ""),
-         ("Micro", t_micro, "RGB"), ("Crease", t_crease, "RGB"), ("Joints", t_mask, "B")],
+         ("Micro", t_micro, "RGB"), ("Relief", t_relief, "RGB")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 460,
     )
     mel.connect_material_property(n_all, "", unreal.MaterialProperty.MP_NORMAL)
@@ -3831,7 +3830,7 @@ return normalize(float3(shape + fine, 1.0));
                                  unreal.CustomMaterialOutputType.CMOT_FLOAT1, -360, 320)
     mel.connect_material_property(c_scatter, "", unreal.MaterialProperty.MP_OPACITY)
 
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, painted_col, painted_rgh, s_spec, 160.0, 0, -140, cover)
+    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, painted_col, painted_rgh, c_spec, 160.0, 0, -140, cover)
     mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
