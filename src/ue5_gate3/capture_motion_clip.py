@@ -409,7 +409,7 @@ def make_png_writer(world, rt):
 
 
 def footage_main():
-    """Generator: yields once per saved frame so the driver can let the engine tick (see run_footage)."""
+    """Generator: yields while loading slots and once per saved frame so the driver can let the engine tick (see run_footage)."""
     plan = json.loads(Path(PLAN_PATH).read_text(encoding="utf-8"))
     fps = float(plan["fps"])
     dt_out = 1.0 / fps
@@ -426,6 +426,7 @@ def footage_main():
     side_fov = float(os.environ.get("FM27_CLIP_SIDE_FOV", "38"))
     t_start = time.time()
     TICK_EVERY = int(os.environ.get("FM27_CLIP_TICK_EVERY", "1"))
+    RECORD_TICK_EVERY = int(os.environ.get("FM27_CLIP_RECORD_TICK_EVERY", "20"))  # 0, or FM27_FOOTAGE_NO_TICK=1: all slots in one engine frame
 
     level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -501,11 +502,19 @@ def footage_main():
         pass
     write_frame = make_png_writer(world, rt)
 
-    # Record the slots the plan needs, one by one, in clip order.
+    # The bridge's own Tick would re-run its wall-clock pose interpolation and atmosphere between our frames; this script
+    # drives both itself (apply_pose_interpolation_for_test, advance_atmosphere_for_test), so keep the actor out of the
+    # engine ticks that run at every yield below (see run_footage).
+    bridge.set_actor_tick_enabled(False)
+
+    # Record the slots the plan needs, one by one, in clip order. Every slot queues a skinning update on the GPU; about
+    # 480 or more of them in one engine frame ran past Windows' 2 s GPU limit, so let a frame finish every few slots.
     bridge.clear_recorded_test_slots()
-    for idx in range(first_slot, last_slot + 1):
+    for n, idx in enumerate(range(first_slot, last_slot + 1), 1):
         poll_fed(idx)
         recorded = int(bridge.record_last_slot_for_test())
+        if RECORD_TICK_EVERY > 0 and n % RECORD_TICK_EVERY == 0:
+            yield
     if recorded != last_slot - first_slot + 1:
         raise RuntimeError(f"Recorded {recorded} slots, expected {last_slot - first_slot + 1}")
     unreal.log(f"capture_motion_clip: recorded slots {first_slot}..{last_slot} ({recorded})")
@@ -525,10 +534,6 @@ def footage_main():
 
     out_root = OUT_ROOT / TAG
     sample_idx = range(ENTITY_SCAN)
-    # The bridge's own Tick would re-run its wall-clock pose interpolation and atmosphere between our frames; this loop
-    # drives both itself (apply_pose_interpolation_for_test, advance_atmosphere_for_test), so keep the actor out of the
-    # engine ticks that run between frames (see run_footage).
-    bridge.set_actor_tick_enabled(False)
     for view in views_wanted:
         out_dir = out_root / view
         out_dir.mkdir(parents=True, exist_ok=True)
