@@ -242,7 +242,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FogDensity = 0.0025f;
 		FogStartDist = 4200.0f;
 		FogInscatter = FLinearColor(0.10f, 0.14f, 0.21f, 1.0f);
-		AutoExposureBias = -8.25f;
+		// Rain and snow stay a little darker: the wet pitch mirrors the floodlights and turns white first.
+		AutoExposureBias = (WMode >= 3) ? -8.25f : -8.05f;
 		FloodIntensityCd = 3300000.0f;
 		bFloodCastShadows = true;
 		FloodColor = FLinearColor(0.96f, 0.98f, 1.0f, 1.0f);
@@ -269,13 +270,18 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float VolExtinction = (Mode == 3) ? 0.14f : ((Mode == 2) ? 0.10f : 0.0f);
 	float VolDist = (Mode == 3) ? 0.65f : 0.45f;
 	float FloodVolScatter = (Mode == 3) ? 1.0f : ((Mode == 2) ? 0.8f : 0.0f);
-	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : 1.09f);
+	const bool bDayClear = (Mode == 1 && WMode == 1);
+	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : (bDayClear ? 1.04f : 1.09f));
 	float ColorSaturationVal = (Mode == 2) ? 1.03f : ((Mode == 3) ? 0.98f : 1.08f);
 	FLinearColor ColorGainVal = (Mode == 2) ? FLinearColor(1.03f, 0.99f, 0.93f, 1.0f) : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 	float BloomIntensityVal = (Mode == 3) ? 0.34f : ((Mode == 2) ? 0.22f : 0.16f);
 	float BloomThresholdVal = (Mode == 3) ? 1.4f : ((Mode == 2) ? 2.0f : 2.4f);
-	// Broadcast cameras are white-balanced for the match light, so golden hour reads warm, not orange.
-	const float WhiteTempVal = (Mode == 2) ? 5150.0f : 6500.0f;
+	// Broadcast cameras are white-balanced for the match light, so golden hour reads warm, not orange, and white lines and
+	// shirts in the sun read white, not cream.
+	const float WhiteTempVal = (Mode == 2) ? 5150.0f : (bDayClear ? 5500.0f : 6500.0f);
+	// Beside FM27 at the same moment, night players looked washed out: darkest parts 0.17 against 0.11, whites 0.78 against
+	// 0.87 (screen values). Daylight already has enough contrast, and a steeper curve turns dark shirts into black shapes.
+	const float FilmSlopeVal = (Mode == 3) ? 1.0f : (bDayClear ? 0.90f : 0.86f);
 	// Softer toe than the film default by day and at golden hour: TV pictures keep detail in shade.
 	const float FilmToeVal = (Mode == 3) ? 0.52f : 0.42f;
 	FLinearColor PrecipTint(0.86f, 0.91f, 0.98f, 1.0f);
@@ -283,16 +289,17 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	if (WMode == 1 && Mode == 1) // Clear day
 	{
 		// Shade on grass measured 11-13% of sunlit grass; real matches measure 25-34%, with nearly the same hue as the
-		// sunlit grass. A TV camera's white balance takes most of the blue out of the sky light, so the fill is warmer.
+		// sunlit grass. A TV camera's white balance takes most of the blue out of the sky light, so the fill is warmer. The
+		// white balance for the sun (WhiteTempVal) cools the shade too, and the rest of the warmth here takes that back.
 		SkyIntensity *= 2.6f;
-		SkyTint = FLinearColor(1.25f, 0.98f, 0.98f, 1.0f);
-		AutoExposureBias -= 0.22f;
+		SkyTint = FLinearColor(1.45f, 0.98f, 0.74f, 1.0f);
+		AutoExposureBias += 0.20f;
 		// TV cameras open up when most of the view is in shade: over 21 real matches shaded grass is 0.07 (linear) at
-		// about half shade, 0.09 near 70% and 0.12 near 81%, and ours was 0.07 throughout. The share of the pitch stands in
+		// about half shade, 0.09 near 70% and 0.12 near 81%, and ours was the same throughout. The share of the pitch stands in
 		// for the view so the picture does not pump as the camera pans. It is measured for the preset sun only.
 		if (!bUsePhysicalSunPosition)
 		{
-			AutoExposureBias += 0.75f * FMath::Clamp((StadiumPitchDayShade - 0.55f) / 0.25f, 0.0f, 1.0f);
+			AutoExposureBias += 0.45f * FMath::Clamp((StadiumPitchDayShade - 0.55f) / 0.25f, 0.0f, 1.0f);
 		}
 	}
 	else if (WMode == 2) // Overcast
@@ -633,7 +640,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.bOverride_AutoExposureBias = true;
 		PostProcessActor->Settings.AutoExposureBias = AutoExposureBias;
 		PostProcessActor->Settings.bOverride_FilmSlope = true;
-		PostProcessActor->Settings.FilmSlope = 0.86f;
+		PostProcessActor->Settings.FilmSlope = FilmSlopeVal;
 		PostProcessActor->Settings.bOverride_FilmToe = true;
 		PostProcessActor->Settings.FilmToe = FilmToeVal;
 		PostProcessActor->Settings.bOverride_WhiteTemp = true;
@@ -651,6 +658,9 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.ColorContrast = FVector4(ColorContrastVal, ColorContrastVal, ColorContrastVal, 1.0f);
 		PostProcessActor->Settings.bOverride_ColorGain = true;
 		PostProcessActor->Settings.ColorGain = FVector4(ColorGainVal.R, ColorGainVal.G, ColorGainVal.B, 1.0f);
+		// Broadcast cameras sharpen edges in the camera; without it players are softer than FM27's at the same size.
+		PostProcessActor->Settings.bOverride_Sharpen = true;
+		PostProcessActor->Settings.Sharpen = 0.4f;
 		PostProcessActor->Settings.bOverride_BloomIntensity = true;
 		PostProcessActor->Settings.BloomIntensity = BloomIntensityVal;
 		PostProcessActor->Settings.bOverride_BloomThreshold = true;
