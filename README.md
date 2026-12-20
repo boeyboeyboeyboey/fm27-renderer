@@ -8,6 +8,10 @@ FM27 continues to run the match simulation, AI, and animation. A C# BepInEx plug
 
 ## Side-by-side comparison
 
+12-second clip from the same Tottenham v Newcastle match, frame-synced. Top: stock FM27 in Unity. Bottom: this Unreal Engine 5.8 renderer.
+
+https://github.com/user-attachments/assets/b812a88e-dfad-4b97-a22a-1d866265d5c4
+
 Same match, same frame, same Cinemachine camera angle (Tottenham v Newcastle). Left: stock FM27 in Unity. Right: this Unreal Engine 5.8 renderer.
 
 ![Side-by-side open play comparison between Stock FM27 and Unreal Engine 5.8](docs/images/comparison_open_play.jpg)
