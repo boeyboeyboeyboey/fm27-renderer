@@ -54,3 +54,9 @@ __pycache__/
 
 # raw MetaHuman mesh excerpt (BT2 neck positions/UVs/triangles), third-party: local only
 src/fm27_to_ue5/mh_neck_uv.json
+
+# Local working notes and agent configuration
+wiki/
+AGENTS.md
+CLAUDE.md
+GEMINI.md

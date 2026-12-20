@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -30,7 +31,9 @@ REPO_ROOT = Path(r"E:\Projects\fm27-renderer")
 ASSETS_DIR = REPO_ROOT / "downloads" / "stage_b_assets"
 MH_HAIR_ROOT = REPO_ROOT / "downloads" / "third_party" / "makehuman_hair_cc0" / "selected" / "hair"
 MPFB_BASE_OBJ = Path(
-    r"%USERPROFILE%\AppData\Roaming\Blender Foundation\Blender\5.3\extensions\blender_org\mpfb\data\3dobjs\base.obj"
+    os.path.expandvars(
+        r"%USERPROFILE%\AppData\Roaming\Blender Foundation\Blender\5.3\extensions\blender_org\mpfb\data\3dobjs\base.obj"
+    )
 )
 OUT_DIR = REPO_ROOT / "recordings" / "ue5" / "qa_stage_b3_phase1" / "round15_hair"
 ATLAS_PNG = OUT_DIR / "T_FM27_FallbackHair_D.png"
