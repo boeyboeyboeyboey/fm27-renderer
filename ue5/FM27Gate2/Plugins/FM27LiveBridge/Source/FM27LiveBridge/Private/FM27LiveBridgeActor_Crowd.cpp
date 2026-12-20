@@ -1337,7 +1337,7 @@ void AFM27LiveBridgeActor::SetRoofCutawayOverride(bool bEnabled, float CutYCm, f
 	bEnableRoofCutaway = bEnabled;
 	RoofCutawayYCm = CutYCm;
 	RoofCutawayMinZCm = MinZCm;
-	UpdateStadiumRoofCutawayMpc(bEnableRoofCutaway && CameraMode == 0 && bUseTvGantryCamera && IsValid(CustomStadiumActor));
+	UpdateStadiumRoofCutawayMpc(bEnableRoofCutaway && (CameraMode == 0 || CameraMode == 3) && bUseTvGantryCamera && IsValid(CustomStadiumActor));
 }
 
 FString AFM27LiveBridgeActor::GetSpawnedCrowdStats() const

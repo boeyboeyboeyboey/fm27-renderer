@@ -140,7 +140,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	FRotator KeyRot(-46.0, 32.0, 0.0);
 	float KeyIntensity = 95000.0f;
 	float KeyTemp = 5750.0f;
-	float KeySourceAngle = 0.85f;
+	float KeySourceAngle = 4.5f;
 	bool bUseSunAtmosphere = true;
 	bool bKeyCastShadows = true;
 	float SkyIntensity = 1.75f;
@@ -150,13 +150,13 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float FogDensity = 0.0020f;
 	float FogStartDist = 4500.0f;
 	FLinearColor FogInscatter(0.58f, 0.70f, 0.86f, 1.0f);
-	float AutoExposureBias = -13.6f;
+	float AutoExposureBias = -13.5f;
 	float FloodIntensityCd = 0.0f;
 	bool bFloodCastShadows = false;
 	FLinearColor FloodColor(0.96f, 0.98f, 1.0f, 1.0f);
 	float FloodSpecScale = 0.55f;
 	float StandCanopyCd = 0.0f;
-	float TurfDesat = 0.06f;
+	float TurfDesat = 0.12f;
 	float TurfBright = 1.0f;
 
 	if (bUsePhysicalSunPosition)
@@ -278,12 +278,12 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float BloomThresholdVal = (Mode == 3) ? 1.4f : ((Mode == 2) ? 2.0f : 2.4f);
 	// Broadcast cameras are white-balanced for the match light, so golden hour reads warm, not orange, and white lines and
 	// shirts in the sun read white, not cream.
-	const float WhiteTempVal = (Mode == 2) ? 5150.0f : (bDayClear ? 5500.0f : 6500.0f);
+	const float WhiteTempVal = (Mode == 2) ? 5150.0f : (bDayClear ? 6000.0f : 6500.0f);
 	// Beside FM27 at the same moment, night players looked washed out: darkest parts 0.17 against 0.11, whites 0.78 against
 	// 0.87 (screen values). Daylight already has enough contrast, and a steeper curve turns dark shirts into black shapes.
-	const float FilmSlopeVal = (Mode == 3) ? 1.0f : (bDayClear ? 0.90f : 0.86f);
+	const float FilmSlopeVal = (Mode == 3) ? 0.98f : (bDayClear ? 0.92f : 0.86f);
 	// Softer toe than the film default by day and at golden hour: TV pictures keep detail in shade.
-	const float FilmToeVal = (Mode == 3) ? 0.52f : 0.42f;
+	const float FilmToeVal = (Mode == 3) ? 0.50f : (bDayClear ? 0.44f : 0.42f);
 	FLinearColor PrecipTint(0.86f, 0.91f, 0.98f, 1.0f);
 
 	if (WMode == 1 && Mode == 1) // Clear day
@@ -291,9 +291,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		// Shade on grass measured 11-13% of sunlit grass; real matches measure 25-34%, with nearly the same hue as the
 		// sunlit grass. A TV camera's white balance takes most of the blue out of the sky light, so the fill is warmer. The
 		// white balance for the sun (WhiteTempVal) cools the shade too, and the rest of the warmth here takes that back.
-		SkyIntensity *= 2.6f;
-		SkyTint = FLinearColor(1.45f, 0.98f, 0.74f, 1.0f);
-		AutoExposureBias += 0.20f;
+		SkyIntensity = 4.2f;
+		SkyTint = FLinearColor(1.0f, 0.89f, 0.78f, 1.0f);
+		FloodIntensityCd = 32000000.0f; // 8 lamps -> 16M cd per lamp for broadcast roof-shadow fill
+		bFloodCastShadows = true;
+		FloodColor = FLinearColor(1.0f, 0.98f, 0.94f, 1.0f);
 		// TV cameras open up when most of the view is in shade: over 21 real matches shaded grass is 0.07 (linear) at
 		// about half shade, 0.09 near 70% and 0.12 near 81%, and ours was the same throughout. The share of the pitch stands in
 		// for the view so the picture does not pump as the camera pans. It is measured for the preset sun only.
@@ -485,22 +487,26 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	// and players, so Day/Golden Clear no longer need the artificial solid-lower-hemisphere boost.
 	const bool bClearWeather = (WMode == 1);
 	bool bSolidLowerHemi = false;
-	float AOIntensityVal = (WMode >= 2 && Mode != 3) ? 0.35f : 0.24f;
-	float LocalExpShadow = (Mode == 1 && bClearWeather) ? 0.62f : 0.70f;
+	float AOIntensityVal = 0.65f;
+	float LocalExpShadow = (Mode == 1 && bClearWeather) ? 0.78f : 0.70f;
 	float LocalExpHighlight = 0.86f;
 	float StandCanopyRadius = 11000.0f;
 	float StandCanopyHeight = 2200.0f;
 	if (Mode == 3)
 	{
 		bSolidLowerHemi = true;
-		LowerHemiColor = FLinearColor(10.0f, 12.0f, 10.0f, 1.0f);
-		AOIntensityVal = 0.28f;
-		LocalExpShadow = 0.74f;
+		LowerHemiColor = FLinearColor(1.5f, 2.0f, 1.5f, 1.0f);
+		AOIntensityVal = 0.65f;
+		LocalExpShadow = (WMode >= 3) ? 0.74f : 0.90f;	// dry nights: no lift of the dark parts, black hair and boots stay black
 		LocalExpHighlight = 0.92f;
 		StandCanopyCd *= (WMode >= 3) ? 1.35f : 1.05f;
 		if (bClearWeather)
 		{
 			TurfBright *= 0.92f;
+		}
+		if (WMode <= 2)
+		{
+			TurfDesat = FMath::Max(TurfDesat, 0.18f);	// floodlit grass in FC 27 and on TV is greyer than ours was
 		}
 		if (bStadiumIndoorLighting)
 		{
@@ -573,7 +579,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			DLC->SetCascadeDistributionExponent(2.8f);
 			DLC->SetShadowBias(0.22f);
 			DLC->SetShadowSlopeBias(0.32f);
-			DLC->ContactShadowLength = 0.025f;
+			DLC->ContactShadowLength = 0.06f;
 			DLC->MarkRenderStateDirty();
 		}
 	}
@@ -660,7 +666,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PostProcessActor->Settings.ColorGain = FVector4(ColorGainVal.R, ColorGainVal.G, ColorGainVal.B, 1.0f);
 		// Broadcast cameras sharpen edges in the camera; without it players are softer than FM27's at the same size.
 		PostProcessActor->Settings.bOverride_Sharpen = true;
-		PostProcessActor->Settings.Sharpen = 0.4f;
+		PostProcessActor->Settings.Sharpen = 0.0f;
 		PostProcessActor->Settings.bOverride_BloomIntensity = true;
 		PostProcessActor->Settings.BloomIntensity = BloomIntensityVal;
 		PostProcessActor->Settings.bOverride_BloomThreshold = true;
@@ -683,29 +689,35 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	}
 	UTextureLightProfile* FloodIes = LoadObject<UTextureLightProfile>(nullptr, TEXT("/Game/Gate3/Lighting/IES_StadiumFloodlight.IES_StadiumFloodlight"));
 	const FVector MidfieldTarget(0.0, 0.0, 0.0);
-	static const FVector FloodTowerPositions[4] = {
-		FVector(-5000.0, -3500.0, 2950.0),
-		FVector(5000.0, -3500.0, 2950.0),
-		FVector(-5000.0, 3500.0, 2950.0),
-		FVector(5000.0, 3500.0, 2950.0)
-	};
-	for (ASpotLight* SL : FloodLightActors)
+	// Four lamps along each long side, as under a stand roof. Four lamps in the corners gave every player one long, heavy
+	// shadow; with eight the shadows are half as deep. The level holds four lamps, the others are made here.
+	static constexpr double FloodLampX[4] = { -5000.0, -1700.0, 1700.0, 5000.0 };
+	static constexpr int32 FloodLampCount = 8;
+	FloodLightActors.RemoveAll([](const TObjectPtr<ASpotLight>& SL) { return !IsValid(SL); });
+	const int32 LevelLampCount = FloodLightActors.Num();
+	for (int32 LampIdx = LevelLampCount; LevelLampCount > 0 && LampIdx < FloodLampCount; ++LampIdx)
 	{
-		if (!IsValid(SL))
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		Params.Name = MakeUniqueObjectName(GetLevel(), ASpotLight::StaticClass(), *FString::Printf(TEXT("Light_FloodTower_%d"), LampIdx));
+		Params.OverrideLevel = GetLevel();
+		ASpotLight* Lamp = GetWorld()->SpawnActor<ASpotLight>(FVector(0.0, 0.0, 2950.0), FRotator::ZeroRotator, Params);
+		if (!Lamp)
 		{
-			continue;
+			break;
 		}
 #if WITH_EDITOR
-		const FString Label = SL->GetActorNameOrLabel();
-		for (int32 TowerIdx = 0; TowerIdx < 4; ++TowerIdx)
-		{
-			if (Label == FString::Printf(TEXT("Light_FloodTower_%d"), TowerIdx))
-			{
-				SL->SetActorLocation(FloodTowerPositions[TowerIdx]);
-				break;
-			}
-		}
+		Lamp->SetActorLabel(FString::Printf(TEXT("Light_FloodTower_%d"), LampIdx), false);
 #endif
+		Lamp->SetMobility(EComponentMobility::Movable);
+		FloodLightActors.Add(Lamp);
+	}
+	// The presets give the strength of one of four lamps. Dry nights get less light in all: the grass was brighter than on TV.
+	const float LampIntensityCd = FloodIntensityCd * 4.0f / FMath::Max(FloodLightActors.Num(), 1) * ((Mode == 3 && WMode <= 2) ? 0.72f : 1.0f);
+	for (int32 LampIdx = 0; LampIdx < FloodLightActors.Num(); ++LampIdx)
+	{
+		ASpotLight* SL = FloodLightActors[LampIdx];
+		SL->SetActorLocation(FVector(FloodLampX[LampIdx % 4], (LampIdx / 4) % 2 ? 3500.0 : -3500.0, 2950.0));
 		if (USpotLightComponent* SLC = Cast<USpotLightComponent>(SL->GetLightComponent()))
 		{
 			// Aimed halfway out from the centre spot with a 40/62 degree cone. With the old aim at the centre and a 20/58 cone
@@ -717,10 +729,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			SLC->SetInnerConeAngle(40.0f);
 			SLC->SetOuterConeAngle(62.0f);
 			SLC->SetAttenuationRadius(18500.0f);
-			// A lamp bank is about 10 m wide. Haze and lit stands also send light back from every side, which four lamps and
-			// one bounce do not: without the extra bounce the shade under an arm was black.
-			SLC->SetSourceRadius(500.0f);
-			SLC->SetIndirectLightingIntensity(Mode == 3 ? 2.5f : 1.0f);
+			// 2.4 m wide: at 10 m the shadows were smears without a player's shape. Haze and lit stands also send light back
+			// from every side, which the lamps and one bounce do not: without the extra bounce the shade under an arm was black.
+			SLC->SetSourceRadius(350.0f);
+			SLC->SetIndirectLightingIntensity(Mode == 3 ? 1.5f : (bDayClear ? 1.2f : 1.0f));
 			SLC->bAllowMegaLights = true;
 			SLC->MegaLightsShadowMethod = EMegaLightsShadowMethod::RayTracing;
 			if (FloodIes)
@@ -732,11 +744,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			SLC->ShadowResolutionScale = 1.0f;
 			SLC->SetShadowBias(0.08f);
 			SLC->SetShadowSlopeBias(0.16f);
-			SLC->ContactShadowLength = 0.025f;
+			SLC->ContactShadowLength = 0.06f;
 			SLC->SetLightColor(FloodColor);
 			SLC->SetSpecularScale(FloodSpecScale);
 			SLC->SetVolumetricScatteringIntensity(FloodVolScatter);
-			SLC->SetIntensity(FloodIntensityCd);
+			SLC->SetIntensity(LampIntensityCd);
 			SLC->MarkRenderStateDirty();
 		}
 	}
@@ -767,7 +779,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	const float EffCondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
 	// Clear days only: on TV sunlit grass has more red in it than ours. One colour cannot match sun and shade (red/green 0.88
 	// and 0.77 on TV); this matches the sun and closes about half the gap in the shade. Golden hour and night turn yellow with it.
-	const float GrassWarmth = (Mode == 1 && WMode == 1) ? 0.15f : 0.0f;
+	const float GrassWarmth = (Mode == 1 && WMode == 1) ? -0.05f : 0.0f;
 	auto PushTurfParams = [&](UMaterialInstanceDynamic* Mid)
 	{
 		if (!IsValid(Mid))

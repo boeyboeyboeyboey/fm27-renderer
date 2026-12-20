@@ -343,7 +343,7 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 	// Exposure-compensated LED & Jumbotron emissive scale so boards stay crisp and readable across
 	// Daylight (-13.6 EV), Golden Hour (-12.4 EV), Overcast, AND Night Floodlights (-8.25 EV)!
 	const float EvScale = FMath::Pow(2.0f, -LastAutoExposureBias);
-	const float LedEmissive = EvScale * ((EffectiveLightingMode == 3) ? 0.54f : ((EffectiveLightingMode == 2) ? 0.48f : 1.50f));
+	const float LedEmissive = EvScale * ((EffectiveLightingMode == 3) ? 0.54f : ((EffectiveLightingMode == 2) ? 0.48f : 1.15f));
 	const float JumboEmissive = EvScale * ((EffectiveLightingMode == 3) ? 0.72f : ((EffectiveLightingMode == 2) ? 0.75f : 0.95f));
 
 	// A goal plays in the scorer's colours, so an away goal swaps the two sides for the LED ring and its light

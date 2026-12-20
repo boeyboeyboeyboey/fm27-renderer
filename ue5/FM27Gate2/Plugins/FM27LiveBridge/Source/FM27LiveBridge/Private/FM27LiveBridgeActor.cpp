@@ -1109,6 +1109,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.ObjectFlags |= RF_Transient;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		UMaterialInterface* ContactAOMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_ContactAO.M_Gate3_ContactAO"));
+		UStaticMesh* ContactPlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 
 		for (uint32 i = 0; i < FM27_MAX_ENTITIES; ++i)
 		{
@@ -1125,6 +1127,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			PoseComp->SetSkinnedAssetAndUpdate(PlayerMeshAsset, true);
 			PoseComp->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
 			PoseComp->SetCastShadow(true);
+			PoseComp->SetReceivesDecals(false);
 			PoseComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			PoseComp->PrimaryComponentTick.bCanEverTick = false;
 			ApplyPlayerMaterials(static_cast<int32>(i), PoseComp, 0);
@@ -1143,6 +1146,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 				FallbackHeadComp->SetStaticMesh(FallbackHeadMeshAsset);
 			}
 			FallbackHeadComp->SetCastShadow(true);
+			FallbackHeadComp->SetReceivesDecals(false);
 			FallbackHeadComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			// PoseComp already has its body mesh assigned at this point (SetSkinnedAssetAndUpdate above).
 			FallbackHeadComp->SetVisibility(bShowFallbackHead && !BodyHasHeadSlot(PoseComp), false);
@@ -1172,6 +1176,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 				FallbackHairComp->SetStaticMesh(DefaultHairMesh);
 			}
 			FallbackHairComp->SetCastShadow(true);
+			FallbackHairComp->SetReceivesDecals(false);
 			FallbackHairComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			FallbackHairComp->SetVisibility(DefaultHairMesh != nullptr && (BodyHasHeadSlot(PoseComp) || bShowFallbackHead), false);
 			if (EntityHairMats.IsValidIndex(i) && EntityHairMats[i])
@@ -1187,6 +1192,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			RealFaceComp->SetRelativeTransform(FTransform::Identity);
 			RealFaceComp->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
 			RealFaceComp->SetCastShadow(true);
+			RealFaceComp->SetReceivesDecals(false);
 			RealFaceComp->bCastDynamicShadow = true;
 			RealFaceComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			RealFaceComp->SetVisibility(false, false);
@@ -1205,6 +1211,21 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			RealFaceEye1->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			RealFaceEye1->SetVisibility(false, false);
 			RealFaceEye1->RegisterComponent();
+
+			if (ContactAOMat && ContactPlaneMesh)
+			{
+				UStaticMeshComponent* ContactAO = NewObject<UStaticMeshComponent>(Act, TEXT("ContactAO"));
+				ContactAO->SetupAttachment(RootComp);
+				ContactAO->SetStaticMesh(ContactPlaneMesh);
+				ContactAO->SetRelativeLocation(FVector(0.0, 0.0, 2.6));
+				ContactAO->SetRelativeScale3D(FVector(0.95, 0.95, 1.0));
+				ContactAO->SetCastShadow(false);
+				ContactAO->bCastDynamicShadow = false;
+				ContactAO->SetReceivesDecals(false);
+				ContactAO->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				ContactAO->SetMaterial(0, ContactAOMat);
+				ContactAO->RegisterComponent();
+			}
 
 			Act->SetActorHiddenInGame(true);
 			EntityActors.Add(Act);
@@ -2063,6 +2084,10 @@ void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSl
 	{
 		CamLabel = TEXT("Free-Fly [C]");
 	}
+	else if (CameraMode == 3)
+	{
+		CamLabel = TEXT("Tele Broadcast [C]");
+	}
 	const TCHAR* LightLabel = bStadiumIndoorLighting ? TEXT("Indoor") : LightingModeLabel(EffectiveLightingMode);
 	const TCHAR* WeatherLabel = WeatherModeLabel(EffectiveWeatherMode);
 	if (LatestSlot != nullptr)
@@ -2467,7 +2492,7 @@ void AFM27LiveBridgeActor::TickPoseInterpolation()
 
 void AFM27LiveBridgeActor::ToggleCameraMode()
 {
-	CameraMode = (CameraMode + 1) % 3;
+	CameraMode = (CameraMode + 1) % 4;
 	bUseFM27LiveCamera = (CameraMode == 1);
 	if (CameraMode == 2 && BroadcastCamera)
 	{
@@ -2480,7 +2505,7 @@ void AFM27LiveBridgeActor::ToggleCameraMode()
 			FreeCamFocalMm = FMath::Clamp(CamComp->CurrentFocalLength, 12.0f, 150.0f);
 		}
 	}
-	else if (CameraMode == 0 && BroadcastCamera)
+	else if ((CameraMode == 0 || CameraMode == 3) && BroadcastCamera)
 	{
 		if (UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent())
 		{

@@ -78,6 +78,11 @@ FB_W_MIN = 0.012      # fallback minimum opening width (strict: 1.8 cm)
 FB_BAND_HI = 0.058    # fallback: opening centre up to 5.8 cm above the nose tip (strict: 5.0)
 FB_IPD = (0.046, 0.085)  # fallback pair sanity: eye spacing (r6 full pack, two-eye heads: 4.66-8.42 cm)
 FB_DY_MAX = 0.005     # fallback pair sanity: left/right height difference
+# r8, only for heads the searches above leave without eyes (21 of 11,492, mostly because the pits of both eyes join over
+# the nose bridge): the height where two eye-sized ellipses are deepest, at the usual spacing. Against 294 heads with eyes
+# found by the search the height is off by 0.3 mm (median) and 4.5 mm (worst), the spacing by 1.2 mm and 3.9 mm (95%).
+TWO_SPACING = 0.0301                 # eye centre to midline, median
+TWO_OPENING = (0.0135, 0.0050)       # half width and half height of the opening
 
 
 # ---------------------------------------------------------------- GLB reading
@@ -698,6 +703,36 @@ def tex_stats(r, cand, ring):
     return float(luma.std()), float(np.linalg.norm(cm.mean(0) - cr.mean(0)))
 
 
+def eyes_at_usual_spacing(pos, tris, uv, radius):
+    """Both eyes where two ellipses at the usual spacing are deepest against their rim: (raster, {side: eye}) or (None, {})."""
+    best = None
+    for ny in (nose_tip_y(pos), nose_tip_y_protrusion(pos)):
+        r = make_raster(pos, tris, uv, ny=ny)
+        find_openings(r)                                        # fills depth and ref, which build_eye reads
+        xm = r.x0 + (midline_s(r) / 2.0 + 0.5) * RES
+        rows, cols = np.mgrid[0:r.zb.shape[0], 0:r.zb.shape[1]]
+        xs, ys = px_to_xy(r, cols, rows)
+        depth = np.where(np.isfinite(r.depth), r.depth, 0.0).clip(0.0, 0.010)
+        across = (np.abs(np.abs(xs - xm) - TWO_SPACING) / TWO_OPENING[0]) ** 2
+        for y in r.y1 - (np.arange(18, r.zb.shape[0] - 18) + 0.5) * RES:
+            size = np.sqrt(across + ((ys - y) / TWO_OPENING[1]) ** 2)
+            score = depth[size <= 1.0].mean() - 0.5 * depth[(size > 1.12) & (size <= 1.35)].mean()
+            if best is None or score > best[0]:
+                best = (score, y, xm, r)
+    _, y, xm, r = best
+    rows, cols = np.mgrid[0:r.zb.shape[0], 0:r.zb.shape[1]]
+    xs, ys = px_to_xy(r, cols, rows)
+    built = {}
+    for side, cx in (("x_neg", xm - TWO_SPACING), ("x_pos", xm + TWO_SPACING)):
+        k = (((xs - cx) / TWO_OPENING[0]) ** 2 + ((ys - y) / TWO_OPENING[1]) ** 2 <= 1.0) & np.isfinite(r.zb)
+        if k.sum() < 60:
+            return None, {}
+        cand = dict(rows=rows[k], cols=cols[k], area=float(k.sum()) * RES * RES, cx=cx, cy=y,
+                    w=2 * TWO_OPENING[0], h=2 * TWO_OPENING[1])
+        built[side] = build_eye(r, pos, cand, radius)
+    return r, built
+
+
 def mirror_cand(r, cand, s):
     W = r.zb.shape[1]
     cols = s - cand["cols"]
@@ -813,6 +848,13 @@ def analyse(path, radius_m, closed_d90=None, want_texture=False, prev=None):
         if sep < MIN_EYE_SEP:
             res["notes"].append(f"eye within {MIN_EYE_SEP * 100:.1f} cm of the midline after fitting: no eyes")
             built = {}
+    if not built:
+        r_two, built = eyes_at_usual_spacing(pos, tris, uv, radius_m)
+        if built:
+            r_two.texa = r.texa
+            res["raster"], res["fallback"] = r_two, "two"
+            res["notes"].append("eyes placed at the usual spacing")
+    if built:
         for side, e in built.items():
             e["moved_prev"] = (e["cz"] - prev[side]) if prev and side in prev else None
             res["eyes"][side] = e

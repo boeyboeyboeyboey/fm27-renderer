@@ -1,6 +1,6 @@
 """Import the hair, beards and head paint made by prepare_hair_styles.py into /Game/Gate3/Hair (run_look.py --hair).
 
-Env FM27_HAIR_STYLES: comma list of style names, default all. Each card style becomes a mesh with four detail levels, its
+Env FM27_HAIR_STYLES: comma list of style names, default all. FM27_HAIR_PAINT_ONLY=1: only the head paint. Each card style becomes a mesh with four detail levels, its
 picture, and a material instance of M_Gate3_RealFaceHair; the bridge actor loads them by name.
 """
 
@@ -111,7 +111,7 @@ def main() -> None:
     if parent is None:
         raise RuntimeError("build M_Gate3_RealFaceHair first")
     unreal.EditorAssetLibrary.make_directory(PKG)
-    for name in styles.STYLES:
+    for name in [] if os.environ.get("FM27_HAIR_PAINT_ONLY") == "1" else styles.STYLES:
         if not ONLY or name in ONLY:
             import_style(name, parent)
     for name in [*styles.STYLES, *styles.PAINTED, "None"]:

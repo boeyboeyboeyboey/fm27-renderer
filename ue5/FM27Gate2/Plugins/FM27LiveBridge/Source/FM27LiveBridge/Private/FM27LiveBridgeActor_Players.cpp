@@ -248,7 +248,11 @@ namespace FM27Bridge_Players
 		};
 		if ((App.AppearanceFlags & EFM27EntityAppearanceFlags::HasAppearanceData) != 0u && App.SkinTone < 20u)
 		{
-			return kSkinToneLut[App.SkinTone];
+			// Skin beside grass and shirts on TV is darker than the table's fair tones, which came out near white under
+			// floodlights, with no room left for the face. Tones from African1 down stay.
+			const FLinearColor Tone = kSkinToneLut[App.SkinTone];
+			const float Lum = Tone.GetLuminance();
+			return Lum > 0.16f ? Tone * FMath::Pow(Lum / 0.16f, -0.38f) : Tone;
 		}
 		return FLinearColor(0.54f, 0.32f, 0.23f, 1.0f);
 	}

@@ -567,6 +567,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
     p_cond = make_scalar_param(mat, "PitchCondition", 0.95, -240, 920)
     p_surf = make_scalar_param(mat, "PitchSurfaceType", 1.0, -240, 1020)
+    p_tuft = make_scalar_param(mat, "TuftAmount", TUFT_AMOUNT, -240, 1120)
+    p_scuff = make_scalar_param(mat, "ScuffAmount", SCUFF_AMOUNT, -240, 1220)
 
     n_time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -1400, 520)
 
@@ -590,7 +592,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         "PitchCond",
         "SurfType",
     ]
-    col_inputs = hlsl_inputs + ["WearA", "SurfAggRGB", "SurfAggA", "TurfDesat", "TurfBright", "SnowCov", "Masks", "LiveWearA", "BladeNoise"]
+    col_inputs = hlsl_inputs + ["WearA", "SurfAggRGB", "SurfAggA", "TurfDesat", "TurfBright", "SnowCov", "Masks", "LiveWearA", "BladeNoise",
+                                "TuftAmount", "ScuffAmount"]
     rgh_inputs = hlsl_inputs + ["SurfAggA", "Masks", "LiveWearA"]
     nrm_inputs = hlsl_inputs + ["SurfAggNrm", "Masks", "TimeSec", "RainRipples", "LiveWearA"]
 
@@ -677,7 +680,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float lum = max(dot(baseGrass, float3(0.299, 0.587, 0.114)), 0.08);
         float lumGain = clamp(lum / 0.14, 0.70, 1.30);
         float3 hueTint = clamp(baseGrass / lum, 0.78, 1.24);
-        float3 natGrass = float3(0.056, 0.104, 0.013) * lerp(1.0, lumGain, 0.45) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.28);
+        float3 natGrass = float3(0.056, 0.104, 0.013) * lerp(1.0, lumGain, 0.65) * lerp(float3(1.0, 1.0, 1.0), hueTint, 0.42);
         natGrass *= lerp(0.92, 1.06, WearRGB.g);
         // Hybrid is slightly richer/deeper; 3G is cooler emerald with black rubber crumb bed; 4G is teal-green carpet
         baseGrass = lerp(natGrass, natGrass * float3(0.92, 1.05, 0.96), isHybrid);
@@ -689,13 +692,15 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float camLen = max(length(camXY), 1e-4);
         float viewDotMow = dot(camXY / camLen, mowDir);
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.5);
-        {_stripe_gain_hlsl("lerp(0.13, 0.05, is3G) * (1.0 - is4G * 0.75)")}
+        {_stripe_gain_hlsl("lerp(0.19, 0.07, is3G) * (1.0 - is4G * 0.75)")}
         baseGrass *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.40);
         baseGrass += grazing * 0.008 * float3(0.40, 0.50, 0.24) * (1.0 - is4G * 0.5);
         {_play_wear_hlsl("WorldXY")}
         baseGrass *= 1.0 + 0.16 * wearFbm;
         baseGrass = lerp(baseGrass, baseGrass * float3(1.30, 1.02, 1.10), playWear * 0.6 * (1.0 - is3G - is4G));
-        baseGrass = lerp(baseGrass, float3(0.046, 0.038, 0.016), divot * 0.75 * (1.0 - is3G - is4G));
+        baseGrass = lerp(baseGrass, float3(0.046, 0.038, 0.016), divot * 0.15 * (1.0 - is3G - is4G));
+        {_tufts_hlsl("WorldXY")}
+        baseGrass *= tuftGain;
 
         // 7-tier hotspot wear progression for Grass & Hybrid (wide organic multi-scale breakup, zero contour rings)
         float yellowAmt = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv;
@@ -772,7 +777,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float2 p = WorldXY;
         float2 ap = abs(p);
         float aa = max(1.8, length(fwidth(p)) * 0.85);
-        float hw = lerp(5.6, 6.2, isNonGrass) + lerp((BladeNoise.r - 0.5) * 2.2, (SurfAggRGB.r - 0.5) * 1.4, isNonGrass);
+        float hw = lerp(5.0, 6.2, isNonGrass) + lerp((BladeNoise.r - 0.5) * 3.4, (SurfAggRGB.r - 0.5) * 1.4, isNonGrass);
         float d = 1e6;
         if (ap.x <= 5257.0 && ap.y <= 3407.0) {{
             d = min(d, min(abs(ap.x - 5250.0), abs(ap.y - 3400.0)));
@@ -797,9 +802,9 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         }}
         float lineScuff = lerp(mudWear * 0.65, ngWear * 0.45, isNonGrass);
         float chalkMask = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch * (1.0 - lineScuff) * (1.0 - Masks.x * 0.45);
-        float3 chalkCol = lerp(lerp(float3(0.56, 0.58, 0.53), float3(0.86, 0.85, 0.81), isNonGrass), float3(0.88, 0.40, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
+        float3 chalkCol = lerp(lerp(float3(0.48, 0.50, 0.46), float3(0.86, 0.85, 0.81), isNonGrass), float3(0.88, 0.40, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
         chalkMask *= lerp(saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear), 1.0, max(isNonGrass, saturate(SnowCov)));
-        return lerp(turf, chalkCol, chalkMask * lerp(0.82, 0.94, isNonGrass));
+        return lerp(turf, chalkCol, chalkMask * lerp(0.74, 0.94, isNonGrass));
         """,
         "BroadcastTurfBaseColor",
     )
@@ -866,7 +871,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
 
         float3 gBase = lerp(G1Nrm.xyz, G4Nrm.xyz, 0.35);
-        float3 gNrm = normalize(gBase + float3(G1MicroNrm.xy * 0.28, 0.0));
+        float3 gNrm = normalize(gBase + float3(G1MicroNrm.xy * 0.55, 0.0));
         float wearAmt = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r) * inside, min(LiveWearA * 2.8, 1.0) * 0.80)) * (1.0 - isSynth);
         float3 baseNrm = normalize(lerp(gNrm, SoilNrm.xyz, wearAmt));
         float3 aggNrm = normalize(lerp(SurfAggNrm.xyz, SoilNrm.xyz, 0.25));
@@ -939,6 +944,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_expressions(turf_masks, "", turf_col, "Masks")
     mel.connect_material_expressions(s_live_wear, "A", turf_col, "LiveWearA")
     mel.connect_material_expressions(s_blade_n, "RGB", turf_col, "BladeNoise")
+    mel.connect_material_expressions(p_tuft, "", turf_col, "TuftAmount")
+    mel.connect_material_expressions(p_scuff, "", turf_col, "ScuffAmount")
     wire_all(turf_rgh)
     mel.connect_material_expressions(s_agg, "A", turf_rgh, "SurfAggA")
     mel.connect_material_expressions(turf_masks, "", turf_rgh, "Masks")
@@ -1073,6 +1080,50 @@ def _play_wear_hlsl(pos_expr: str = "p") -> str:
     """
 
 
+TUFT_AMOUNT, SCUFF_AMOUNT = 0.0, 0.0
+TUFT_NOISE_HLSL = """
+        struct TuftNoise {
+            float dice(int2 c) {                // whole numbers: with floats two cells could round their shared corner differently
+                uint h = uint(c.x) * 374761393u + uint(c.y) * 668265263u;
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return float((h ^ (h >> 16)) & 0xffffu) / 65535.0;
+            }
+            float at(float2 p) {
+                int2 c = int2(floor(p));
+                float2 f = smoothstep(0.0, 1.0, p - floor(p));
+                return lerp(lerp(dice(c), dice(c + int2(1, 0)), f.x), lerp(dice(c + int2(0, 1)), dice(c + int2(1, 1)), f.x), f.y) - 0.5;
+            }
+        };
+        TuftNoise tufts;"""
+
+
+def _tufts_hlsl(pos_expr: str = "p") -> str:
+    """Grass a TV camera still sees as texture: lighter and darker tufts of 3 to 20 cm and ragged dark scuffs. Needs wearFbm,
+    playWear, pitchWearEnv, is3G, is4G, TuftAmount and ScuffAmount. Gives tuftGain, to multiply the grass colour with.
+
+    Sizes and strengths are set against FC 27 at the same camera distance (wiki/fm-look-diagnosis.md). Each size fades out
+    before it gets smaller than a pixel, so nothing flickers when the camera pans."""
+    def noise(period: float, stretch: float, turn: float, shift: float) -> str:
+        c, s = math.cos(turn), math.sin(turn)
+        return (f"tufts.at(float2(_tw.x * {c / (period * stretch):.5f} + _tw.y * {s / (period * stretch):.5f}, "
+                f"_tw.y * {c / period:.5f} - _tw.x * {s / period:.5f}) + {shift})")
+
+    def fade(period: float) -> str:
+        return f"(1.0 - smoothstep({period * 0.45:.2f}, {period * 1.1:.2f}, _tfoot))"
+
+    tones = " + ".join(f"{noise(p, stretch, turn, shift)} * {fade(p)} * {weight}" for p, stretch, turn, shift, weight in
+                       ((3.2, 3.2, 0.25, 11.3, 0.80), (3.6, 3.0, -0.45, 47.7, 0.70), (8.0, 2.2, 0.7, 83.1, 0.24), (15.0, 1.5, 1.1, 5.9, 0.08)))
+    return f"""{TUFT_NOISE_HLSL}
+        float2 _tw = {pos_expr};
+        float _tfoot = sqrt(length(ddx(_tw)) * length(ddy(_tw)));        // centimetres per pixel
+        float _tsynth = lerp(1.0, 0.3, saturate(is3G + is4G));
+        float _tnear = lerp(0.12, 1.0, smoothstep(0.5, 2.2, _tfoot));   // close up the blades themselves are the texture
+        float _tscuff = smoothstep(0.44, 0.66, {noise(26.0, 1.4, -0.3, 19.9)} * 0.75 + {noise(8.0, 1.5, 0.9, 61.3)} * 0.55
+            + wearFbm * 0.45 + playWear * 0.12) * {fade(26.0)} * pitchWearEnv;
+        float tuftGain = max(1.0 + ({tones}) * TuftAmount * _tsynth * _tnear, 0.35) * (1.0 - 0.5 * _tscuff * ScuffAmount * _tsynth * lerp(0.4, 1.0, _tnear));
+    """
+
+
 def _puddle_fbm_hlsl(pos_expr: str = "WorldXY") -> str:
     """Shared 3-octave rotated 2D hash fBm matching BroadcastTurfMasks & TurfShellMasks."""
     return f"""
@@ -1195,6 +1246,8 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     p_wind = make_scalar_param(mat, "WindStrength", 0.25, -780, 560)
     p_cond = make_scalar_param(mat, "PitchCondition", 0.95, -560, 500)
     p_surf = make_scalar_param(mat, "PitchSurfaceType", 1.0, -560, 560)
+    p_tuft = make_scalar_param(mat, "TuftAmount", TUFT_AMOUNT, -560, 620)
+    p_scuff = make_scalar_param(mat, "ScuffAmount", SCUFF_AMOUNT, -560, 680)
 
     sheared_xy = make_custom_node(
         mat,
@@ -1385,6 +1438,8 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
             "Masks",
             "PitchCond",
             "SurfType",
+            "TuftAmount",
+            "ScuffAmount",
         ],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
@@ -1395,7 +1450,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         // (0.5% contrast, ours had 1.4%), so the height shading settles to its average with distance.
         // Measured in centimetres per pixel, so a long lens keeps its texture.
         float2 cmPx = fwidth(WorldPos.xy);
-        float calm = smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.82;
+        float calm = smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.40;
         h = lerp(h, 0.66, calm);
         float fineB = lerp(BladeFine.b, 0.5, calm);
         float2 p = WorldPos.xy;
@@ -1427,7 +1482,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float viewDotMow = dot(camXY, mowDir);
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.2);
 
-        {_stripe_gain_hlsl("lerp(0.13, 0.05, is3G) * (1.0 - is4G * 0.75)")}
+        {_stripe_gain_hlsl("lerp(0.19, 0.07, is3G) * (1.0 - is4G * 0.75)")}
         bladeCol *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.35);
         bladeCol += grazing * h * 0.008 * float3(0.40, 0.50, 0.24);
 
@@ -1441,7 +1496,9 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         {_play_wear_hlsl("p")}
         bladeCol *= 1.0 + 0.16 * wearFbm;
         bladeCol = lerp(bladeCol, bladeCol * float3(1.30, 1.02, 1.10), playWear * 0.6 * (1.0 - is3G - is4G));
-        bladeCol = lerp(bladeCol, float3(0.046, 0.038, 0.016), divot * 0.75 * (1.0 - is3G - is4G));
+        bladeCol = lerp(bladeCol, float3(0.046, 0.038, 0.016), divot * 0.15 * (1.0 - is3G - is4G));
+        {_tufts_hlsl("p")}
+        bladeCol *= tuftGain;
 
         float trample = LiveWearRGB.b;
         float breakNoise = wearFbm * 0.62 + (BladeFine.r - 0.5) * 0.24 + (BladeClump.g - 0.5) * 0.18;
@@ -1471,12 +1528,12 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
 
         float2 ap = abs(p);
         float aa = max(1.4, length(fwidth(p)) * 0.80);
-        float jitter = (BladeFine.r - 0.5) * 2.4 + (BladeClump.g - 0.5) * 1.4;
-        float hw = 5.6 + jitter;
+        float jitter = (BladeFine.r - 0.5) * 3.6 + (BladeClump.g - 0.5) * 1.4;
+        float hw = 5.0 + jitter;
         {_pitch_chalk_sdf_hlsl()}
         float rawLine = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch;
-        float paintHold = smoothstep(0.16, 0.42, h) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.38 * BladeFine.r) * saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear);
-        float3 lineCol = lerp(float3(0.60, 0.615, 0.565), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
+        float paintHold = smoothstep(0.16, 0.42, h) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.62 + 0.55 * BladeFine.r) * saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear);
+        float3 lineCol = lerp(float3(0.50, 0.52, 0.48), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
         // R5f: orange lines are painted on the snow surface, so they show on every shell layer under snow
         paintHold = lerp(paintHold, 0.95, Masks.y * smoothstep(0.10, 0.40, saturate(SnowCov)) * (1.0 - saturate(mudRag * 1.2)));
         return lerp(bladeCol, lineCol, rawLine * paintHold);
@@ -1501,6 +1558,8 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mel.connect_material_expressions(shell_masks, "", shell_col, "Masks")
     mel.connect_material_expressions(p_cond, "", shell_col, "PitchCond")
     mel.connect_material_expressions(p_surf, "", shell_col, "SurfType")
+    mel.connect_material_expressions(p_tuft, "", shell_col, "TuftAmount")
+    mel.connect_material_expressions(p_scuff, "", shell_col, "ScuffAmount")
 
     shell_col = add_grass_warmth(mat, shell_col, 360, -240)
 
@@ -2488,21 +2547,27 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
         float3 hairCol = (hairHash > 0.90) ? skinCol * 0.92 : hairPal[hi];
 
         float coatHash = frac(PalSeed * 17.13);
-        float3 casualPal[8] = {
-            float3(0.024, 0.027, 0.034),
-            float3(0.038, 0.055, 0.088),
-            float3(0.072, 0.078, 0.086),
-            float3(0.105, 0.095, 0.080),
-            float3(0.052, 0.068, 0.085),
-            float3(0.180, 0.185, 0.195),
-            float3(0.320, 0.325, 0.335),
-            float3(0.090, 0.045, 0.045)
+        float3 casualPal[12] = {
+            float3(0.018, 0.020, 0.024), // black / charcoal
+            float3(0.024, 0.038, 0.072), // dark navy
+            float3(0.055, 0.062, 0.070), // slate grey
+            float3(0.042, 0.068, 0.115), // dark denim
+            float3(0.115, 0.028, 0.036), // muted burgundy
+            float3(0.026, 0.062, 0.042), // dark forest green
+            float3(0.068, 0.072, 0.044), // muted olive
+            float3(0.092, 0.062, 0.042), // warm brown
+            float3(0.185, 0.038, 0.042), // muted red
+            float3(0.035, 0.085, 0.195), // royal blue
+            float3(0.175, 0.125, 0.036), // muted ochre
+            float3(0.165, 0.170, 0.180)  // light grey
         };
-        int ci = clamp((int)floor(coatHash * 8.0), 0, 7);
-        bool wearsKit = (frac(PalSeed * 5.71) < kitPct);
+        int ci = clamp((int)floor(coatHash * 12.0), 0, 11);
+        float priLum = dot(pri, float3(0.2126, 0.7152, 0.0722));
+        float effKitPct = kitPct * lerp(0.75, 0.38, smoothstep(0.55, 0.85, priLum));
+        bool wearsKit = (frac(PalSeed * 5.71) < effKitPct);
         float kitVar = frac(PalSeed * 23.41);
-        float3 kitCol = (kitVar > 0.84) ? sec : pri;
-        float shadeVar = 0.82 + 0.32 * frac(PalSeed * 11.29);
+        float3 kitCol = ((kitVar > (priLum > 0.55 ? 0.65 : 0.82)) ? sec : pri) * 0.54;
+        float shadeVar = 0.68 + 0.50 * frac(PalSeed * 11.29);
         float3 torsoCol = (wearsKit ? kitCol : casualPal[ci]) * shadeVar;
 
         float3 legCol = lerp(float3(0.022, 0.025, 0.032), float3(0.060, 0.070, 0.088), frac(PalSeed * 3.77));
@@ -2515,7 +2580,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
         } else if (v > 0.25) {
             col = torsoCol;
         }
-        float rowAO = lerp(0.58, 1.0, saturate(v * 1.45));
+        float rowAO = lerp(0.32, 0.78, saturate(v * 1.35));
         return saturate(col * rowAO);
         """,
         "CrowdVatBaseColor",
@@ -3221,7 +3286,8 @@ art *= 1.0 - sock * ribFade * (0.16 + 0.16 * cos(ribPhase * 6.2832));
 // value used as cloth colour turns neon. This is the inverse of that rise; white ends near 0.7, as real polyester.
 float3 cloth = art / (2.6 - 1.35 * art);
 float lum = dot(cloth, float3(0.2126, 0.7152, 0.0722));
-cloth = lerp(float3(lum, lum, lum), cloth, KitSaturation) + 0.010;
+// Black polyester still throws back about 2% of the light. Below that a black kit was a hole in the picture at night.
+cloth = lerp(float3(lum, lum, lum), cloth, KitSaturation) + lerp(0.019, 0.010, saturate(lum / 0.04));
 return float4(cloth, lerp(BaseRgh, 0.50, print * 0.8));
 """
     c_print = make_custom_hlsl(
@@ -3417,12 +3483,12 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
             ("ArmL", cpd_arm_l, ""),
             ("ArmR", cpd_arm_r, ""),
             ("Bend", cpd_bend, ""),
-            ("FoldAmount", make_scalar_param(mat, "FoldAmount", 1.35, -960, 1960), ""),
+            ("FoldAmount", make_scalar_param(mat, "FoldAmount", 0.85, -960, 1960), ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
     )
     c_cavity = make_custom_hlsl(
-        mat, "FoldCavity", "return Col * (1.0 - 0.16 * Folds.z) * Sewn.b;",
+        mat, "FoldCavity", "return Col * (1.0 - 0.14 * Folds.z) * Sewn.b;",
         [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
     )
@@ -3595,7 +3661,7 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
     if cloth_prop is not None:
         s_cloth = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, 40, 400)
         s_cloth.set_editor_property("parameter_name", "ClothFuzz")
-        s_cloth.set_editor_property("default_value", 0.28)
+        s_cloth.set_editor_property("default_value", 0.08)
         mel.connect_material_property(s_cloth, "", cloth_prop)
 
     mat.set_editor_property("used_with_skeletal_mesh", True)
@@ -3788,8 +3854,11 @@ def ensure_no_paint_texture() -> unreal.Texture2D:
 
 
 # Hair seen on the skin of a head without a face pack: shaved or parted scalp, stubble and eyebrows (T_Paint_*, head UVs).
-HEAD_PAINT_HLSL = """
-float3 amount = (1.0 - exp(-float3(3.0, 2.2, 3.0) * float3(HairP, FacialP, BrowP))) * step(140.0, LPos.z);
+# From far away the small copies of these pictures average thin hairs with bare skin, and brows, stubble and partings faded to
+# skin. "far" (0 in a close-up, 1 on the match camera) paints them fuller there.
+HEAD_FAR_HLSL = "float far = saturate((log2(max(max(fwidth(UV.x), fwidth(UV.y)) * 1024.0, 1.0)) - 2.0) / 2.5);\n"
+HEAD_PAINT_HLSL = HEAD_FAR_HLSL + """
+float3 amount = (1.0 - exp(-lerp(float3(3.0, 2.2, 3.0), float3(16.0, 4.0, 8.0), far) * float3(HairP, FacialP, BrowP))) * step(140.0, LPos.z);
 amount *= float3(0.92, 0.85, 0.95);
 float3 col = lerp(SkinRgb, HairCol * 0.9, amount.x);
 // Stubble is cut hair half inside the skin, so the skin tints it.
@@ -3941,14 +4010,20 @@ return float3(lerp(lerp(0.35, 0.55, arm), 0.20, hand), lerp(lerp(0.50, 0.75, arm
 
 # The face picture of a generated head, tinted to the player. It only gives differences from its own average colour, so
 # the player keeps the tone FM27 sends; the neck has its own average, so it meets the body without an edge.
-HEAD_FACE_HLSL = SKIN_TONE_HLSL + """
+# Shade of the eye sockets, nose, mouth and chin, (u, v, half widths, strength): real light gives it, but a head 22 pixels tall
+# loses it and the face goes blank. Strongest on the match camera, a hint in a close-up, where the real shade shows.
+HEAD_SHADE = ((0.375, 0.360, 0.0500, 0.0212, 0.46), (0.4275, 0.3625, 0.0150, 0.0200, 0.22), (0.440, 0.440, 0.0112, 0.0475, 0.30),
+              (0.500, 0.5175, 0.0475, 0.0112, 0.45), (0.500, 0.5838, 0.0650, 0.0056, 0.55), (0.500, 0.6388, 0.0450, 0.0112, 0.32),
+              (0.2775, 0.5375, 0.0375, 0.0775, 0.20), (0.2188, 0.3750, 0.0375, 0.0875, 0.15), (0.500, 0.7900, 0.3000, 0.0350, 0.34))
+HEAD_FACE_HLSL = SKIN_TONE_HLSL + HEAD_FAR_HLSL + "float shade = 1.0, shadeK = FaceShade * lerp(0.2, 1.0, far);\nfloat2 sq, su = float2(0.5 - abs(UV.x - 0.5), UV.y);\n" + "".join(
+    f"sq = (su - float2({u}, {v})) / float2({a}, {b}); shade *= 1.0 - min({k} * shadeK * exp(-0.5 * dot(sq, sq)), 0.9);\n" for u, v, a, b, k in HEAD_SHADE) + """
 float neck = smoothstep(0.66, 0.82, UV.y);
 float3 ratio = clamp(Face / max(lerp(FaceMean, NeckMean, neck), 0.01), 0.0, 2.5);
 // The generator's lips are bluer than its skin, which looks like lipstick on our tones.
 ratio.b = lerp(ratio.b, min(ratio.b, ratio.g), 0.75 * saturate((ratio.r / max(ratio.g, 0.05) - 1.12) * 4.0));
 float grey = dot(ratio, float3(0.2126, 0.7152, 0.0722));
 ratio = lerp(float3(grey, grey, grey), ratio, 0.62);   // full detail in brightness, calmer differences in colour
-return tone.rich(SkinCol) * lerp(float3(1.0, 1.0, 1.0), ratio, lerp(1.0, 0.6, neck));
+return tone.rich(SkinCol) * lerp(float3(1.0, 1.0, 1.0), ratio, lerp(1.0, 0.6, neck)) * shade * pow(float3(1.0, 0.97, 0.95), 2.0 * (1.0 - shade));
 """
 
 # Dry skin: the forehead, nose and cheekbones are oilier than the cheeks and jaw, and pores and creases are rough.
@@ -4007,7 +4082,7 @@ def build_head_skin_material() -> unreal.Material:
     f1, f2, f3, f4 = (getattr(unreal.CustomMaterialOutputType, f"CMOT_FLOAT{i}") for i in (1, 2, 3, 4))
     colour = make_custom_hlsl(mat, "HeadFace", HEAD_FACE_HLSL,
                               [("SkinCol", skin, ""), ("Face", face, "RGB"), ("FaceMean", face_mean, ""), ("NeckMean", neck_mean, ""),
-                               ("UV", uv, "")], f3, -700, -300)
+                               ("UV", uv, ""), ("FaceShade", make_scalar_param(mat, "FaceShade", 1.0, -1300, 400), "")], f3, -700, -300)
     lpos_vs = mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -1300, -900)
     lpos = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -1000, -900)
     mel.connect_material_expressions(lpos_vs, "", lpos, "")
@@ -4018,7 +4093,8 @@ def build_head_skin_material() -> unreal.Material:
     hair = make_vector_param(mat, "HairPaintColor", (0.03, 0.02, 0.015, 1.0), -1300, -1100)
     painted = make_custom_hlsl(mat, "HeadPaint", HEAD_PAINT_HLSL,
                                [("SkinRgb", colour, ""), ("HairCol", hair, "RGB"), ("HairP", paint["HairPaint"], "A"),
-                                ("FacialP", paint["FacialPaint"], "A"), ("BrowP", paint["BrowPaint"], "A"), ("LPos", lpos, "")],
+                                ("FacialP", paint["FacialPaint"], "A"), ("BrowP", paint["BrowPaint"], "A"), ("LPos", lpos, ""),
+                                ("UV", uv, "")],
                                f4, -450, -500)
     painted_rgb, cover = mask(painted, "rgb", -250, -500), mask(painted, "a", -250, -400)
     shine = make_custom_hlsl(mat, "HeadShine", HEAD_SHINE_HLSL,
@@ -4495,15 +4571,21 @@ return min(b * cast + 0.0004, 0.95);
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, 420)
     mel.connect_material_property(c_dir, "", unreal.MaterialProperty.MP_NORMAL)
 
-    for name, default, prop, y in (
-        ("HairRoughness", 0.40, unreal.MaterialProperty.MP_ROUGHNESS, 140),
-        ("HairScatter", 0.8, unreal.MaterialProperty.MP_METALLIC, 200),   # this pin is scatter: it carries the hair's
+    for name, default, low, prop, y in (
+        ("HairRoughness", 0.40, 1.0, unreal.MaterialProperty.MP_ROUGHNESS, 140),
+        ("HairScatter", 0.8, 0.55, unreal.MaterialProperty.MP_METALLIC, 200),   # this pin is scatter: it carries the hair's
         # colour. Below 1 because the night lamps all wrap round the head and add up.
-        ("HairSpecular", 0.09, unreal.MaterialProperty.MP_SPECULAR, 260),
+        ("HairSpecular", 0.09, 1.0, unreal.MaterialProperty.MP_SPECULAR, 260),
     ):
-        node = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -180, y)
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -420, y)
         node.set_editor_property("parameter_name", name)
         node.set_editor_property("default_value", default)
+        if low < 1.0:
+            # Scatter and sheen do not follow the hair's colour, so under eight lamps black hair came out slate grey.
+            node = make_custom_hlsl(mat, f"{name}Dark", f"""
+float l = dot(Col * Tint, float3(0.2126, 0.7152, 0.0722)) / max(A, 0.2);
+return V * lerp({low}, 1.0, smoothstep(0.015, 0.12, l));""", [("V", node, ""), ("Col", p_tex, "RGB"), ("A", p_tex, "A"), ("Tint", p_tint, "RGB")],
+                                    unreal.CustomMaterialOutputType.CMOT_FLOAT1, -180, y)
         if not mel.connect_material_property(node, "", prop):
             raise RuntimeError(f"M_Gate3_RealFaceHair: could not connect {name}")
     mat.set_editor_property("used_with_static_lighting", True)
@@ -4776,6 +4858,155 @@ def ensure_realface_eye_mesh(m_eyes: unreal.Material):
     )
     unreal.EditorAssetLibrary.save_asset(eye_path)
     return eye_mesh
+
+
+def build_contact_ao_material() -> unreal.Material:
+    """Soft unlit ground-hugging shadow quad above the 2.2 cm turf shells so boots anchor in sun, shade, and night."""
+    mel = unreal.MaterialEditingLibrary
+    path = f"{MAT_PKG}/M_Gate3_ContactAO"
+    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(mat)
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_SURFACE)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+
+    uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -640, -60)
+    p_str = make_scalar_param(mat, "Strength", 0.38, -640, 80)
+
+    c_col = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -320, -60)
+    c_col.set_editor_property("constant", unreal.LinearColor(0.0, 0.0, 0.0, 1.0))
+
+    c_op = make_custom_node(
+        mat, -320, 120, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+        ["UV", "Strength"],
+        """
+        float2 d = (UV - 0.5) * 2.0;
+        float r = saturate(length(d));
+        float falloff = pow(1.0 - r, 1.9);
+        return saturate(Strength) * falloff;
+        """,
+        "ContactAOOpacity",
+    )
+    mel.connect_material_expressions(uv, "", c_op, "UV")
+    mel.connect_material_expressions(p_str, "", c_op, "Strength")
+
+    mel.connect_material_property(c_col, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.connect_material_property(c_op, "", unreal.MaterialProperty.MP_OPACITY)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def build_led_perimeter_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    """Phase 3B: Match-Reactive Animated Emissive LED Perimeter Ribbon + AdHoarding BallContact Glitch."""
+    mel = unreal.MaterialEditingLibrary
+    led_path = f"{MAT_PKG}/M_Gate3_LEDPerimeter"
+    m_led = ensure_clean_asset(led_path, unreal.Material, unreal.MaterialFactoryNew())
+    reset_material_graph(m_led)
+    m_led.set_editor_property("two_sided", True)
+    led_uv = mel.create_material_expression(m_led, unreal.MaterialExpressionTextureCoordinate, -860, -240)
+    led_wp = mel.create_material_expression(m_led, unreal.MaterialExpressionWorldPosition, -860, -140)
+    led_tex = mel.create_material_expression(m_led, unreal.MaterialExpressionTextureObject, -860, -20)
+    led_tex.set_editor_property("texture", tex["adboard_col"])
+
+    p_ltime = make_scalar_param(m_led, "LedTime", 0.0, -860, 120)
+    p_lmode = make_scalar_param(m_led, "LedEventMode", 0.0, -860, 200)
+    p_ltmr = make_scalar_param(m_led, "LedEventTimer", 0.0, -860, 280)
+    p_lint = make_scalar_param(m_led, "LedIntensity", 85.0, -860, 360)
+    p_hcol = make_vector_param(m_led, "HomeColor", (0.78, 0.06, 0.08, 1.0), -860, 460)
+    p_hsec = make_vector_param(m_led, "HomeSecColor", (0.95, 0.95, 0.96, 1.0), -860, 600)
+    p_acol = make_vector_param(m_led, "AwayColor", (0.08, 0.28, 0.72, 1.0), -860, 740)
+    p_hitp = make_vector_param(m_led, "HoardingHitPos", (0.0, 3650.0, 50.0, 1.0), -860, 880)
+    p_hita = make_scalar_param(m_led, "HoardingHitAge", 10.0, -860, 1020)
+
+    led_em = make_custom_node(
+        m_led, -260, 120, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+        ["UV", "WorldPos", "BannerTex", "LedTime", "EventMode", "EventTimer", "Intensity",
+         "HomeCol", "HomeSec", "AwayCol", "HitPos", "HitAge"],
+        """
+        // Casing / back / top cap faces have UV.y > 1.02 -> matte black housing (0 emissive)
+        if (UV.y > 1.02) {
+            return float3(0.0, 0.0, 0.0);
+        }
+        float along = (WorldPos.x + WorldPos.y) * 0.0012;
+        float2 scrollUV = float2(frac(UV.x * 1.0 - LedTime * 0.05), saturate(UV.y));
+        float3 sponsor = Texture2DSample(BannerTex, BannerTexSampler, scrollUV).rgb;
+
+        // Crisp subtle LED diode pitch micro-grid
+        float px = 0.86 + 0.14 * sin(UV.x * 260.0 * 3.14159) * sin(UV.y * 42.0 * 3.14159);
+        float3 col = sponsor;
+
+        if (EventMode < 0.5) {
+            // Normal play: clean broadcast sponsor ribbon (no chevrons smeared over text)
+            col = sponsor;
+        } else if (EventMode < 1.5) {
+            // 1: GOAL! Explosive high-speed sweeping team-color & gold celebration ribbon
+            float sweep = sin(along * 12.0 - LedTime * 16.0);
+            float chevron = step(0.45, frac(along * 9.0 - LedTime * 4.5 + abs(UV.y - 0.5) * 2.2));
+            float strobe = 0.72 + 0.28 * sin(LedTime * 22.0);
+            col = lerp(HomeCol * 1.25, lerp(HomeSec, float3(1.0, 0.82, 0.12), 0.65), chevron) * (0.95 + 0.35 * saturate(sweep)) * strobe;
+        } else if (EventMode < 2.5) {
+            // 2: VAR CHECK: pulsing purple-amber radar sweep
+            float scan = 0.5 + 0.5 * sin(along * 8.0 - LedTime * 8.0);
+            float bars = step(0.18, abs(UV.y - 0.5));
+            col = lerp(float3(0.24, 0.06, 0.48), float3(1.0, 0.66, 0.08), scan * (1.0 - bars * 0.55)) * 1.25;
+        } else if (EventMode < 3.5) {
+            // 3: YELLOW CARD: bright amber-gold pulse with diagonal warning stripes
+            float diag = step(0.55, frac(along * 10.0 + UV.y * 1.8 - LedTime * 3.0));
+            col = lerp(float3(0.96, 0.74, 0.02), float3(0.12, 0.10, 0.04), diag * 0.65) * (0.9 + 0.25 * sin(LedTime * 12.0));
+        } else if (EventMode < 4.5) {
+            // 4: RED CARD: dramatic crimson strobe wave
+            float pulse = 0.55 + 0.45 * sin(LedTime * 16.0 + along * 5.0);
+            float stripe = step(0.70, frac(along * 8.0 - LedTime * 4.0));
+            col = lerp(float3(0.96, 0.03, 0.05), float3(1.0, 0.92, 0.90), stripe * 0.55) * (0.85 + 0.5 * pulse);
+        } else {
+            // 5: SUBSTITUTION: crisp emerald green & white directional arrows
+            float arrow = step(0.50, frac(along * 8.0 - LedTime * 3.8 + abs(UV.y - 0.5) * 2.5));
+            col = lerp(float3(0.04, 0.76, 0.28), float3(0.95, 0.98, 0.96), arrow * 0.85);
+        }
+
+        // AdHoarding BallContact localized LED glitch / dead-pixel ripple at exact impact spot!
+        if (HitAge < 2.0) {
+            float dHit = distance(WorldPos, HitPos);
+            float decay = saturate(1.0 - HitAge / 2.0);
+            float impactMask = exp(-dHit * 0.0085) * decay;
+            // Expanding shockwave ring
+            float ringR = HitAge * 260.0;
+            float ring = exp(-pow((dHit - ringR) * 0.025, 2.0)) * decay;
+            // Broken LED block quantization & RGB scanline tear
+            float2 cell = floor(float2(WorldPos.x + WorldPos.y, WorldPos.z) * 0.14);
+            float gHash = frac(sin(dot(cell, float2(12.9898, 78.233)) + floor(HitAge * 28.0)) * 43758.5453);
+            float3 glitchCol = (gHash < 0.28) ? float3(0.02, 0.02, 0.03)
+                : ((gHash < 0.55) ? float3(0.08, 0.98, 0.95)
+                : ((gHash < 0.80) ? float3(0.98, 0.08, 0.85) : float3(1.0, 1.0, 1.0)));
+            col = lerp(col, glitchCol * 1.6, saturate(impactMask * 1.35));
+            col += float3(0.75, 0.95, 1.0) * (ring * 1.4);
+        }
+
+        return max(col * px * Intensity, 0.0);
+        """,
+        "LEDPerimeterEmissive",
+    )
+    for src, pin in [
+        (led_uv, "UV"), (led_wp, "WorldPos"), (led_tex, "BannerTex"),
+        (p_ltime, "LedTime"), (p_lmode, "EventMode"), (p_ltmr, "EventTimer"), (p_lint, "Intensity"),
+        (p_hcol, "HomeCol"), (p_hsec, "HomeSec"), (p_acol, "AwayCol"),
+        (p_hitp, "HitPos"), (p_hita, "HitAge"),
+    ]:
+        out_name = "RGB" if pin in ("HomeCol", "HomeSec", "AwayCol", "HitPos") else ""
+        mel.connect_material_expressions(src, out_name, led_em, pin)
+
+    led_bc = mel.create_material_expression(m_led, unreal.MaterialExpressionConstant3Vector, -260, -140)
+    led_bc.set_editor_property("constant", unreal.LinearColor(0.02, 0.022, 0.026, 1.0))
+    led_rgh = mel.create_material_expression(m_led, unreal.MaterialExpressionConstant, -260, 0)
+    led_rgh.set_editor_property("r", 0.36)
+    mel.connect_material_property(led_bc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(led_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(led_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    m_led.set_editor_property("used_with_static_lighting", True)
+    mel.recompile_material(m_led)
+    unreal.EditorAssetLibrary.save_asset(led_path)
+    return m_led
 
 
 def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal.Material]:
@@ -5117,117 +5348,7 @@ def build_simple_materials(tex: dict[str, unreal.Texture2D]) -> dict[str, unreal
     unreal.EditorAssetLibrary.save_asset(ad_path)
     mats["adboard"] = m_ad
 
-    # Phase 3B: Match-Reactive Animated Emissive LED Perimeter Ribbon + AdHoarding BallContact Glitch
-    led_path = f"{MAT_PKG}/M_Gate3_LEDPerimeter"
-    m_led = ensure_clean_asset(led_path, unreal.Material, unreal.MaterialFactoryNew())
-    reset_material_graph(m_led)
-    m_led.set_editor_property("two_sided", True)
-    led_uv = mel.create_material_expression(m_led, unreal.MaterialExpressionTextureCoordinate, -860, -240)
-    led_wp = mel.create_material_expression(m_led, unreal.MaterialExpressionWorldPosition, -860, -140)
-    led_tex = mel.create_material_expression(m_led, unreal.MaterialExpressionTextureObject, -860, -20)
-    led_tex.set_editor_property("texture", tex["adboard_col"])
-
-    p_ltime = make_scalar_param(m_led, "LedTime", 0.0, -860, 120)
-    p_lmode = make_scalar_param(m_led, "LedEventMode", 0.0, -860, 200)
-    p_ltmr = make_scalar_param(m_led, "LedEventTimer", 0.0, -860, 280)
-    p_lint = make_scalar_param(m_led, "LedIntensity", 85.0, -860, 360)
-    p_hcol = make_vector_param(m_led, "HomeColor", (0.78, 0.06, 0.08, 1.0), -860, 460)
-    p_hsec = make_vector_param(m_led, "HomeSecColor", (0.95, 0.95, 0.96, 1.0), -860, 600)
-    p_acol = make_vector_param(m_led, "AwayColor", (0.08, 0.28, 0.72, 1.0), -860, 740)
-    p_hitp = make_vector_param(m_led, "HoardingHitPos", (0.0, 3650.0, 50.0, 1.0), -860, 880)
-    p_hita = make_scalar_param(m_led, "HoardingHitAge", 10.0, -860, 1020)
-
-    led_em = make_custom_node(
-        m_led, -260, 120, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["UV", "WorldPos", "BannerTex", "LedTime", "EventMode", "EventTimer", "Intensity",
-         "HomeCol", "HomeSec", "AwayCol", "HitPos", "HitAge"],
-        """
-        // Casing / back / top cap faces have UV.y > 1.02 -> matte black housing (0 emissive)
-        if (UV.y > 1.02) {
-            return float3(0.0, 0.0, 0.0);
-        }
-        float along = (WorldPos.x + WorldPos.y) * 0.0012;
-        float2 scrollUV = float2(frac(UV.x * 1.5 - LedTime * 0.14), saturate(UV.y));
-        float3 sponsor = Texture2DSample(BannerTex, BannerTexSampler, scrollUV).rgb;
-
-        // Crisp subtle LED diode pitch micro-grid
-        float px = 0.86 + 0.14 * sin(UV.x * 260.0 * 3.14159) * sin(UV.y * 42.0 * 3.14159);
-        float3 col = sponsor;
-
-        if (EventMode < 0.5) {
-            // Normal play: smooth animated sponsor ribbon + periodic glowing club-color wave pulse
-            float wave = smoothstep(0.55, 0.95, sin(along * 4.5 - LedTime * 2.2));
-            float chev = step(0.5, frac((along * 6.0 - LedTime * 1.6) + abs(UV.y - 0.5) * 1.6));
-            float3 clubStrip = lerp(HomeCol * 0.85, lerp(HomeSec, AwayCol, 0.35), chev * 0.45);
-            col = lerp(sponsor * 0.92, clubStrip, wave * 0.42);
-        } else if (EventMode < 1.5) {
-            // 1: GOAL! Explosive high-speed sweeping team-color & gold celebration ribbon
-            float sweep = sin(along * 12.0 - LedTime * 16.0);
-            float chevron = step(0.45, frac(along * 9.0 - LedTime * 4.5 + abs(UV.y - 0.5) * 2.2));
-            float strobe = 0.72 + 0.28 * sin(LedTime * 22.0);
-            col = lerp(HomeCol * 1.25, lerp(HomeSec, float3(1.0, 0.82, 0.12), 0.65), chevron) * (0.95 + 0.35 * saturate(sweep)) * strobe;
-        } else if (EventMode < 2.5) {
-            // 2: VAR CHECK: pulsing purple-amber radar sweep
-            float scan = 0.5 + 0.5 * sin(along * 8.0 - LedTime * 8.0);
-            float bars = step(0.18, abs(UV.y - 0.5));
-            col = lerp(float3(0.24, 0.06, 0.48), float3(1.0, 0.66, 0.08), scan * (1.0 - bars * 0.55)) * 1.25;
-        } else if (EventMode < 3.5) {
-            // 3: YELLOW CARD: bright amber-gold pulse with diagonal warning stripes
-            float diag = step(0.55, frac(along * 10.0 + UV.y * 1.8 - LedTime * 3.0));
-            col = lerp(float3(0.96, 0.74, 0.02), float3(0.12, 0.10, 0.04), diag * 0.65) * (0.9 + 0.25 * sin(LedTime * 12.0));
-        } else if (EventMode < 4.5) {
-            // 4: RED CARD: dramatic crimson strobe wave
-            float pulse = 0.55 + 0.45 * sin(LedTime * 16.0 + along * 5.0);
-            float stripe = step(0.70, frac(along * 8.0 - LedTime * 4.0));
-            col = lerp(float3(0.96, 0.03, 0.05), float3(1.0, 0.92, 0.90), stripe * 0.55) * (0.85 + 0.5 * pulse);
-        } else {
-            // 5: SUBSTITUTION: crisp emerald green & white directional arrows
-            float arrow = step(0.50, frac(along * 8.0 - LedTime * 3.8 + abs(UV.y - 0.5) * 2.5));
-            col = lerp(float3(0.04, 0.76, 0.28), float3(0.95, 0.98, 0.96), arrow * 0.85);
-        }
-
-        // AdHoarding BallContact localized LED glitch / dead-pixel ripple at exact impact spot!
-        if (HitAge < 2.0) {
-            float dHit = distance(WorldPos, HitPos);
-            float decay = saturate(1.0 - HitAge / 2.0);
-            float impactMask = exp(-dHit * 0.0085) * decay;
-            // Expanding shockwave ring
-            float ringR = HitAge * 260.0;
-            float ring = exp(-pow((dHit - ringR) * 0.025, 2.0)) * decay;
-            // Broken LED block quantization & RGB scanline tear
-            float2 cell = floor(float2(WorldPos.x + WorldPos.y, WorldPos.z) * 0.14);
-            float gHash = frac(sin(dot(cell, float2(12.9898, 78.233)) + floor(HitAge * 28.0)) * 43758.5453);
-            float3 glitchCol = (gHash < 0.28) ? float3(0.02, 0.02, 0.03)
-                : ((gHash < 0.55) ? float3(0.08, 0.98, 0.95)
-                : ((gHash < 0.80) ? float3(0.98, 0.08, 0.85) : float3(1.0, 1.0, 1.0)));
-            col = lerp(col, glitchCol * 1.6, saturate(impactMask * 1.35));
-            col += float3(0.75, 0.95, 1.0) * (ring * 1.4);
-        }
-
-        return max(col * px * Intensity, 0.0);
-        """,
-        "LEDPerimeterEmissive",
-    )
-    for src, pin in [
-        (led_uv, "UV"), (led_wp, "WorldPos"), (led_tex, "BannerTex"),
-        (p_ltime, "LedTime"), (p_lmode, "EventMode"), (p_ltmr, "EventTimer"), (p_lint, "Intensity"),
-        (p_hcol, "HomeCol"), (p_hsec, "HomeSec"), (p_acol, "AwayCol"),
-        (p_hitp, "HitPos"), (p_hita, "HitAge"),
-    ]:
-        out_name = "RGB" if pin in ("HomeCol", "HomeSec", "AwayCol", "HitPos") else ""
-        mel.connect_material_expressions(src, out_name, led_em, pin)
-
-    led_bc = mel.create_material_expression(m_led, unreal.MaterialExpressionConstant3Vector, -260, -140)
-    led_bc.set_editor_property("constant", unreal.LinearColor(0.02, 0.022, 0.026, 1.0))
-    led_rgh = mel.create_material_expression(m_led, unreal.MaterialExpressionConstant, -260, 0)
-    led_rgh.set_editor_property("r", 0.36)
-    mel.connect_material_property(led_bc, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(led_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(led_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-    m_led.set_editor_property("used_with_static_lighting", True)
-    mel.recompile_material(m_led)
-    unreal.EditorAssetLibrary.save_asset(led_path)
-    mats["led_perimeter"] = m_led
+    mats["led_perimeter"] = build_led_perimeter_material(tex)
 
     # Phase 3B: Dynamic Stadium Jumbotron / Scoreboard Screen Material
     jb_path = f"{MAT_PKG}/M_Gate3_Jumbotron"

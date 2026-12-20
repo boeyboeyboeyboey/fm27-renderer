@@ -68,6 +68,7 @@ STYLES: dict[str, tuple[tuple[str, ...], float]] = {
     "Beard4": (("Beard_L_Full", "Mustache_L_Full"), 1.0),
     "Moustache": (("Mustache_L_Full",), 1.0),
 }
+SCALP_SHOWS = ("Cornrows", "Braids", "UpdoBraids")     # the rows of skin between the braids belong there
 # Painted only: shaved heads, stubble and eyebrows. Epic's own painted maps, added up.
 PAINTED: dict[str, tuple[str, ...]] = {
     "Buzz": ("Hair_S_BuzzCut_baked",),
@@ -497,6 +498,17 @@ def save_paint(name: str, cover) -> None:
     Image.fromarray((np.clip(cover, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8), "L").save(OUT / f"T_Paint_{name}.png")
 
 
+def fill_partings(under):
+    """Paint of the gaps inside a hair style up to about 2 cm wide. Epic's cards leave partings that wide, and bare scalp in them
+    looked like a bald strip. The outline of the hair stays."""
+    from PIL import Image, ImageFilter
+
+    small = Image.fromarray((under * 255).astype(np.uint8)).resize((PAINT // 4, PAINT // 4), Image.BOX).filter(ImageFilter.GaussianBlur(1))
+    closed = small.filter(ImageFilter.MaxFilter(17)).filter(ImageFilter.MinFilter(17)).filter(ImageFilter.GaussianBlur(2))
+    closed = np.asarray(closed.resize((PAINT, PAINT), Image.BICUBIC), np.float32) / 255.0
+    return np.maximum(under, np.clip(closed * 1.6, 0.0, 0.95) * np.clip(closed * 4.0 - 0.6, 0.0, 1.0))
+
+
 def pictures(only: list[str]) -> None:
     from PIL import Image, ImageFilter
 
@@ -526,6 +538,8 @@ def pictures(only: list[str]) -> None:
         baked = [f"{BAKED_NAMES.get(s, s)}_baked" for s in sources if (RAW / f"{BAKED_NAMES.get(s, s)}_baked.png").exists()]
         for name in baked:
             under = np.maximum(under, open_map(name, PAINT)[..., 3])
+        if sources[0].startswith("Hair") and style not in SCALP_SHOWS:
+            under = fill_partings(under)
         save_paint(style, under)
         print(f"[hair] {style}: cover {cover.mean():.3f}, painted {under.mean():.3f}, baked {baked}")
     for name, sources in PAINTED.items():

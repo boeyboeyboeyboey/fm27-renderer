@@ -155,10 +155,15 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		SmoothTargetCm = SmoothTargetCm + Alpha * (TargetGoal - SmoothTargetCm);
 	}
 
+	const bool bTelePreset = (CameraMode == 3);
+	const double PresetDistCm = bTelePreset ? 1200.0 : 0.0;
+	const double PresetHeightCm = bTelePreset ? 200.0 : 0.0;
+	const float EffectiveFocalMm = FMath::Clamp(BroadcastFocalMm + (bTelePreset ? -14.0f : 0.0f), 16.0f, 110.0f);
+
 	const FVector2D StadiumOffset = (!bUseTvGantryCamera) ? StadiumBroadcastCameraOffsetCm : FVector2D::ZeroVector;
 	const double BaseDistY = bUseTvGantryCamera ? -5850.0 : -5400.0;
 	const double BaseHeightZ = bUseTvGantryCamera ? 2250.0 : 2450.0;
-	const double DistanceOffsetCm = FMath::Clamp<double>(StadiumOffset.X + BroadcastDistOffsetCm,
+	const double DistanceOffsetCm = FMath::Clamp<double>(StadiumOffset.X + BroadcastDistOffsetCm + PresetDistCm,
 		MinBroadcastDistanceOffsetCm, MaxBroadcastDistanceOffsetCm);
 	const double YFollow = bUseTvGantryCamera
 		? FMath::Clamp(SmoothTargetCm.Y * 0.15, -350.0, 500.0)
@@ -166,7 +171,7 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	const FVector CamPos(
 		FMath::Clamp(SmoothTargetCm.X * 0.78, -3600.0, 3600.0),
 		BaseDistY + YFollow - DistanceOffsetCm,
-		FMath::Clamp(BaseHeightZ + StadiumOffset.Y + BroadcastHeightOffsetCm, 600.0, 5200.0));
+		FMath::Clamp(BaseHeightZ + StadiumOffset.Y + BroadcastHeightOffsetCm + PresetHeightCm, 600.0, 5200.0));
 	const FVector LookPt(
 		FMath::Clamp(SmoothTargetCm.X * 0.92, -4600.0, 4600.0),
 		bUseTvGantryCamera
@@ -178,13 +183,13 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 
 	const FRotator CamRot = (LookPt - CamPos).Rotation();
 	BroadcastCamera->SetActorLocationAndRotation(CamPos, CamRot, false);
-	if (CamComp && FMath::Abs(CamComp->CurrentFocalLength - BroadcastFocalMm) > 0.05f)
+	if (CamComp && FMath::Abs(CamComp->CurrentFocalLength - EffectiveFocalMm) > 0.05f)
 	{
-		CamComp->SetCurrentFocalLength(BroadcastFocalMm);
+		CamComp->SetCurrentFocalLength(EffectiveFocalMm);
 	}
 	LastPrecipCamLoc = CamPos;
 	LastPrecipCamFwd = CamRot.Vector().GetSafeNormal();
-	UpdateNearSideStadiumObstruction(CamPos, CamRot, LookPt, BroadcastFocalMm, bUseTvGantryCamera);
+	UpdateNearSideStadiumObstruction(CamPos, CamRot, LookPt, EffectiveFocalMm, bUseTvGantryCamera);
 }
 
 void AFM27LiveBridgeActor::SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm)
