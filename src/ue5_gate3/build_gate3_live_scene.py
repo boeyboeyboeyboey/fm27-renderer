@@ -3488,8 +3488,23 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
     )
     c_cavity = make_custom_hlsl(
-        mat, "FoldCavity", "return Col * (1.0 - 0.14 * Folds.z) * Sewn.b;",
-        [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, "")],
+        mat, "FoldCavity", """
+float u = UV.x;
+float v = 1.0 - UV.y;
+float inTorsoU = saturate((u - 0.335) * 26.0) * saturate((0.665 - u) * 26.0);
+float isFront = inTorsoU * saturate((v - 0.01) * 24.0) * saturate((0.38 - v) * 24.0);
+float isBack  = inTorsoU * saturate((v - 0.46) * 24.0) * saturate((0.88 - v) * 24.0);
+float isShort = saturate(saturate((0.338 - u) * 26.0) + saturate((u - 0.662) * 26.0)) * saturate((0.26 - v) * 24.0);
+float isSock  = saturate(saturate((0.245 - u) * 30.0) + saturate((u - 0.755) * 30.0)) * saturate((v - 0.29) * 20.0) * saturate((0.61 - v) * 20.0);
+float waistAO = isShort * smoothstep(0.14, 0.235, v) * 0.28;
+float hemAO = (isFront * (1.0 - smoothstep(0.025, 0.075, v)) + isBack * smoothstep(0.815, 0.868, v)) * 0.16;
+float shortHemAO = isShort * (1.0 - smoothstep(0.008, 0.048, v)) * 0.16;
+float flankAO = (isFront + isBack) * smoothstep(0.115, 0.162, abs(u - 0.5)) * 0.16;
+float sockAO = isSock * smoothstep(0.53, 0.58, v) * 0.16;
+float garmentAO = 1.0 - saturate(waistAO + hemAO + shortHemAO + flankAO + sockAO);
+return Col * (1.0 - 0.14 * Folds.z) * Sewn.b * garmentAO;
+""",
+        [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, ""), ("UV", uv0, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
     )
     c_soak = make_custom_hlsl(
@@ -3922,6 +3937,9 @@ float hollow = lerp(Limb.r, Limb.g, Fem) * body;   // blood shows in the hollows
 col *= lerp(float3(1.0, 1.0, 1.0), float3(0.93, 0.86, 0.84), hollow * 0.75);
 float nail = smoothstep(0.35, 0.75, Limb.b) * body;
 col = lerp(col, lerp(col, float3(0.62, 0.40, 0.34), 0.10) * 1.08, nail);
+float shortsShadow = smoothstep(53.0, 62.5, LPos.z) * (1.0 - smoothstep(66.0, 74.0, LPos.z)) * body;
+float sleeveShadow = smoothstep(113.0, 123.0, LPos.z) * (1.0 - smoothstep(127.0, 136.0, LPos.z)) * body;
+col *= (1.0 - 0.26 * shortsShadow - 0.18 * sleeveShadow);
 return float4(max(col, 0.0), lerp(BaseRgh + 0.20 * (1.0 - Skin.a), 0.36, nail));
 """
     c_tone = make_custom_hlsl(
@@ -3970,10 +3988,12 @@ return normalize(float3((shape + relief) * body + pores, 1.0));
     p_hair = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -820, -520)
     p_hair.set_editor_property("parameter_name", "HairPaintColor")
     p_hair.set_editor_property("default_value", unreal.LinearColor(0.03, 0.02, 0.015, 1.0))
+    uv_head = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -820, -420)
     c_paint = make_custom_hlsl(
         mat, "HeadPaint", HEAD_PAINT_HLSL,
         [("SkinRgb", tone_col, ""), ("HairCol", p_hair, "RGB"), ("HairP", paint["HairPaint"], "A"),
-         ("FacialP", paint["FacialPaint"], "A"), ("BrowP", paint["BrowPaint"], "A"), ("LPos", n_lpos, "")],
+         ("FacialP", paint["FacialPaint"], "A"), ("BrowP", paint["BrowPaint"], "A"), ("LPos", n_lpos, ""),
+         ("UV", uv_head, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -200, -420)
     painted_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -60, -460)
     cover = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -60, -380)
