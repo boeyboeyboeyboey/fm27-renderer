@@ -249,7 +249,11 @@ internal unsafe struct MatchMetaBlock
     [FieldOffset(4060)] public float PrecipitationIntensity;
     [FieldOffset(4064)] public fixed byte Reserved[32];
     [FieldOffset(4096)] public fixed byte EntityAppearancesRaw[50 * 64];
-    [FieldOffset(7296)] public fixed byte MetaReserved2[896];
+    [FieldOffset(7296)] public uint ClimateValid;      // 1 = the next three come from the game
+    [FieldOffset(7300)] public float TemperatureC;
+    [FieldOffset(7304)] public float StadiumLatitude;
+    [FieldOffset(7308)] public float StadiumLongitude;
+    [FieldOffset(7312)] public fixed byte MetaReserved2[880];
 }
 
 [StructLayout(LayoutKind.Explicit, Size = 48)]

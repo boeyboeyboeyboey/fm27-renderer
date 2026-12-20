@@ -1445,6 +1445,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	const int32 EffectiveSurface = GetEffectivePitchSurfaceType();
 	const float SurfaceWearFactor = GetSurfaceWearDurabilityFactor(EffectiveSurface);
 	const float NewClockMinutes = static_cast<float>(Slot.ClockMinutes) + static_cast<float>(Slot.ClockSeconds) / 60.0f;
+	UpdateMinutesPlayed(Slot, Meta, NewClockMinutes);
 	if (FMath::Abs(NewClockMinutes - LastMatchClockMinutes) >= 0.25f)
 	{
 		LastMatchClockMinutes = NewClockMinutes;

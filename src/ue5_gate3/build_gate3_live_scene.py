@@ -3023,10 +3023,53 @@ def make_custom_hlsl(
     return node
 
 
+# Where a shirt is wet (0..1), from the damp armpits and spine of a dry evening to a shirt soaked through. Soak is set per
+# player by the bridge from minutes, heat, humidity, wind and rain (FM27LiveBridgeActor_Sweat.cpp).
+KIT_SOAK_HLSL = """
+struct SoakNoise {
+    float h2(float2 p) {
+        p = frac(p * float2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return frac(p.x * p.y);
+    }
+    float vn(float2 p) {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return lerp(lerp(h2(i), h2(i + float2(1.0, 0.0)), f.x), lerp(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+    }
+};
+SoakNoise sn;
+float s = saturate(Soak);
+if (s < 0.01) {
+    return 0.0;
+}
+float u = UV.x, v = 1.0 - UV.y, side = abs(u - 0.5);
+float torso = saturate((0.168 - side) * 26.0);
+float front = torso * saturate((v - 0.012) * 24.0) * saturate((0.42 - v) * 24.0);
+float back = torso * saturate((v - 0.42) * 24.0) * saturate((0.88 - v) * 24.0);
+float sleeve = saturate((side - 0.155) * 26.0) * saturate((0.262 - side) * 60.0) * saturate((v - 0.29) * 24.0) * saturate((0.61 - v) * 24.0);
+float shorts = saturate((side - 0.162) * 26.0) * saturate((0.26 - v) * 24.0);
+// How early each part gets wet: armpits and spine, then chest and shoulder blades, then the belly, sleeves and shorts.
+float chest = exp(-dot(float2((u - 0.50) / 0.13, (v - 0.29) / 0.12), float2((u - 0.50) / 0.13, (v - 0.29) / 0.12)));
+float blades = exp(-dot(float2((u - 0.50) / 0.14, (v - 0.58) / 0.13), float2((u - 0.50) / 0.14, (v - 0.58) / 0.13)));
+float spine = exp(-(side * side) / 0.0030) * smoothstep(0.46, 0.58, v) * (1.0 - smoothstep(0.72, 0.88, v));
+float3 pitAt = float3((side - 0.165) / 0.050, (v - 0.305) / 0.055, (v - 0.575) / 0.060);
+float pit = exp(-pitAt.x * pitAt.x) * max(exp(-pitAt.y * pitAt.y), exp(-pitAt.z * pitAt.z));
+float early = front * (0.30 + 0.38 * chest) + back * (0.30 + 0.36 * blades + 0.20 * spine) + sleeve * 0.28 + shorts * (0.06 + 0.22 * saturate((v - 0.08) * 7.0))
+            + 0.45 * pit * saturate(front + back + sleeve);
+// Only the edge wanders a little. Stronger noise reads as camouflage, not as sweat. Turned, so no edge follows its grid.
+float2 cm = float2(0.8 * u - 0.6 * v, 0.6 * u + 0.8 * v) * 198.0;
+float n = (sn.vn(cm * 0.09 + Seed * 1.7) + 0.5 * sn.vn(float2(0.6 * cm.x - 0.8 * cm.y, 0.8 * cm.x + 0.6 * cm.y) * 0.21 + Seed)) / 1.5 - 0.5;
+float thr = 0.95 - 1.17 * s;
+return smoothstep(thr, thr + 0.42, early + 0.26 * n) * saturate(front + back + sleeve + shorts);
+"""
+
+
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
     """Master kit material: Sortitoutsi kit PNG + our knit, seams and collar ribs + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
-    Uses CustomPrimitiveData[0..8] and [10..12] (9 is the boots); slot 8 is the shirt number, printed on the back by KitPrint, and
+    Uses CustomPrimitiveData[0..8] and [10..15] (9 is the boots; 2 is how soaked the shirt is, 13-15 the skin tone under it); slot 8 is the shirt number, printed on the back by KitPrint, and
     10-12 mix the simulated shirt creases (prepare_shirt_folds.py) with the arms and the back.
     """
     mel = unreal.MaterialEditingLibrary
@@ -3071,7 +3114,7 @@ def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     # Per-player CustomPrimitiveData[0..7] (zero extra MIDs, zero extra samplers)
     cpd_low = _make_cpd_scalar(mat, "LowerStain", 0, 0.0, -960, 500)
     cpd_upp = _make_cpd_scalar(mat, "UpperStain", 1, 0.0, -960, 580)
-    cpd_swt = _make_cpd_scalar(mat, "SweatLevel", 2, 0.0, -960, 660)
+    cpd_swt = _make_cpd_scalar(mat, "ShirtSoak", 2, 0.0, -960, 660)
     cpd_ax = _make_cpd_scalar(mat, "AirflowX", 3, 0.0, -960, 740)
     cpd_ay = _make_cpd_scalar(mat, "AirflowY", 4, 0.0, -960, 820)
     cpd_seed = _make_cpd_scalar(mat, "StainSeed", 5, 1.0, -960, 900)
@@ -3229,8 +3272,8 @@ float3 col = BaseCol;
 float rgh = BaseRgh;
 float lowA = saturate(LowerStain);
 float uppA = saturate(UpperStain);
-float swtA = saturate(SweatLevel);
-if (lowA + uppA + swtA < 0.004) {
+float wetCloth = saturate(Soaked);
+if (lowA + uppA + wetCloth < 0.004) {
     return float4(col, rgh);
 }
 
@@ -3322,20 +3365,13 @@ if (sType == 8) {
 
 float totalStain = saturate(max(max(sockStain, shortLow), max(shortSkid * 0.92, jerseyStain * 0.86)) * surfMult);
 
-// Athletic sweat darkening on upper chest & mid-back of jersey (organic damp patches)
-float frontChest = isFront * saturate(1.0 - length(float2((u - 0.50) * 6.8, (v - 0.24) * 9.0)));
-float backUpper = isBack * saturate(1.0 - length(float2((u - 0.50) * 6.2, (v - 0.67) * 6.5)));
-// R5g: add a spine line and armpit crescents to the chest/mid-back patches, and darken harder (wet cloth is darker
-// and a little more saturated, not just darker).
-float spineLine = isBack * saturate(1.0 - abs(u - 0.5) * 18.0) * saturate((v - 0.50) * 14.0) * saturate((0.84 - v) * 14.0) * (0.75 + 0.5 * nStreak);
-float armBand = saturate((abs(u - 0.5) - 0.105) * 30.0) * saturate((0.19 - abs(u - 0.5)) * 30.0);
-float armFront = isFront * armBand * saturate(1.0 - abs(v - 0.31) / 0.08);
-float armBack = isBack * armBand * saturate(1.0 - abs(v - 0.56) / 0.09);
-float sweatPatch = saturate((frontChest + backUpper) * (0.65 + 0.55 * nMacro) + spineLine * 0.9 + (armFront + armBack) * 1.1) * swtA;
-col *= lerp(1.0, 0.56, sweatPatch);
-float sweatLum = dot(col, float3(0.30, 0.59, 0.11));
-col = lerp(float3(sweatLum, sweatLum, sweatLum), col, 1.0 + 0.30 * sweatPatch);
-rgh = lerp(rgh, 0.30, sweatPatch * 0.75);
+// Wet cloth: darker and stronger in colour. Pale cloth also lets the skin through where it sticks to the body.
+float clothLum = dot(col, float3(0.2126, 0.7152, 0.0722));
+float3 wetCol = max(lerp(float3(clothLum, clothLum, clothLum), col, 1.25), 0.0) * lerp(0.56, 0.86, smoothstep(0.10, 0.55, clothLum));
+float stuck = 1.0 - saturate(Folds.z * 1.6);       // creases stand off the body and stay a little lighter
+wetCol = lerp(wetCol, float3(SkinR, SkinG, SkinB), 0.28 * smoothstep(0.22, 0.60, clothLum) * wetCloth * stuck);
+col = lerp(col, wetCol, wetCloth * lerp(0.70, 1.0, stuck));
+rgh = lerp(rgh, 0.52, wetCloth * 0.8);
 
 // Composite stains on top of kit color & roughness
 col = lerp(col, stainCol, totalStain * 0.86);
@@ -3390,9 +3426,15 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
         [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
     )
+    c_soak = make_custom_hlsl(
+        mat, "KitSoak", KIT_SOAK_HLSL,
+        [("UV", uv0, ""), ("Soak", cpd_swt, ""), ("Seed", cpd_seed, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1, -620, 1240,
+    )
+    cpd_skin = [_make_cpd_scalar(mat, f"SkinTone{c}", 13 + i, 0.2, -960, 2040 + 80 * i) for i, c in enumerate("RGB")]
     c_fold_nrm = make_custom_hlsl(
-        mat, "FoldNormal", "return normalize(float3(Sewn.xy + Folds.xy, 1.0));",
-        [("Sewn", c_sewn, ""), ("Folds", c_folds, "")],
+        mat, "FoldNormal", "return normalize(float3(Sewn.xy * (1.0 - 0.6 * Soaked) + Folds.xy * (1.0 + 0.5 * Soaked), 1.0));",   # water fills the knit, creases stick
+        [("Sewn", c_sewn, ""), ("Folds", c_folds, ""), ("Soaked", c_soak, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 340,
     )
     c_stain = make_custom_hlsl(
@@ -3403,7 +3445,11 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
             ("UV", uv0, ""),
             ("LowerStain", cpd_low, ""),
             ("UpperStain", cpd_upp, ""),
-            ("SweatLevel", cpd_swt, ""),
+            ("Soaked", c_soak, ""),
+            ("Folds", c_folds, ""),
+            ("SkinR", cpd_skin[0], ""),
+            ("SkinG", cpd_skin[1], ""),
+            ("SkinB", cpd_skin[2], ""),
             ("StainSeed", cpd_seed, ""),
             ("StainSide", cpd_side, ""),
             ("PitchSurfaceType", s_surf, ""),
@@ -3527,8 +3573,8 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
 
     # Subtle cloth sheen/fuzz tinted by final stained/sweated jersey color
     mul_fuzz = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, 200, -40)
-    c_fuzz_scale = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 40, -20)
-    c_fuzz_scale.set_editor_property("r", 0.65)
+    c_fuzz_scale = make_custom_hlsl(mat, "FuzzScale", "return 0.65 * (1.0 - 0.8 * Soaked);", [("Soaked", c_soak, "")],
+                                    unreal.CustomMaterialOutputType.CMOT_FLOAT1, 40, -20)
     mel.connect_material_expressions(mask_col, "", mul_fuzz, "A")
     mel.connect_material_expressions(c_fuzz_scale, "", mul_fuzz, "B")
 
@@ -3631,57 +3677,102 @@ def _split_channels(mat, node, x: int, y: int) -> list:
     return outs
 
 
-def _add_skin_sweat_sheen(mat, color_node, rgh_node, spec_node, cm_per_uv: float, x: int, y: int, dry_node=None):
-    """Exertion-driven wet-skin layer shared by M_Gate3_Skin and M_Gate3_RealFaceSkin.
-
-    SweatLevel (scalar parameter, set per player by the actor) lays a thin broken film on the skin and small beads where
-    it faces up. Sizes are in cm, so limbs and faces match whatever their texture layout: cm_per_uv is the size of the
-    whole layout on the body. 0 = untouched skin. dry_node (0..1) keeps the sheen off, used for painted hair.
-    Returns (colour, roughness, specular) output nodes."""
-    mel = unreal.MaterialEditingLibrary
-    s_swt = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x - 220, y + 200)
-    s_swt.set_editor_property("parameter_name", "SweatLevel")
-    s_swt.set_editor_property("default_value", 0.0)
-    if dry_node is not None:
-        s_swt = make_custom_hlsl(mat, "SweatOffHair", "return Sweat * (1.0 - 0.9 * Dry);", [("Sweat", s_swt, ""), ("Dry", dry_node, "")],
-                                 unreal.CustomMaterialOutputType.CMOT_FLOAT1, x - 110, y + 200)
-    n_uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 220, y + 300)
-    n_nrm = mel.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, x - 220, y + 380)
-    c_cm = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, x - 220, y + 460)
-    c_cm.set_editor_property("r", cm_per_uv)
-    sheen_hlsl = SKIN_NOISE_HLSL + """
-float s = saturate(Sweat);
-if (s < 0.01) {
-    return float4(BaseRgh, BaseSpec, 1.0, 0.0);
-}
+# Sweat on skin, the same for faces, necks and limbs (wiki/fm-look-diagnosis.md, "Sweat references"). Zones: r oily, g where
+# sweat gathers, b flushed. Calm is 1 on the neck. Returns slopes (rg), roughness and specular; 0 = untouched skin.
+SKIN_SWEAT_HLSL = SKIN_NOISE_HLSL + """
+float s = saturate(Sweat) * (1.0 - 0.9 * Dry);
 float2 cm = UV * CmPerUV;
-float px = max(length(fwidth(cm)), 1e-4);   // cm on the body per pixel; the fine pattern becomes its average far away
-float nearView = 1.0 - smoothstep(0.10, 0.45, px);
-float film = smoothstep(0.62 - 0.30 * s, 0.92 - 0.30 * s, sw.fbm(cm * float2(0.55, 0.85)));
-float grain = sw.vn(cm * 4.2);              // the film breaks over the skin, about 2 mm
-film *= lerp(0.62, smoothstep(0.25, 0.80, grain), nearView);
-float bead = smoothstep(0.80, 0.93, sw.vn(cm * 3.1 + 3.7)) * nearView;
-float up = smoothstep(-0.25, 0.55, N.z);
-float m = saturate((film * 0.75 + bead * 0.8) * (0.35 + 0.65 * up) * s);
-return float4(lerp(BaseRgh, 0.27, m), lerp(BaseSpec, 0.55, m), 1.0 - 0.10 * m, 0.0);
+float px = max(length(fwidth(cm)), 1e-4);          // cm on the body per pixel
+if (s < 0.01) {
+    return float4(0.0, 0.0, BaseRgh, BaseSpec);
+}
+float oil = Zones.r, wet = Zones.g, cav = saturate(Cavity);
+float near = 1.0 - smoothstep(0.02, 0.09, px);     // bumps, replays and close-ups only
+float mid = 1.0 - smoothstep(0.35, 1.20, px);      // patches; smaller than a pixel they become their average
+float amount = s * lerp(0.12, 1.0, wet) * (1.0 - 0.45 * Calm);
+float2 slope = 0.0;
+float rgh = BaseRgh, spec = BaseSpec, drop = 0.0;
+// Damp skin: a soft, uneven sheen under the glints.
+float damp = saturate(s * smoothstep(0.10, 0.75, max(oil, wet)) * lerp(0.55, 1.0, lerp(0.5, sw.fbm(cm * 0.7 + 3.7), mid)) * (1.0 - 0.5 * Calm));
+rgh = lerp(rgh, 0.37 + 0.16 * (1.0 - cav), damp);
+spec = lerp(spec, 0.46, damp * cav);
+// Wet patches of 1 to 2 cm with soft, ragged edges, and on faces narrow tracks that run down.
+float thr = lerp(0.86, 0.24 - 0.16 * (Gain - 1.0), amount);
+float film = smoothstep(thr, thr + 0.30, sw.fbm(cm * 0.9) + 0.16 * (sw.vn(cm * 6.0) - 0.5));
+film = max(film, Runs * 0.75 * smoothstep(0.60, 0.70, sw.fbm(cm * float2(2.4, 0.28) + 11.0)) * smoothstep(0.35, 0.80, amount));
+film = lerp(smoothstep(thr - 0.15, thr + 0.45, 0.5), film, mid);
+[branch] if (near > 0.0) {
+    // The film is bumpy, about 1 mm: one broad highlight breaks into many glints.
+    float e = 0.012, f1 = 7.0, f2 = 15.0;
+    float h0 = sw.vn(cm * f1) + 0.45 * sw.vn(cm * f2 + 5.3);
+    float hx = sw.vn((cm + float2(e, 0.0)) * f1) + 0.45 * sw.vn((cm + float2(e, 0.0)) * f2 + 5.3);
+    float hy = sw.vn((cm + float2(0.0, e)) * f1) + 0.45 * sw.vn((cm + float2(0.0, e)) * f2 + 5.3);
+    slope -= float2(hx - h0, hy - h0) / e * GlintBump * film * near;
+    // Small drops, only where the skin is really wet.
+    float drops = 0.45 * smoothstep(0.45, 1.0, amount) * film;
+    if (drops > 0.0) {
+        float2 p = cm / 0.24, ip = floor(p);
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                float2 c = ip + float2(x, y);
+                float r1 = sw.h2(c + 3.1), r2 = sw.h2(c * 1.7 + 17.3), r3 = sw.h2(c * 2.3 + 41.9);
+                if (r3 > drops) {
+                    continue;
+                }
+                float2 d = p - (c + 0.3 + 0.4 * float2(r1, r2));
+                float q = length(d) / lerp(0.10, 0.26, frac(r3 * 37.7 + r1));
+                float edge = smoothstep(1.0, 0.6, q) * near;
+                slope += d / max(length(d), 1e-3) * q * 0.45 * edge;
+                drop = max(drop, edge);
+            }
+        }
+    }
+}
+// Without its bumps the film is an even mirror, so it gets rougher with distance.
+rgh = lerp(rgh, lerp(FilmRough + 0.17, FilmRough, near) + 0.12 * (1.0 - cav), film * 0.85);
+rgh = lerp(rgh, 0.16, drop * 0.8);
+spec = lerp(spec, 0.40 + 0.12 * (Gain - 1.0), max(film * 0.85, drop));
+return float4(slope, clamp(rgh, 0.14, 0.95), spec);
 """
-    c_sheen = make_custom_hlsl(
-        mat, "SkinSweatSheen", sheen_hlsl,
-        [
-            ("UV", n_uv, ""),
-            ("N", n_nrm, ""),
-            ("Sweat", s_swt, ""),
-            ("BaseRgh", rgh_node, ""),
-            ("BaseSpec", spec_node, ""),
-            ("CmPerUV", c_cm, ""),
-        ],
-        unreal.CustomMaterialOutputType.CMOT_FLOAT4, x, y,
-    )
-    outs = _split_channels(mat, c_sheen, x + 220, y)
-    mul_dark = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 440, y)
-    mel.connect_material_expressions(color_node, "", mul_dark, "A")
-    mel.connect_material_expressions(outs[2], "", mul_dark, "B")
-    return mul_dark, outs[0], outs[1]
+
+
+def _add_skin_sweat(mat, colour, roughness, specular, normal, zones, cavity, cm_per_uv: float, x: int, y: int,
+                    dry=None, calm=None, runs: float = 0.0):
+    """Sweat for the three skin materials: the look the owner chose as "soft sheen" on 20 Dec 2026.
+
+    SweatLevel (0..1) is set per player by the bridge. cm_per_uv is the size of the whole UV layout on the body, so drops
+    and patches have the same size on faces and limbs. dry (0..1) keeps painted hair dry. Wires every output of the
+    material except metallic and opacity."""
+    mel = unreal.MaterialEditingLibrary
+    out = unreal.CustomMaterialOutputType
+
+    def constant(value: float, offset: int):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, x - 260, y + offset)
+        node.set_editor_property("r", value)
+        return node
+
+    level = make_scalar_param(mat, "SweatLevel", 0.0, x - 260, y + 160)
+    uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 260, y + 240)
+    sweat = make_custom_hlsl(
+        mat, "SkinSweat", SKIN_SWEAT_HLSL,
+        [("UV", uv, ""), ("CmPerUV", constant(cm_per_uv, 320), ""), ("Sweat", level, ""), ("Dry", dry or constant(0.0, 400), ""),
+         ("Calm", calm or constant(0.0, 480), ""), ("Runs", constant(runs, 560), ""), ("Zones", zones, ""), ("Cavity", cavity, ""),
+         ("BaseRgh", roughness, ""), ("BaseSpec", specular, ""),
+         ("Gain", make_scalar_param(mat, "SweatGain", 1.5, x - 260, y + 640), ""),
+         ("GlintBump", make_scalar_param(mat, "GlintBump", 0.065, x - 260, y + 720), ""),
+         ("FilmRough", make_scalar_param(mat, "FilmRough", 0.22, x - 260, y + 800), "")],
+        out.CMOT_FLOAT4, x, y)
+    parts = _split_channels(mat, sweat, x + 220, y)
+    flushed = make_custom_hlsl(
+        mat, "SweatFlush", """
+float light = saturate(dot(Col, float3(0.2126, 0.7152, 0.0722)) * 2.6);   // blood shows through fair skin
+return Col * lerp(float3(1.0, 1.0, 1.0), float3(1.08, 0.88, 0.86), Zones.b * saturate(Sweat) * light);
+""", [("Col", colour, ""), ("Zones", zones, ""), ("Sweat", level, "")], out.CMOT_FLOAT3, x + 440, y - 120)
+    bumped = make_custom_hlsl(mat, "SweatNormal", "return normalize(float3(N.xy / max(N.z, 0.1) + float2(SlopeU, SlopeV), 1.0));",
+                              [("N", normal, ""), ("SlopeU", parts[0], ""), ("SlopeV", parts[1], "")], out.CMOT_FLOAT3, x + 440, y + 120)
+    for node, prop in ((flushed, unreal.MaterialProperty.MP_BASE_COLOR), (parts[2], unreal.MaterialProperty.MP_ROUGHNESS),
+                       (parts[3], unreal.MaterialProperty.MP_SPECULAR), (bumped, unreal.MaterialProperty.MP_NORMAL)):
+        mel.connect_material_property(node, "", prop)
 
 
 def ensure_no_paint_texture() -> unreal.Texture2D:
@@ -3798,7 +3889,6 @@ return normalize(float3((shape + relief) * body + pores, 1.0));
          ("Micro", t_micro, "RGB"), ("Relief", t_relief, "RGB")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 460,
     )
-    mel.connect_material_property(n_all, "", unreal.MaterialProperty.MP_NORMAL)
 
     paint = {}
     for i, name in enumerate(("HairPaint", "FacialPaint", "BrowPaint")):
@@ -3830,11 +3920,17 @@ return normalize(float3((shape + relief) * body + pores, 1.0));
                                  unreal.CustomMaterialOutputType.CMOT_FLOAT1, -360, 320)
     mel.connect_material_property(c_scatter, "", unreal.MaterialProperty.MP_OPACITY)
 
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, painted_col, painted_rgh, c_spec, 160.0, 0, -140, cover)
-    mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    # Arms sweat more than legs, hands least. Heights of the body at rest: legs below 80 cm, hands 88 to 105 cm.
+    c_zones = make_custom_hlsl(
+        mat, "LimbSweatZones", """
+float arm = smoothstep(75.0, 85.0, LPos.z);
+float hand = arm * (1.0 - smoothstep(99.0, 107.0, LPos.z));
+return float3(lerp(lerp(0.35, 0.55, arm), 0.20, hand), lerp(lerp(0.50, 0.75, arm), 0.25, hand), 0.0);
+""", [("LPos", n_lpos, "")], unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 720)
+    c_crease = make_custom_hlsl(mat, "SkinCavity", "return Skin.a;", [("Skin", c_skin, "")],
+                                unreal.CustomMaterialOutputType.CMOT_FLOAT1, -360, 820)
+    _add_skin_sweat(mat, painted_col, painted_rgh, c_spec, n_all, c_zones, c_crease, 154.0, 60, -140, dry=cover)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(sw_spec, "", unreal.MaterialProperty.MP_SPECULAR)
 
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mat.set_editor_property("used_with_static_lighting", True)
@@ -3936,11 +4032,11 @@ def build_head_skin_material() -> unreal.Material:
                               [("Face", face_normal, "RGB"), ("Micro", micro, "RGB")], f3, -450, 560)
     metallic = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -250, 220)
     metallic.set_editor_property("r", 0.0)
-    # Same sweat as the limbs and the face pack heads.
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, painted_rgb, painted_rgh, mask(shine, "g", -500, 220), 160.0, 0, -140, cover)
-    for node, prop in ((sw_col, unreal.MaterialProperty.MP_BASE_COLOR), (sw_rgh, unreal.MaterialProperty.MP_ROUGHNESS),
-                       (sw_spec, unreal.MaterialProperty.MP_SPECULAR), (metallic, unreal.MaterialProperty.MP_METALLIC),
-                       (normal, unreal.MaterialProperty.MP_NORMAL), (scatter, unreal.MaterialProperty.MP_OPACITY)):
+    neck = make_custom_hlsl(mat, "NeckPart", "return smoothstep(0.66, 0.82, UV.y);", [("UV", uv, "")], f1, -250, 420)
+    cavity = make_custom_hlsl(mat, "HeadCavity", "return Cavity;", [("Cavity", face, "A")], f1, -700, -120)
+    _add_skin_sweat(mat, painted_rgb, painted_rgh, mask(shine, "g", -500, 220), normal, mask(t_zones, "rgb", -700, 260),
+                    cavity, 46.0, 60, -140, dry=cover, calm=neck, runs=1.0)
+    for node, prop in ((metallic, unreal.MaterialProperty.MP_METALLIC), (scatter, unreal.MaterialProperty.MP_OPACITY)):
         mel.connect_material_property(node, "", prop)
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mat.set_editor_property("used_with_static_lighting", True)
@@ -4270,17 +4366,27 @@ return normalize(float3(slope + Micro.xy / max(Micro.z, 0.3) * 0.70 * (1.0 - Hai
          ("Micro", t_micro, "RGB"), ("Hair", c_hair, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, 420,
     )
-    mel.connect_material_property(n_face, "", unreal.MaterialProperty.MP_NORMAL)
     # No light bleed through hair: at full strength the scalp glows like skin.
     c_scatter = make_custom_hlsl(mat, "ScatterOffHair", "return 1.0 - 0.9 * Hair;", [("Hair", c_hair, "")],
                                  unreal.CustomMaterialOutputType.CMOT_FLOAT1, -360, 340)
     mel.connect_material_property(c_scatter, "", unreal.MaterialProperty.MP_OPACITY)
 
-    sw_col, sw_rgh, sw_spec = _add_skin_sweat_sheen(mat, face_col, face_rgh, s_spec, 40.0, 40, -200, c_hair)
-    mel.connect_material_property(sw_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(sw_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    zones = unreal.EditorAssetLibrary.load_asset("/Game/Gate3/Faces/T_Face_Zones_Pack")
+    if zones is None:
+        raise RuntimeError("T_Face_Zones_Pack is missing: run run_look.py --faces")
+    t_zones = make_tex_sample(mat, zones, -780, 960, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    c_zones = make_custom_hlsl(mat, "FaceZones", "return Zones;", [("Zones", t_zones, "RGB")],
+                               unreal.CustomMaterialOutputType.CMOT_FLOAT3, -420, 960)
+    # Stubble, brows and creases stay dull: the photo is darker there than around it.
+    c_cavity = make_custom_hlsl(
+        mat, "FaceCavity", """
+float3 w = float3(0.2126, 0.7152, 0.0722);
+return 1.0 - saturate((1.0 - dot(Here, w) / max(dot(Wide, w), 0.004)) * 2.2);
+""", [("Here", t_here, "RGB"), ("Wide", t_wide, "RGB")], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -420, 860)
+    c_neck = make_custom_hlsl(mat, "NeckPart", "return smoothstep(0.74, 0.86, UV.y);", [("UV", uv0, "")],
+                              unreal.CustomMaterialOutputType.CMOT_FLOAT1, -420, 1060)
+    _add_skin_sweat(mat, face_col, face_rgh, s_spec, n_face, c_zones, c_cavity, 45.0, 60, -200, dry=c_hair, calm=c_neck, runs=1.0)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(sw_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mat.set_editor_property("used_with_static_lighting", True)
     mat.set_editor_property("used_with_skeletal_mesh", True)
     mel.recompile_material(mat)

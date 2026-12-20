@@ -580,6 +580,7 @@ internal static class MatchClipRecorder
         var scene = anim.m_scene;
         var pitch = setup.Stadium.pitchSetupInfo;
         var weather = setup.MatchLightingAndWeatherSetup;
+        bool hasClimate = LiveBridgeEmitter.TryReadClimate(setup, out float temperatureC, out float latitude, out float longitude);
 
         var meta = new ClipMetadata
         {
@@ -611,7 +612,10 @@ internal static class MatchClipRecorder
                 Precipitation = weather.precipitationType.ToString(),
                 PrecipitationIntensity = weather.precipitationIntensity,
                 FogDensity = weather.fogDensity,
-                WindStrength = weather.windStrength
+                WindStrength = weather.windStrength,
+                TemperatureC = hasClimate ? temperatureC : null,
+                Latitude = hasClimate ? latitude : null,
+                Longitude = hasClimate ? longitude : null
             },
             HomeKit = scene?.HomeTeam != null ? ReadKit(scene.HomeTeam) : null,
             AwayKit = scene?.AwayTeam != null ? ReadKit(scene.AwayTeam) : null,
@@ -761,6 +765,9 @@ internal static class MatchClipRecorder
         public float PrecipitationIntensity { get; set; }
         public float FogDensity { get; set; }
         public float WindStrength { get; set; }
+        public float? TemperatureC { get; set; }
+        public float? Latitude { get; set; }
+        public float? Longitude { get; set; }
     }
 
     private sealed class TeamKitDto

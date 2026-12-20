@@ -341,6 +341,25 @@ internal static unsafe class LiveBridgeEmitter
         return _cachedMainCamera;
     }
 
+    /// <summary>Temperature and place of the match, for how much players sweat. A match must not fail without them.</summary>
+    internal static bool TryReadClimate(MatchSetup setup, out float temperatureC, out float latitude, out float longitude)
+    {
+        temperatureC = latitude = longitude = 0f;
+        try
+        {
+            temperatureC = setup.MatchLightingAndWeatherSetup.temperature;
+            var location = setup.MatchStadiumLocationSetup;
+            latitude = location.latitude;
+            longitude = location.longitude;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.PluginLog?.LogWarning($"[LiveBridge] No climate from the game: {ex.Message}");
+            return false;
+        }
+    }
+
     private static void WriteMatchMetadata(Match3DAnimation anim, CustomAnimationState animState, MatchSetup setup)
     {
         _currentSetupPtr = setup.Pointer;
@@ -386,6 +405,11 @@ internal static unsafe class LiveBridgeEmitter
             meta->PrecipitationType = MapPrecipitationType(weather.precipitationType.ToString(), weather.precipitationIntensity);
             meta->PrecipitationIntensity = Math.Clamp(weather.precipitationIntensity, 0f, 1f);
             meta->StadiumId = unchecked((int)setup.Stadium.stadiumSetupInfo.stadiumID);
+            if (TryReadClimate(setup, out meta->TemperatureC, out meta->StadiumLatitude, out meta->StadiumLongitude))
+            {
+                meta->ClimateValid = 1u;
+                Plugin.PluginLog?.LogInfo($"[LiveBridge] Climate: {meta->TemperatureC:F1} C, lat {meta->StadiumLatitude:F2}, lon {meta->StadiumLongitude:F2}, day {weather.day}, wind {weather.windStrength:F2}");
+            }
 
             if (scene?.HomeTeam != null)
             {

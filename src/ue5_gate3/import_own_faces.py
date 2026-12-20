@@ -47,6 +47,7 @@ def import_picture(name: str, kind: str) -> unreal.Texture2D:
 def main() -> None:
     means = json.loads((own_faces.SRC / "means.json").read_text(encoding="utf-8"))
     import_picture("T_Face_Zones", "mask")
+    import_picture("T_Face_Zones_Pack", "mask")
     parent = scene.build_head_skin_material()
     for name, *_ in own_faces.faces():
         colour, normal = import_picture(f"T_Face_{name}_D", "color"), import_picture(f"T_Face_{name}_N", "normal")

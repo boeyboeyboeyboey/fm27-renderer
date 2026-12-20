@@ -666,6 +666,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
 	void ClearPlayerSurfaceStateForTest();
+
+	/** Test-only: skin and shirt wetness as after MinutesPlayed (below 0: the real minutes) in this weather. */
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SetSweatConditionsForTest(float TempC, float DewPointC, float MinutesPlayed);
 #endif // WITH_EDITOR
 
 	/** Reseed the debris and breath effect RNGs so harness captures are repeatable. */
@@ -987,6 +991,30 @@ private:
 	void UpdateBreathVapor(float DeltaTime);
 	void PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut);
 	void ResetAllPlayerSurfaceState();
+
+	// How wet players are (FM27LiveBridgeActor_Sweat.cpp)
+	TMap<int32, float> CameOnMinute;          // by player id: the match minute we first saw them play
+	int64 SweatMatchTeams = 0;
+	uint32 SweatMatchGeneration = 0;
+	int32 SweatMatchFrames = 0;
+	float SweatClockMinutes = 0.0f;
+	bool bFeedHasClimate = false;             // false: 14 deg C and average English humidity
+	float FeedTemperatureC = 14.0f;
+	float FeedLatitude = 0.0f;
+	float FeedLongitude = 0.0f;
+	int32 FeedDayOfYear = 1;
+	float RainOnPlayers = 0.0f;               // a pitch wet from sprinklers does not wet the players
+	float ManualSweatLevel = -1.0f;           // tests: one level for skin and shirt
+	float ManualMinutesPlayed = -1.0f;
+	float ManualDewPointC = -100.0f;
+	FLinearColor EntitySkinTone[FM27_MAX_ENTITIES]{}; // shows through a soaked shirt
+	void UpdateMinutesPlayed(const FFM27FrameSlot& Slot, const FFM27MatchMetaBlock& Meta, float ClockMinutes);
+	float GetMinutesPlayed(int32 EntityIndex) const;
+	float GetDewPointC() const;
+	float GetSweatDryingPower() const;
+	float GetSweatRate(int32 EntityIndex) const;
+	float GetSkinSweat(int32 EntityIndex) const;
+	float GetShirtSoak(int32 EntityIndex) const;
 	bool bHideDefaultPitchActive = false;
 	float LastMatchClockMinutes = 0.0f;
 	double LastBallVelZ = 0.0;

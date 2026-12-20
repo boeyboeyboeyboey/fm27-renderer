@@ -82,11 +82,12 @@ float AFM27LiveBridgeActor::GetEffectiveAmbientTemperatureC() const
 	{
 		return AmbientTemperatureC;
 	}
+	const float TempC = bFeedHasClimate ? FeedTemperatureC : AmbientTemperatureC;
 	if (EffectiveWeatherMode == 5) // Snow preset defaults cold
 	{
-		return FMath::Min(AmbientTemperatureC, 0.5f);
+		return FMath::Min(TempC, 0.5f);
 	}
-	return AmbientTemperatureC;
+	return TempC;
 }
 
 void AFM27LiveBridgeActor::InitializeBreathVapor()
@@ -177,7 +178,8 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 
 	const float LowStain = bEnablePlayerKitStains ? FMath::Clamp(EntityLowerStain[EntityIndex], 0.0f, 1.0f) : 0.0f;
 	const float UppStain = bEnablePlayerKitStains ? FMath::Clamp(EntityUpperStain[EntityIndex], 0.0f, 1.0f) : 0.0f;
-	const float Sweat = bEnablePlayerSweat ? FMath::Clamp(FMath::Max(EntityExertion[EntityIndex], LastEffectiveWetness * 0.55f), 0.0f, 1.0f) : 0.0f;
+	const float Sweat = GetSkinSweat(EntityIndex);
+	const float Soak = GetShirtSoak(EntityIndex);
 
 	float AirX = 0.0f;
 	float AirY = 0.0f;
@@ -205,38 +207,41 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 
 	PoseComp->SetCustomPrimitiveDataFloat(0, LowStain);
 	PoseComp->SetCustomPrimitiveDataFloat(1, UppStain);
-	PoseComp->SetCustomPrimitiveDataFloat(2, Sweat);
+	PoseComp->SetCustomPrimitiveDataFloat(2, Soak);
 	PoseComp->SetCustomPrimitiveDataFloat(3, AirX);
 	PoseComp->SetCustomPrimitiveDataFloat(4, AirY);
 	PoseComp->SetCustomPrimitiveDataFloat(5, EntityStainSeed[EntityIndex]);
 	PoseComp->SetCustomPrimitiveDataFloat(6, EntityStainSide[EntityIndex]);
-	PoseComp->SetCustomPrimitiveDataFloat(7, FlutterAmp);
+	PoseComp->SetCustomPrimitiveDataFloat(7, FlutterAmp * (1.0f - 0.6f * Soak)); // wet cloth is heavy and clings
 	PoseComp->SetCustomPrimitiveDataFloat(8, EntityShirtNumber[EntityIndex]);
 	PoseComp->SetCustomPrimitiveDataFloat(9, EntityBootStyle[EntityIndex]);
 	const FVector3f Folds = ShirtFoldWeights(*PoseComp);
 	PoseComp->SetCustomPrimitiveDataFloat(10, Folds.X);
 	PoseComp->SetCustomPrimitiveDataFloat(11, Folds.Y);
 	PoseComp->SetCustomPrimitiveDataFloat(12, Folds.Z);
+	PoseComp->SetCustomPrimitiveDataFloat(13, EntitySkinTone[EntityIndex].R);
+	PoseComp->SetCustomPrimitiveDataFloat(14, EntitySkinTone[EntityIndex].G);
+	PoseComp->SetCustomPrimitiveDataFloat(15, EntitySkinTone[EntityIndex].B);
 
 	// Sync per-player athletic sweat sheen onto body skin, neck, and RealFaces head MIDs
 	if (EntitySkinMats.IsValidIndex(EntityIndex) && IsValid(EntitySkinMats[EntityIndex]))
 	{
 		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
 		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat); // broken film and beads
-		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(RainOnPlayers * 0.4f, Sweat)));
 		EntitySkinMats[EntityIndex]->SetScalarParameterValue(TEXT("FemaleShape"), EntityIsFemale[EntityIndex] ? 1.0f : 0.0f);
 	}
 	if (EntityOwnFaceMats.IsValidIndex(EntityIndex) && IsValid(EntityOwnFaceMats[EntityIndex]))
 	{
 		EntityOwnFaceMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
 		EntityOwnFaceMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat);
-		EntityOwnFaceMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+		EntityOwnFaceMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(RainOnPlayers * 0.4f, Sweat)));
 	}
 	if (EntityNeckMats.IsValidIndex(EntityIndex) && IsValid(EntityNeckMats[EntityIndex]))
 	{
 		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
 		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("SweatLevel"), Sweat);
-		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+		EntityNeckMats[EntityIndex]->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(RainOnPlayers * 0.4f, Sweat)));
 	}
 	if (EntityRealFaceComps.IsValidIndex(EntityIndex) && IsValid(EntityRealFaceComps[EntityIndex]))
 	{
@@ -244,13 +249,16 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 		{
 			RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(LastSkinWetRgh, FMath::Lerp(0.56f, 0.48f, Sweat)));
 			RFMid->SetScalarParameterValue(TEXT("SweatLevel"), Sweat);
-			RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(LastEffectiveWetness * 0.4f, Sweat)));
+			RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(RainOnPlayers * 0.4f, Sweat)));
 		}
 	}
 }
 
 void AFM27LiveBridgeActor::ResetAllPlayerSurfaceState()
 {
+	ManualSweatLevel = -1.0f;
+	ManualMinutesPlayed = -1.0f;
+	ManualDewPointC = -100.0f;
 	for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
 	{
 		EntityLowerStain[i] = 0.0f;
@@ -458,6 +466,7 @@ void AFM27LiveBridgeActor::TriggerPlayerSlideStainForTest(int32 EntityIndex, flo
 
 void AFM27LiveBridgeActor::SeedPlayerExertionForTest(float ExertionLevel, float LowerStainLevel, float UpperStainLevel)
 {
+	ManualSweatLevel = FMath::Clamp(ExertionLevel, 0.0f, 1.0f);
 	for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
 	{
 		const float Var = 0.72f + 0.56f * FMath::Frac(EntityStainSeed[i] * 0.37f + static_cast<float>(i) * 0.19f);
@@ -515,7 +524,7 @@ FString AFM27LiveBridgeActor::GetPlayerSurfaceStats(int32 EntityIndex) const
 		return TEXT("invalid=1");
 	}
 	return FString::Printf(
-		TEXT("idx=%d low_stain=%.2f upp_stain=%.2f exert=%.2f seed=%.2f side=%.2f temp_c=%.1f breath_puffs=%d"),
+		TEXT("idx=%d low_stain=%.2f upp_stain=%.2f exert=%.2f seed=%.2f side=%.2f temp_c=%.1f breath_puffs=%d minutes=%.1f dew_c=%.1f drying=%.1f skin_sweat=%.2f shirt_soak=%.2f"),
 		EntityIndex,
 		EntityLowerStain[EntityIndex],
 		EntityUpperStain[EntityIndex],
@@ -523,5 +532,10 @@ FString AFM27LiveBridgeActor::GetPlayerSurfaceStats(int32 EntityIndex) const
 		EntityStainSeed[EntityIndex],
 		EntityStainSide[EntityIndex],
 		GetEffectiveAmbientTemperatureC(),
-		BreathParticles.Num());
+		BreathParticles.Num(),
+		GetMinutesPlayed(EntityIndex),
+		GetDewPointC(),
+		GetSweatDryingPower(),
+		GetSkinSweat(EntityIndex),
+		GetShirtSoak(EntityIndex));
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import mmap
+import os
 from pathlib import Path
 import sys
 import time
@@ -163,6 +164,7 @@ def build_meta_block(
     fog_override: float | None = None,
     wind_override: float | None = None,
     time_of_day_override: float | None = None,
+    climate_override: tuple[float, float, float, int] | None = None,
     home_kit_override: tuple[int, int] | None = None,
     away_kit_override: tuple[int, int] | None = None,
     stadium_id: int = 0,
@@ -224,6 +226,12 @@ def build_meta_block(
         mb.wind_strength = max(0.0, float(wind_override))
     if time_of_day_override is not None:
         mb.time_of_day = float(time_of_day_override)
+    # Temperature and place of the ground, for how much players sweat. Clips made before 20 Dec 2026 hold neither.
+    climate = climate_override or (weather.get("TemperatureC"), weather.get("Latitude"), weather.get("Longitude"), mb.weather_day)
+    if None not in climate:
+        mb.climate_valid = 1
+        mb.temperature_c, mb.stadium_latitude, mb.stadium_longitude = (float(v) for v in climate[:3])
+        mb.weather_day = int(climate[3])
 
     home_kit = meta_dict.get("HomeKit") or {}
     away_kit = meta_dict.get("AwayKit") or {}
@@ -391,6 +399,10 @@ def advance_ball(clip, seconds: float, times) -> None:
     clip.ball_rot = q.astype(clip.ball_rot.dtype)
 
 
+# Plays a clip as if it were later in the match, to test what builds up over time (sweat). render_footage.py gets it too.
+CLOCK_ADD_MINUTES = int(os.environ.get("FM27_CLOCK_ADD_MINUTES", "0"))
+
+
 def build_frame_slot(
     clip, frame_idx: int, frame_seq: int, match_generation: int = 1, zero_velocity: bool = False
 ) -> FrameSlot:
@@ -401,7 +413,7 @@ def build_frame_slot(
     slot.match_generation = match_generation
     slot.match_time = float(clip.match_times[frame_idx])
     slot.time_slice = int(clip.time_slices[frame_idx])
-    slot.clock_minutes = int(clip.clock_minutes[frame_idx])
+    slot.clock_minutes = int(clip.clock_minutes[frame_idx]) + CLOCK_ADD_MINUTES
     slot.clock_seconds = int(clip.clock_seconds[frame_idx])
     slot.injury_time = 0
     slot.match_period = 6  # FirstHalf
@@ -535,6 +547,7 @@ def stream_clip(
     fog_override: float | None = None,
     wind_override: float | None = None,
     time_of_day_override: float | None = None,
+    climate_override: tuple[float, float, float, int] | None = None,
     home_kit_override: tuple[int, int] | None = None,
     away_kit_override: tuple[int, int] | None = None,
     stadium_id: int = 0,
@@ -587,6 +600,7 @@ def stream_clip(
             wetness_override=wetness_override,
             fog_override=fog_override,
             wind_override=wind_override,
+            climate_override=climate_override,
             time_of_day_override=time_of_day_override,
             home_kit_override=home_kit_override,
             away_kit_override=away_kit_override,
@@ -658,6 +672,14 @@ def _parse_kit(text: str) -> tuple[int, int] | None:
     return int(team), int(kit or 0)
 
 
+def _parse_climate(text: str) -> tuple[float, float, float, int] | None:
+    """"28:1.3:103.9:200" -> (28.0, 1.3, 103.9, 200); empty -> None."""
+    if not text.strip():
+        return None
+    temperature, latitude, longitude, day = text.split(":")
+    return float(temperature), float(latitude), float(longitude), int(day)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Stream a recorded Gate 1 clip into Stage 3A shared memory.")
     parser.add_argument(
@@ -700,6 +722,7 @@ def main() -> int:
     parser.add_argument("--looks", default="", help="Optional slot=skintone:hairlength:hairindex:faciallength:facialindex:r:g:b, "
                         "comma separated, to dress single players (numbers as FM27 sends them)")
     parser.add_argument("--time-of-day", type=float, default=None, help="Optional TimeOfDay override (hours 0..24)")
+    parser.add_argument("--climate", default="", help="Optional temperature:latitude:longitude:day-of-year, e.g. 28:1.3:103.9:200 for Singapore")
     parser.add_argument(
         "--hold-frame",
         type=int,
@@ -752,6 +775,7 @@ def main() -> int:
         fog_override=args.fog,
         wind_override=args.wind,
         time_of_day_override=args.time_of_day,
+        climate_override=_parse_climate(args.climate),
         home_kit_override=_parse_kit(args.home_kit),
         away_kit_override=_parse_kit(args.away_kit),
         stadium_id=args.stadium_id,

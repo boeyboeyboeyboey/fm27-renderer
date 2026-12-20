@@ -32,8 +32,11 @@ def faces() -> list[tuple[str, int, float, float]]:
             for group, people in GROUPS.items() for i, person in enumerate(people)]
 
 
-def zones_picture():
-    """Where a face is oily (red), where sweat gathers (green) and where it flushes (blue), in MetaHuman head UVs."""
+def zones_picture(face_pack: bool = False):
+    """Where a face is oily (red), where sweat gathers (green) and where it flushes (blue).
+
+    In MetaHuman head UVs, or in the layout of the face pack heads (eyes at 0.39 and 0.61 across and 0.37 down, nose tip at
+    0.50, mouth at 0.61, ears at 0.14 and 0.86, neck from 0.80)."""
     import numpy as np
     from PIL import Image
 
@@ -51,6 +54,12 @@ def zones_picture():
     sweat = (blob(.5, .24, .22, .09) + both(.22, .34, .05, .08, .9) + blob(.5, .44, .04, .08, .8) + blob(.5, .545, .06, .018, .9)
              + both(.11, .42, .06, .025, .6) + blob(.5, .66, .06, .03, .4) + blob(.5, .86, .6, .10, .7) + blob(.5, .08, .5, .10, .6))
     flush = both(.16, .50, .07, .06, .9) + blob(.5, .47, .05, .04, .8) + both(.34, .46, .05, .08, .9) + blob(.5, .24, .14, .06, .35)
+    if face_pack:
+        oily = (blob(.5, .23, .17, .06) + blob(.5, .42, .03, .08) + blob(.5, .49, .045, .03) + both(.17, .45, .06, .035, .7)
+                + blob(.5, .71, .05, .03, .5) + blob(.5, .565, .05, .015, .5))
+        sweat = (blob(.5, .22, .22, .07) + both(.26, .33, .05, .08, .9) + blob(.5, .43, .035, .07, .8) + blob(.5, .565, .06, .016, .9)
+                 + both(.15, .43, .06, .03, .6) + blob(.5, .70, .06, .03, .4) + blob(.5, .88, .6, .08, .7) + blob(.5, .08, .5, .08, .6))
+        flush = both(.18, .51, .07, .06, .9) + blob(.5, .49, .045, .035, .8) + both(.36, .46, .04, .08, .9) + blob(.5, .23, .14, .05, .35)
     return Image.fromarray((np.dstack([oily, sweat, flush]).clip(0, 1) * 255).astype("uint8"))
 
 
@@ -118,6 +127,7 @@ def pack() -> None:
         neck = a[int(.84 * h):int(.95 * h), int(.15 * h):int(.85 * h)].reshape(-1, 3)
         means[name] = {"face": [round(float(x), 4) for x in plain_skin(a).mean(0)], "neck": [round(float(x), 4) for x in neck.mean(0)]}
     zones_picture().save(SRC / "T_Face_Zones.png")
+    zones_picture(face_pack=True).save(SRC / "T_Face_Zones_Pack.png")
     (SRC / "means.json").write_text(json.dumps(means, indent=1), encoding="utf-8")
     print(f"packed {len(means)} faces into {SRC}")
 

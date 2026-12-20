@@ -202,7 +202,11 @@ struct FFM27MatchMetaBlock
 	float                 PrecipitationIntensity;
 	uint8                 Reserved[32];
 	FFM27EntityAppearance EntityAppearances[50];
-	uint8                 MetaReserved2[896];
+	uint32                ClimateValid; // 1 = the next three come from the game
+	float                 TemperatureC;
+	float                 StadiumLatitude;
+	float                 StadiumLongitude;
+	uint8                 MetaReserved2[880];
 };
 
 struct FFM27BallState
@@ -289,6 +293,7 @@ static_assert(offsetof(FFM27MatchMetaBlock, Entities) == 448, "MatchMetaBlock::E
 static_assert(offsetof(FFM27MatchMetaBlock, PrecipitationType) == 4056, "MatchMetaBlock::PrecipitationType offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, PrecipitationIntensity) == 4060, "MatchMetaBlock::PrecipitationIntensity offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, EntityAppearances) == 4096, "MatchMetaBlock::EntityAppearances offset mismatch");
+static_assert(offsetof(FFM27MatchMetaBlock, ClimateValid) == 7296, "MatchMetaBlock::ClimateValid offset mismatch");
 
 static_assert(offsetof(FFM27EntityFrame, RootPos) == 4, "EntityFrame::RootPos offset mismatch");
 static_assert(offsetof(FFM27EntityFrame, RootRot) == 16, "EntityFrame::RootRot offset mismatch");

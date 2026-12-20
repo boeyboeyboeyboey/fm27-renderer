@@ -783,9 +783,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 
 	// Dynamic wet kit/skin/boot specular response
 	const float KitWetRgh = FMath::Lerp(0.76f, 0.36f, EffectiveWetness);
-	const float SkinWetRgh = FMath::Lerp(0.56f, 0.36f, EffectiveWetness);
 	const float BootWetRgh = FMath::Lerp(0.36f, 0.12f, EffectiveWetness);
-	LastSkinWetRgh = SkinWetRgh;
 	for (UMaterialInstanceDynamic* KitMid : KitShirtMats)
 	{
 		if (IsValid(KitMid))
@@ -804,52 +802,6 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			KitMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
 		}
 	}
-	for (int32 sIdx = 0; sIdx < EntitySkinMats.Num(); ++sIdx)
-	{
-		if (UMaterialInstanceDynamic* SkinMid = EntitySkinMats[sIdx])
-		{
-			const float Swt = (bEnablePlayerSweat && sIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
-				? FMath::Clamp(FMath::Max(EntityExertion[sIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
-				: 0.0f;
-			SkinMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
-			SkinMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
-			if (UMaterialInstanceDynamic* HeadMid = GetEntityHeadSkin(sIdx); HeadMid != SkinMid)
-			{
-				HeadMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
-				HeadMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
-			}
-			if (EntityPoseComps.IsValidIndex(sIdx) && IsValid(EntityPoseComps[sIdx]))
-			{
-				EntityPoseComps[sIdx]->SetCustomPrimitiveDataFloat(2, Swt);
-			}
-		}
-	}
-	for (int32 rIdx = 0; rIdx < EntityRealFaceComps.Num(); ++rIdx)
-	{
-		if (USkeletalMeshComponent* RFComp = EntityRealFaceComps[rIdx]; IsValid(RFComp))
-		{
-			if (UMaterialInstanceDynamic* RFMid = Cast<UMaterialInstanceDynamic>(RFComp->GetMaterial(0)))
-			{
-				const float Swt = (bEnablePlayerSweat && rIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
-					? FMath::Clamp(FMath::Max(EntityExertion[rIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
-					: 0.0f;
-				RFMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
-				RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
-			}
-		}
-	}
-	// RealFace neck MIDs on the body Neck slot follow the same wetness & sweat, so face and neck keep one sheen.
-	for (int32 nIdx = 0; nIdx < EntityNeckMats.Num(); ++nIdx)
-	{
-		if (UMaterialInstanceDynamic* NeckMid = EntityNeckMats[nIdx])
-		{
-			const float Swt = (bEnablePlayerSweat && nIdx < static_cast<int32>(UE_ARRAY_COUNT(EntityExertion)))
-				? FMath::Clamp(FMath::Max(EntityExertion[nIdx], EffectiveWetness * 0.55f), 0.0f, 1.0f)
-				: 0.0f;
-			NeckMid->SetScalarParameterValue(TEXT("Roughness"), FMath::Min(SkinWetRgh, FMath::Lerp(0.56f, 0.48f, Swt)));
-			NeckMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(EffectiveWetness * 0.4f, Swt)));
-		}
-	}
 	if (IsValid(PlayerBootsMid))
 	{
 		PlayerBootsMid->SetScalarParameterValue(TEXT("Roughness"), BootWetRgh);
@@ -857,6 +809,12 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PlayerBootsMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
 	}
 	LastRainIntensity = RainIntensity;
+	RainOnPlayers = RainIntensity > 0.02f ? EffectiveWetness : 0.0f;
+	LastSkinWetRgh = FMath::Lerp(0.56f, 0.44f, RainOnPlayers); // the sweat film adds the rest; an even gloss looks like plastic
+	for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
+	{
+		PushPlayerSurfaceCustomData(i, false);
+	}
 	LastSnowIntensity = SnowIntensity;
 
 	const float ExposureScale = FMath::Pow(2.0f, -AutoExposureBias);
