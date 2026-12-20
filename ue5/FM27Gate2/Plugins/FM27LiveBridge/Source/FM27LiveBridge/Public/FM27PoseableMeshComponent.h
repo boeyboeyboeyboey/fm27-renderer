@@ -19,4 +19,10 @@ public:
 
 	/** Apply precomputed parent-local transforms to specific reference-skeleton bone indices. */
 	void ApplyMappedLocalTransforms(const int32* MannyBoneIndices, const FTransform* LocalTransforms, int32 Count, bool bRefreshNow = true);
+
+	/**
+	 * Box around the posed bones. The player bodies have no physics asset, so the engine would use the mesh's upright
+	 * standing box and stop drawing a leaning or lying player once that box is off screen.
+	 */
+	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 };

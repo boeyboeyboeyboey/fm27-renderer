@@ -1,6 +1,7 @@
 #include "FM27LiveBridgeActor.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
+#include "FM27FaceMeshComponent.h"
 #include "FM27RealFaceLoadTask.h"
 
 #include "Animation/Skeleton.h"
@@ -1181,10 +1182,9 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 			// Skinned RealFaces head: follows the body's bones through the leader pose, so it sits at
 			// identity under the body component (its vertices are bound in the body's component space).
-			USkeletalMeshComponent* RealFaceComp = NewObject<USkeletalMeshComponent>(Act, TEXT("RealFaceHead"));
+			UFM27FaceMeshComponent* RealFaceComp = NewObject<UFM27FaceMeshComponent>(Act, TEXT("RealFaceHead"));
 			RealFaceComp->SetupAttachment(PoseComp);
 			RealFaceComp->SetRelativeTransform(FTransform::Identity);
-			RealFaceComp->bUseBoundsFromLeaderPoseComponent = true;
 			RealFaceComp->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick);
 			RealFaceComp->SetCastShadow(true);
 			RealFaceComp->bCastDynamicShadow = true;

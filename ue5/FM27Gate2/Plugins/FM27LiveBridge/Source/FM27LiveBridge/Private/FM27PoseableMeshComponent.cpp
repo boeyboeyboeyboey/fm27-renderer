@@ -2,6 +2,39 @@
 #include "Engine/SkinnedAsset.h"
 #include "ReferenceSkeleton.h"
 
+namespace
+{
+	// Distance from a bone to the farthest skin or cloth around it, in mesh units (cm before the player's scale). The
+	// top of the head is the farthest, about 20 cm. Hair and face-pack heads have bounds of their own.
+	constexpr double PoseBoundsPaddingCm = 25.0;
+}
+
+FBoxSphereBounds UFM27PoseableMeshComponent::CalcBounds(const FTransform& LocalToWorld) const
+{
+	const USkinnedAsset* Skinned = GetSkinnedAsset();
+	const TArray<FTransform>& PoseTransforms = GetComponentSpaceTransforms();
+	if (!Skinned || !bHasValidBoneTransform || PoseTransforms.Num() == 0 || PoseTransforms.Num() != Skinned->GetRefSkeleton().GetNum())
+	{
+		return Super::CalcBounds(LocalToWorld);
+	}
+	FBox PoseBox(ForceInit);
+	for (const FTransform& BoneTransform : PoseTransforms)
+	{
+		PoseBox += BoneTransform.GetTranslation();
+	}
+	FBoxSphereBounds PoseBounds(PoseBox.ExpandBy(PoseBoundsPaddingCm));
+	// The engine ray traces a player only while this sphere looks bigger than 1 degree, so a loose one costs frame time.
+	double MaxBoneDistSq = 0.0;
+	for (const FTransform& BoneTransform : PoseTransforms)
+	{
+		MaxBoneDistSq = FMath::Max(MaxBoneDistSq, FVector::DistSquared(BoneTransform.GetTranslation(), PoseBounds.Origin));
+	}
+	PoseBounds.SphereRadius = FMath::Min(PoseBounds.SphereRadius, FMath::Sqrt(MaxBoneDistSq) + PoseBoundsPaddingCm);
+	PoseBounds.BoxExtent *= BoundsScale;
+	PoseBounds.SphereRadius *= BoundsScale;
+	return PoseBounds.TransformBy(LocalToWorld);
+}
+
 void UFM27PoseableMeshComponent::ResetToReferencePose()
 {
 	USkinnedAsset* Skinned = GetSkinnedAsset();
