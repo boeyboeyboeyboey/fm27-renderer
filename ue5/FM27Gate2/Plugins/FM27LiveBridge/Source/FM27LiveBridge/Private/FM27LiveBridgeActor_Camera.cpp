@@ -124,8 +124,14 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		{
 			const float ClampedFovDeg = FMath::Clamp(Slot.Camera.VertFovDeg, 10.0f, 100.0f);
 			const float HalfRad = FMath::DegreesToRadians(ClampedFovDeg * 0.5f);
+			const float SensorW = FMath::Max(1.0f, CamComp->Filmback.SensorWidth);
 			const float SensorH = FMath::Max(1.0f, CamComp->Filmback.SensorHeight);
-			const float FocalMm = SensorH / (2.0f * FMath::Tan(HalfRad));
+			const float TargetAspect = (Slot.Camera.Aspect > 0.2f && Slot.Camera.Aspect < 5.0f)
+				? Slot.Camera.Aspect
+				: (SensorW / SensorH);
+			// UE5 defaults to AspectRatio_MaintainXFOV; solve FocalMm so rendered vertical FOV matches
+			// FM27's VertFovDeg at FM27's actual viewport aspect ratio (identical to SensorH/(2*tan) on 16:9).
+			const float FocalMm = SensorW / (2.0f * FMath::Tan(HalfRad) * TargetAspect);
 			CamComp->SetCurrentFocalLength(FMath::Clamp(FocalMm, 8.0f, 300.0f));
 		}
 		LastPrecipCamLoc = CamLoc;

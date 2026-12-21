@@ -713,6 +713,8 @@ private:
 	void ApplyFrame(const FFM27FrameSlot& Slot, const FFM27MatchMetaBlock& Meta, float DeltaTime);
 	void UpdateBroadcastCamera(const FFM27FrameSlot& Slot, const FVector& BallPosCm, float DeltaTime);
 	void RefreshCurrentCamera();
+	void ProcessSharedVideoCommands();
+	void PublishSharedVideoCameraState();
 	void SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm);
 	void HideAllEntities();
 	void StoreInterpSnapshot(int32 EntityIndex, const FVector& RootPosCm, const FQuat& RootRot, float UeScale, const FTransform* LocalTransforms, bool bFemaleRig, bool bTeleport);
@@ -782,7 +784,7 @@ private:
 
 	FFM27SharedMemoryReader  Reader;
 	FFM27SharedVideoExporter SharedVideoExporter;
-	bool                     bWasExportingSharedVideo = false;
+	bool                     bAppliedInitialExportCameraMode = false;
 	FFM27Retargeter         Retargeter;
 	FFM27Retargeter         FemaleRetargeter;
 	bool                    bFemaleRigReady = false;

@@ -3,8 +3,10 @@ using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 using FM.Match;
 using FM.Match.Camera;
+using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -55,6 +57,8 @@ internal static unsafe class SharedVideoReceiver
     private static bool _injectionRequested;
     private static bool _flipY = true;
     private static bool _readyToBlit;
+    private static bool _wasViewportVisible;
+    private static ulong _minSeqToBlit;
     private static uint _openedUe5Pid;
     private static uint _openedGeneration;
     private static uint _openedSlotCount;
@@ -71,6 +75,10 @@ internal static unsafe class SharedVideoReceiver
     private static int _savedCullMask;
     private static CameraClearFlags _savedClearFlags;
     private static bool _cameraSuppressed;
+
+    private static Camera _overrideCam;
+    private static float _savedOverrideFov = 35f;
+    private static bool _camOverrideActive;
 
     private static long _lastErrorTick;
 
@@ -113,11 +121,34 @@ internal static unsafe class SharedVideoReceiver
         Initialize();
         _injectionRequested = !_injectionRequested;
         Plugin.PluginLog?.LogInfo($"[SharedVideo] UE5 viewport injection -> {(_injectionRequested ? "ON" : "OFF")} (flipY={_flipY})");
-        if (!_injectionRequested)
+        if (_injectionRequested)
+        {
+            if (_mmfInitialized && _basePtr != null)
+            {
+                var block = (SharedVideoBlock*)_basePtr;
+                _minSeqToBlit = block->FrameSeq;
+            }
+        }
+        else
         {
             _readyToBlit = false;
             RestoreCameraState();
         }
+    }
+
+    internal static void SendCommand(uint commandId)
+    {
+        Initialize();
+        if (!_mmfInitialized || _basePtr == null)
+            return;
+
+        var block = (SharedVideoBlock*)_basePtr;
+        block->CommandId = commandId;
+        Thread.MemoryBarrier();
+        uint nextSeq = block->CommandSeq + 1u;
+        block->CommandSeq = nextSeq;
+        Thread.MemoryBarrier();
+        Plugin.PluginLog?.LogInfo($"[SharedVideo] Sent UE5 command id={commandId} seq={nextSeq}");
     }
 
     internal static void ToggleFlipY()
@@ -141,6 +172,12 @@ internal static unsafe class SharedVideoReceiver
         var block = (SharedVideoBlock*)_basePtr;
         ulong nowMs = GetTickCount64();
 
+        if (viewportVisible && !_wasViewportVisible)
+        {
+            _minSeqToBlit = block->FrameSeq;
+        }
+        _wasViewportVisible = viewportVisible;
+
         block->FmPid = (uint)Environment.ProcessId;
         block->ViewportVisible = viewportVisible ? 1u : 0u;
         block->InjectionRequested = _injectionRequested ? 1u : 0u;
@@ -155,7 +192,12 @@ internal static unsafe class SharedVideoReceiver
         uint slotCount = Math.Min(block->SlotCount, SharedVideoSchema.MaxSlots);
         ulong frameSeq = block->FrameSeq;
 
-        if (!_injectionRequested || !viewportVisible || !ue5Fresh || gen == 0 || slotCount == 0 || frameSeq == 0 || !_nativeLoaded)
+        if ((_openedUe5Pid != 0 && (ue5Pid != _openedUe5Pid || gen != _openedGeneration)) || frameSeq < _minSeqToBlit)
+        {
+            _minSeqToBlit = 0;
+        }
+
+        if (!_injectionRequested || !viewportVisible || !ue5Fresh || gen == 0 || slotCount == 0 || frameSeq == 0 || frameSeq <= _minSeqToBlit || !_nativeLoaded)
         {
             _readyToBlit = false;
             RestoreCameraState();
@@ -204,13 +246,122 @@ internal static unsafe class SharedVideoReceiver
             : 99999UL;
         return $"req={_injectionRequested} ready={_readyToBlit} vis={block->ViewportVisible} ue5Pid={block->Ue5Pid} " +
                $"hbAge={hbAge}ms gen={block->Generation} openedGen={_openedGeneration} " +
-               $"size={_openedWidth}x{_openedHeight} fmt={_openedFormat} seq={block->FrameSeq} latest={block->LatestSlot} " +
-               $"blittedSeq={_lastBlittedSeq} flipY={_flipY} camSuppressed={_cameraSuppressed} uiRt={(_uiPanelRt != null)}";
+               $"size={_openedWidth}x{_openedHeight} fmt={_openedFormat} seq={block->FrameSeq} minSeq={_minSeqToBlit} latest={block->LatestSlot} " +
+               $"blittedSeq={_lastBlittedSeq} flipY={_flipY} camSuppressed={_cameraSuppressed} uiRt={(_uiPanelRt != null)} " +
+               $"camMode={block->ActiveCameraMode} camOvr={block->CamOverrideValid}/{_camOverrideActive} ue5Flags=0x{block->Ue5StatusFlags:X}";
+    }
+
+    internal static void OnCinemachineLateUpdate(CinemachineBrain brain)
+    {
+        Camera cam = (brain != null && brain.OutputCamera != null) ? brain.OutputCamera : _activeMatchCam;
+        if (cam == null)
+            return;
+        if (_activeMatchCam != null && cam.GetInstanceID() != _activeMatchCam.GetInstanceID())
+            return;
+
+        if (!_readyToBlit || _basePtr == null)
+        {
+            // CinemachineBrain.LateUpdate just wrote the fresh native FOV to OutputCamera; only restore
+            // saved FOV when we didn't get a live Cinemachine OutputCamera.
+            if (brain != null && brain.OutputCamera != null)
+            {
+                _camOverrideActive = false;
+                _overrideCam = null;
+            }
+            else
+            {
+                RestoreCameraOverrideFov();
+            }
+            return;
+        }
+
+        var block = (SharedVideoBlock*)_basePtr;
+        uint valid = 0u;
+        float px = 0f, py = 0f, pz = 0f;
+        float rx = 0f, ry = 0f, rz = 0f, rw = 1f;
+        float fov = 0f;
+
+        bool consistent = false;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            uint seq1 = Volatile.Read(ref block->CamSeq);
+            if ((seq1 & 1u) != 0u)
+                continue;
+            Thread.MemoryBarrier();
+
+            valid = block->CamOverrideValid;
+            if (valid != 0u)
+            {
+                px = block->CamPos[0];
+                py = block->CamPos[1];
+                pz = block->CamPos[2];
+                rx = block->CamRot[0];
+                ry = block->CamRot[1];
+                rz = block->CamRot[2];
+                rw = block->CamRot[3];
+                fov = block->CamVertFovDeg;
+            }
+
+            Thread.MemoryBarrier();
+            uint seq2 = Volatile.Read(ref block->CamSeq);
+            if (seq1 == seq2)
+            {
+                consistent = true;
+                break;
+            }
+        }
+
+        if (!consistent)
+            return;
+
+        if (valid == 0u)
+        {
+            if (brain != null && brain.OutputCamera != null)
+            {
+                _camOverrideActive = false;
+                _overrideCam = null;
+            }
+            else
+            {
+                RestoreCameraOverrideFov();
+            }
+            return;
+        }
+
+        if (!float.IsFinite(px) || !float.IsFinite(py) || !float.IsFinite(pz) ||
+            !float.IsFinite(rx) || !float.IsFinite(ry) || !float.IsFinite(rz) || !float.IsFinite(rw) ||
+            !float.IsFinite(fov) || fov < 5f || fov > 120f)
+        {
+            return;
+        }
+
+        float magSq = rx * rx + ry * ry + rz * rz + rw * rw;
+        if (magSq < 1e-6f)
+            return;
+
+        Transform tr = cam.transform;
+        if (tr == null)
+            return;
+
+        if (!_camOverrideActive || _overrideCam == null || _overrideCam.GetInstanceID() != cam.GetInstanceID())
+        {
+            RestoreCameraOverrideFov();
+            _overrideCam = cam;
+            _savedOverrideFov = cam.fieldOfView;
+            _camOverrideActive = true;
+        }
+
+        float invLen = 1f / Mathf.Sqrt(magSq);
+        tr.position = new Vector3(px, py, pz);
+        tr.rotation = new Quaternion(rx * invLen, ry * invLen, rz * invLen, rw * invLen);
+        cam.fieldOfView = fov;
     }
 
     internal static void OnMatchShutdown()
     {
         _readyToBlit = false;
+        _wasViewportVisible = false;
+        _minSeqToBlit = 0;
         _activeMatchCam = null;
         _uiPanelRt = null;
         _loggedUiRt = false;
@@ -584,8 +735,29 @@ internal static unsafe class SharedVideoReceiver
         _cameraSuppressed = true;
     }
 
+    private static void RestoreCameraOverrideFov()
+    {
+        if (!_camOverrideActive)
+            return;
+
+        try
+        {
+            if (_overrideCam != null && _savedOverrideFov >= 5f && _savedOverrideFov <= 120f)
+            {
+                _overrideCam.fieldOfView = _savedOverrideFov;
+            }
+        }
+        catch { }
+        finally
+        {
+            _overrideCam = null;
+            _camOverrideActive = false;
+        }
+    }
+
     private static void RestoreCameraState()
     {
+        RestoreCameraOverrideFov();
         if (!_cameraSuppressed)
             return;
 

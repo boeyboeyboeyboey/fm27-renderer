@@ -147,6 +147,22 @@ FQuat FFM27Retargeter::UnityQuatToUE5(const float QuatU[4])
 		static_cast<double>(QuatU[3])).GetNormalized();
 }
 
+void FFM27Retargeter::UE5CmToUnityPos(const FVector& PosCm, float OutPosU[3])
+{
+	OutPosU[0] = static_cast<float>(PosCm.Y * 0.01);
+	OutPosU[1] = static_cast<float>(PosCm.Z * 0.01);
+	OutPosU[2] = static_cast<float>(PosCm.X * 0.01);
+}
+
+void FFM27Retargeter::UE5QuatToUnity(const FQuat& QuatUe, float OutQuatU[4])
+{
+	const FQuat Q = QuatUe.GetNormalized();
+	OutQuatU[0] = static_cast<float>(Q.Y);
+	OutQuatU[1] = static_cast<float>(Q.Z);
+	OutQuatU[2] = static_cast<float>(Q.X);
+	OutQuatU[3] = static_cast<float>(Q.W);
+}
+
 bool FFM27Retargeter::InitializeFromSkeletalMesh(USkeletalMesh* MannyMesh)
 {
 	bInitialized = false;

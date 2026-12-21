@@ -160,6 +160,8 @@ public:
 
 	static FVector UnityPosToUE5Cm(const float PosU[3]);
 	static FQuat   UnityQuatToUE5(const float QuatU[4]);
+	static void    UE5CmToUnityPos(const FVector& PosCm, float OutPosU[3]);
+	static void    UE5QuatToUnity(const FQuat& QuatUe, float OutQuatU[4]);
 
 	void ConvertEntityFrame(
 		const FFM27EntityFrame& InFrame,

@@ -1,12 +1,17 @@
 #include "FM27SharedVideoExporter.h"
 #include "FM27SharedVideoSchema.h"
+#include "FM27Retargeter.h"
 #include "FM27LiveBridgeModule.h"
 
+#include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "RenderingThread.h"
 #include "UnrealClient.h"
+#include "UnrealEngine.h"
 
 #if PLATFORM_WINDOWS
 #include "ID3D12DynamicRHI.h"
@@ -16,6 +21,18 @@
 #include <dxgi1_4.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
+
+static TAutoConsoleVariable<int32> CVarFM27SharedVideoMaxWidth(
+	TEXT("r.FM27.SharedVideoMaxWidth"),
+	1920,
+	TEXT("Max auto-resized width for FM27 shared video export (0 = match FM27 native width). Preserves FM27 aspect ratio."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarFM27SharedVideoIdleFps(
+	TEXT("r.FM27.SharedVideoIdleFps"),
+	5.0f,
+	TEXT("Max FPS when FM27 is alive but between highlights or injection is off and UE5 is unfocused."),
+	ECVF_Default);
 
 namespace
 {
@@ -40,6 +57,18 @@ namespace
 	uint64 GetWallMs()
 	{
 		return static_cast<uint64>(GetTickCount64());
+	}
+
+	bool IsCurrentProcessForegroundWindow()
+	{
+		HWND Fg = GetForegroundWindow();
+		if (!Fg)
+		{
+			return false;
+		}
+		DWORD FgPid = 0;
+		GetWindowThreadProcessId(Fg, &FgPid);
+		return FgPid == GetCurrentProcessId();
 	}
 #endif
 }
@@ -103,6 +132,8 @@ bool FFM27SharedVideoExporter::EnsureMapping()
 	}
 	VideoBlock->Ue5Pid = static_cast<uint32>(GetCurrentProcessId());
 	VideoBlock->Ue5HeartbeatMs = GetWallMs();
+	VideoBlock->CamOverrideValid = 0u;
+	VideoBlock->CamSeq = 0u;
 	FPlatformMisc::MemoryBarrier();
 	return true;
 #else
@@ -115,6 +146,8 @@ void FFM27SharedVideoExporter::CloseMapping()
 #if PLATFORM_WINDOWS
 	if (VideoBlock)
 	{
+		VideoBlock->CamOverrideValid = 0;
+		VideoBlock->Ue5StatusFlags = 0;
 		VideoBlock->Ue5HeartbeatMs = 0;
 		VideoBlock->Ue5Pid = 0;
 		FPlatformMisc::MemoryBarrier();
@@ -129,6 +162,273 @@ void FFM27SharedVideoExporter::CloseMapping()
 #endif
 }
 
+float FFM27SharedVideoExporter::GetActiveViewportAspect() const
+{
+	if (LastViewportSize.X > 0 && LastViewportSize.Y > 0)
+	{
+		return static_cast<float>(LastViewportSize.X) / static_cast<float>(LastViewportSize.Y);
+	}
+	if (ActiveWidth > 0 && ActiveHeight > 0)
+	{
+		return static_cast<float>(ActiveWidth) / static_cast<float>(ActiveHeight);
+	}
+	return 16.0f / 9.0f;
+}
+
+void FFM27SharedVideoExporter::PublishCameraOverride(
+	bool bEnableOverride,
+	const FVector& CamLocCm,
+	const FQuat& CamQuat,
+	float VertFovDeg,
+	int32 ActiveCameraMode,
+	uint32 Ue5StatusFlags)
+{
+#if PLATFORM_WINDOWS
+	if (!bStarted || !VideoBlock)
+	{
+		return;
+	}
+
+	VideoBlock->ActiveCameraMode = static_cast<uint32>(FMath::Max(0, ActiveCameraMode));
+	VideoBlock->Ue5StatusFlags = Ue5StatusFlags;
+
+	if (!bEnableOverride || !bActivelyExporting || !FMath::IsFinite(VertFovDeg) || VertFovDeg < 5.0f || VertFovDeg > 120.0f)
+	{
+		VideoBlock->CamOverrideValid = 0u;
+		FPlatformMisc::MemoryBarrier();
+		return;
+	}
+
+	float PosU[3];
+	float RotU[4];
+	FFM27Retargeter::UE5CmToUnityPos(CamLocCm, PosU);
+	FFM27Retargeter::UE5QuatToUnity(CamQuat, RotU);
+
+	if (!FMath::IsFinite(PosU[0]) || !FMath::IsFinite(PosU[1]) || !FMath::IsFinite(PosU[2]) ||
+		!FMath::IsFinite(RotU[0]) || !FMath::IsFinite(RotU[1]) || !FMath::IsFinite(RotU[2]) || !FMath::IsFinite(RotU[3]))
+	{
+		VideoBlock->CamOverrideValid = 0u;
+		FPlatformMisc::MemoryBarrier();
+		return;
+	}
+
+	// Seqlock: odd while writing, even when consistent.
+	uint32 Seq = (VideoBlock->CamSeq & ~1u) + 1u;
+	VideoBlock->CamSeq = Seq;
+	FPlatformMisc::MemoryBarrier();
+
+	VideoBlock->CamPos[0] = PosU[0];
+	VideoBlock->CamPos[1] = PosU[1];
+	VideoBlock->CamPos[2] = PosU[2];
+	VideoBlock->CamRot[0] = RotU[0];
+	VideoBlock->CamRot[1] = RotU[1];
+	VideoBlock->CamRot[2] = RotU[2];
+	VideoBlock->CamRot[3] = RotU[3];
+	VideoBlock->CamVertFovDeg = VertFovDeg;
+	VideoBlock->CamOverrideValid = 1u;
+
+	FPlatformMisc::MemoryBarrier();
+	VideoBlock->CamSeq = Seq + 1u;
+	FPlatformMisc::MemoryBarrier();
+#endif
+}
+
+bool FFM27SharedVideoExporter::ConsumePendingCommand(uint32& OutCommandId)
+{
+	OutCommandId = EFM27SharedVideoCommand::None;
+#if PLATFORM_WINDOWS
+	if (!bStarted || !VideoBlock)
+	{
+		return false;
+	}
+
+	const uint32 Seq1 = VideoBlock->CommandSeq;
+	if (!bCommandSeqSynced)
+	{
+		LastHandledCommandSeq = Seq1;
+		bCommandSeqSynced = true;
+		return false;
+	}
+	if (Seq1 == LastHandledCommandSeq)
+	{
+		return false;
+	}
+
+	FPlatformMisc::MemoryBarrier();
+	const uint32 Cmd = VideoBlock->CommandId;
+	FPlatformMisc::MemoryBarrier();
+	const uint32 Seq2 = VideoBlock->CommandSeq;
+	if (Seq2 != Seq1)
+	{
+		// FM27 wrote another command mid-read; retry cleanly on the next tick.
+		return false;
+	}
+	LastHandledCommandSeq = Seq1;
+	OutCommandId = Cmd;
+	return Cmd != EFM27SharedVideoCommand::None;
+#else
+	return false;
+#endif
+}
+
+void FFM27SharedVideoExporter::UpdateViewportResolution(FViewport* Viewport, bool bFmFresh, bool bInjectionRequested)
+{
+#if PLATFORM_WINDOWS
+	if (!bFmFresh || !bInjectionRequested)
+	{
+		LastDesiredWidth = 0;
+		LastDesiredHeight = 0;
+		LastRequestedWidth = 0;
+		LastRequestedHeight = 0;
+		return;
+	}
+	if (!Viewport || !VideoBlock)
+	{
+		return;
+	}
+	// Only auto-resize standalone game windows (-game / packaged), never Editor PIE viewports.
+	if (GIsEditor && !IsRunningGame())
+	{
+		return;
+	}
+
+	const uint32 DesiredW = VideoBlock->DesiredWidth;
+	const uint32 DesiredH = VideoBlock->DesiredHeight;
+	if (DesiredW < 320u || DesiredH < 200u || DesiredW > 7680u || DesiredH > 4320u)
+	{
+		return;
+	}
+
+	const int32 MaxW = CVarFM27SharedVideoMaxWidth.GetValueOnGameThread();
+	double Scale = 1.0;
+	if (MaxW > 0 && static_cast<int32>(DesiredW) > MaxW)
+	{
+		Scale = static_cast<double>(MaxW) / static_cast<double>(DesiredW);
+	}
+
+	int32 TargetW = FMath::Clamp(FMath::RoundToInt(static_cast<double>(DesiredW) * Scale), 320, 7680);
+	int32 TargetH = FMath::Clamp(FMath::RoundToInt(static_cast<double>(DesiredH) * Scale), 200, 4320);
+	TargetW = FMath::Max(320, (TargetW + 1) & ~1);
+	TargetH = FMath::Max(200, (TargetH + 1) & ~1);
+
+	const FIntPoint CurSize = Viewport->GetSizeXY();
+	if (FMath::Abs(CurSize.X - TargetW) <= 2 && FMath::Abs(CurSize.Y - TargetH) <= 2)
+	{
+		LastDesiredWidth = DesiredW;
+		LastDesiredHeight = DesiredH;
+		LastRequestedWidth = TargetW;
+		LastRequestedHeight = TargetH;
+		return;
+	}
+
+	// Avoid resize-spam loops if Windows DWM clamps the windowed height slightly below TargetH.
+	if (DesiredW == LastDesiredWidth && DesiredH == LastDesiredHeight &&
+		TargetW == LastRequestedWidth && TargetH == LastRequestedHeight)
+	{
+		return;
+	}
+
+	const double NowSec = FPlatformTime::Seconds();
+	if ((NowSec - LastResizeRequestSec) < 0.5)
+	{
+		return;
+	}
+
+	LastDesiredWidth = DesiredW;
+	LastDesiredHeight = DesiredH;
+	LastRequestedWidth = TargetW;
+	LastRequestedHeight = TargetH;
+	LastResizeRequestSec = NowSec;
+
+	UE_LOG(LogFM27LiveBridge, Log,
+		TEXT("[SharedVideo] Auto-resizing viewport %dx%d -> %dx%d to match FM27 %ux%u (maxW=%d)."),
+		CurSize.X, CurSize.Y, TargetW, TargetH, DesiredW, DesiredH, MaxW);
+	FSystemResolution::RequestResolutionChange(TargetW, TargetH, EWindowMode::Windowed);
+#endif
+}
+
+void FFM27SharedVideoExporter::UpdateIdleThrottle(bool bFmFresh, bool bExport)
+{
+#if PLATFORM_WINDOWS
+	const bool bShouldIdle = bFmFresh && !bExport && !IsCurrentProcessForegroundWindow();
+	if (bShouldIdle == bIdleThrottled)
+	{
+		return;
+	}
+
+	IConsoleVariable* MaxFpsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+	if (bShouldIdle)
+	{
+		if (MaxFpsVar)
+		{
+			if (!bSavedMaxFpsValid)
+			{
+				SavedMaxFps = MaxFpsVar->GetFloat();
+				bSavedMaxFpsValid = true;
+			}
+			const float IdleFps = FMath::Clamp(CVarFM27SharedVideoIdleFps.GetValueOnGameThread(), 1.0f, 30.0f);
+			MaxFpsVar->Set(IdleFps, ECVF_SetByConsole);
+		}
+		bIdleThrottled = true;
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Entered idle throttle (%.1f FPS; saved=%.1f)."),
+			FMath::Clamp(CVarFM27SharedVideoIdleFps.GetValueOnGameThread(), 1.0f, 30.0f), SavedMaxFps);
+	}
+	else
+	{
+		if (MaxFpsVar && bSavedMaxFpsValid)
+		{
+			MaxFpsVar->Set(SavedMaxFps, ECVF_SetByConsole);
+		}
+		bSavedMaxFpsValid = false;
+		bIdleThrottled = false;
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Exited idle throttle (restored t.MaxFPS=%.1f)."), SavedMaxFps);
+	}
+#endif
+}
+
+void FFM27SharedVideoExporter::UpdateScreenMessageSuppression(bool bExport)
+{
+#if PLATFORM_WINDOWS
+	if (bExport)
+	{
+		if (!bSuppressedScreenMessages)
+		{
+			bSavedScreenMessagesEnabled = GAreScreenMessagesEnabled;
+			GAreScreenMessagesEnabled = false;
+			bSuppressedScreenMessages = true;
+		}
+	}
+	else if (bSuppressedScreenMessages)
+	{
+		GAreScreenMessagesEnabled = bSavedScreenMessagesEnabled;
+		bSuppressedScreenMessages = false;
+	}
+#endif
+}
+
+void FFM27SharedVideoExporter::RestoreEngineOverrides()
+{
+#if PLATFORM_WINDOWS
+	if (bIdleThrottled)
+	{
+		if (IConsoleVariable* MaxFpsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
+		{
+			if (bSavedMaxFpsValid)
+			{
+				MaxFpsVar->Set(SavedMaxFps, ECVF_SetByConsole);
+			}
+		}
+		bSavedMaxFpsValid = false;
+		bIdleThrottled = false;
+	}
+	if (bSuppressedScreenMessages)
+	{
+		GAreScreenMessagesEnabled = bSavedScreenMessagesEnabled;
+		bSuppressedScreenMessages = false;
+	}
+#endif
+}
+
 void FFM27SharedVideoExporter::Start()
 {
 #if PLATFORM_WINDOWS
@@ -136,6 +436,8 @@ void FFM27SharedVideoExporter::Start()
 	{
 		return;
 	}
+	bCommandSeqSynced = false;
+	LastHandledCommandSeq = 0;
 	EnsureMapping();
 	ViewportRenderedHandle = UGameViewportClient::OnViewportRendered().AddRaw(
 		this, &FFM27SharedVideoExporter::OnViewportRendered);
@@ -159,6 +461,9 @@ void FFM27SharedVideoExporter::Shutdown()
 	}
 	bStarted = false;
 	bActivelyExporting = false;
+	bWasExporting = false;
+	PostWakeSkipFrames = 0;
+	RestoreEngineOverrides();
 
 	if (GIsRHIInitialized && !IsEngineExitRequested())
 	{
@@ -191,6 +496,8 @@ void FFM27SharedVideoExporter::OnViewportRendered(FViewport* Viewport)
 		return;
 	}
 
+	LastViewportSize = Viewport->GetSizeXY();
+
 	const uint64 NowMs = GetWallMs();
 	VideoBlock->Ue5Pid = static_cast<uint32>(GetCurrentProcessId());
 	VideoBlock->Ue5HeartbeatMs = NowMs;
@@ -201,9 +508,46 @@ void FFM27SharedVideoExporter::OnViewportRendered(FViewport* Viewport)
 	const bool bFmFresh = (FmHb != 0) && (NowMs >= FmHb ? (NowMs - FmHb) < 3500ULL : true);
 
 	const bool bExport = (InjectionReq != 0 && ViewportVis != 0 && bFmFresh);
+	const bool bPrevExport = bWasExporting;
 	bActivelyExporting = bExport;
+	bWasExporting = bExport;
+
+	UpdateViewportResolution(Viewport, bFmFresh, InjectionReq != 0);
+	UpdateIdleThrottle(bFmFresh, bExport);
+	UpdateScreenMessageSuppression(bExport);
+
 	if (!bExport)
 	{
+		VideoBlock->CamOverrideValid = 0u;
+		FPlatformMisc::MemoryBarrier();
+		if (bPrevExport)
+		{
+			ENQUEUE_RENDER_COMMAND(FM27DiscardPendingSharedVideo)(
+				[this](FRHICommandListImmediate&)
+				{
+					DiscardPendingSlots_RenderThread();
+				});
+		}
+		PostWakeSkipFrames = 0;
+		return;
+	}
+
+	if (!bPrevExport)
+	{
+		// Discard any stale in-flight slots from a previous highlight/session and skip this pre-wake
+		// frame (which rendered before Tick() polled the new highlight's state).
+		ENQUEUE_RENDER_COMMAND(FM27DiscardPendingSharedVideo)(
+			[this](FRHICommandListImmediate&)
+			{
+				DiscardPendingSlots_RenderThread();
+			});
+		PostWakeSkipFrames = 1;
+		return;
+	}
+
+	if (PostWakeSkipFrames > 0)
+	{
+		--PostWakeSkipFrames;
 		return;
 	}
 
@@ -214,6 +558,17 @@ void FFM27SharedVideoExporter::OnViewportRendered(FViewport* Viewport)
 		{
 			ExportViewport_RenderThread(RHICmdList, SrcTex);
 		});
+#endif
+}
+
+void FFM27SharedVideoExporter::DiscardPendingSlots_RenderThread()
+{
+#if PLATFORM_WINDOWS
+	for (int32 i = 0; i < NumSlots; ++i)
+	{
+		Slots[i].bPending = false;
+		Slots[i].PendingFrameSeq = 0;
+	}
 #endif
 }
 

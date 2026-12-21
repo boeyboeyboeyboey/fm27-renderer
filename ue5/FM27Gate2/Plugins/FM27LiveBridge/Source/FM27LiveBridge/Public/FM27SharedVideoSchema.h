@@ -9,6 +9,22 @@ static constexpr uint32 FM27SharedVideoVersion = 1u;
 static constexpr uint32 FM27SharedVideoMaxSlots = 3u;
 static constexpr uint32 FM27SharedVideoTotalBytes = 4096u;
 
+namespace EFM27SharedVideoCommand
+{
+	static constexpr uint32 None             = 0u;
+	static constexpr uint32 CycleCameraMode  = 1u;
+	static constexpr uint32 ToggleOfficials  = 2u;
+	static constexpr uint32 CycleLighting    = 3u;
+	static constexpr uint32 CycleWeather     = 4u;
+}
+
+namespace EFM27SharedVideoUe5Flags
+{
+	static constexpr uint32 OfficialsOn = 1u << 0;
+	static constexpr uint32 Exporting   = 1u << 1;
+	static constexpr uint32 Idling      = 1u << 2;
+}
+
 #pragma pack(push, 1)
 struct FFM27SharedVideoBlock
 {
@@ -28,7 +44,9 @@ struct FFM27SharedVideoBlock
 	uint32 DesiredHeight;
 	uint32 Flags;
 	uint64 FmHeartbeatMs;
-	uint8  FmReserved[32];
+	uint32 CommandSeq;
+	uint32 CommandId;
+	uint8  FmReserved[24];
 
 	// UE5 -> FM27 (64 B @ offset 96)
 	uint32 Ue5Pid;
@@ -39,14 +57,17 @@ struct FFM27SharedVideoBlock
 	uint32 LatestSlot;
 	uint64 FrameSeq;
 	uint64 Ue5HeartbeatMs;
-	uint8  Ue5Reserved[24];
+	uint32 ActiveCameraMode;
+	uint32 Ue5StatusFlags;
+	uint8  Ue5Reserved[16];
 
-	// Reserved for Phase 2 reverse camera sync (64 B @ offset 160)
+	// Reverse camera sync (64 B @ offset 160)
 	uint32 CamOverrideValid;
 	float  CamPos[3];
 	float  CamRot[4];
 	float  CamVertFovDeg;
-	uint8  CamReserved[28];
+	uint32 CamSeq;
+	uint8  CamReserved[24];
 
 	// Padding to 4096 B
 	uint8  Padding[4096 - 224];

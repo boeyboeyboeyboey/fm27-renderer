@@ -23,18 +23,52 @@ public:
 
 	bool IsRunning() const { return bStarted; }
 	bool IsActivelyExporting() const { return bActivelyExporting; }
+	bool IsIdling() const { return bIdleThrottled; }
+	float GetActiveViewportAspect() const;
+
+	void PublishCameraOverride(
+		bool bEnableOverride,
+		const FVector& CamLocCm,
+		const FQuat& CamQuat,
+		float VertFovDeg,
+		int32 ActiveCameraMode,
+		uint32 Ue5StatusFlags);
+
+	bool ConsumePendingCommand(uint32& OutCommandId);
 
 private:
 	void OnViewportRendered(FViewport* Viewport);
+	void UpdateViewportResolution(FViewport* Viewport, bool bFmFresh, bool bInjectionRequested);
+	void UpdateIdleThrottle(bool bFmFresh, bool bExport);
+	void UpdateScreenMessageSuppression(bool bExport);
+	void RestoreEngineOverrides();
 	bool EnsureMapping();
 	void CloseMapping();
 
 	void ReleaseSharedTextures_RenderThread();
+	void DiscardPendingSlots_RenderThread();
 	bool CreateSharedTextures_RenderThread(uint32 Width, uint32 Height, EPixelFormat UEFormat, uint32 DxgiFormat);
 	void ExportViewport_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef SrcTex);
 
 	bool bStarted = false;
 	bool bActivelyExporting = false;
+	bool bWasExporting = false;
+	int32 PostWakeSkipFrames = 0;
+	bool bIdleThrottled = false;
+	bool bSavedMaxFpsValid = false;
+	float SavedMaxFps = 0.0f;
+	bool bSuppressedScreenMessages = false;
+	bool bSavedScreenMessagesEnabled = true;
+
+	FIntPoint LastViewportSize = FIntPoint::ZeroValue;
+	uint32 LastDesiredWidth = 0;
+	uint32 LastDesiredHeight = 0;
+	int32 LastRequestedWidth = 0;
+	int32 LastRequestedHeight = 0;
+	double LastResizeRequestSec = 0.0;
+
+	bool bCommandSeqSynced = false;
+	uint32 LastHandledCommandSeq = 0;
 	FDelegateHandle ViewportRenderedHandle;
 
 	void* MapHandle = nullptr;

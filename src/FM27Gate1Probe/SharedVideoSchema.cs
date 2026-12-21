@@ -20,6 +20,15 @@ internal static class SharedVideoSchema
     }
 }
 
+internal static class SharedVideoCommandId
+{
+    internal const uint None = 0u;
+    internal const uint CycleCameraMode = 1u;
+    internal const uint ToggleOfficials = 2u;
+    internal const uint CycleLighting = 3u;
+    internal const uint CycleWeather = 4u;
+}
+
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 internal unsafe struct SharedVideoBlock
 {
@@ -39,7 +48,9 @@ internal unsafe struct SharedVideoBlock
     public uint DesiredHeight;
     public uint Flags;
     public ulong FmHeartbeatMs;
-    public fixed byte FmReserved[32];
+    public uint CommandSeq;
+    public uint CommandId;
+    public fixed byte FmReserved[24];
 
     // UE5 -> FM27 (64 B @ offset 96)
     public uint Ue5Pid;
@@ -50,14 +61,17 @@ internal unsafe struct SharedVideoBlock
     public uint LatestSlot;
     public ulong FrameSeq;
     public ulong Ue5HeartbeatMs;
-    public fixed byte Ue5Reserved[24];
+    public uint ActiveCameraMode;
+    public uint Ue5StatusFlags;
+    public fixed byte Ue5Reserved[16];
 
-    // Reserved for Phase 2 reverse camera sync (64 B @ offset 160)
+    // Reverse camera sync (64 B @ offset 160)
     public uint CamOverrideValid;
     public fixed float CamPos[3];
     public fixed float CamRot[4];
     public float CamVertFovDeg;
-    public fixed byte CamReserved[28];
+    public uint CamSeq;
+    public fixed byte CamReserved[24];
 
     // Padding to 4096 B
     public fixed byte Padding[4096 - 224];

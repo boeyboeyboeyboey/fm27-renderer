@@ -16,6 +16,7 @@ public sealed class Plugin : BasePlugin
     internal static ManualLogSource PluginLog;
     private static Harmony _harmony;
 
+    private static bool _f5WasDown;
     private static bool _f6WasDown;
     private static bool _f7WasDown;
     private static bool _f8WasDown;
@@ -41,7 +42,7 @@ public sealed class Plugin : BasePlugin
         MatchClipRecorder.SetMaxClipDurationSeconds(maxClipSeconds.Value);
         _harmony = new Harmony("com.fm27renderer.gate1probe");
         _harmony.PatchAll(typeof(Hooks));
-        Log.LogInfo($"FM27 Gate 1 Probe loaded. Match hotkeys: F6=Flip Y, F7=Toggle UE5 viewport injection, F8=Inspect, F9=Record {(int)MatchClipRecorder.MaxClipDurationSeconds}s clip, F10=Toggle URP override, F11=Toggle live bridge.");
+        Log.LogInfo($"FM27 Gate 1 Probe loaded. Match hotkeys: F5=Cycle UE5 camera (Shift+F5=Officials), F6=Flip Y (Shift+F6=Lighting), F7=Toggle UE5 viewport (Shift+F7=Weather), F8=Inspect, F9=Record {(int)MatchClipRecorder.MaxClipDurationSeconds}s clip, F10=Toggle URP override, F11=Toggle live bridge.");
     }
 
     public override bool Unload()
@@ -94,6 +95,7 @@ public sealed class Plugin : BasePlugin
 
                 if (!IsGameFocused())
                 {
+                    _f5WasDown = false;
                     _f6WasDown = false;
                     _f7WasDown = false;
                     _f8WasDown = false;
@@ -103,14 +105,29 @@ public sealed class Plugin : BasePlugin
                     return;
                 }
 
+                bool shiftDown = (GetAsyncKeyState(0x10) & 0x8000) != 0;
+
+                if (WasKeyPressed(0x74, ref _f5WasDown))
+                {
+                    SharedVideoReceiver.SendCommand(shiftDown
+                        ? SharedVideoCommandId.ToggleOfficials
+                        : SharedVideoCommandId.CycleCameraMode);
+                }
+
                 if (WasKeyPressed(0x75, ref _f6WasDown))
                 {
-                    SharedVideoReceiver.ToggleFlipY();
+                    if (shiftDown)
+                        SharedVideoReceiver.SendCommand(SharedVideoCommandId.CycleLighting);
+                    else
+                        SharedVideoReceiver.ToggleFlipY();
                 }
 
                 if (WasKeyPressed(0x76, ref _f7WasDown))
                 {
-                    SharedVideoReceiver.ToggleInjection();
+                    if (shiftDown)
+                        SharedVideoReceiver.SendCommand(SharedVideoCommandId.CycleWeather);
+                    else
+                        SharedVideoReceiver.ToggleInjection();
                 }
 
                 if (WasKeyPressed(0x77, ref _f8WasDown))
@@ -195,6 +212,17 @@ public sealed class Plugin : BasePlugin
             catch (Exception ex)
             {
                 LogRateLimited("RecorderCamera", ex);
+            }
+
+            // Apply reverse camera override LAST so LiveBridgeEmitter and MatchClipRecorder capture
+            // FM27's native camera, while FM27's PlayerBillboards and pitch-click raycasts match UE5.
+            try
+            {
+                SharedVideoReceiver.OnCinemachineLateUpdate(__instance);
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("SharedVideoCameraOverride", ex);
             }
         }
 

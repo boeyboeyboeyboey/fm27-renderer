@@ -3,6 +3,7 @@
 #include "FM27PoseableMeshComponent.h"
 #include "FM27FaceMeshComponent.h"
 #include "FM27RealFaceLoadTask.h"
+#include "FM27SharedVideoSchema.h"
 
 #include "Animation/Skeleton.h"
 #include "CineCameraActor.h"
@@ -23,6 +24,7 @@
 #include "Dom/JsonValue.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/RectLight.h"
@@ -2251,6 +2253,102 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	return bNewFrame;
 }
 
+void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
+{
+	uint32 CmdId = EFM27SharedVideoCommand::None;
+	if (!SharedVideoExporter.ConsumePendingCommand(CmdId))
+	{
+		return;
+	}
+
+	switch (CmdId)
+	{
+	case EFM27SharedVideoCommand::CycleCameraMode:
+		bAppliedInitialExportCameraMode = true;
+		ToggleCameraMode();
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleCameraMode -> CameraMode=%d"), CameraMode);
+		break;
+	case EFM27SharedVideoCommand::ToggleOfficials:
+		ToggleOfficials();
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command ToggleOfficials -> bShowOfficials=%d"), bShowOfficials ? 1 : 0);
+		break;
+	case EFM27SharedVideoCommand::CycleLighting:
+		CycleLightingPreset();
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleLighting -> LightingPreset=%d"), LightingPreset);
+		break;
+	case EFM27SharedVideoCommand::CycleWeather:
+		CycleWeatherPreset();
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleWeather -> WeatherPreset=%d"), WeatherPreset);
+		break;
+	default:
+		break;
+	}
+}
+
+void AFM27LiveBridgeActor::PublishSharedVideoCameraState()
+{
+	uint32 StatusFlags = 0u;
+	if (bShowOfficials)
+	{
+		StatusFlags |= EFM27SharedVideoUe5Flags::OfficialsOn;
+	}
+	if (SharedVideoExporter.IsActivelyExporting())
+	{
+		StatusFlags |= EFM27SharedVideoUe5Flags::Exporting;
+	}
+	if (SharedVideoExporter.IsIdling())
+	{
+		StatusFlags |= EFM27SharedVideoUe5Flags::Idling;
+	}
+
+	// Only push reverse camera override when UE5 is driving a non-FM27 camera (Broadcast TV / Free-Fly / Tele).
+	const bool bEnableOverride = SharedVideoExporter.IsActivelyExporting() && (CameraMode != 1) && IsValid(BroadcastCamera);
+	if (!bEnableOverride)
+	{
+		SharedVideoExporter.PublishCameraOverride(false, FVector::ZeroVector, FQuat::Identity, 0.0f, CameraMode, StatusFlags);
+		return;
+	}
+
+	UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent();
+	if (!CamComp)
+	{
+		SharedVideoExporter.PublishCameraOverride(false, FVector::ZeroVector, FQuat::Identity, 0.0f, CameraMode, StatusFlags);
+		return;
+	}
+
+	float VertFovDeg = CamComp->GetVerticalFieldOfView();
+	const float ViewportAspect = SharedVideoExporter.GetActiveViewportAspect();
+	if (ViewportAspect > 0.1f && !CamComp->bConstrainAspectRatio)
+	{
+		EAspectRatioAxisConstraint Constraint = AspectRatio_MaintainXFOV;
+		if (const UWorld* World = GetWorld())
+		{
+			if (const ULocalPlayer* LP = World->GetFirstLocalPlayerFromController())
+			{
+				Constraint = LP->AspectRatioAxisConstraint;
+			}
+		}
+		const bool bMaintainXFOV =
+			((ViewportAspect > 1.0f) && (Constraint == AspectRatio_MajorAxisFOV)) ||
+			(Constraint == AspectRatio_MaintainXFOV);
+		if (bMaintainXFOV)
+		{
+			const float HorizFovDeg = CamComp->GetHorizontalFieldOfView();
+			const double HalfXRad = FMath::DegreesToRadians(static_cast<double>(HorizFovDeg) * 0.5);
+			const double HalfYRad = FMath::Atan(FMath::Tan(HalfXRad) / static_cast<double>(ViewportAspect));
+			VertFovDeg = static_cast<float>(FMath::RadiansToDegrees(2.0 * HalfYRad));
+		}
+	}
+
+	SharedVideoExporter.PublishCameraOverride(
+		true,
+		BroadcastCamera->GetActorLocation(),
+		BroadcastCamera->GetActorQuat(),
+		VertFovDeg,
+		CameraMode,
+		StatusFlags);
+}
+
 void AFM27LiveBridgeActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -2260,12 +2358,13 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	}
 
 	const bool bNowExporting = SharedVideoExporter.IsActivelyExporting();
-	if (bNowExporting && !bWasExportingSharedVideo)
+	if (bNowExporting && !bAppliedInitialExportCameraMode)
 	{
+		bAppliedInitialExportCameraMode = true;
 		CameraMode = 1;
 		bUseFM27LiveCamera = true;
 	}
-	bWasExportingSharedVideo = bNowExporting;
+	ProcessSharedVideoCommands();
 
 	bIsInsideActorTick = true;
 	PumpRealFaceLoads();
@@ -2294,6 +2393,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 		}
 		if ((NowSec - LastConnectAttemptSec) < 0.5)
 		{
+			PublishSharedVideoCameraState();
 			return;
 		}
 		LastConnectAttemptSec = NowSec;
@@ -2306,6 +2406,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 	TickPoseInterpolation();
 	FlushDeferredBallEvents();
+	PublishSharedVideoCameraState();
 }
 
 bool AFM27LiveBridgeActor::ShouldDeferBallEvents() const
