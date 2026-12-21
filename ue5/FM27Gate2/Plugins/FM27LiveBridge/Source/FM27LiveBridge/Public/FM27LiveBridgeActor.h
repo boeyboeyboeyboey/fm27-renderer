@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "FM27Retargeter.h"
 #include "FM27SharedMemoryReader.h"
+#include "FM27SharedVideoExporter.h"
 #include "FM27LiveBridgeActor.generated.h"
 
 class ACineCameraActor;
@@ -694,7 +695,7 @@ public:
 	FString GetPlayerSurfaceStats(int32 EntityIndex) const;
 
 	/** Read-only access for HUD rendering. */
-	bool ShouldDrawHud() const { return bShowHud; }
+	bool ShouldDrawHud() const { return bShowHud && !SharedVideoExporter.IsActivelyExporting(); }
 
 protected:
 	virtual void BeginPlay() override;
@@ -779,7 +780,9 @@ private:
 	void ApplyEntityHeadAndHair(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale);
 	void ApplyBodyNeckMaterial(int32 EntityIdx) const;
 
-	FFM27SharedMemoryReader Reader;
+	FFM27SharedMemoryReader  Reader;
+	FFM27SharedVideoExporter SharedVideoExporter;
+	bool                     bWasExportingSharedVideo = false;
 	FFM27Retargeter         Retargeter;
 	FFM27Retargeter         FemaleRetargeter;
 	bool                    bFemaleRigReady = false;

@@ -19,6 +19,7 @@ public class FM27LiveBridge : ModuleRules
 		{
 			"RenderCore",
 			"RHI",
+			"D3D12RHI",
 			"Slate",
 			"SlateCore",
 			"ImageWrapper",
@@ -27,5 +28,10 @@ public class FM27LiveBridge : ModuleRules
 			"JsonUtilities",
 			"glTFRuntime",
 		});
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
+		}
 	}
 }

@@ -58,6 +58,9 @@
     <Reference Include="$(FM27Dir)\BepInEx\interop\UnityEngine.CoreModule.dll">
       <Private>false</Private>
     </Reference>
+    <Reference Include="$(FM27Dir)\BepInEx\interop\UnityEngine.UIElementsModule.dll">
+      <Private>false</Private>
+    </Reference>
     <Reference Include="$(FM27Dir)\BepInEx\interop\Unity.Mathematics.dll">
       <Private>false</Private>
     </Reference>

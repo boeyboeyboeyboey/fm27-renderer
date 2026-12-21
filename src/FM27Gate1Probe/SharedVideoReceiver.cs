@@ -1,0 +1,641 @@
+using System;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using FM.Match;
+using FM.Match.Camera;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.UIElements;
+
+namespace FM27Gate1Probe;
+
+internal static unsafe class SharedVideoReceiver
+{
+    private const string NativeDllName = "FM27SharedTexD3D11.dll";
+
+    [DllImport(NativeDllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int FM27Tex_InitFromUnitySrv(IntPtr unitySrvPtr);
+
+    [DllImport(NativeDllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    private static extern int FM27Tex_OpenSlot(
+        int slotIndex,
+        string ntSharedName,
+        uint expectedDxgiFormat,
+        out IntPtr outSrvPtr,
+        out uint outWidth,
+        out uint outHeight,
+        out uint outActualFormat);
+
+    [DllImport(NativeDllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void FM27Tex_ReleaseSlot(int slotIndex);
+
+    [DllImport(NativeDllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void FM27Tex_Shutdown();
+
+    [DllImport(NativeDllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int FM27Tex_GetLastHResult();
+
+    private static MemoryMappedFile _mmf;
+    private static MemoryMappedViewAccessor _accessor;
+    private static byte* _basePtr;
+    private static bool _mmfInitialized;
+    private static bool _nativeLoaded;
+    private static bool _d3dInitialized;
+    private static bool _renderHookRegistered;
+
+    private static Action<ScriptableRenderContext, Camera> _endCameraHandler;
+    private static RenderTexture _uiPanelRt;
+    private static bool _loggedUiRt;
+    private static Material _uiBlendMat;
+    private static bool _triedUiBlendMat;
+
+    private static bool _injectionRequested;
+    private static bool _flipY = true;
+    private static bool _readyToBlit;
+    private static uint _openedUe5Pid;
+    private static uint _openedGeneration;
+    private static uint _openedSlotCount;
+    private static uint _openedWidth;
+    private static uint _openedHeight;
+    private static uint _openedFormat;
+    private static ulong _lastBlittedSeq;
+
+    private static Texture2D _dummyTex;
+    private static readonly Texture2D[] _slotTextures = new Texture2D[SharedVideoSchema.MaxSlots];
+
+    private static Camera _activeMatchCam;
+    private static Camera _suppressedCam;
+    private static int _savedCullMask;
+    private static CameraClearFlags _savedClearFlags;
+    private static bool _cameraSuppressed;
+
+    private static long _lastErrorTick;
+
+    [DllImport("kernel32.dll")]
+    private static extern ulong GetTickCount64();
+
+    internal static bool IsInjectionRequested => _injectionRequested;
+    internal static bool IsReadyToBlit => _readyToBlit;
+
+    internal static void Initialize()
+    {
+        if (!_nativeLoaded)
+        {
+            try
+            {
+                string dllDir = Path.GetDirectoryName(typeof(SharedVideoReceiver).Assembly.Location) ?? string.Empty;
+                string dllPath = Path.Combine(dllDir, NativeDllName);
+                if (File.Exists(dllPath))
+                {
+                    NativeLibrary.Load(dllPath);
+                    _nativeLoaded = true;
+                }
+                else
+                {
+                    Plugin.PluginLog?.LogWarning($"[SharedVideo] Native helper not found at '{dllPath}'.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.PluginLog?.LogWarning($"[SharedVideo] Failed to load {NativeDllName}: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        EnsureMmf();
+        EnsureRenderHook();
+    }
+
+    internal static void ToggleInjection()
+    {
+        Initialize();
+        _injectionRequested = !_injectionRequested;
+        Plugin.PluginLog?.LogInfo($"[SharedVideo] UE5 viewport injection -> {(_injectionRequested ? "ON" : "OFF")} (flipY={_flipY})");
+        if (!_injectionRequested)
+        {
+            _readyToBlit = false;
+            RestoreCameraState();
+        }
+    }
+
+    internal static void ToggleFlipY()
+    {
+        _flipY = !_flipY;
+        Plugin.PluginLog?.LogInfo($"[SharedVideo] Vertical flip -> {(_flipY ? "ON" : "OFF")}");
+    }
+
+    internal static void Update(MatchPlaybackController controller)
+    {
+        if (!_mmfInitialized && !EnsureMmf())
+            return;
+
+        if (!_renderHookRegistered)
+            EnsureRenderHook();
+
+        Camera mainMatchCam = FindMainMatchCamera();
+        _activeMatchCam = mainMatchCam;
+        bool viewportVisible = mainMatchCam != null && mainMatchCam.isActiveAndEnabled;
+
+        var block = (SharedVideoBlock*)_basePtr;
+        ulong nowMs = GetTickCount64();
+
+        block->FmPid = (uint)Environment.ProcessId;
+        block->ViewportVisible = viewportVisible ? 1u : 0u;
+        block->InjectionRequested = _injectionRequested ? 1u : 0u;
+        block->DesiredWidth = (uint)Math.Max(0, Screen.width);
+        block->DesiredHeight = (uint)Math.Max(0, Screen.height);
+        block->FmHeartbeatMs = nowMs;
+
+        bool ue5Fresh = block->Ue5HeartbeatMs != 0 &&
+                        (nowMs >= block->Ue5HeartbeatMs ? (nowMs - block->Ue5HeartbeatMs) < 15000UL : true);
+        uint ue5Pid = block->Ue5Pid;
+        uint gen = block->Generation;
+        uint slotCount = Math.Min(block->SlotCount, SharedVideoSchema.MaxSlots);
+        ulong frameSeq = block->FrameSeq;
+
+        if (!_injectionRequested || !viewportVisible || !ue5Fresh || gen == 0 || slotCount == 0 || frameSeq == 0 || !_nativeLoaded)
+        {
+            _readyToBlit = false;
+            RestoreCameraState();
+            return;
+        }
+
+        if (!_d3dInitialized && !TryInitD3D())
+        {
+            _readyToBlit = false;
+            RestoreCameraState();
+            return;
+        }
+
+        if (ue5Pid != _openedUe5Pid || gen != _openedGeneration || block->ActiveWidth != _openedWidth || block->ActiveHeight != _openedHeight || _slotTextures[0] == null)
+        {
+            if (!OpenSharedSlots(ue5Pid, gen, slotCount, block->DxgiFormat))
+            {
+                _readyToBlit = false;
+                RestoreCameraState();
+                return;
+            }
+        }
+
+        ApplyCameraSuppression(mainMatchCam);
+        if (_uiPanelRt == null || !_uiPanelRt.IsCreated())
+        {
+            _uiPanelRt = FindDefaultUiPanelTarget();
+            if (_uiPanelRt != null && !_loggedUiRt)
+            {
+                _loggedUiRt = true;
+                Plugin.PluginLog?.LogInfo($"[SharedVideo] UI panel RT found: '{_uiPanelRt.name}' ({_uiPanelRt.width}x{_uiPanelRt.height} fmt={_uiPanelRt.format} sRGB={_uiPanelRt.sRGB})");
+            }
+        }
+        _readyToBlit = true;
+    }
+
+    internal static string GetStatusSummary()
+    {
+        if (!_mmfInitialized || _basePtr == null)
+            return $"mmf=uninit native={_nativeLoaded} req={_injectionRequested}";
+
+        var block = (SharedVideoBlock*)_basePtr;
+        ulong nowMs = GetTickCount64();
+        ulong hbAge = (block->Ue5HeartbeatMs != 0 && nowMs >= block->Ue5HeartbeatMs)
+            ? (nowMs - block->Ue5HeartbeatMs)
+            : 99999UL;
+        return $"req={_injectionRequested} ready={_readyToBlit} vis={block->ViewportVisible} ue5Pid={block->Ue5Pid} " +
+               $"hbAge={hbAge}ms gen={block->Generation} openedGen={_openedGeneration} " +
+               $"size={_openedWidth}x{_openedHeight} fmt={_openedFormat} seq={block->FrameSeq} latest={block->LatestSlot} " +
+               $"blittedSeq={_lastBlittedSeq} flipY={_flipY} camSuppressed={_cameraSuppressed} uiRt={(_uiPanelRt != null)}";
+    }
+
+    internal static void OnMatchShutdown()
+    {
+        _readyToBlit = false;
+        _activeMatchCam = null;
+        _uiPanelRt = null;
+        _loggedUiRt = false;
+        RestoreCameraState();
+        if (_mmfInitialized && _basePtr != null)
+        {
+            var block = (SharedVideoBlock*)_basePtr;
+            block->ViewportVisible = 0;
+            block->FmHeartbeatMs = GetTickCount64();
+        }
+    }
+
+    internal static void Dispose()
+    {
+        _readyToBlit = false;
+        _injectionRequested = false;
+        _uiPanelRt = null;
+        _loggedUiRt = false;
+        RestoreCameraState();
+        UnregisterRenderHook();
+        ReleaseSlotTextures();
+
+        if (_uiBlendMat != null)
+        {
+            try { UnityEngine.Object.Destroy(_uiBlendMat); } catch { }
+            _uiBlendMat = null;
+        }
+        _triedUiBlendMat = false;
+
+        if (_dummyTex != null)
+        {
+            try { UnityEngine.Object.Destroy(_dummyTex); } catch { }
+            _dummyTex = null;
+        }
+
+        if (_d3dInitialized && _nativeLoaded)
+        {
+            try { FM27Tex_Shutdown(); } catch { }
+            _d3dInitialized = false;
+        }
+
+        if (_mmfInitialized)
+        {
+            try
+            {
+                if (_basePtr != null)
+                {
+                    var block = (SharedVideoBlock*)_basePtr;
+                    block->ViewportVisible = 0;
+                    block->InjectionRequested = 0;
+                    block->FmHeartbeatMs = 0;
+                }
+            }
+            catch { }
+
+            try { _accessor?.SafeMemoryMappedViewHandle.ReleasePointer(); } catch { }
+            _basePtr = null;
+            try { _accessor?.Dispose(); } catch { }
+            _accessor = null;
+            try { _mmf?.Dispose(); } catch { }
+            _mmf = null;
+            _mmfInitialized = false;
+        }
+    }
+
+    private static bool EnsureMmf()
+    {
+        if (_mmfInitialized)
+            return true;
+
+        try
+        {
+            SharedVideoSchema.ValidateLayout();
+            _mmf = MemoryMappedFile.CreateOrOpen(
+                SharedVideoSchema.MapName,
+                SharedVideoSchema.TotalBytes,
+                MemoryMappedFileAccess.ReadWrite);
+            _accessor = _mmf.CreateViewAccessor(0, SharedVideoSchema.TotalBytes, MemoryMappedFileAccess.ReadWrite);
+            _accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _basePtr);
+            _basePtr += _accessor.PointerOffset;
+
+            var block = (SharedVideoBlock*)_basePtr;
+            if (block->Magic != SharedVideoSchema.MagicValue || block->Version != SharedVideoSchema.SchemaVersion)
+            {
+                Unsafe.InitBlockUnaligned(_basePtr, 0, SharedVideoSchema.TotalBytes);
+                block->Magic = SharedVideoSchema.MagicValue;
+                block->Version = SharedVideoSchema.SchemaVersion;
+                block->TotalBytes = SharedVideoSchema.TotalBytes;
+                block->SlotCount = SharedVideoSchema.MaxSlots;
+            }
+
+            block->FmPid = (uint)Environment.ProcessId;
+            block->FmHeartbeatMs = GetTickCount64();
+            _mmfInitialized = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogRateLimited("SharedVideo:EnsureMmf", ex);
+            return false;
+        }
+    }
+
+    private static void EnsureRenderHook()
+    {
+        if (_renderHookRegistered)
+            return;
+
+        try
+        {
+            _endCameraHandler = OnEndCameraRendering;
+            RenderPipelineManager.add_endCameraRendering(_endCameraHandler);
+            _renderHookRegistered = true;
+            Plugin.PluginLog?.LogInfo("[SharedVideo] Registered RenderPipelineManager.endCameraRendering hook.");
+        }
+        catch (Exception ex)
+        {
+            LogRateLimited("SharedVideo:EnsureRenderHook", ex);
+        }
+    }
+
+    private static void UnregisterRenderHook()
+    {
+        if (!_renderHookRegistered || _endCameraHandler == null)
+            return;
+
+        try
+        {
+            RenderPipelineManager.remove_endCameraRendering(_endCameraHandler);
+        }
+        catch { }
+        _endCameraHandler = null;
+        _renderHookRegistered = false;
+    }
+
+    private static void OnEndCameraRendering(ScriptableRenderContext ctx, Camera cam)
+    {
+        if (!_readyToBlit || cam == null || _activeMatchCam == null || _basePtr == null)
+            return;
+
+        try
+        {
+            if (cam.GetInstanceID() != _activeMatchCam.GetInstanceID())
+                return;
+
+            var block = (SharedVideoBlock*)_basePtr;
+            uint latest = block->LatestSlot;
+            if (latest >= SharedVideoSchema.MaxSlots)
+                return;
+
+            Texture2D tex = _slotTextures[latest];
+            if (tex == null)
+                return;
+
+            bool prevSrgb = GL.sRGBWrite;
+            try
+            {
+                GL.sRGBWrite = false;
+                if (_flipY)
+                    Graphics.Blit(tex, (RenderTexture)null, new Vector2(1f, -1f), new Vector2(0f, 1f));
+                else
+                    Graphics.Blit(tex, (RenderTexture)null);
+
+                if (_uiPanelRt != null && EnsureUiBlendMaterial())
+                {
+                    GL.sRGBWrite = _uiPanelRt.sRGB;
+                    Graphics.Blit(_uiPanelRt, (RenderTexture)null, _uiBlendMat);
+                }
+            }
+            finally
+            {
+                GL.sRGBWrite = prevSrgb;
+            }
+
+            _lastBlittedSeq = block->FrameSeq;
+        }
+        catch (Exception ex)
+        {
+            LogRateLimited("SharedVideo:Blit", ex);
+        }
+    }
+
+    private static bool EnsureUiBlendMaterial()
+    {
+        if (_uiBlendMat != null)
+            return true;
+        if (_triedUiBlendMat)
+            return false;
+
+        _triedUiBlendMat = true;
+        string[] candidates = { "UI/Default", "Sprites/Default", "Unlit/Transparent" };
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            Shader s = Shader.Find(candidates[i]);
+            if (s != null)
+            {
+                _uiBlendMat = new Material(s) { hideFlags = HideFlags.HideAndDontSave };
+                Plugin.PluginLog?.LogInfo($"[SharedVideo] UI blend shader: '{candidates[i]}'");
+                return true;
+            }
+        }
+
+        try
+        {
+            Shader[] allShaders = Resources.FindObjectsOfTypeAll<Shader>();
+            if (allShaders != null)
+            {
+                for (int i = 0; i < allShaders.Length; i++)
+                {
+                    Shader s = allShaders[i];
+                    if (s == null) continue;
+                    if (s.name == "UI/Default" || s.name == "Sprites/Default")
+                    {
+                        _uiBlendMat = new Material(s) { hideFlags = HideFlags.HideAndDontSave };
+                        Plugin.PluginLog?.LogInfo($"[SharedVideo] UI blend shader (fallback scan): '{s.name}'");
+                        return true;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        Plugin.PluginLog?.LogWarning("[SharedVideo] No UI blend shader found (tried UI/Default, Sprites/Default, Unlit/Transparent).");
+        return false;
+    }
+
+    private static RenderTexture FindDefaultUiPanelTarget()
+    {
+        try
+        {
+            UIDocument[] docs = UnityEngine.Object.FindObjectsOfType<UIDocument>();
+            if (docs == null)
+                return null;
+
+            RenderTexture fallback = null;
+            for (int i = 0; i < docs.Length; i++)
+            {
+                UIDocument doc = docs[i];
+                if (doc == null || !doc.isActiveAndEnabled)
+                    continue;
+                PanelSettings ps = doc.panelSettings;
+                if (ps == null || ps.targetTexture == null)
+                    continue;
+                if (ps.name == "DefaultLayerSettings")
+                    return ps.targetTexture;
+                if (fallback == null)
+                    fallback = ps.targetTexture;
+            }
+            return fallback;
+        }
+        catch (Exception ex)
+        {
+            LogRateLimited("SharedVideo:FindUiRt", ex);
+            return null;
+        }
+    }
+
+    private static bool TryInitD3D()
+    {
+        try
+        {
+            if (_dummyTex == null)
+            {
+                _dummyTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                _dummyTex.SetPixel(0, 0, Color.black);
+                _dummyTex.Apply(false, false);
+            }
+
+            IntPtr srvPtr = _dummyTex.GetNativeTexturePtr();
+            if (srvPtr == IntPtr.Zero)
+                return false;
+
+            int rc = FM27Tex_InitFromUnitySrv(srvPtr);
+            if (rc != 0)
+            {
+                Plugin.PluginLog?.LogWarning($"[SharedVideo] FM27Tex_InitFromUnitySrv failed rc={rc} hr=0x{FM27Tex_GetLastHResult():X8}");
+                return false;
+            }
+
+            _d3dInitialized = true;
+            Plugin.PluginLog?.LogInfo("[SharedVideo] Initialized D3D11.1 device from Unity SRV.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogRateLimited("SharedVideo:TryInitD3D", ex);
+            return false;
+        }
+    }
+
+    private static bool OpenSharedSlots(uint ue5Pid, uint generation, uint slotCount, uint expectedDxgiFormat)
+    {
+        ReleaseSlotTextures();
+
+        uint openedW = 0, openedH = 0, openedFmt = 0;
+        for (int i = 0; i < (int)slotCount; i++)
+        {
+            string name = $"{SharedVideoSchema.TexNamePrefix}{i}";
+            int rc = FM27Tex_OpenSlot(i, name, expectedDxgiFormat, out IntPtr srvPtr, out uint w, out uint h, out uint actualFmt);
+            if (rc != 0 || srvPtr == IntPtr.Zero || w == 0 || h == 0)
+            {
+                Plugin.PluginLog?.LogWarning($"[SharedVideo] FM27Tex_OpenSlot[{i}] '{name}' failed rc={rc} hr=0x{FM27Tex_GetLastHResult():X8}");
+                ReleaseSlotTextures();
+                return false;
+            }
+
+            TextureFormat unityFmt = MapDxgiToUnityFormat(actualFmt);
+            Texture2D ext = Texture2D.CreateExternalTexture((int)w, (int)h, unityFmt, false, false, srvPtr);
+            if (ext == null)
+            {
+                Plugin.PluginLog?.LogWarning($"[SharedVideo] CreateExternalTexture[{i}] failed ({w}x{h} {unityFmt}).");
+                ReleaseSlotTextures();
+                return false;
+            }
+
+            ext.wrapMode = TextureWrapMode.Clamp;
+            ext.filterMode = FilterMode.Bilinear;
+            _slotTextures[i] = ext;
+            openedW = w;
+            openedH = h;
+            openedFmt = actualFmt;
+        }
+
+        _openedUe5Pid = ue5Pid;
+        _openedGeneration = generation;
+        _openedSlotCount = slotCount;
+        _openedWidth = openedW;
+        _openedHeight = openedH;
+        _openedFormat = openedFmt;
+        Plugin.PluginLog?.LogInfo($"[SharedVideo] Opened {slotCount} shared textures: {openedW}x{openedH} dxgi={openedFmt} gen={generation} pid={ue5Pid}");
+        return true;
+    }
+
+    private static void ReleaseSlotTextures()
+    {
+        for (int i = 0; i < _slotTextures.Length; i++)
+        {
+            if (_slotTextures[i] != null)
+            {
+                try { UnityEngine.Object.Destroy(_slotTextures[i]); } catch { }
+                _slotTextures[i] = null;
+            }
+            if (_nativeLoaded && _d3dInitialized)
+            {
+                try { FM27Tex_ReleaseSlot(i); } catch { }
+            }
+        }
+        _openedUe5Pid = 0;
+        _openedGeneration = 0;
+        _openedSlotCount = 0;
+    }
+
+    private static void ApplyCameraSuppression(Camera cam)
+    {
+        if (cam == null)
+            return;
+
+        if (_cameraSuppressed && _suppressedCam != null && _suppressedCam.GetInstanceID() == cam.GetInstanceID())
+            return;
+
+        if (_cameraSuppressed)
+            RestoreCameraState();
+
+        _suppressedCam = cam;
+        _savedCullMask = cam.cullingMask;
+        _savedClearFlags = cam.clearFlags;
+
+        cam.cullingMask = 0;
+        cam.clearFlags = CameraClearFlags.Nothing;
+
+        _cameraSuppressed = true;
+    }
+
+    private static void RestoreCameraState()
+    {
+        if (!_cameraSuppressed)
+            return;
+
+        try
+        {
+            if (_suppressedCam != null)
+            {
+                _suppressedCam.cullingMask = _savedCullMask;
+                _suppressedCam.clearFlags = _savedClearFlags;
+            }
+        }
+        catch { }
+        finally
+        {
+            _suppressedCam = null;
+            _savedCullMask = 0;
+            _savedClearFlags = CameraClearFlags.Skybox;
+            _cameraSuppressed = false;
+        }
+    }
+
+    private static TextureFormat MapDxgiToUnityFormat(uint dxgiFmt)
+    {
+        // DXGI_FORMAT values: R8G8B8A8_UNORM = 28, R8G8B8A8_UNORM_SRGB = 29,
+        // B8G8R8A8_UNORM = 87, B8G8R8A8_UNORM_SRGB = 91, R10G10B10A2_UNORM = 24
+        return dxgiFmt switch
+        {
+            87 or 91 => TextureFormat.BGRA32,
+            _ => TextureFormat.RGBA32
+        };
+    }
+
+    private static Camera FindMainMatchCamera()
+    {
+        try
+        {
+            var camDir = UnityEngine.Object.FindObjectOfType<CameraDirectorComponent>();
+            if (camDir != null && camDir.m_mainMatchCamera != null)
+                return camDir.m_mainMatchCamera;
+        }
+        catch { }
+        return null;
+    }
+
+    private static void LogRateLimited(string context, Exception ex)
+    {
+        long now = Environment.TickCount64;
+        if (now - _lastErrorTick < 5000)
+            return;
+        _lastErrorTick = now;
+        Plugin.PluginLog?.LogWarning($"[{context}] {ex.GetType().Name}: {ex.Message}");
+    }
+}

@@ -166,6 +166,7 @@ void AFM27LiveBridgeActor::BeginPlay()
 {
 	Super::BeginPlay();
 	InitializeLiveRig();
+	SharedVideoExporter.Start();
 
 	if (UWorld* World = GetWorld())
 	{
@@ -181,6 +182,7 @@ void AFM27LiveBridgeActor::BeginPlay()
 
 void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SharedVideoExporter.Shutdown();
 	Reader.Disconnect();
 	if (IsValid(TestGltfPreviewActor))
 	{
@@ -2256,6 +2258,14 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	{
 		return;
 	}
+
+	const bool bNowExporting = SharedVideoExporter.IsActivelyExporting();
+	if (bNowExporting && !bWasExportingSharedVideo)
+	{
+		CameraMode = 1;
+		bUseFM27LiveCamera = true;
+	}
+	bWasExportingSharedVideo = bNowExporting;
 
 	bIsInsideActorTick = true;
 	PumpRealFaceLoads();

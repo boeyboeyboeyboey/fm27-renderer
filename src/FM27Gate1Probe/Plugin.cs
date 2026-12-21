@@ -16,6 +16,8 @@ public sealed class Plugin : BasePlugin
     internal static ManualLogSource PluginLog;
     private static Harmony _harmony;
 
+    private static bool _f6WasDown;
+    private static bool _f7WasDown;
     private static bool _f8WasDown;
     private static bool _f9WasDown;
     private static bool _f10WasDown;
@@ -39,12 +41,14 @@ public sealed class Plugin : BasePlugin
         MatchClipRecorder.SetMaxClipDurationSeconds(maxClipSeconds.Value);
         _harmony = new Harmony("com.fm27renderer.gate1probe");
         _harmony.PatchAll(typeof(Hooks));
-        Log.LogInfo($"FM27 Gate 1 Probe loaded. Match hotkeys: F8=Inspect, F9=Record {(int)MatchClipRecorder.MaxClipDurationSeconds}s clip, F10=Toggle URP override, F11=Toggle live bridge.");
+        Log.LogInfo($"FM27 Gate 1 Probe loaded. Match hotkeys: F6=Flip Y, F7=Toggle UE5 viewport injection, F8=Inspect, F9=Record {(int)MatchClipRecorder.MaxClipDurationSeconds}s clip, F10=Toggle URP override, F11=Toggle live bridge.");
     }
 
     public override bool Unload()
     {
         MatchClipRecorder.StopRecording("plugin_unload");
+        UiViewportProbe.Reset();
+        SharedVideoReceiver.Dispose();
         if (LiveBridgeEmitter.IsInitialized)
             LiveBridgeEmitter.Dispose();
         UrpProbe.Reset(destroyVolume: true);
@@ -86,8 +90,12 @@ public sealed class Plugin : BasePlugin
         {
             try
             {
+                SharedVideoReceiver.Update(__instance);
+
                 if (!IsGameFocused())
                 {
+                    _f6WasDown = false;
+                    _f7WasDown = false;
                     _f8WasDown = false;
                     _f9WasDown = false;
                     _f10WasDown = false;
@@ -95,11 +103,23 @@ public sealed class Plugin : BasePlugin
                     return;
                 }
 
+                if (WasKeyPressed(0x75, ref _f6WasDown))
+                {
+                    SharedVideoReceiver.ToggleFlipY();
+                }
+
+                if (WasKeyPressed(0x76, ref _f7WasDown))
+                {
+                    SharedVideoReceiver.ToggleInjection();
+                }
+
                 if (WasKeyPressed(0x77, ref _f8WasDown))
                 {
                     MatchClipRecorder.LogDiagnostics(__instance);
                     UrpProbe.LogDiagnostics();
+                    UiViewportProbe.LogUiAndCameraDiagnostics(__instance);
                     PluginLog?.LogInfo($"[Diag:LiveBridge] {LiveBridgeEmitter.GetStatusSummary()}");
+                    PluginLog?.LogInfo($"[Diag:SharedVideo] {SharedVideoReceiver.GetStatusSummary()}");
                 }
 
                 if (WasKeyPressed(0x78, ref _f9WasDown))
@@ -186,6 +206,8 @@ public sealed class Plugin : BasePlugin
             {
                 MatchClipRecorder.StopRecording("match_shutdown");
                 MatchClipRecorder.ClearMatchContext();
+                UiViewportProbe.Reset();
+                SharedVideoReceiver.OnMatchShutdown();
                 if (LiveBridgeEmitter.IsInitialized)
                     LiveBridgeEmitter.OnMatchShutdown();
                 UrpProbe.Reset(destroyVolume: true);

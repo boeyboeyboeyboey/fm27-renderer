@@ -1,0 +1,56 @@
+#pragma once
+
+#include "CoreTypes.h"
+
+static constexpr const wchar_t* FM27SharedVideoMapName = L"Local\\FM27_UE5_Video_v1";
+static constexpr const wchar_t* FM27SharedVideoTexNamePrefix = L"Local\\FM27_UE5_Tex_";
+static constexpr uint64 FM27SharedVideoMagic = 0x3144495637324D46ULL; // "FM27VID1" little-endian
+static constexpr uint32 FM27SharedVideoVersion = 1u;
+static constexpr uint32 FM27SharedVideoMaxSlots = 3u;
+static constexpr uint32 FM27SharedVideoTotalBytes = 4096u;
+
+#pragma pack(push, 1)
+struct FFM27SharedVideoBlock
+{
+	// Header (32 B)
+	uint64 Magic;
+	uint32 Version;
+	uint32 TotalBytes;
+	uint32 SlotCount;
+	uint32 Reserved0;
+	uint64 Reserved1;
+
+	// FM27 -> UE5 (64 B @ offset 32)
+	uint32 FmPid;
+	uint32 ViewportVisible;
+	uint32 InjectionRequested;
+	uint32 DesiredWidth;
+	uint32 DesiredHeight;
+	uint32 Flags;
+	uint64 FmHeartbeatMs;
+	uint8  FmReserved[32];
+
+	// UE5 -> FM27 (64 B @ offset 96)
+	uint32 Ue5Pid;
+	uint32 ActiveWidth;
+	uint32 ActiveHeight;
+	uint32 DxgiFormat;
+	uint32 Generation;
+	uint32 LatestSlot;
+	uint64 FrameSeq;
+	uint64 Ue5HeartbeatMs;
+	uint8  Ue5Reserved[24];
+
+	// Reserved for Phase 2 reverse camera sync (64 B @ offset 160)
+	uint32 CamOverrideValid;
+	float  CamPos[3];
+	float  CamRot[4];
+	float  CamVertFovDeg;
+	uint8  CamReserved[28];
+
+	// Padding to 4096 B
+	uint8  Padding[4096 - 224];
+};
+#pragma pack(pop)
+
+static_assert(sizeof(FFM27SharedVideoBlock) == FM27SharedVideoTotalBytes, "FFM27SharedVideoBlock must be exactly 4096 bytes");
