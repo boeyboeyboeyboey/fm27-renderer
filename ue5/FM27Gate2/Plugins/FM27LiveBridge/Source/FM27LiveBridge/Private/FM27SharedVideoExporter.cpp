@@ -130,10 +130,22 @@ bool FFM27SharedVideoExporter::EnsureMapping()
 		VideoBlock->TotalBytes = FM27SharedVideoTotalBytes;
 		VideoBlock->SlotCount = FM27SharedVideoMaxSlots;
 	}
-	VideoBlock->Ue5Pid = static_cast<uint32>(GetCurrentProcessId());
-	VideoBlock->Ue5HeartbeatMs = GetWallMs();
+	// FM27 keeps the block alive across UE5 restarts: drop the previous run's frame and status, and continue its
+	// generation so FM27 always reopens the textures.
+	ActiveGeneration = FMath::Max(ActiveGeneration, VideoBlock->Generation);
+	VideoBlock->FrameSeq = 0;
+	VideoBlock->LatestSlot = 0;
+	VideoBlock->ActiveCameraMode = 0;
+	VideoBlock->Ue5StatusFlags = 0;
+	VideoBlock->ActiveLightingPreset = 0;
+	VideoBlock->ActiveWeatherPreset = 0;
+	VideoBlock->EffectiveLightingMode = 0;
+	VideoBlock->EffectiveWeatherMode = 0;
 	VideoBlock->CamOverrideValid = 0u;
 	VideoBlock->CamSeq = 0u;
+	FPlatformMisc::MemoryBarrier();
+	VideoBlock->Ue5Pid = static_cast<uint32>(GetCurrentProcessId());
+	VideoBlock->Ue5HeartbeatMs = GetWallMs();
 	FPlatformMisc::MemoryBarrier();
 	return true;
 #else
@@ -181,7 +193,11 @@ void FFM27SharedVideoExporter::PublishCameraOverride(
 	const FQuat& CamQuat,
 	float VertFovDeg,
 	int32 ActiveCameraMode,
-	uint32 Ue5StatusFlags)
+	uint32 Ue5StatusFlags,
+	uint8 LightingPreset,
+	uint8 WeatherPreset,
+	uint8 EffectiveLightingMode,
+	uint8 EffectiveWeatherMode)
 {
 #if PLATFORM_WINDOWS
 	if (!bStarted || !VideoBlock)
@@ -191,6 +207,10 @@ void FFM27SharedVideoExporter::PublishCameraOverride(
 
 	VideoBlock->ActiveCameraMode = static_cast<uint32>(FMath::Max(0, ActiveCameraMode));
 	VideoBlock->Ue5StatusFlags = Ue5StatusFlags;
+	VideoBlock->ActiveLightingPreset = LightingPreset;
+	VideoBlock->ActiveWeatherPreset = WeatherPreset;
+	VideoBlock->EffectiveLightingMode = EffectiveLightingMode;
+	VideoBlock->EffectiveWeatherMode = EffectiveWeatherMode;
 
 	if (!bEnableOverride || !bActivelyExporting || !FMath::IsFinite(VertFovDeg) || VertFovDeg < 5.0f || VertFovDeg > 120.0f)
 	{
@@ -242,30 +262,38 @@ bool FFM27SharedVideoExporter::ConsumePendingCommand(uint32& OutCommandId)
 		return false;
 	}
 
-	const uint32 Seq1 = VideoBlock->CommandSeq;
+	const uint32 Seq = *const_cast<const volatile uint32*>(&VideoBlock->CommandSeq);
+	FPlatformMisc::MemoryBarrier();
 	if (!bCommandSeqSynced)
 	{
-		LastHandledCommandSeq = Seq1;
+		// Commands sent before UE5 was running are dropped, not replayed.
+		LastHandledCommandSeq = Seq;
 		bCommandSeqSynced = true;
 		return false;
 	}
-	if (Seq1 == LastHandledCommandSeq)
+	if (Seq - LastHandledCommandSeq > FM27SharedVideoCommandRingSize)
 	{
-		return false;
+		// Older entries have been overwritten (or the block was reset): keep only what the ring still holds.
+		LastHandledCommandSeq = Seq - FM27SharedVideoCommandRingSize;
 	}
-
-	FPlatformMisc::MemoryBarrier();
-	const uint32 Cmd = VideoBlock->CommandId;
-	FPlatformMisc::MemoryBarrier();
-	const uint32 Seq2 = VideoBlock->CommandSeq;
-	if (Seq2 != Seq1)
+	while (LastHandledCommandSeq != Seq)
 	{
-		// FM27 wrote another command mid-read; retry cleanly on the next tick.
-		return false;
+		++LastHandledCommandSeq;
+		uint8& RingEntry = VideoBlock->CommandRing[LastHandledCommandSeq % FM27SharedVideoCommandRingSize];
+		uint32 Cmd = RingEntry;
+		RingEntry = 0;
+		if (Cmd == EFM27SharedVideoCommand::None && LastHandledCommandSeq == Seq)
+		{
+			// A plugin built before the ring only fills CommandId.
+			Cmd = VideoBlock->CommandId;
+		}
+		if (Cmd != EFM27SharedVideoCommand::None)
+		{
+			OutCommandId = Cmd;
+			return true;
+		}
 	}
-	LastHandledCommandSeq = Seq1;
-	OutCommandId = Cmd;
-	return Cmd != EFM27SharedVideoCommand::None;
+	return false;
 #else
 	return false;
 #endif
@@ -465,7 +493,8 @@ void FFM27SharedVideoExporter::Shutdown()
 	PostWakeSkipFrames = 0;
 	RestoreEngineOverrides();
 
-	if (GIsRHIInitialized && !IsEngineExitRequested())
+	// Flush on engine exit too: a queued export still reads VideoBlock, which CloseMapping() unmaps below.
+	if (GIsRHIInitialized)
 	{
 		ENQUEUE_RENDER_COMMAND(FM27ReleaseSharedVideo)(
 			[this](FRHICommandListImmediate&)

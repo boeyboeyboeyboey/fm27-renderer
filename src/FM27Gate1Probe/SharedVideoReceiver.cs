@@ -14,6 +14,24 @@ using UnityEngine.UIElements;
 
 namespace FM27Gate1Probe;
 
+internal struct SharedVideoUiSnapshot
+{
+    public bool InjectionRequested;
+    public bool ReadyToBlit;
+    public bool ViewportVisible;
+    public bool Ue5Connected;
+    public uint ActiveWidth;
+    public uint ActiveHeight;
+    public uint ActiveCameraMode;
+    public uint Ue5StatusFlags;
+    public byte LightingPreset;
+    public byte WeatherPreset;
+    public byte EffectiveLighting;
+    public byte EffectiveWeather;
+    public float MeasuredUe5Fps;
+    public ulong FrameAgeMs; // time since UE5 last delivered a new frame; 0 while no frames are expected
+}
+
 internal static unsafe class SharedVideoReceiver
 {
     private const string NativeDllName = "FM27SharedTexD3D11.dll";
@@ -80,6 +98,14 @@ internal static unsafe class SharedVideoReceiver
     private static float _savedOverrideFov = 35f;
     private static bool _camOverrideActive;
 
+    private static ulong _fpsSampleMs;
+    private static ulong _fpsSampleSeq;
+    private static float _measuredUe5Fps;
+    private static ulong _lastSeenFrameSeq;
+    private static ulong _lastNewFrameMs;
+    private static ulong _lastCommandMs;
+    private static uint _commandsSent;
+
     private static long _lastErrorTick;
 
     [DllImport("kernel32.dll")]
@@ -87,6 +113,8 @@ internal static unsafe class SharedVideoReceiver
 
     internal static bool IsInjectionRequested => _injectionRequested;
     internal static bool IsReadyToBlit => _readyToBlit;
+    internal static ulong LastCommandMs => _lastCommandMs;
+    internal static uint CommandsSent => _commandsSent;
 
     internal static void Initialize()
     {
@@ -143,11 +171,14 @@ internal static unsafe class SharedVideoReceiver
             return;
 
         var block = (SharedVideoBlock*)_basePtr;
+        uint nextSeq = block->CommandSeq + 1u;
+        block->CommandRing[nextSeq % SharedVideoSchema.CommandRingSize] = (byte)commandId;
         block->CommandId = commandId;
         Thread.MemoryBarrier();
-        uint nextSeq = block->CommandSeq + 1u;
         block->CommandSeq = nextSeq;
         Thread.MemoryBarrier();
+        _lastCommandMs = GetTickCount64();
+        _commandsSent++;
         Plugin.PluginLog?.LogInfo($"[SharedVideo] Sent UE5 command id={commandId} seq={nextSeq}");
     }
 
@@ -192,6 +223,8 @@ internal static unsafe class SharedVideoReceiver
         uint slotCount = Math.Min(block->SlotCount, SharedVideoSchema.MaxSlots);
         ulong frameSeq = block->FrameSeq;
 
+        UpdateFrameStats(nowMs, frameSeq, ue5Fresh && _injectionRequested && viewportVisible);
+
         if ((_openedUe5Pid != 0 && (ue5Pid != _openedUe5Pid || gen != _openedGeneration)) || frameSeq < _minSeqToBlit)
         {
             _minSeqToBlit = 0;
@@ -232,6 +265,77 @@ internal static unsafe class SharedVideoReceiver
             }
         }
         _readyToBlit = true;
+    }
+
+    internal static SharedVideoUiSnapshot GetUiSnapshot()
+    {
+        var snap = new SharedVideoUiSnapshot
+        {
+            InjectionRequested = _injectionRequested,
+            ReadyToBlit = _readyToBlit,
+            ViewportVisible = _wasViewportVisible,
+            MeasuredUe5Fps = _measuredUe5Fps,
+        };
+        ulong snapMs = GetTickCount64();
+        if (_lastNewFrameMs != 0 && snapMs > _lastNewFrameMs)
+            snap.FrameAgeMs = snapMs - _lastNewFrameMs;
+
+        if (!_mmfInitialized || _basePtr == null)
+            return snap;
+
+        var block = (SharedVideoBlock*)_basePtr;
+        ulong hb = block->Ue5HeartbeatMs;
+        bool ue5Fresh = hb != 0 && block->Ue5Pid != 0 && (snapMs >= hb ? (snapMs - hb) < 15000UL : true);
+
+        snap.Ue5Connected = ue5Fresh;
+        snap.ActiveWidth = block->ActiveWidth;
+        snap.ActiveHeight = block->ActiveHeight;
+        snap.ActiveCameraMode = block->ActiveCameraMode;
+        snap.Ue5StatusFlags = block->Ue5StatusFlags;
+        snap.LightingPreset = block->ActiveLightingPreset;
+        snap.WeatherPreset = block->ActiveWeatherPreset;
+        snap.EffectiveLighting = block->EffectiveLightingMode;
+        snap.EffectiveWeather = block->EffectiveWeatherMode;
+        return snap;
+    }
+
+    private static void UpdateFrameStats(ulong nowMs, ulong frameSeq, bool active)
+    {
+        if (!active)
+        {
+            _lastNewFrameMs = 0;
+        }
+        else if (_lastNewFrameMs == 0 || frameSeq != _lastSeenFrameSeq)
+        {
+            _lastNewFrameMs = nowMs;
+        }
+        _lastSeenFrameSeq = frameSeq;
+
+        if (!active || frameSeq == 0)
+        {
+            // FrameSeq drops to 0 when UE5 recreates its textures and then resumes at a high number, so the next real
+            // frame has to start a new sample instead of being measured against 0.
+            _fpsSampleMs = 0;
+            _fpsSampleSeq = 0;
+            _measuredUe5Fps = 0f;
+            return;
+        }
+
+        if (_fpsSampleMs == 0 || frameSeq < _fpsSampleSeq)
+        {
+            _fpsSampleMs = nowMs;
+            _fpsSampleSeq = frameSeq;
+            return;
+        }
+
+        ulong dtMs = nowMs >= _fpsSampleMs ? (nowMs - _fpsSampleMs) : 0UL;
+        if (dtMs >= 1000UL)
+        {
+            ulong dFrames = frameSeq - _fpsSampleSeq;
+            _measuredUe5Fps = (float)(dFrames * 1000.0 / dtMs);
+            _fpsSampleMs = nowMs;
+            _fpsSampleSeq = frameSeq;
+        }
     }
 
     internal static string GetStatusSummary()
@@ -362,6 +466,11 @@ internal static unsafe class SharedVideoReceiver
         _readyToBlit = false;
         _wasViewportVisible = false;
         _minSeqToBlit = 0;
+        _fpsSampleMs = 0;
+        _fpsSampleSeq = 0;
+        _measuredUe5Fps = 0f;
+        _lastSeenFrameSeq = 0;
+        _lastNewFrameMs = 0;
         _activeMatchCam = null;
         _uiPanelRt = null;
         _loggedUiRt = false;

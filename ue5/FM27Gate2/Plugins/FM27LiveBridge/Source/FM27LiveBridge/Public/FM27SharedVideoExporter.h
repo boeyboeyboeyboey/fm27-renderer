@@ -32,7 +32,11 @@ public:
 		const FQuat& CamQuat,
 		float VertFovDeg,
 		int32 ActiveCameraMode,
-		uint32 Ue5StatusFlags);
+		uint32 Ue5StatusFlags,
+		uint8 LightingPreset,
+		uint8 WeatherPreset,
+		uint8 EffectiveLightingMode,
+		uint8 EffectiveWeatherMode);
 
 	bool ConsumePendingCommand(uint32& OutCommandId);
 

@@ -2256,32 +2256,30 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 {
 	uint32 CmdId = EFM27SharedVideoCommand::None;
-	if (!SharedVideoExporter.ConsumePendingCommand(CmdId))
+	while (SharedVideoExporter.ConsumePendingCommand(CmdId))
 	{
-		return;
-	}
-
-	switch (CmdId)
-	{
-	case EFM27SharedVideoCommand::CycleCameraMode:
-		bAppliedInitialExportCameraMode = true;
-		ToggleCameraMode();
-		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleCameraMode -> CameraMode=%d"), CameraMode);
-		break;
-	case EFM27SharedVideoCommand::ToggleOfficials:
-		ToggleOfficials();
-		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command ToggleOfficials -> bShowOfficials=%d"), bShowOfficials ? 1 : 0);
-		break;
-	case EFM27SharedVideoCommand::CycleLighting:
-		CycleLightingPreset();
-		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleLighting -> LightingPreset=%d"), LightingPreset);
-		break;
-	case EFM27SharedVideoCommand::CycleWeather:
-		CycleWeatherPreset();
-		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleWeather -> WeatherPreset=%d"), WeatherPreset);
-		break;
-	default:
-		break;
+		switch (CmdId)
+		{
+		case EFM27SharedVideoCommand::CycleCameraMode:
+			bAppliedInitialExportCameraMode = true;
+			ToggleCameraMode();
+			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleCameraMode -> CameraMode=%d"), CameraMode);
+			break;
+		case EFM27SharedVideoCommand::ToggleOfficials:
+			ToggleOfficials();
+			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command ToggleOfficials -> bShowOfficials=%d"), bShowOfficials ? 1 : 0);
+			break;
+		case EFM27SharedVideoCommand::CycleLighting:
+			CycleLightingPreset();
+			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleLighting -> LightingPreset=%d"), LightingPreset);
+			break;
+		case EFM27SharedVideoCommand::CycleWeather:
+			CycleWeatherPreset();
+			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleWeather -> WeatherPreset=%d"), WeatherPreset);
+			break;
+		default:
+			break;
+		}
 	}
 }
 
@@ -2301,18 +2299,27 @@ void AFM27LiveBridgeActor::PublishSharedVideoCameraState()
 		StatusFlags |= EFM27SharedVideoUe5Flags::Idling;
 	}
 
+	const uint8 LightPresetByte = static_cast<uint8>(FMath::Clamp(LightingPreset, 0, 255));
+	const uint8 WxPresetByte = static_cast<uint8>(FMath::Clamp(WeatherPreset, 0, 255));
+	const uint8 EffLightByte = static_cast<uint8>(FMath::Clamp(EffectiveLightingMode, 0, 255));
+	const uint8 EffWxByte = static_cast<uint8>(FMath::Clamp(EffectiveWeatherMode, 0, 255));
+
 	// Only push reverse camera override when UE5 is driving a non-FM27 camera (Broadcast TV / Free-Fly / Tele).
 	const bool bEnableOverride = SharedVideoExporter.IsActivelyExporting() && (CameraMode != 1) && IsValid(BroadcastCamera);
 	if (!bEnableOverride)
 	{
-		SharedVideoExporter.PublishCameraOverride(false, FVector::ZeroVector, FQuat::Identity, 0.0f, CameraMode, StatusFlags);
+		SharedVideoExporter.PublishCameraOverride(
+			false, FVector::ZeroVector, FQuat::Identity, 0.0f, CameraMode, StatusFlags,
+			LightPresetByte, WxPresetByte, EffLightByte, EffWxByte);
 		return;
 	}
 
 	UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent();
 	if (!CamComp)
 	{
-		SharedVideoExporter.PublishCameraOverride(false, FVector::ZeroVector, FQuat::Identity, 0.0f, CameraMode, StatusFlags);
+		SharedVideoExporter.PublishCameraOverride(
+			false, FVector::ZeroVector, FQuat::Identity, 0.0f, CameraMode, StatusFlags,
+			LightPresetByte, WxPresetByte, EffLightByte, EffWxByte);
 		return;
 	}
 
@@ -2346,7 +2353,11 @@ void AFM27LiveBridgeActor::PublishSharedVideoCameraState()
 		BroadcastCamera->GetActorQuat(),
 		VertFovDeg,
 		CameraMode,
-		StatusFlags);
+		StatusFlags,
+		LightPresetByte,
+		WxPresetByte,
+		EffLightByte,
+		EffWxByte);
 }
 
 void AFM27LiveBridgeActor::Tick(float DeltaTime)

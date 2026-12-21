@@ -49,6 +49,7 @@ public sealed class Plugin : BasePlugin
     {
         MatchClipRecorder.StopRecording("plugin_unload");
         UiViewportProbe.Reset();
+        Ue5ControlOverlay.Dispose();
         SharedVideoReceiver.Dispose();
         if (LiveBridgeEmitter.IsInitialized)
             LiveBridgeEmitter.Dispose();
@@ -92,6 +93,7 @@ public sealed class Plugin : BasePlugin
             try
             {
                 SharedVideoReceiver.Update(__instance);
+                Ue5ControlOverlay.Update(__instance);
 
                 if (!IsGameFocused())
                 {
@@ -228,13 +230,14 @@ public sealed class Plugin : BasePlugin
 
         [HarmonyPatch(typeof(MatchPlaybackController), nameof(MatchPlaybackController.Shutdown))]
         [HarmonyPrefix]
-        private static void MatchPlaybackController_Shutdown_Prefix()
+        private static void MatchPlaybackController_Shutdown_Prefix(MatchPlaybackController __instance)
         {
             try
             {
                 MatchClipRecorder.StopRecording("match_shutdown");
                 MatchClipRecorder.ClearMatchContext();
                 UiViewportProbe.Reset();
+                Ue5ControlOverlay.OnMatchShutdown(__instance);
                 SharedVideoReceiver.OnMatchShutdown();
                 if (LiveBridgeEmitter.IsInitialized)
                     LiveBridgeEmitter.OnMatchShutdown();

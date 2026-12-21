@@ -11,12 +11,32 @@ internal static class SharedVideoSchema
     internal const uint SchemaVersion = 1u;
     internal const uint MaxSlots = 3u;
     internal const int TotalBytes = 4096;
+    internal const uint CommandRingSize = 16u;
 
-    internal static void ValidateLayout()
+    internal static unsafe void ValidateLayout()
     {
         int size = Marshal.SizeOf<SharedVideoBlock>();
         if (size != TotalBytes)
             throw new InvalidOperationException($"SharedVideoBlock size mismatch: expected {TotalBytes}, got {size}.");
+
+        SharedVideoBlock b = default;
+        byte* p = (byte*)&b;
+        RequireOffset(nameof(b.CommandSeq), (byte*)&b.CommandSeq - p, 64);
+        RequireOffset(nameof(b.CommandRing), b.CommandRing - p, 72);
+        RequireOffset(nameof(b.Ue5Pid), (byte*)&b.Ue5Pid - p, 96);
+        RequireOffset(nameof(b.ActiveLightingPreset), &b.ActiveLightingPreset - p, 144);
+        RequireOffset(nameof(b.ActiveWeatherPreset), &b.ActiveWeatherPreset - p, 145);
+        RequireOffset(nameof(b.EffectiveLightingMode), &b.EffectiveLightingMode - p, 146);
+        RequireOffset(nameof(b.EffectiveWeatherMode), &b.EffectiveWeatherMode - p, 147);
+        RequireOffset(nameof(b.CamOverrideValid), (byte*)&b.CamOverrideValid - p, 160);
+        RequireOffset(nameof(b.CamSeq), (byte*)&b.CamSeq - p, 196);
+    }
+
+    // Offsets must match the static_asserts in FM27SharedVideoSchema.h.
+    private static void RequireOffset(string field, long actual, long expected)
+    {
+        if (actual != expected)
+            throw new InvalidOperationException($"SharedVideoBlock.{field} offset mismatch: expected {expected}, got {actual}.");
     }
 }
 
@@ -27,6 +47,13 @@ internal static class SharedVideoCommandId
     internal const uint ToggleOfficials = 2u;
     internal const uint CycleLighting = 3u;
     internal const uint CycleWeather = 4u;
+}
+
+internal static class SharedVideoUe5Flags
+{
+    internal const uint OfficialsOn = 1u << 0;
+    internal const uint Exporting = 1u << 1;
+    internal const uint Idling = 1u << 2;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -50,7 +77,8 @@ internal unsafe struct SharedVideoBlock
     public ulong FmHeartbeatMs;
     public uint CommandSeq;
     public uint CommandId;
-    public fixed byte FmReserved[24];
+    public fixed byte CommandRing[16]; // id of command N at [N % 16], so commands sent within one UE5 tick are all kept
+    public fixed byte FmReserved[8];
 
     // UE5 -> FM27 (64 B @ offset 96)
     public uint Ue5Pid;
@@ -63,7 +91,11 @@ internal unsafe struct SharedVideoBlock
     public ulong Ue5HeartbeatMs;
     public uint ActiveCameraMode;
     public uint Ue5StatusFlags;
-    public fixed byte Ue5Reserved[16];
+    public byte ActiveLightingPreset;
+    public byte ActiveWeatherPreset;
+    public byte EffectiveLightingMode;
+    public byte EffectiveWeatherMode;
+    public fixed byte Ue5Reserved[12];
 
     // Reverse camera sync (64 B @ offset 160)
     public uint CamOverrideValid;
