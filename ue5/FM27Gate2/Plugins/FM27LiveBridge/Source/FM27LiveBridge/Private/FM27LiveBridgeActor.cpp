@@ -167,6 +167,8 @@ AFM27LiveBridgeActor::AFM27LiveBridgeActor()
 void AFM27LiveBridgeActor::BeginPlay()
 {
 	Super::BeginPlay();
+	// Live matches show the referee and assistants. Offline captures never reach BeginPlay and keep the class default.
+	bShowOfficials = true;
 	InitializeLiveRig();
 	SharedVideoExporter.Start();
 
@@ -2263,6 +2265,11 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 		case EFM27SharedVideoCommand::CycleCameraMode:
 			bAppliedInitialExportCameraMode = true;
 			ToggleCameraMode();
+			if (CameraMode == 2)
+			{
+				// Free-Fly reads its keys in the UE5 window only, so FM27's camera button passes over it.
+				ToggleCameraMode();
+			}
 			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleCameraMode -> CameraMode=%d"), CameraMode);
 			break;
 		case EFM27SharedVideoCommand::ToggleOfficials:

@@ -23,6 +23,7 @@ internal static class Ue5ControlOverlay
     private const float DisabledOpacity = 0.45f;
 
     private static readonly Color SurfaceBg = new Color(0.071f, 0.086f, 0.133f, 0.90f);
+    private static readonly Color DrawerBg = new Color(0.071f, 0.086f, 0.133f, 0.98f);
     private static readonly Color ButtonBg = new Color(0.118f, 0.141f, 0.212f, 0.95f);
     private static readonly Color ButtonHoverBg = new Color(0.180f, 0.212f, 0.310f, 0.98f);
     private static readonly Color ButtonPressedBg = new Color(0.086f, 0.106f, 0.169f, 0.98f);
@@ -330,7 +331,7 @@ internal static class Ue5ControlOverlay
         _drawer.style.paddingTop = new StyleLength(8f);
         _drawer.style.paddingBottom = new StyleLength(8f);
         _drawer.style.flexDirection = new StyleEnum<FlexDirection>(FlexDirection.Column);
-        _drawer.style.backgroundColor = new StyleColor(SurfaceBg);
+        _drawer.style.backgroundColor = new StyleColor(DrawerBg);
         ApplyBorder(_drawer.style, 1f, BorderCol, 8f);
 
         _statusLine = new Label("Showing FM27 graphics");

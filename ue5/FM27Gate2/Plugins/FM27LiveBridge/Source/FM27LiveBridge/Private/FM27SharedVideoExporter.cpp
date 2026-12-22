@@ -379,12 +379,20 @@ void FFM27SharedVideoExporter::UpdateIdleThrottle(bool bFmFresh, bool bExport)
 {
 #if PLATFORM_WINDOWS
 	const bool bShouldIdle = bFmFresh && !bExport && !IsCurrentProcessForegroundWindow();
+	static IConsoleVariable* const MaxFpsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+
+	// -ExecCmds runs after the first tick, so a launch cap can arrive while already idle: keep it for wake-up, stay idle now.
+	if (bIdleThrottled && MaxFpsVar && bSavedMaxFpsValid && !FMath::IsNearlyEqual(MaxFpsVar->GetFloat(), AppliedIdleFps))
+	{
+		SavedMaxFps = MaxFpsVar->GetFloat();
+		MaxFpsVar->Set(AppliedIdleFps, ECVF_SetByConsole);
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] t.MaxFPS changed to %.1f while idle: kept for wake-up."), SavedMaxFps);
+	}
 	if (bShouldIdle == bIdleThrottled)
 	{
 		return;
 	}
 
-	IConsoleVariable* MaxFpsVar = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
 	if (bShouldIdle)
 	{
 		if (MaxFpsVar)
@@ -396,6 +404,7 @@ void FFM27SharedVideoExporter::UpdateIdleThrottle(bool bFmFresh, bool bExport)
 			}
 			const float IdleFps = FMath::Clamp(CVarFM27SharedVideoIdleFps.GetValueOnGameThread(), 1.0f, 30.0f);
 			MaxFpsVar->Set(IdleFps, ECVF_SetByConsole);
+			AppliedIdleFps = MaxFpsVar->GetFloat();
 		}
 		bIdleThrottled = true;
 		UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Entered idle throttle (%.1f FPS; saved=%.1f)."),

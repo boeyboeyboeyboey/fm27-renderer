@@ -61,6 +61,7 @@ private:
 	bool bIdleThrottled = false;
 	bool bSavedMaxFpsValid = false;
 	float SavedMaxFps = 0.0f;
+	float AppliedIdleFps = 0.0f;
 	bool bSuppressedScreenMessages = false;
 	bool bSavedScreenMessagesEnabled = true;
 
