@@ -19,6 +19,7 @@ internal struct SharedVideoUiSnapshot
     public bool InjectionRequested;
     public bool ReadyToBlit;
     public bool ViewportVisible;
+    public bool Is2DView; // FM27 is drawing its 2D pitch with the match camera, so ViewportVisible is false
     public bool Ue5Connected;
     public uint ActiveWidth;
     public uint ActiveHeight;
@@ -76,6 +77,14 @@ internal static unsafe class SharedVideoReceiver
     private static bool _flipY = true;
     private static bool _readyToBlit;
     private static bool _wasViewportVisible;
+    private static bool _visualsAre2D;
+    private static bool _is2DView;
+    private static int _lastVisuals = -1;
+    private static ulong _lastVisualsPollMs;
+    private const ulong VisualsPollMs = 100;
+    private static MatchPlaybackController _matchController;
+    private static ulong _coverUntilMs;
+    private const ulong CoverMaxMs = 1000;
     private static ulong _minSeqToBlit;
     private static uint _openedUe5Pid;
     private static uint _openedGeneration;
@@ -96,6 +105,7 @@ internal static unsafe class SharedVideoReceiver
 
     private static Camera _overrideCam;
     private static float _savedOverrideFov = 35f;
+    private static float _writtenOverrideFov;
     private static bool _camOverrideActive;
 
     private static ulong _fpsSampleMs;
@@ -198,14 +208,25 @@ internal static unsafe class SharedVideoReceiver
 
         Camera mainMatchCam = FindMainMatchCamera();
         _activeMatchCam = mainMatchCam;
-        bool viewportVisible = mainMatchCam != null && mainMatchCam.isActiveAndEnabled;
+        ulong nowMs = GetTickCount64();
+        _matchController = controller;
+        PollVisuals(controller, mainMatchCam, nowMs);
+
+        // FM27 draws its 2D pitch with the same camera but stops posing the 3D players, so UE5 would show a frozen picture.
+        bool matchCamOn = mainMatchCam != null && mainMatchCam.isActiveAndEnabled;
+        _is2DView = matchCamOn && _visualsAre2D;
+        bool viewportVisible = matchCamOn && !_visualsAre2D;
 
         var block = (SharedVideoBlock*)_basePtr;
-        ulong nowMs = GetTickCount64();
 
         if (viewportVisible && !_wasViewportVisible)
         {
             _minSeqToBlit = block->FrameSeq;
+            StartCover(nowMs);
+        }
+        if (!viewportVisible || !_injectionRequested)
+        {
+            _coverUntilMs = 0;
         }
         _wasViewportVisible = viewportVisible;
 
@@ -232,6 +253,8 @@ internal static unsafe class SharedVideoReceiver
 
         if (!_injectionRequested || !viewportVisible || !ue5Fresh || gen == 0 || slotCount == 0 || frameSeq == 0 || frameSeq <= _minSeqToBlit || !_nativeLoaded)
         {
+            if (_readyToBlit && viewportVisible && ue5Fresh)
+                StartCover(nowMs); // UE5 is recreating its textures, for example after a window resize
             _readyToBlit = false;
             RestoreCameraState();
             return;
@@ -265,6 +288,38 @@ internal static unsafe class SharedVideoReceiver
             }
         }
         _readyToBlit = true;
+        _coverUntilMs = 0;
+    }
+
+    /// <summary>
+    /// UE5 rests while no 3D match is showing and needs about 0.3 s to deliver its next frame. Until then the screen stays
+    /// black instead of flashing FM27's own graphics. The time limit covers a UE5 that has just stopped.
+    /// </summary>
+    private static void StartCover(ulong nowMs)
+    {
+        var block = (SharedVideoBlock*)_basePtr;
+        ulong hb = block->Ue5HeartbeatMs;
+        bool ue5Fresh = hb != 0 && (nowMs < hb || nowMs - hb < 2000UL);
+        if (_injectionRequested && _nativeLoaded && ue5Fresh && _coverUntilMs == 0)
+            _coverUntilMs = nowMs + CoverMaxMs;
+    }
+
+    private static bool IsCovering()
+    {
+        ulong nowMs = GetTickCount64();
+        if (_is2DView)
+        {
+            // FM27 can leave 2D after this frame's Update, so look again before its 3D picture reaches the screen.
+            PollVisuals(_matchController, _activeMatchCam, nowMs);
+            if (_visualsAre2D)
+                return false;
+            StartCover(nowMs);
+        }
+        else if (!_wasViewportVisible && !_visualsAre2D)
+        {
+            StartCover(nowMs); // FM27 switched its match camera on after this frame's Update
+        }
+        return _coverUntilMs != 0 && nowMs < _coverUntilMs;
     }
 
     internal static SharedVideoUiSnapshot GetUiSnapshot()
@@ -274,6 +329,7 @@ internal static unsafe class SharedVideoReceiver
             InjectionRequested = _injectionRequested,
             ReadyToBlit = _readyToBlit,
             ViewportVisible = _wasViewportVisible,
+            Is2DView = _is2DView,
             MeasuredUe5Fps = _measuredUe5Fps,
         };
         ulong snapMs = GetTickCount64();
@@ -459,12 +515,19 @@ internal static unsafe class SharedVideoReceiver
         tr.position = new Vector3(px, py, pz);
         tr.rotation = new Quaternion(rx * invLen, ry * invLen, rz * invLen, rw * invLen);
         cam.fieldOfView = fov;
+        _writtenOverrideFov = cam.fieldOfView;
     }
 
     internal static void OnMatchShutdown()
     {
         _readyToBlit = false;
         _wasViewportVisible = false;
+        _visualsAre2D = false;
+        _is2DView = false;
+        _lastVisuals = -1;
+        _lastVisualsPollMs = 0;
+        _matchController = null;
+        _coverUntilMs = 0;
         _minSeqToBlit = 0;
         _fpsSampleMs = 0;
         _fpsSampleSeq = 0;
@@ -608,7 +671,7 @@ internal static unsafe class SharedVideoReceiver
 
     private static void OnEndCameraRendering(ScriptableRenderContext ctx, Camera cam)
     {
-        if (!_readyToBlit || cam == null || _activeMatchCam == null || _basePtr == null)
+        if (cam == null || _activeMatchCam == null || _basePtr == null || (!_readyToBlit && !_injectionRequested))
             return;
 
         try
@@ -616,14 +679,21 @@ internal static unsafe class SharedVideoReceiver
             if (cam.GetInstanceID() != _activeMatchCam.GetInstanceID())
                 return;
 
-            var block = (SharedVideoBlock*)_basePtr;
-            uint latest = block->LatestSlot;
-            if (latest >= SharedVideoSchema.MaxSlots)
+            bool covering = !_readyToBlit;
+            if (covering && !IsCovering())
                 return;
 
-            Texture2D tex = _slotTextures[latest];
+            var block = (SharedVideoBlock*)_basePtr;
+            uint latest = block->LatestSlot;
+            if (!covering && latest >= SharedVideoSchema.MaxSlots)
+                return;
+
+            Texture2D tex = covering ? Texture2D.blackTexture : _slotTextures[latest];
             if (tex == null)
                 return;
+
+            if (covering && (_uiPanelRt == null || !_uiPanelRt.IsCreated()))
+                _uiPanelRt = FindDefaultUiPanelTarget();
 
             bool prevSrgb = GL.sRGBWrite;
             try
@@ -645,7 +715,8 @@ internal static unsafe class SharedVideoReceiver
                 GL.sRGBWrite = prevSrgb;
             }
 
-            _lastBlittedSeq = block->FrameSeq;
+            if (!covering)
+                _lastBlittedSeq = block->FrameSeq;
         }
         catch (Exception ex)
         {
@@ -835,8 +906,11 @@ internal static unsafe class SharedVideoReceiver
             RestoreCameraState();
 
         _suppressedCam = cam;
-        _savedCullMask = cam.cullingMask;
-        _savedClearFlags = cam.clearFlags;
+        if (cam.cullingMask != 0) // 0 is our own value coming back; keep the last real one
+        {
+            _savedCullMask = cam.cullingMask;
+            _savedClearFlags = cam.clearFlags;
+        }
 
         cam.cullingMask = 0;
         cam.clearFlags = CameraClearFlags.Nothing;
@@ -851,7 +925,9 @@ internal static unsafe class SharedVideoReceiver
 
         try
         {
-            if (_overrideCam != null && _savedOverrideFov >= 5f && _savedOverrideFov <= 120f)
+            // A different value means FM27 has already set its own zoom, for example for the 2D view.
+            if (_overrideCam != null && _savedOverrideFov >= 5f && _savedOverrideFov <= 120f &&
+                Mathf.Abs(_overrideCam.fieldOfView - _writtenOverrideFov) < 0.01f)
             {
                 _overrideCam.fieldOfView = _savedOverrideFov;
             }
@@ -874,16 +950,17 @@ internal static unsafe class SharedVideoReceiver
         {
             if (_suppressedCam != null)
             {
-                _suppressedCam.cullingMask = _savedCullMask;
-                _suppressedCam.clearFlags = _savedClearFlags;
+                // If FM27 set the camera up for another view in the meantime, its values win over the saved ones.
+                if (_suppressedCam.cullingMask == 0)
+                    _suppressedCam.cullingMask = _savedCullMask;
+                if (_suppressedCam.clearFlags == CameraClearFlags.Nothing)
+                    _suppressedCam.clearFlags = _savedClearFlags;
             }
         }
         catch { }
         finally
         {
             _suppressedCam = null;
-            _savedCullMask = 0;
-            _savedClearFlags = CameraClearFlags.Skybox;
             _cameraSuppressed = false;
         }
     }
@@ -898,6 +975,43 @@ internal static unsafe class SharedVideoReceiver
             _ => TextureFormat.RGBA32
         };
     }
+
+    /// <summary>Reads whether FM27 shows the match in 3D or 2D. If that fails, the view counts as 3D, as it did before.</summary>
+    private static void PollVisuals(MatchPlaybackController controller, Camera cam, ulong nowMs)
+    {
+        // In 2D and during the black cover every frame counts, because the wrong picture shows until the change is noticed.
+        if (controller == null || (!_visualsAre2D && _coverUntilMs == 0 && nowMs - _lastVisualsPollMs < VisualsPollMs))
+            return;
+        _lastVisualsPollMs = nowMs;
+
+        try
+        {
+            int visuals = ReadVisuals(controller);
+            _visualsAre2D = visuals == 1;
+            if (visuals == _lastVisuals)
+                return;
+
+            _lastVisuals = visuals;
+            string view = visuals switch { 0 => "3D", 1 => "2D", 2 => "simulation", _ => $"unknown value {visuals}, treated as 3D" };
+            string camState = cam == null
+                ? "none"
+                : $"on={cam.isActiveAndEnabled} mask=0x{cam.cullingMask:X8} clear={cam.clearFlags} ortho={cam.orthographic}";
+            Plugin.PluginLog?.LogInfo(
+                $"[SharedVideo] FM27 match view -> {view} (camera {camState}, suppressed={_cameraSuppressed} savedMask=0x{_savedCullMask:X8} savedClear={_savedClearFlags})");
+        }
+        catch (Exception ex)
+        {
+            _visualsAre2D = false;
+            LogRateLimited("SharedVideo:Visuals", ex);
+        }
+    }
+
+    /// <summary>
+    /// FM.Match.Visuals: 0 = 3D, 1 = 2D, 2 = simulation. Use Value here: the generated m_value getter boxes twice and returns junk.
+    /// Kept out of line so that a game update that removes the property fails inside the caller's try.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int ReadVisuals(MatchPlaybackController controller) => (int)controller.m_currentVisuals.Value;
 
     private static Camera FindMainMatchCamera()
     {

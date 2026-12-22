@@ -172,11 +172,12 @@ internal static class Ue5ControlOverlay
         if (_shutdownController == IntPtr.Zero)
             return false;
 
-        if (!snap.ViewportVisible)
+        bool matchShowing = snap.ViewportVisible || snap.Is2DView;
+        if (!matchShowing)
             _pictureGoneSinceShutdown = true;
 
         bool sameController = controller == null || controller.Pointer == _shutdownController;
-        bool newPicture = snap.ViewportVisible && _pictureGoneSinceShutdown && nowMs - _lastShutdownMs >= ShutdownSettleMs;
+        bool newPicture = matchShowing && _pictureGoneSinceShutdown && nowMs - _lastShutdownMs >= ShutdownSettleMs;
         if (sameController && !newPicture)
             return true;
 
@@ -592,6 +593,12 @@ internal static class Ue5ControlOverlay
                 dotColor = DotRed;
                 pillSummary = "UE5 · Not running";
                 statusText = "UE5 is not running";
+            }
+            else if (snap.Is2DView)
+            {
+                dotColor = DotAmber;
+                pillSummary = "UE5 · 2D view";
+                statusText = "Paused while FM27 shows 2D";
             }
             else if (!snap.ViewportVisible)
             {

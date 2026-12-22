@@ -24,7 +24,7 @@
 
 static TAutoConsoleVariable<int32> CVarFM27SharedVideoMaxWidth(
 	TEXT("r.FM27.SharedVideoMaxWidth"),
-	1920,
+	0,
 	TEXT("Max auto-resized width for FM27 shared video export (0 = match FM27 native width). Preserves FM27 aspect ratio."),
 	ECVF_Default);
 
@@ -336,11 +336,10 @@ void FFM27SharedVideoExporter::UpdateViewportResolution(FViewport* Viewport, boo
 
 	int32 TargetW = FMath::Clamp(FMath::RoundToInt(static_cast<double>(DesiredW) * Scale), 320, 7680);
 	int32 TargetH = FMath::Clamp(FMath::RoundToInt(static_cast<double>(DesiredH) * Scale), 200, 4320);
-	TargetW = FMath::Max(320, (TargetW + 1) & ~1);
-	TargetH = FMath::Max(200, (TargetH + 1) & ~1);
 
+	// Exact match: one row too many would make FM27 resample the whole picture, which softens it.
 	const FIntPoint CurSize = Viewport->GetSizeXY();
-	if (FMath::Abs(CurSize.X - TargetW) <= 2 && FMath::Abs(CurSize.Y - TargetH) <= 2)
+	if (CurSize.X == TargetW && CurSize.Y == TargetH)
 	{
 		LastDesiredWidth = DesiredW;
 		LastDesiredHeight = DesiredH;
