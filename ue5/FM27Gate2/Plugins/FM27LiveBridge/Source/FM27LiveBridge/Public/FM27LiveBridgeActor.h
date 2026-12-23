@@ -946,18 +946,18 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> TurfShellsMid;
 
-	UPROPERTY(Transient)
 	/** The material the map gives the 16 grass layers. */
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> TurfLayersMaterial;
 
 	/** Stands in for the 16 grass layers: 8 of them in distant views, or one surface that looks through all of them. */
+	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> FarTurfShellsComp;
 
 	bool bFarTurfShells = false;
-
 	bool bOnePassTurf = false;
 	bool bOnePassTurfWanted = false;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> TurfClumpISM;
 
