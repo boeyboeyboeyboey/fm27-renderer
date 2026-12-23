@@ -481,11 +481,12 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
     uv_micro = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -1000, -320)
     uv_micro.set_editor_property("const_b", 240.0)
-    mel.connect_material_expressions(mask_xy, "", uv_micro, "A")
+    wandering_xy = make_wandering_xy(mat, mask_xy, -1180, -400)
+    mel.connect_material_expressions(wandering_xy, "", uv_micro, "A")
 
     uv_blade = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -1000, -480)
     uv_blade.set_editor_property("const_b", 55.0)
-    mel.connect_material_expressions(mask_xy, "", uv_blade, "A")
+    mel.connect_material_expressions(wandering_xy, "", uv_blade, "A")
 
     uv_macro = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -1000, -140)
     uv_macro.set_editor_property("const_b", 1350.0)
@@ -593,7 +594,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         "SurfType",
     ]
     col_inputs = hlsl_inputs + ["WearA", "SurfAggRGB", "SurfAggA", "TurfDesat", "TurfBright", "SnowCov", "Masks", "LiveWearA", "BladeNoise",
-                                "TuftAmount", "ScuffAmount"]
+                                "TuftAmount", "ScuffAmount", "TurfDrift"]
     rgh_inputs = hlsl_inputs + ["SurfAggA", "Masks", "LiveWearA"]
     nrm_inputs = hlsl_inputs + ["SurfAggNrm", "Masks", "TimeSec", "RainRipples", "LiveWearA"]
 
@@ -701,6 +702,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         baseGrass = lerp(baseGrass, float3(0.046, 0.038, 0.016), divot * 0.15 * (1.0 - is3G - is4G));
         {_tufts_hlsl("WorldXY")}
         baseGrass *= tuftGain;
+        {_drift_hlsl("WorldXY")}
+        baseGrass *= driftGain;
 
         // 7-tier hotspot wear progression for Grass & Hybrid (wide organic multi-scale breakup, zero contour rings)
         float yellowAmt = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv;
@@ -946,6 +949,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_expressions(s_blade_n, "RGB", turf_col, "BladeNoise")
     mel.connect_material_expressions(p_tuft, "", turf_col, "TuftAmount")
     mel.connect_material_expressions(p_scuff, "", turf_col, "ScuffAmount")
+    mel.connect_material_expressions(make_scalar_param(mat, "TurfDrift", 1.0, -240, 1320), "", turf_col, "TurfDrift")
     wire_all(turf_rgh)
     mel.connect_material_expressions(s_agg, "A", turf_rgh, "SurfAggA")
     mel.connect_material_expressions(turf_masks, "", turf_rgh, "Masks")
@@ -1095,6 +1099,38 @@ TUFT_NOISE_HLSL = """
             }
         };
         TuftNoise tufts;"""
+
+
+def make_wandering_xy(mat, pos_node, x: int, y: int):
+    """Ground position (cm) for a picture that repeats: long waves pull it up to 28 cm aside, so its copies no longer line up.
+    Laid side by side, the blades' noise picture showed as a grid of 1 m squares on the TV camera (Dec 2026)."""
+    node = make_custom_node(
+        mat,
+        x,
+        y,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        ["Pos"],
+        """
+        float4 w = sin(Pos.xyxy * float4(0.0151, 0.0133, 0.0089, -0.0097) + Pos.yxyx * float4(0.0067, -0.0074, -0.0113, 0.0104)
+            + float4(0.0, 1.9, 4.1, 2.7));
+        return Pos + float2(w.x + w.z, w.y + w.w) * 10.0;
+        """,
+        "WanderingXY",
+    )
+    unreal.MaterialEditingLibrary.connect_material_expressions(pos_node, "", node, "Pos")
+    return node
+
+
+def _drift_hlsl(pos_expr: str) -> str:
+    """Soft lighter, yellower and darker, greener areas of 1 to 15 m, as on a real lawn. FC 27 varies about 2.5% at 0.8 to 2 m
+    inside a mowing stripe, ours had 0.5%. Not on artificial grass. Needs _tufts_hlsl before it. Gives driftGain, to multiply the grass colour with."""
+    return f"""
+        float2 _dw = {pos_expr};
+        float _drift = tufts.at(float2(_dw.x * 0.92 + _dw.y * 0.39, _dw.y * 0.92 - _dw.x * 0.39) / 190.0 + 3.7) * 0.50
+            + tufts.at(float2(_dw.x * 0.60 - _dw.y * 0.80, _dw.y * 0.60 + _dw.x * 0.80) / 470.0 + 21.3) * 0.55
+            + tufts.at(float2(_dw.x * 0.97 - _dw.y * 0.24, _dw.y * 0.97 + _dw.x * 0.24) / 1500.0 + 57.9) * 0.45;
+        float3 driftGain = 1.0 + _drift * TurfDrift * (1.0 - saturate(is3G + is4G)) * float3(0.45, 0.33, 0.30);
+    """
 
 
 def _tufts_hlsl(pos_expr: str = "p") -> str:
@@ -1280,7 +1316,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
 
     uv_clump = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -60)
     uv_clump.set_editor_property("const_b", 105.0)
-    mel.connect_material_expressions(sheared_xy, "", uv_clump, "A")
+    mel.connect_material_expressions(make_wandering_xy(mat, sheared_xy, -460, -60), "", uv_clump, "A")
 
     s_blade_fine = make_tex_sample(mat, tex["blade_noise"], -120, -200, st_lin, uv_fine)
     s_blade_clump = make_tex_sample(mat, tex["blade_noise"], -120, -40, st_lin, uv_clump)
@@ -1440,6 +1476,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
             "SurfType",
             "TuftAmount",
             "ScuffAmount",
+            "TurfDrift",
         ],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
@@ -1499,6 +1536,8 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         bladeCol = lerp(bladeCol, float3(0.046, 0.038, 0.016), divot * 0.15 * (1.0 - is3G - is4G));
         {_tufts_hlsl("p")}
         bladeCol *= tuftGain;
+        {_drift_hlsl("p")}
+        bladeCol *= driftGain;
 
         float trample = LiveWearRGB.b;
         float breakNoise = wearFbm * 0.62 + (BladeFine.r - 0.5) * 0.24 + (BladeClump.g - 0.5) * 0.18;
@@ -1544,6 +1583,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mel.connect_material_expressions(cam_vec_ws, "", shell_col, "CamVecWS")
     mel.connect_material_expressions(s_blade_fine, "RGB", shell_col, "BladeFine")
     mel.connect_material_expressions(s_blade_clump, "RGB", shell_col, "BladeClump")
+    mel.connect_material_expressions(make_scalar_param(mat, "TurfDrift", 1.0, -300, 20), "", shell_col, "TurfDrift")
     mel.connect_material_expressions(s_g4_col, "RGB", shell_col, "G4Col")
     mel.connect_material_expressions(s_wear, "RGB", shell_col, "WearRGB")
     mel.connect_material_expressions(s_wear, "A", shell_col, "WearA")
