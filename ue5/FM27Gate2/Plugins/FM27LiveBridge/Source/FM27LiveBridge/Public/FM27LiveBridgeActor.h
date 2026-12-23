@@ -1247,7 +1247,9 @@ private:
 	bool bStadiumRoofClosed = false;
 	/** stadium.json indoor_lighting: no useful daylight either, so the floodlit look is used at any hour. */
 	bool bStadiumIndoorLighting = false;
-	void SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting);
+	/** Closed roofs and roofs that hang below the floodlights: every lamp keeps its shadow, or the pitch gets too bright. */
+	bool bStadiumRoofBlocksLamps = false;
+	void SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting, bool bRoofBlocksLamps = false);
 	float ManualWindStrengthOverride = -1.0f;
 	int32 SpawnedCrowdTotalCount = 0;
 	int32 SpawnedCrowdHomeCount = 0;

@@ -75,7 +75,13 @@ using namespace FM27BridgeInternal;
 static TAutoConsoleVariable<int32> CVarFM27DayFloodlights(
 	TEXT("r.FM27.DayFloodlights"),
 	0,
-	TEXT("Clear days: 0 = four cheap lamps without shadows give the same fill light, 1 = the eight floodlights with shadows."),
+	TEXT("Clear days and evenings: 0 = four cheap lamps without shadows give the same fill light, 1 = the eight floodlights with shadows. Evenings with ray tracing always use the eight."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarFM27LampShadows(
+	TEXT("r.FM27.LampShadows"),
+	4,
+	TEXT("Nights, rain and clouded evenings: how many of the eight floodlights cast shadows, 4 or 8. With ray tracing always 8."),
 	ECVF_Default);
 
 void AFM27LiveBridgeActor::ApplyLightingAndWeather(
@@ -719,17 +725,20 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FloodLightActors.Add(Lamp);
 	}
 	// The presets give the strength of one of four lamps. Dry nights get less light in all: the grass was brighter than on TV.
-	const bool bCheapDayLamps = bDayClear && CVarFM27DayFloodlights.GetValueOnGameThread() == 0;
+	const bool bEveningClear = Mode == 2 && WMode == 1 && !IsRayTracingEnabled();
+	const bool bRoofNeedsAllLamps = bStadiumRoofBlocksLamps && !IsRayTracingEnabled();
+	const bool bCheapDayLamps = (bDayClear || bEveningClear) && !bRoofNeedsAllLamps && CVarFM27DayFloodlights.GetValueOnGameThread() == 0;
+	const bool bHalfLampShadows = CVarFM27LampShadows.GetValueOnGameThread() < 8 && !bRoofNeedsAllLamps && !IsRayTracingEnabled();
 	const float LampIntensityCd = FloodIntensityCd * 4.0f / FMath::Max(FloodLightActors.Num(), 1) * ((Mode == 3 && WMode <= 2) ? 0.72f : 1.0f);
 	for (int32 LampIdx = 0; LampIdx < FloodLightActors.Num(); ++LampIdx)
 	{
 		ASpotLight* SL = FloodLightActors[LampIdx];
 		if (bCheapDayLamps)
 		{
-			// Same light at the centre spot as the eight floodlights: 22,300 lux on the grass, 13,200 on a player's side facing
-			// a touchline, 9,800 facing a goal. Four far lamps, one per side of the pitch. Their reach ends at the far stand and
-			// their cones at the other two, which keeps the stands as bright as before. No shadows: eight faint ones under the
-			// sun do not show.
+			// Same light at the centre spot as the eight floodlights of a clear day (32M cd): 22,300 lux on the grass, 13,200 on
+			// a player's side facing a touchline, 9,800 facing a goal. Evenings use the same lamps, dimmed to their preset. Four
+			// far lamps, one per side of the pitch. Their reach ends at the far stand and their cones at the other two, which
+			// keeps the stands as bright as before. No shadows: eight faint ones under the sun do not show.
 			struct FDayLamp { double Yaw; float Lux, InnerDeg, OuterDeg, ReachCm; };
 			static constexpr FDayLamp DayLamps[4] = {
 				{ 90.0, 14700.0f, 9.5f, 12.0f, 3800.0f }, { -90.0, 14700.0f, 9.5f, 12.0f, 3800.0f },
@@ -755,7 +764,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 				SLC->SetSpecularScale(FloodSpecScale);
 				SLC->SetVolumetricScatteringIntensity(0.0f);
 				SLC->SetIndirectLightingIntensity(1.2f);	// as the floodlights on a clear day
-				SLC->SetIntensity(LampIdx < 4 ? Lamp.Lux / CentreFade : 0.0f);
+				SLC->SetIntensity(LampIdx < 4 ? Lamp.Lux * (FloodIntensityCd / 32000000.0f) / CentreFade : 0.0f);
 				SLC->MarkRenderStateDirty();
 			}
 			continue;
@@ -784,11 +793,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 				SLC->SetIESTexture(FloodIes);
 				SLC->SetUseIESBrightness(false);
 			}
-			SLC->SetCastShadows(bFloodCastShadows);
+			// Every second lamp, crosswise, so that a player's faint shadows still point in four directions. Each shadowed
+			// lamp costs about 0.55 ms at 2560x1369.
+			const bool bLampShadows = bFloodCastShadows && (!bHalfLampShadows || (LampIdx + LampIdx / 4) % 2 == 0);
+			SLC->SetCastShadows(bLampShadows);
 			SLC->ShadowResolutionScale = 1.0f;
 			SLC->SetShadowBias(0.08f);
 			SLC->SetShadowSlopeBias(0.16f);
-			SLC->ContactShadowLength = 0.06f;
+			SLC->ContactShadowLength = (bLampShadows || !bHalfLampShadows) ? 0.06f : 0.0f;
 			SLC->SetLightColor(FloodColor);
 			SLC->SetSpecularScale(FloodSpecScale);
 			SLC->SetVolumetricScatteringIntensity(FloodVolScatter);
@@ -941,16 +953,17 @@ void AFM27LiveBridgeActor::SetLightingPreset(int32 PresetIndex)
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }
 
-void AFM27LiveBridgeActor::SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting)
+void AFM27LiveBridgeActor::SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting, bool bRoofBlocksLamps)
 {
 	if (FMath::IsNearlyEqual(PitchDayShade, StadiumPitchDayShade)
-		&& bRoofClosed == bStadiumRoofClosed && bIndoorLighting == bStadiumIndoorLighting)
+		&& bRoofClosed == bStadiumRoofClosed && bIndoorLighting == bStadiumIndoorLighting && bRoofBlocksLamps == bStadiumRoofBlocksLamps)
 	{
 		return;
 	}
 	StadiumPitchDayShade = PitchDayShade;
 	bStadiumRoofClosed = bRoofClosed;
 	bStadiumIndoorLighting = bIndoorLighting;
+	bStadiumRoofBlocksLamps = bRoofBlocksLamps;
 	// The stadium loads after the match lighting is applied, so the lighting has to be set again.
 	ApplyLightingAndWeather(
 		CachedTimeOfDay,

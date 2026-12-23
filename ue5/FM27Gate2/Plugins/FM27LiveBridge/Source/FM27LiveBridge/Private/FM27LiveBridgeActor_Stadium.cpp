@@ -38,6 +38,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "Algo/AnyOf.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "IImageWrapper.h"
@@ -752,9 +753,14 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 		bReverseTangents, BroadcastCameraOffsetCm, NativePitchHalfExtentsCm, Label);
 	if (bLoaded)
 	{
+		// These grounds keep all eight floodlights with shadows. In the pack (386, 23 Dec 2026) the roof takes more than 5% of
+		// the floodlights off the pitch at the three below and one closed one. Under the closed roof of 776297 four shadowed
+		// lamps came out 6 to 9% brighter than eight.
+		static const TCHAR* const RoofBelowLamps[] = { TEXT("70096158"), TEXT("1046"), TEXT("630") };
+		const bool bRoofBlocksLamps = bRoofClosed || Algo::AnyOf(RoofBelowLamps, [&Label](const TCHAR* Id) { return Label == Id; });
 		SetStadiumLightingFacts(
 			FMath::IsFinite(PitchDayShade) ? FMath::Clamp(static_cast<float>(PitchDayShade), 0.0f, 1.0f) : 0.0f,
-			bRoofClosed, bIndoorLighting);
+			bRoofClosed, bIndoorLighting, bRoofBlocksLamps);
 	}
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 	return bLoaded;

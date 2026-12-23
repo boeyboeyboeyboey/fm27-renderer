@@ -636,13 +636,30 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		return false;
 	}
 
-	// Without ray tracing, bend the players while they are drawn: about 300 separate skinning jobs a frame cost more on the
-	// GPU than the repeated vertex work. Ray tracing needs the skinned copies. The console can still override this.
+	// Cheaper ways to draw the same picture, only for the look without ray tracing. The console can still override them.
 	if (World->WorldType == EWorldType::Game && !IsRayTracingEnabled())
 	{
-		if (IConsoleVariable* SkinCacheMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.Mode")))
+		static constexpr struct { const TCHAR* Name; int32 Value; } LiveLookSettings[] = {
+			// Bend the players while they are drawn: about 300 separate skinning jobs a frame cost more on the GPU than the
+			// repeated vertex work. Ray tracing needs the skinned copies.
+			{ TEXT("r.SkinCache.Mode"), 0 },
+			// Contact shading in one full-size pass instead of a half-size and a full-size one (about 1 ms). Not 2: on cards with
+			// fast async compute that shades before the surface normals exist, which looks different and is untested.
+			{ TEXT("r.AmbientOcclusion.Compute"), 1 },
+			// Edge smoothing keeps its history at screen size instead of twice that, and without the flicker protection, which
+			// smeared the scrolling boards and the crowd's arms (about 3 ms).
+			{ TEXT("r.TSR.History.ScreenPercentage"), 100 },
+			{ TEXT("r.TSR.ShadingRejection.Flickering"), 0 },
+			// Haze in blocks of 16 pixels and 64 steps of depth instead of 8 and 128 (about 2 ms at night and in rain).
+			{ TEXT("r.VolumetricFog.GridPixelSize"), 16 },
+			{ TEXT("r.VolumetricFog.GridSizeZ"), 64 },
+		};
+		for (const auto& Setting : LiveLookSettings)
 		{
-			SkinCacheMode->Set(0, ECVF_SetByCode);
+			if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Setting.Name))
+			{
+				Var->Set(Setting.Value, ECVF_SetByCode);
+			}
 		}
 	}
 
