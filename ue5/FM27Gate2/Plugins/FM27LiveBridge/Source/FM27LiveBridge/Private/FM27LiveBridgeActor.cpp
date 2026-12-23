@@ -190,6 +190,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SharedVideoExporter.Shutdown();
 	Reader.Disconnect();
+	StopStoredLightCalculation();
 	RemoveStoredLight();
 	if (IsValid(TestGltfPreviewActor))
 	{

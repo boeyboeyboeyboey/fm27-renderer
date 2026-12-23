@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/PlatformProcess.h"
 #include "GameFramework/Actor.h"
 #include "FM27Retargeter.h"
 #include "FM27SharedMemoryReader.h"
@@ -1263,7 +1264,17 @@ private:
 	/** Set by every change of light or stadium; the file is loaded once, after all changes of a frame. */
 	bool bStoredLightDue = false;
 	void UpdateStoredLight();
-	void ExportStoredLightInputs(const FString& Folder, const FString& Path);
+	/** The calculation of what is missing here: the running program, what it works on (<stadium>_<kind>), what was tried already. */
+	FProcHandle StoredLightCalculation;
+	TArray<FString> StoredLightCalculating;
+	TSet<FString> StoredLightTried;
+	double StoredLightLookedAt = 0.0;
+	double StoredLightMissingSince = 0.0;
+	void CalculateStoredLight();
+	void StopStoredLightCalculation();
+	FString DescribeStoredLightLamps() const;
+	void WriteStoredLightKind(const FString& Path, const FString& Lights) const;
+	void WriteStoredLightCrowd(const FString& Path) const;
 	void UpdateStoredLightIfDue();
 	void RemoveStoredLight();
 	float ManualWindStrengthOverride = -1.0f;

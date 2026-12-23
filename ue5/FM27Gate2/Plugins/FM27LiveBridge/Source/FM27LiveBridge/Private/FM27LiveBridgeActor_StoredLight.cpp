@@ -17,6 +17,9 @@
 #include "Engine/SpotLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PrecomputedVolumetricLightmap.h"
@@ -27,17 +30,117 @@
 
 static TAutoConsoleVariable<int32> CVarFM27StoredLight(
 	TEXT("r.FM27.StoredLight"),
-	0,
-	TEXT("Without ray tracing: 1 = sky and bounce light come from Saved/StoredLight/<stadium>_<kind of light>.bin if it exists, 0 = the same sky light everywhere, 2 = also write what a new calculation needs."),
+	1,
+	TEXT("Without ray tracing: 1 = sky and bounce light come from Saved/StoredLight/<stadium>_<kind of light>.bin, calculated during the match if it does not exist yet, 0 = the same sky light everywhere, 2 = write the sun, lamps and sky of this kind of light anew for all stadiums, calculate nothing."),
 	ECVF_Default);
 
 void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
 {
+	const double Now = FPlatformTime::Seconds();
+	if (StoredLightCalculation.IsValid() && Now - StoredLightLookedAt > 1.0)
+	{
+		StoredLightLookedAt = Now;
+		if (!FPlatformProcess::IsProcRunning(StoredLightCalculation))
+		{
+			FPlatformProcess::CloseProc(StoredLightCalculation);
+			StoredLightCalculating.Reset();
+			if (!StoredLight)
+			{
+				StoredLightPath.Reset();	// a file for another sun may have been replaced
+				bStoredLightDue = true;
+			}
+		}
+	}
 	if (bStoredLightDue || CVarFM27StoredLight.GetValueOnGameThread() != StoredLightSetting)
 	{
-		bStoredLightDue = false;
 		UpdateStoredLight();
 	}
+	// Not at once: light and weather may change a few times in a row, and a stadium has just been loaded.
+	if (StoredLightMissingSince > 0.0 && Now - StoredLightMissingSince > 3.0)
+	{
+		StoredLightMissingSince = 0.0;
+		CalculateStoredLight();
+	}
+}
+
+static FString StoredLightFolder()
+{
+	// ProjectSavedDir() is in the user profile with -game.
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved/StoredLight")));
+}
+
+/** Lets a separate program (src/fm27_to_ue5/stored_light/bake.cpp) work out the light that is missing here, beside the match and only
+ *  in time nothing else needs. All weathers of this time of day at once: their rays are the same. */
+void AFM27LiveBridgeActor::CalculateStoredLight()
+{
+	const FString Folder = StoredLightFolder(), Program = FPaths::Combine(Folder, TEXT("bake.exe"));
+	const FString Stadium = FPaths::Combine(ActiveStadiumDir, TEXT("stadium.glb"));
+	const FString Wanted = FString::Printf(TEXT("%s_%s"), *ActiveStadiumLabel, *StoredLightKind);
+	if (ActiveStadiumDir.IsEmpty() || StoredLightKind.IsEmpty() || StoredLightTried.Contains(Wanted) || StoredLightCalculating.Contains(Wanted))
+	{
+		return;
+	}
+	StoredLightTried.Add(Wanted);
+	if (!FPaths::FileExists(Program) || !FPaths::FileExists(FPaths::Combine(Folder, TEXT("Parts"), ActiveStadiumLabel + TEXT(".parts"))))
+	{
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("Stored light: cannot calculate '%s', run bake_stadium.py setup first"), *ActiveStadiumLabel);
+		return;
+	}
+	StopStoredLightCalculation();
+
+	// Sun, lamps and sky are the same at nearly all stadiums. A low or closed roof has its own lamps in some weathers: there only
+	// this weather, as the lamps of the others are not known yet.
+	const bool bOwnLamps = bStadiumRoofBlocksLamps || bStadiumRoofClosed;
+	const FString Lights = DescribeStoredLightLamps(), Shared = FPaths::Combine(Folder, TEXT("Kinds"), StoredLightKind);
+	FString Known, Kinds;
+	if (!bOwnLamps && (!FFileHelper::LoadFileToString(Known, *(Shared + TEXT(".light"))) || !FPaths::FileExists(Shared + TEXT(".sky"))))
+	{
+		WriteStoredLightKind(Shared, Lights);
+		Known = Lights;
+	}
+	if (!bOwnLamps && Known == Lights)
+	{
+		for (int32 Weather = 1; Weather <= 5; ++Weather)
+		{
+			const FString Kind = FString::Printf(TEXT("%s%d"), *StoredLightKind.LeftChop(1), Weather);
+			const FString Input = FPaths::Combine(Folder, TEXT("Kinds"), Kind);
+			if (Kind == StoredLightKind || (FPaths::FileExists(Input + TEXT(".light")) && FPaths::FileExists(Input + TEXT(".sky"))
+				&& !FPaths::FileExists(FPaths::Combine(Folder, FString::Printf(TEXT("%s_%s.bin"), *ActiveStadiumLabel, *Kind)))))
+			{
+				Kinds += (Kinds.IsEmpty() ? TEXT("") : TEXT(",")) + Kind;
+				StoredLightCalculating.Add(FString::Printf(TEXT("%s_%s"), *ActiveStadiumLabel, *Kind));
+			}
+		}
+	}
+	else
+	{
+		WriteStoredLightKind(FPaths::Combine(Folder, TEXT("Kinds"), Wanted), Lights);
+		Kinds = TEXT("own:") + StoredLightKind;
+		StoredLightCalculating.Add(Wanted);
+	}
+	WriteStoredLightCrowd(FPaths::Combine(Folder, ActiveStadiumLabel + TEXT(".crowd")));
+	const int32 Threads = FMath::Clamp(FPlatformMisc::NumberOfCoresIncludingHyperthreads() / 3, 2, 4);
+	const FString Arguments = FString::Printf(TEXT("\"%s\" \"%s\" \"%s\" %d %s"), *Folder, *ActiveStadiumLabel, *FPaths::ConvertRelativePathToFull(Stadium), Threads, *Kinds);
+	StoredLightCalculation = FPlatformProcess::CreateProc(*Program, *Arguments, true, true, true, nullptr, -2, nullptr, nullptr);
+	StoredLightLookedAt = FPlatformTime::Seconds();
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Stored light: calculating %s for '%s'%s"), *Kinds, *ActiveStadiumLabel, StoredLightCalculation.IsValid() ? TEXT("") : TEXT(", but the program did not start"));
+}
+
+void AFM27LiveBridgeActor::StopStoredLightCalculation()
+{
+	if (StoredLightCalculation.IsValid())
+	{
+		if (FPlatformProcess::IsProcRunning(StoredLightCalculation))
+		{
+			FPlatformProcess::TerminateProc(StoredLightCalculation);
+			for (const FString& Unfinished : StoredLightCalculating)
+			{
+				StoredLightTried.Remove(Unfinished);
+			}
+		}
+		FPlatformProcess::CloseProc(StoredLightCalculation);
+	}
+	StoredLightCalculating.Reset();
 }
 
 void AFM27LiveBridgeActor::RemoveStoredLight()
@@ -70,14 +173,14 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	{
 		return;
 	}
+	bStoredLightDue = false;
 	StoredLightSetting = CVarFM27StoredLight.GetValueOnGameThread();
-	// ProjectSavedDir() is in the user profile with -game.
-	const FString Folder = FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved/StoredLight"));
+	const FString Folder = StoredLightFolder();
 	const FString Path = FPaths::Combine(Folder, FString::Printf(TEXT("%s_%s.bin"), *ActiveStadiumLabel, *StoredLightKind));
 	const FVector ToSun = (Sun->Intensity > 0.0f) ? -Sun->GetDirection() : FVector::ZeroVector;
-	if (StoredLightSetting == 2)
+	if (StoredLightSetting == 2 && !StoredLightKind.IsEmpty())
 	{
-		ExportStoredLightInputs(Folder, Path);
+		WriteStoredLightKind(FPaths::Combine(Folder, TEXT("Kinds"), StoredLightKind), DescribeStoredLightLamps());
 	}
 
 	// Made for another sun (more than 8 degrees away), its light would come from the wrong side.
@@ -86,8 +189,17 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 		return Other.IsNearlyZero() == ToSun.IsNearlyZero() && (ToSun.IsNearlyZero() || FVector::DotProduct(Other, ToSun) > 0.99);
 	};
 	const FString Wanted = (StoredLightSetting != 0 && !StoredLightKind.IsEmpty() && FPaths::FileExists(Path)) ? Path : FString();
+	StoredLightMissingSince = 0.0;
+	if (StoredLightSetting != 1)
+	{
+		StopStoredLightCalculation();
+	}
 	if (Wanted == StoredLightPath && SameSun(StoredLightToSun))
 	{
+		if (!StoredLight && StoredLightSetting == 1)
+		{
+			StoredLightMissingSince = FPlatformTime::Seconds();
+		}
 		return;	// also for a file that did not fit: it is read again only when something changes
 	}
 	const bool bHad = StoredLight.IsValid();
@@ -132,7 +244,13 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 			StoredLight = MakeShared<FPrecomputedVolumetricLightmap>();
 			StoredLight->AddToScene(World->Scene, StoredLightRegistry, &Data, true);
 			StoredLightToSun = FVector(Head.ToSun);
+			StoredLightTried.Remove(FPaths::GetBaseFilename(Wanted));	// may be calculated again if the file goes or the sun moves
+			IFileManager::Get().SetTimeStamp(*Wanted, FDateTime::UtcNow());	// the calculator removes what was not used for longest
 		}
+	}
+	if (!bLoaded && StoredLightSetting == 1)
+	{
+		StoredLightMissingSince = FPlatformTime::Seconds();
 	}
 	if (bLoaded || bHad)
 	{
@@ -168,16 +286,14 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Stored light: %s"), bLoaded ? *StoredLightPath : *FString::Printf(TEXT("none for '%s' %s"), *ActiveStadiumLabel, *StoredLightKind));
 }
 
-/** What a new calculation needs to know: sun and lamps (.light), the captured sky (.sky) and where people sit (.crowd). */
-void AFM27LiveBridgeActor::ExportStoredLightInputs(const FString& Folder, const FString& Path)
+/** Sun and lamps as they are now, one line each, for the calculation. */
+FString AFM27LiveBridgeActor::DescribeStoredLightLamps() const
 {
-	USkyLightComponent* Sky = SkyLightActor->GetLightComponent();
 	const UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(KeyLightActor->GetLightComponent());
-	FlushRenderingCommands();
 	const FVector ToSun = -Sun->GetDirection();
 	const FLinearColor SunLux = Sun->GetColoredLightBrightness()
 		* ((SkyAtmosphereComp && Sun->IsUsedAsAtmosphereSunLight()) ? FAtmosphereSetup(*SkyAtmosphereComp).GetTransmittanceAtGroundLevel(ToSun) : FLinearColor::White);
-	FString Text = FString::Printf(TEXT("%.5f %.5f %.5f %.1f %.1f %.1f\n"), ToSun.X, ToSun.Y, ToSun.Z, SunLux.R, SunLux.G, SunLux.B);
+	FString Text = FString::Printf(TEXT("%.5f %.5f %.5f %.1f %.1f %.1f %d\n"), ToSun.X, ToSun.Y, ToSun.Z, SunLux.R, SunLux.G, SunLux.B, Sun->CastShadows ? 1 : 0);
 	auto AddLamp = [&Text](const ALight* Actor)
 	{
 		const UPointLightComponent* Lamp = IsValid(Actor) ? Cast<UPointLightComponent>(Actor->GetLightComponent()) : nullptr;
@@ -201,8 +317,15 @@ void AFM27LiveBridgeActor::ExportStoredLightInputs(const FString& Folder, const 
 	{
 		AddLamp(Lamp);
 	}
-	FFileHelper::SaveStringToFile(Text, *FPaths::ChangeExtension(Path, TEXT("light")), FFileHelper::EEncodingOptions::ForceAnsi);
+	return Text;
+}
 
+/** One kind of light for the calculation: sun and lamps (.light) and the captured sky (.sky). */
+void AFM27LiveBridgeActor::WriteStoredLightKind(const FString& Path, const FString& Lights) const
+{
+	const USkyLightComponent* Sky = SkyLightActor->GetLightComponent();
+	FFileHelper::SaveStringToFile(Lights, *(Path + TEXT(".light")), FFileHelper::EEncodingOptions::ForceAnsi);
+	FlushRenderingCommands();
 	if (const FTexture* SkyTexture = Sky->GetProcessedSkyTexture())
 	{
 		// 16 x 16 per cube side, in the light's own units.
@@ -228,12 +351,16 @@ void AFM27LiveBridgeActor::ExportStoredLightInputs(const FString& Folder, const 
 		{
 			Cell *= FVector3f(Tint.R, Tint.G, Tint.B);
 		}
-		FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(Cells.GetData()), Cells.Num() * sizeof(FVector3f)), *FPaths::ChangeExtension(Path, TEXT("sky")));
+		FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(Cells.GetData()), Cells.Num() * sizeof(FVector3f)), *(Path + TEXT(".sky")));
 	}
+}
+
+/** Where people sit, for the calculation: eight corners per person. */
+void AFM27LiveBridgeActor::WriteStoredLightCrowd(const FString& Path) const
+{
+	TArray<FVector3f> Corners;
 	if (CrowdSpectatorISM && CrowdSpectatorISM->GetStaticMesh() && CrowdSpectatorISM->GetInstanceCount() > 0)
 	{
-		// Eight corners per person.
-		TArray<FVector3f> Corners;
 		const FBox Body = CrowdSpectatorISM->GetStaticMesh()->GetBoundingBox();
 		for (int32 Index = 0; Index < CrowdSpectatorISM->GetInstanceCount(); ++Index)
 		{
@@ -244,6 +371,6 @@ void AFM27LiveBridgeActor::ExportStoredLightInputs(const FString& Folder, const 
 				Corners.Add(FVector3f(At.TransformPosition(FVector((Corner & 1) ? Body.Max.X : Body.Min.X, (Corner & 2) ? Body.Max.Y : Body.Min.Y, (Corner & 4) ? Body.Max.Z : Body.Min.Z))));
 			}
 		}
-		FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(Corners.GetData()), Corners.Num() * sizeof(FVector3f)), *FPaths::Combine(Folder, ActiveStadiumLabel + TEXT(".crowd")));
 	}
+	FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(Corners.GetData()), Corners.Num() * sizeof(FVector3f)), *Path);
 }
