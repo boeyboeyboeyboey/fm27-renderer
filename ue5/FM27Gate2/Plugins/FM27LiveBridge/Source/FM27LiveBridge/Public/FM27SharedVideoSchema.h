@@ -17,6 +17,7 @@ namespace EFM27SharedVideoCommand
 	static constexpr uint32 ToggleOfficials  = 2u;
 	static constexpr uint32 CycleLighting    = 3u;
 	static constexpr uint32 CycleWeather     = 4u;
+	static constexpr uint32 ResetFreeCamera  = 5u;
 }
 
 namespace EFM27SharedVideoUe5Flags
@@ -25,6 +26,35 @@ namespace EFM27SharedVideoUe5Flags
 	static constexpr uint32 Exporting   = 1u << 1;
 	static constexpr uint32 Idling      = 1u << 2;
 }
+
+// Buttons of the free camera that are held down in FM27's panel.
+namespace EFM27FreeCamButton
+{
+	static constexpr uint32 Forward   = 1u << 0;
+	static constexpr uint32 Back      = 1u << 1;
+	static constexpr uint32 Left      = 1u << 2;
+	static constexpr uint32 Right     = 1u << 3;
+	static constexpr uint32 Up        = 1u << 4;
+	static constexpr uint32 Down      = 1u << 5;
+	static constexpr uint32 LookUp    = 1u << 6;
+	static constexpr uint32 LookDown  = 1u << 7;
+	static constexpr uint32 LookLeft  = 1u << 8;
+	static constexpr uint32 LookRight = 1u << 9;
+	static constexpr uint32 ZoomIn    = 1u << 10;
+	static constexpr uint32 ZoomOut   = 1u << 11;
+}
+
+static constexpr int32 FM27CameraViewCount = 6;
+
+// What FM27's camera panel asks for.
+struct FFM27CameraControls
+{
+	bool   bAvailable = false; // false without FM27, or with an FM27 plugin from before the camera panel
+	int32  HeightLevel[FM27CameraViewCount] = { 10, 10, 10, 10, 10, 10 };
+	int32  ZoomLevel[FM27CameraViewCount] = { 10, 10, 10, 10, 10, 10 };
+	int32  FreeCamSpeed = 2;
+	uint32 FreeCamButtons = 0;
+};
 
 #pragma pack(push, 1)
 struct FFM27SharedVideoBlock
@@ -75,8 +105,15 @@ struct FFM27SharedVideoBlock
 	uint32 CamSeq;
 	uint8  CamReserved[24];
 
+	// Camera controls, FM27 -> UE5 (16 B @ offset 224)
+	uint8  CamControls;     // 1 when the FM27 plugin has the camera panel, 0 in older plugins
+	uint8  FreeCamSpeed;    // 1 slow, 2 normal, 3 fast
+	uint16 FreeCamButtons;  // EFM27FreeCamButton, held right now
+	uint8  ViewHeight[FM27CameraViewCount]; // by camera mode, 0 to 20, 10 = the view's own height
+	uint8  ViewZoom[FM27CameraViewCount];   // by camera mode, 0 to 20, 10 = the view's own zoom
+
 	// Padding to 4096 B
-	uint8  Padding[4096 - 224];
+	uint8  Padding[4096 - 240];
 };
 #pragma pack(pop)
 
@@ -91,3 +128,6 @@ static_assert(STRUCT_OFFSET(FFM27SharedVideoBlock, EffectiveLightingMode) == 146
 static_assert(STRUCT_OFFSET(FFM27SharedVideoBlock, EffectiveWeatherMode) == 147, "EffectiveWeatherMode offset must match SharedVideoSchema.cs");
 static_assert(STRUCT_OFFSET(FFM27SharedVideoBlock, CamOverrideValid) == 160, "CamOverrideValid offset must match SharedVideoSchema.cs");
 static_assert(STRUCT_OFFSET(FFM27SharedVideoBlock, CamSeq) == 196, "CamSeq offset must match SharedVideoSchema.cs");
+static_assert(STRUCT_OFFSET(FFM27SharedVideoBlock, CamControls) == 224, "CamControls offset must match SharedVideoSchema.cs");
+static_assert(STRUCT_OFFSET(FFM27SharedVideoBlock, ViewHeight) == 228, "ViewHeight offset must match SharedVideoSchema.cs");
+static_assert(STRUCT_OFFSET(FFM27SharedVideoBlock, ViewZoom) == 234, "ViewZoom offset must match SharedVideoSchema.cs");

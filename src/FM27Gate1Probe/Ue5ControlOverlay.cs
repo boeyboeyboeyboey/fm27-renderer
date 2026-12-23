@@ -24,18 +24,18 @@ internal static class Ue5ControlOverlay
 
     private static readonly Color SurfaceBg = new Color(0.071f, 0.086f, 0.133f, 0.90f);
     private static readonly Color DrawerBg = new Color(0.071f, 0.086f, 0.133f, 0.98f);
-    private static readonly Color ButtonBg = new Color(0.118f, 0.141f, 0.212f, 0.95f);
-    private static readonly Color ButtonHoverBg = new Color(0.180f, 0.212f, 0.310f, 0.98f);
+    internal static readonly Color ButtonBg = new Color(0.118f, 0.141f, 0.212f, 0.95f);
+    internal static readonly Color ButtonHoverBg = new Color(0.180f, 0.212f, 0.310f, 0.98f);
     private static readonly Color ButtonPressedBg = new Color(0.086f, 0.106f, 0.169f, 0.98f);
-    private static readonly Color AccentBg = new Color(0.486f, 0.227f, 0.929f, 0.95f);
+    internal static readonly Color AccentBg = new Color(0.486f, 0.227f, 0.929f, 0.95f);
     private static readonly Color AccentHoverBg = new Color(0.530f, 0.290f, 0.940f, 0.98f);
     private static readonly Color AccentPressedBg = new Color(0.400f, 0.180f, 0.780f, 0.98f);
     private static readonly Color BorderCol = new Color(1f, 1f, 1f, 0.14f);
-    private static readonly Color TextPrimary = new Color(0.953f, 0.961f, 0.980f, 1f);
-    private static readonly Color TextSecondary = new Color(0.651f, 0.690f, 0.776f, 1f);
+    internal static readonly Color TextPrimary = new Color(0.953f, 0.961f, 0.980f, 1f);
+    internal static readonly Color TextSecondary = new Color(0.651f, 0.690f, 0.776f, 1f);
     private static readonly Color DotGreen = new Color(0.133f, 0.773f, 0.369f, 1f);
     private static readonly Color DotAmber = new Color(0.961f, 0.620f, 0.043f, 1f);
-    private static readonly Color DotSlate = new Color(0.392f, 0.455f, 0.545f, 1f);
+    internal static readonly Color DotSlate = new Color(0.392f, 0.455f, 0.545f, 1f);
     private static readonly Color DotRed = new Color(0.937f, 0.267f, 0.267f, 1f);
 
     private static UIDocument _attachedDoc;
@@ -97,6 +97,7 @@ internal static class Ue5ControlOverlay
 
     internal static void Update(MatchPlaybackController controller)
     {
+        FreeCamButtons held = FreeCamButtons.None;
         try
         {
             ulong nowMs = GetTickCount64();
@@ -107,6 +108,8 @@ internal static class Ue5ControlOverlay
             DetectTransitionsForToast(in snap, nowMs);
             UpdateToast(nowMs);
             UpdateButtonFeedback();
+            if (_expanded)
+                held = UpdateCameraPanel(in snap, nowMs);
             LogLayoutOnce(nowMs);
 
             if (!_dirty && nowMs >= _lastRefreshMs && (nowMs - _lastRefreshMs) < RefreshIntervalMs)
@@ -119,6 +122,23 @@ internal static class Ue5ControlOverlay
         catch (Exception ex)
         {
             LogRateLimited("Ue5Overlay:Update", ex);
+        }
+        finally
+        {
+            SharedVideoReceiver.WriteCameraControls(held);
+        }
+    }
+
+    private static FreeCamButtons UpdateCameraPanel(in SharedVideoUiSnapshot snap, ulong nowMs)
+    {
+        try
+        {
+            return CameraPanel.Update(in snap, _overlayRoot, nowMs);
+        }
+        catch (Exception ex)
+        {
+            LogRateLimited("Ue5Overlay:CameraPanel", ex); // the rest of the strip still works
+            return FreeCamButtons.None;
         }
     }
 
@@ -352,6 +372,15 @@ internal static class Ue5ControlOverlay
         _cameraBtn = CreateDrawerButton("Camera", 28f, OnCycleCameraClicked);
         _cameraBtn.style.marginBottom = new StyleLength(5f);
         _drawer.Add(_cameraBtn);
+        try
+        {
+            CameraPanel.Build(_drawer);
+        }
+        catch (Exception ex)
+        {
+            CameraPanel.Detach();
+            LogRateLimited("Ue5Overlay:CameraPanel", ex);
+        }
 
         _officialsBtn = CreateDrawerButton("Officials", 28f, OnToggleOfficialsClicked);
         _officialsBtn.style.marginBottom = new StyleLength(5f);
@@ -431,7 +460,7 @@ internal static class Ue5ControlOverlay
     }
 
     // FM27's theme gives labels margins and paddings of their own.
-    private static void ClearSpacing(IStyle style)
+    internal static void ClearSpacing(IStyle style)
     {
         var zero = new StyleLength(0f);
         style.paddingLeft = zero;
@@ -473,7 +502,7 @@ internal static class Ue5ControlOverlay
         }
     }
 
-    private static Button CreateDrawerButton(string text, float heightPx, Action onClick)
+    internal static Button CreateDrawerButton(string text, float heightPx, Action onClick)
     {
         var btn = new Button();
         btn.text = text;
@@ -538,7 +567,11 @@ internal static class Ue5ControlOverlay
             nowMs - SharedVideoReceiver.LastCommandMs < CommandToastWindowMs)
         {
             if (snap.ActiveCameraMode != _prevSnapshot.ActiveCameraMode)
+            {
                 message = Append(message, $"Camera: {CameraModeLabel(snap.ActiveCameraMode)}");
+                if (snap.ActiveCameraMode == 2u && !_expanded)
+                    message = Append(message, "Open the UE5 panel to move it");
+            }
             if (((snap.Ue5StatusFlags ^ _prevSnapshot.Ue5StatusFlags) & SharedVideoUe5Flags.OfficialsOn) != 0)
                 message = Append(message, OfficialsText(in snap));
             if (snap.LightingPreset != _prevSnapshot.LightingPreset)
@@ -781,6 +814,7 @@ internal static class Ue5ControlOverlay
         _statusLine = null;
         _toggleBtn = null;
         _cameraBtn = null;
+        CameraPanel.Detach();
         _officialsBtn = null;
         _lightingBtn = null;
         _weatherBtn = null;
@@ -789,7 +823,7 @@ internal static class Ue5ControlOverlay
         _toastLabel = null;
     }
 
-    private static void ApplyBorder(IStyle style, float widthPx, Color color, float radiusPx)
+    internal static void ApplyBorder(IStyle style, float widthPx, Color color, float radiusPx)
     {
         style.borderTopWidth = new StyleFloat(widthPx);
         style.borderBottomWidth = new StyleFloat(widthPx);
@@ -802,7 +836,7 @@ internal static class Ue5ControlOverlay
         ApplyRadius(style, radiusPx);
     }
 
-    private static void ApplyRadius(IStyle style, float radiusPx)
+    internal static void ApplyRadius(IStyle style, float radiusPx)
     {
         var r = new StyleLength(radiusPx);
         style.borderTopLeftRadius = r;
@@ -815,8 +849,10 @@ internal static class Ue5ControlOverlay
     {
         0u => "Broadcast TV",
         1u => "FM27 Live",
-        2u => "Free-Fly",
+        2u => "Free Camera",
         3u => "Tele Broadcast",
+        4u => "End to End",
+        5u => "Full Width",
         _ => $"Mode {mode}"
     };
 
@@ -824,8 +860,10 @@ internal static class Ue5ControlOverlay
     {
         0u => "Broadcast",
         1u => "FM27 Live",
-        2u => "Free-Fly",
+        2u => "Free Camera",
         3u => "Tele",
+        4u => "End to End",
+        5u => "Full Width",
         _ => $"Cam {mode}"
     };
 

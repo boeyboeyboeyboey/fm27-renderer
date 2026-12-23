@@ -1028,11 +1028,13 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 		const int32 ActiveCount = bShowSnow
 			? FMath::RoundToInt(FMath::Lerp(2800.0f, 4200.0f, LastSnowIntensity))
 			: FMath::RoundToInt(FMath::Lerp(2400.0f, static_cast<float>(MaxCount), LastRainIntensity));
-		const double ForwardDist = FMath::Clamp(CamLoc.Z * 1.15, 550.0, 2400.0);
 		const FVector FwdSafe = LastPrecipCamFwd.IsNearlyZero() ? FVector(0.0, 0.93, -0.36) : LastPrecipCamFwd;
-		const FVector BoxCenter = CamLoc + FwdSafe * ForwardDist;
 		const double HeightBlend = FMath::Clamp((CamLoc.Z - 200.0) / 1800.0, 0.0, 1.0);
 		const double HalfXY = FMath::Lerp(1100.0, 2400.0, HeightBlend);
+		// Rain nearer than the near clip would be left out of the picture.
+		const double ForwardDist = FMath::Max(FMath::Clamp(CamLoc.Z * 1.15, 550.0, 2400.0),
+			(CameraNearClipCm > 0.0f) ? CameraNearClipCm + 0.8 * HalfXY : 0.0);
+		const FVector BoxCenter = CamLoc + FwdSafe * ForwardDist;
 		const double SpanXY = HalfXY * 2.0;
 		const double MinX = BoxCenter.X - HalfXY;
 		const double MinY = BoxCenter.Y - HalfXY;
@@ -1104,40 +1106,46 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 	{
 		const int32 MaxSpray = SprayTransforms.Num();
 		int32 OutIdx = 0;
-		auto EmitArc = [&](const FVector& Origin, const FVector& MoveDir, int32 Count, uint32 SeedBase, float BaseSize)
+		// Strength 0..1 grows with speed: nothing at rest, then more drops that fly higher and further.
+		auto EmitArc = [&](const FVector& Origin, const FVector& Velocity, double MinSpeed, double FullSpeed, int32 Count, uint32 SeedBase, float BaseSize)
 		{
-			const FVector BackDir = MoveDir.IsNearlyZero() ? FVector(-1.0, 0.0, 0.0) : (-MoveDir.GetSafeNormal2D());
+			const double Strength = FMath::Clamp((Velocity.Size2D() - MinSpeed) / (FullSpeed - MinSpeed), 0.0, 1.0);
+			const double Reach = 0.4 + 0.6 * Strength;
+			const FVector BackDir = -Velocity.GetSafeNormal2D();
 			const FVector SideDir(-BackDir.Y, BackDir.X, 0.0);
 			for (int32 k = 0; k < Count && OutIdx < MaxSpray; ++k)
 			{
+				const float Grow = static_cast<float>(FMath::Min(Strength * Count - k, 1.0));
+				if (Grow <= 0.0f)
+				{
+					break;
+				}
 				const float a = Hash01(SeedBase + static_cast<uint32>(k) * 3u);
 				const float b = Hash01(SeedBase + static_cast<uint32>(k) * 3u + 1u);
 				const float c = Hash01(SeedBase + static_cast<uint32>(k) * 3u + 2u);
 				const double Phase = FMath::Fmod(static_cast<double>(WeatherSimTime * 2.4f + a), 1.0);
 				const FVector Pos = Origin
-					+ BackDir * (14.0 + 48.0 * Phase)
+					+ BackDir * (14.0 + 48.0 * Reach * Phase)
 					+ SideDir * ((b - 0.5) * 26.0 * (0.4 + Phase))
-					+ FVector(0.0, 0.0, 5.0 + 34.0 * FMath::Sin(Phase * PI) + 6.0 * c);
-				const float Sz = BaseSize * static_cast<float>(0.75 + 0.85 * Phase);
+					+ FVector(0.0, 0.0, 5.0 + 34.0 * Reach * FMath::Sin(Phase * PI) + 6.0 * c);
+				const float Sz = BaseSize * Grow * static_cast<float>(0.75 + 0.85 * Phase);
 				SprayTransforms[OutIdx++] = FTransform(FRotator(a * 45.0f, b * 360.0f, 0.0f).Quaternion(), Pos, FVector(Sz, Sz, Sz));
 			}
 		};
 
-		if (IsValid(BallActor) && !BallActor->IsHidden())
+		// Without new frames (match paused) the last speeds are stale: everything stands still.
+		const bool bMatchMoving = !bHasInterpArrival || (FPlatformTime::Seconds() - InterpCurrFrameArrivalSec) < 0.25;
+		// A ball in the air picks up no water.
+		if (bMatchMoving && IsValid(BallActor) && !BallActor->IsHidden() && LatestBallPosCm.Z < 30.0)
 		{
-			const FVector BallDir = (BallVelCmPerSec.SizeSquared2D() > 400.0) ? BallVelCmPerSec : FVector(1.0, 0.0, 0.0);
-			EmitArc(FVector(LatestBallPosCm.X, LatestBallPosCm.Y, 0.0), BallDir, 22, 9001u, 4.4f);
+			EmitArc(FVector(LatestBallPosCm.X, LatestBallPosCm.Y, 0.0), BallVelCmPerSec, 150.0, 1200.0, 22, 9001u, 4.4f);
 		}
-		for (int32 ei = 0; ei < EntityActors.Num() && OutIdx < MaxSpray; ++ei)
+		for (int32 ei = 0; bMatchMoving && ei < EntityActors.Num() && OutIdx < MaxSpray; ++ei)
 		{
 			AActor* Act = EntityActors[ei];
 			if (!IsValid(Act) || Act->IsHidden()) { continue; }
 			const FVector EntPos = Act->GetActorLocation();
-			if (FVector::DistSquared(EntPos, CamLoc) > (5800.0 * 5800.0)) { continue; }
-			const FVector MoveDir = (EntityVelCmPerSec[ei].SizeSquared2D() > 1600.0)
-				? EntityVelCmPerSec[ei]
-				: Act->GetActorForwardVector();
-			EmitArc(FVector(EntPos.X, EntPos.Y, 0.0), MoveDir, 10, static_cast<uint32>(ei) * 41u + 101u, 5.2f);
+			EmitArc(FVector(EntPos.X, EntPos.Y, 0.0), EntityVelCmPerSec[ei], 250.0, 750.0, 10, static_cast<uint32>(ei) * 41u + 101u, 5.2f);
 		}
 		while (OutIdx < MaxSpray)
 		{

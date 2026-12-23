@@ -3,9 +3,9 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 #include "RHIResources.h"
+#include "FM27SharedVideoSchema.h"
 
 class FViewport;
-struct FFM27SharedVideoBlock;
 
 /**
  * Exports UE5's post-tonemap viewport render target to triple-buffered DX12 shared textures
@@ -39,6 +39,7 @@ public:
 		uint8 EffectiveWeatherMode);
 
 	bool ConsumePendingCommand(uint32& OutCommandId);
+	FFM27CameraControls ReadCameraControls() const;
 
 private:
 	void OnViewportRendered(FViewport* Viewport);

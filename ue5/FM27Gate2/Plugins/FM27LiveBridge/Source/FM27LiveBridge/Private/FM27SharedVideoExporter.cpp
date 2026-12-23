@@ -253,6 +253,37 @@ void FFM27SharedVideoExporter::PublishCameraOverride(
 #endif
 }
 
+FFM27CameraControls FFM27SharedVideoExporter::ReadCameraControls() const
+{
+	FFM27CameraControls Out;
+#if PLATFORM_WINDOWS
+	if (!bStarted || !VideoBlock)
+	{
+		return Out;
+	}
+	const volatile FFM27SharedVideoBlock& Block = *VideoBlock;
+	Out.bAvailable = Block.CamControls != 0;
+	if (!Out.bAvailable)
+	{
+		return Out;
+	}
+	for (int32 View = 0; View < FM27CameraViewCount; ++View)
+	{
+		Out.HeightLevel[View] = FMath::Clamp<int32>(Block.ViewHeight[View], 0, 20);
+		Out.ZoomLevel[View] = FMath::Clamp<int32>(Block.ViewZoom[View], 0, 20);
+	}
+	Out.FreeCamSpeed = FMath::Clamp<int32>(Block.FreeCamSpeed, 1, 3);
+	// A button must not stay held when FM27 stops responding or closes.
+	const uint64 NowMs = GetWallMs();
+	const uint64 FmHb = Block.FmHeartbeatMs;
+	if (NowMs < FmHb || NowMs - FmHb < 300ULL)
+	{
+		Out.FreeCamButtons = Block.FreeCamButtons;
+	}
+#endif
+	return Out;
+}
+
 bool FFM27SharedVideoExporter::ConsumePendingCommand(uint32& OutCommandId)
 {
 	OutCommandId = EFM27SharedVideoCommand::None;

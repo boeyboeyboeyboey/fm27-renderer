@@ -712,8 +712,12 @@ private:
 	void ApplyKitMetadata(const FFM27MatchMetaBlock& Meta);
 	void ApplyFrame(const FFM27FrameSlot& Slot, const FFM27MatchMetaBlock& Meta, float DeltaTime);
 	void UpdateBroadcastCamera(const FFM27FrameSlot& Slot, const FVector& BallPosCm, float DeltaTime);
+	void UpdateTvView(const FVector& BallPosCm, float DeltaTime);
+	bool UsesNearSideCutaway() const;
 	void RefreshCurrentCamera();
 	void ProcessSharedVideoCommands();
+	void UpdateFreeCameraFromPanel(float DeltaTime);
+	void ResetFreeCamera();
 	void PublishSharedVideoCameraState();
 	void SetStadiumBroadcastCameraOffset(const FVector2D& OffsetCm);
 	void HideAllEntities();
@@ -786,6 +790,7 @@ private:
 
 	FFM27SharedMemoryReader  Reader;
 	FFM27SharedVideoExporter SharedVideoExporter;
+	FFM27CameraControls      CameraControls;
 	bool                     bAppliedInitialExportCameraMode = false;
 	FFM27Retargeter         Retargeter;
 	FFM27Retargeter         FemaleRetargeter;
@@ -1372,6 +1377,8 @@ private:
 
 	bool    bHasSmoothTarget = false;
 	FVector SmoothTargetCm = FVector::ZeroVector;
+	double  SmoothBallHeightCm = 0.0;
+	float   CameraNearClipCm = 0.0f;   // nearer things are left out of the picture; 0 = off
 	FVector LatestBallPosCm = FVector(0.0, 0.0, 11.0);
 	bool    bHasPrevBallPos = false;
 	FVector PrevBallPosCm = FVector(0.0, 0.0, 11.0);
@@ -1450,7 +1457,7 @@ private:
 
 	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night
 	int32   EffectiveWeatherMode = 1;  // 1=Clear, 2=Overcast, 3=Rain, 4=HeavyRain, 5=Snow
-	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly
+	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly, 3=Tele Broadcast, 4=End to End, 5=Full Width
 	bool    bPrevUseTvGantryCamera = true;
 	float   BroadcastFocalMm = 62.0f; // R5b: was 50; gantry near players 5-6% -> 8-11% of frame height
 	float   BroadcastHeightOffsetCm = 0.0f;
@@ -1459,6 +1466,11 @@ private:
 	FVector  FreeCamLoc = FVector(0.0, -5400.0, 2450.0);
 	FRotator FreeCamRot = FRotator(-24.0, 90.0, 0.0);
 	float    FreeCamFocalMm = 35.0f;
+	FVector  FreeCamPanelMove = FVector::ZeroVector; // forward, right, up; eased, -1 to 1
+	FVector  FreeCamPanelLook = FVector::ZeroVector; // right, up, zoom in; eased, -1 to 1
+	int32    PanelViewMode = -1;       // the view that the two values below belong to
+	double   PanelHeightOffsetCm = 0.0;
+	double   PanelZoom = 1.0;
 	float   CachedTimeOfDay = 15.0f;
 	float   CachedWetness = 0.0f;
 	float   CachedFogDensity = 0.0f;

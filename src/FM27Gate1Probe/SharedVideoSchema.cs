@@ -30,6 +30,9 @@ internal static class SharedVideoSchema
         RequireOffset(nameof(b.EffectiveWeatherMode), &b.EffectiveWeatherMode - p, 147);
         RequireOffset(nameof(b.CamOverrideValid), (byte*)&b.CamOverrideValid - p, 160);
         RequireOffset(nameof(b.CamSeq), (byte*)&b.CamSeq - p, 196);
+        RequireOffset(nameof(b.CamControls), &b.CamControls - p, 224);
+        RequireOffset(nameof(b.ViewHeight), b.ViewHeight - p, 228);
+        RequireOffset(nameof(b.ViewZoom), b.ViewZoom - p, 234);
     }
 
     // Offsets must match the static_asserts in FM27SharedVideoSchema.h.
@@ -47,6 +50,26 @@ internal static class SharedVideoCommandId
     internal const uint ToggleOfficials = 2u;
     internal const uint CycleLighting = 3u;
     internal const uint CycleWeather = 4u;
+    internal const uint ResetFreeCamera = 5u;
+}
+
+// Buttons of the free camera that are held down in the panel.
+[Flags]
+internal enum FreeCamButtons : ushort
+{
+    None = 0,
+    Forward = 1 << 0,
+    Back = 1 << 1,
+    Left = 1 << 2,
+    Right = 1 << 3,
+    Up = 1 << 4,
+    Down = 1 << 5,
+    LookUp = 1 << 6,
+    LookDown = 1 << 7,
+    LookLeft = 1 << 8,
+    LookRight = 1 << 9,
+    ZoomIn = 1 << 10,
+    ZoomOut = 1 << 11,
 }
 
 internal static class SharedVideoUe5Flags
@@ -105,6 +128,13 @@ internal unsafe struct SharedVideoBlock
     public uint CamSeq;
     public fixed byte CamReserved[24];
 
+    // Camera controls, FM27 -> UE5 (16 B @ offset 224)
+    public byte CamControls;            // 1 when this plugin has the camera panel
+    public byte FreeCamSpeed;           // 1 slow, 2 normal, 3 fast
+    public ushort FreeCamButtons;       // held right now
+    public fixed byte ViewHeight[6];    // by camera mode, 0 to 20, 10 = the view's own height
+    public fixed byte ViewZoom[6];      // by camera mode, 0 to 20, 10 = the view's own zoom
+
     // Padding to 4096 B
-    public fixed byte Padding[4096 - 224];
+    public fixed byte Padding[4096 - 240];
 }

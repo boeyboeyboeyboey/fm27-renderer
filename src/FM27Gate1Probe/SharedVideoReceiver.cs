@@ -192,6 +192,23 @@ internal static unsafe class SharedVideoReceiver
         Plugin.PluginLog?.LogInfo($"[SharedVideo] Sent UE5 command id={commandId} seq={nextSeq}");
     }
 
+    internal static void WriteCameraControls(FreeCamButtons held)
+    {
+        if (!_mmfInitialized || _basePtr == null)
+            return;
+
+        var block = (SharedVideoBlock*)_basePtr;
+        for (uint view = 0; view < CameraSettings.ViewCount; view++)
+        {
+            block->ViewHeight[view] = (byte)CameraSettings.Height(view);
+            block->ViewZoom[view] = (byte)CameraSettings.Zoom(view);
+        }
+        block->FreeCamSpeed = (byte)CameraSettings.FreeSpeed;
+        block->FreeCamButtons = (ushort)held;
+        Thread.MemoryBarrier();
+        block->CamControls = (byte)(CameraPanel.Failed ? 0 : 1);
+    }
+
     internal static void ToggleFlipY()
     {
         _flipY = !_flipY;

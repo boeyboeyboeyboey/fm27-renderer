@@ -2107,6 +2107,14 @@ void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSl
 	{
 		CamLabel = TEXT("Tele Broadcast [C]");
 	}
+	else if (CameraMode == 4)
+	{
+		CamLabel = TEXT("End to End [C]");
+	}
+	else if (CameraMode == 5)
+	{
+		CamLabel = TEXT("Full Width [C]");
+	}
 	const TCHAR* LightLabel = bStadiumIndoorLighting ? TEXT("Indoor") : LightingModeLabel(EffectiveLightingMode);
 	const TCHAR* WeatherLabel = WeatherModeLabel(EffectiveWeatherMode);
 	if (LatestSlot != nullptr)
@@ -2278,9 +2286,9 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 		case EFM27SharedVideoCommand::CycleCameraMode:
 			bAppliedInitialExportCameraMode = true;
 			ToggleCameraMode();
-			if (CameraMode == 2)
+			if (CameraMode == 2 && !CameraControls.bAvailable)
 			{
-				// Free-Fly reads its keys in the UE5 window only, so FM27's camera button passes over it.
+				// Without the buttons in FM27's panel, Free-Fly only reads keys in the UE5 window.
 				ToggleCameraMode();
 			}
 			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleCameraMode -> CameraMode=%d"), CameraMode);
@@ -2296,6 +2304,12 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 		case EFM27SharedVideoCommand::CycleWeather:
 			CycleWeatherPreset();
 			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleWeather -> WeatherPreset=%d"), WeatherPreset);
+			break;
+		case EFM27SharedVideoCommand::ResetFreeCamera:
+			if (CameraMode == 2)
+			{
+				ResetFreeCamera();
+			}
 			break;
 		default:
 			break;
@@ -2395,7 +2409,9 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 		CameraMode = 1;
 		bUseFM27LiveCamera = true;
 	}
+	CameraControls = SharedVideoExporter.ReadCameraControls();
 	ProcessSharedVideoCommands();
+	UpdateFreeCameraFromPanel(DeltaTime);
 
 	bIsInsideActorTick = true;
 	PumpRealFaceLoads();
@@ -2692,7 +2708,7 @@ void AFM27LiveBridgeActor::TickPoseInterpolation()
 
 void AFM27LiveBridgeActor::ToggleCameraMode()
 {
-	CameraMode = (CameraMode + 1) % 4;
+	CameraMode = (CameraMode + 1) % 6;
 	bUseFM27LiveCamera = (CameraMode == 1);
 	if (CameraMode == 2 && BroadcastCamera)
 	{
@@ -2705,7 +2721,7 @@ void AFM27LiveBridgeActor::ToggleCameraMode()
 			FreeCamFocalMm = FMath::Clamp(CamComp->CurrentFocalLength, 12.0f, 150.0f);
 		}
 	}
-	else if ((CameraMode == 0 || CameraMode == 3) && BroadcastCamera)
+	else if (CameraMode != 1 && BroadcastCamera)
 	{
 		if (UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent())
 		{

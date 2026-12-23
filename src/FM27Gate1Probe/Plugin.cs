@@ -40,6 +40,7 @@ public sealed class Plugin : BasePlugin
         var maxClipSeconds = Config.Bind("Recorder", "MaxClipSeconds", 60f,
             "Match seconds per F9 clip. Recording stops after this many match seconds or on a second F9.");
         MatchClipRecorder.SetMaxClipDurationSeconds(maxClipSeconds.Value);
+        CameraSettings.Load(Config);
         _harmony = new Harmony("com.fm27renderer.gate1probe");
         _harmony.PatchAll(typeof(Hooks));
         Log.LogInfo($"FM27 Gate 1 Probe loaded. Match hotkeys: F5=Cycle UE5 camera (Shift+F5=Officials), F6=Flip Y (Shift+F6=Lighting), F7=Toggle UE5 viewport (Shift+F7=Weather), F8=Inspect, F9=Record {(int)MatchClipRecorder.MaxClipDurationSeconds}s clip, F10=Toggle URP override, F11=Toggle live bridge.");
@@ -58,7 +59,7 @@ public sealed class Plugin : BasePlugin
         return base.Unload();
     }
 
-    private static bool IsGameFocused()
+    internal static bool IsGameFocused()
     {
         IntPtr hwnd = GetForegroundWindow();
         if (hwnd == IntPtr.Zero)
@@ -93,6 +94,15 @@ public sealed class Plugin : BasePlugin
             try
             {
                 SharedVideoReceiver.Update(__instance);
+            }
+            catch (Exception ex)
+            {
+                LogRateLimited("SharedVideoUpdate", ex);
+            }
+
+            // Own try: the overlay also tells UE5 when a held camera button is released.
+            try
+            {
                 Ue5ControlOverlay.Update(__instance);
 
                 if (!IsGameFocused())
