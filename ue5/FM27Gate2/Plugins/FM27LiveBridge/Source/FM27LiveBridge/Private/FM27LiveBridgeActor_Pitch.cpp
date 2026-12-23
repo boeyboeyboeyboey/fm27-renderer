@@ -77,6 +77,10 @@ static TAutoConsoleVariable<int32> CVarFM27FarTurf(
 	TEXT("r.FM27.FarTurf"), 1,
 	TEXT("1 = draw the grass with 8 blade layers instead of 16 in distant views, 0 = always 16."));
 
+static TAutoConsoleVariable<int32> CVarFM27OnePassTurf(
+	TEXT("r.FM27.OnePassTurf"), 1,
+	TEXT("1 = one surface looks through the grass layers down to the first blade, 0 = every layer is drawn. Both show the same blades."));
+
 void AFM27LiveBridgeActor::InitializeLiveWearTexture()
 {
 	if (!LiveWearTex)
@@ -581,10 +585,12 @@ float AFM27LiveBridgeActor::GetSurfaceWearDurabilityFactor(int32 SurfaceType)
 // SM_TurfShells has 16 blade layers and the GPU works out every layer for every pixel. Where a pixel covers more turf than
 // the gap between layers, the extra ones can't be told apart, so the distant view gets this mesh with half of them. The
 // heights are chosen so the grass colour per pixel stays closest to the 16-layer mesh (turf_layers.py in the harness folder).
-UStaticMesh* AFM27LiveBridgeActor::BuildFarTurfShellsMesh()
-{
-	static constexpr float LayerZCm[] = { 0.12f, 0.52f, 0.76f, 0.96f, 1.24f, 1.40f, 1.60f, 1.88f };
+static constexpr float FarTurfLayerZCm[] = { 0.12f, 0.52f, 0.76f, 0.96f, 1.24f, 1.40f, 1.60f, 1.88f };
+// The one surface that looks through the layers (_turf_march_hlsl in build_gate3_live_scene.py) lies where the top layer is.
+static constexpr float OnePassTurfZCm[] = { 2.20f };
 
+UStaticMesh* AFM27LiveBridgeActor::BuildTurfLayersMesh(TConstArrayView<float> LayerZCm)
+{
 	FMeshDescription Desc;
 	FStaticMeshAttributes Attr(Desc);
 	Attr.Register();
@@ -621,14 +627,53 @@ UStaticMesh* AFM27LiveBridgeActor::BuildFarTurfShellsMesh()
 	return Mesh->BuildFromMeshDescriptions({ &Desc }, Params) ? Mesh : nullptr;
 }
 
+/** Makes TurfShellsMid from the material for one pass or for drawn layers. A change keeps all settings: both have the same ones. */
+void AFM27LiveBridgeActor::ChooseTurfMaterial()
+{
+	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
+	UMaterialInterface* Current = Shells ? Shells->GetMaterial(0) : nullptr;
+	const bool bWanted = CVarFM27OnePassTurf.GetValueOnGameThread() != 0;
+	if (!Current || (IsValid(TurfShellsMid) && Current == TurfShellsMid && bWanted == bOnePassTurfWanted))
+	{
+		return;
+	}
+	if (!TurfLayersMaterial || !Current->IsA<UMaterialInstanceDynamic>())
+	{
+		TurfLayersMaterial = Current;
+	}
+	bOnePassTurfWanted = bWanted;
+	UMaterialInterface* Base = bWanted ? LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_TurfOnePass.M_TurfOnePass")) : nullptr;
+	bOnePassTurf = Base != nullptr;
+	if (bWanted && !Base)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Turf] M_TurfOnePass is missing (build_turf_one_pass.py makes it), drawing the grass in layers"));
+	}
+	if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base ? Base : TurfLayersMaterial.Get(), this))
+	{
+		if (IsValid(TurfShellsMid))
+		{
+			Mid->CopyParameterOverrides(TurfShellsMid);
+		}
+		TurfShellsMid = Mid;
+		Shells->SetMaterial(0, Mid);
+	}
+	if (IsValid(FarTurfShellsComp))
+	{
+		FarTurfShellsComp->DestroyComponent();
+		FarTurfShellsComp = nullptr;
+		Shells->SetVisibility(true);
+	}
+}
+
 void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 {
+	ChooseTurfMaterial();
 	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
 	double TanH = 0.0;
 	double TanV = 0.0;
 	FVector2D Pixels;
 	const bool bOurView = GetViewHalfSize(TanH, TanV, Pixels);
-	if (!Shells || (!bOurView && !IsValid(FarTurfShellsComp)))
+	if (!Shells || (!bOurView && !bOnePassTurf && !IsValid(FarTurfShellsComp)))
 	{
 		return;
 	}
@@ -649,9 +694,9 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	bFarTurfShells = CmPerPixel > (bFarTurfShells ? NearCmPerPixel : FarCmPerPixel);
 
 	// A second component, because a static one can't change its mesh during play.
-	if (bFarTurfShells && !IsValid(FarTurfShellsComp))
+	if ((bFarTurfShells || bOnePassTurf) && !IsValid(FarTurfShellsComp))
 	{
-		if (UStaticMesh* FarMesh = BuildFarTurfShellsMesh())
+		if (UStaticMesh* FarMesh = BuildTurfLayersMesh(bOnePassTurf ? MakeConstArrayView(OnePassTurfZCm) : MakeConstArrayView(FarTurfLayerZCm)))
 		{
 			FarTurfShellsComp = NewObject<UStaticMeshComponent>(TurfShellsActor, NAME_None, RF_Transient, Shells);
 			FarTurfShellsComp->SetupAttachment(Shells);
@@ -660,7 +705,12 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 			FarTurfShellsComp->RegisterComponent();
 		}
 	}
-	const bool bShowFar = bFarTurfShells && IsValid(FarTurfShellsComp) && CVarFM27FarTurf.GetValueOnGameThread() != 0;
+	const bool bFewLayers = bFarTurfShells && CVarFM27FarTurf.GetValueOnGameThread() != 0;
+	const bool bShowFar = (bOnePassTurf || bFewLayers) && IsValid(FarTurfShellsComp);
+	if (bOnePassTurf && IsValid(TurfShellsMid))
+	{
+		TurfShellsMid->SetScalarParameterValue(TEXT("ShellLayers"), bFewLayers ? 8.0f : 16.0f);
+	}
 	if (IsValid(FarTurfShellsComp))
 	{
 		// The material instance is made anew when the scene is set up again.
@@ -750,6 +800,7 @@ void AFM27LiveBridgeActor::ApplyPitchSurfaceAndCondition()
 			const float BaseZ = bInitialTurfShellsCached ? FMath::Max(static_cast<float>(InitialTurfShellsScale.Z), 0.1f) : 1.0f;
 			CurScale.Z = static_cast<double>(BaseZ * ShellZ);
 			TurfShellsActor->SetActorScale3D(CurScale);
+			UpdateTurfShellLayers();	// showing the actor showed both of its parts
 		}
 	}
 	const bool bShowClumps = bEnable3DTurfClumps && !bHideDefaultPitchActive && DoesSurfaceHave3DBlades(EffSurface);

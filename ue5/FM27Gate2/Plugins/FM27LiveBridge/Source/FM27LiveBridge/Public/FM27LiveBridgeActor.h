@@ -947,10 +947,17 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> TurfShellsMid;
 
 	UPROPERTY(Transient)
+	/** The material the map gives the 16 grass layers. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> TurfLayersMaterial;
+
+	/** Stands in for the 16 grass layers: 8 of them in distant views, or one surface that looks through all of them. */
 	TObjectPtr<UStaticMeshComponent> FarTurfShellsComp;
 
 	bool bFarTurfShells = false;
 
+	bool bOnePassTurf = false;
+	bool bOnePassTurfWanted = false;
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> TurfClumpISM;
 
@@ -1059,7 +1066,8 @@ private:
 
 	static float GetSurfaceWearDurabilityFactor(int32 SurfaceType);
 	static float GetSurfaceShellHeightScale(int32 SurfaceType);
-	UStaticMesh* BuildFarTurfShellsMesh();
+	UStaticMesh* BuildTurfLayersMesh(TConstArrayView<float> LayerZCm);
+	void ChooseTurfMaterial();
 	void UpdateTurfShellLayers();
 	static bool DoesSurfaceHave3DBlades(int32 SurfaceType);
 	float NextDebrisRand01();

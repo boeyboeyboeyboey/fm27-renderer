@@ -43,6 +43,7 @@ MAP_PATH = "/Game/Gate3/Maps/Map_Gate3_Live"
 TEX_PKG = "/Game/Gate3/Textures"
 MAT_PKG = "/Game/Gate3/Materials"
 LIGHT_PKG = "/Game/Gate3/Lighting"
+TURF_ONE_PASS = "/FM27LiveBridge/M_TurfOnePass"  # in the plugin's own Content folder, see build_turf_one_pass.py
 IES_FLOODLIGHT_PATH = ROOT / "downloads" / "stage_b_assets" / "IES_StadiumFloodlight.ies"
 EYE_PAINTED_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_EyePainted_D.png"
 # RealFaces eyeball texture (make_realface_eye_texture.py): larger raised iris, shaded warmer sclera.
@@ -1133,7 +1134,7 @@ def _drift_hlsl(pos_expr: str) -> str:
     """
 
 
-def _tufts_hlsl(pos_expr: str = "p") -> str:
+def _tufts_hlsl(pos_expr: str = "p", smooth_expr: str | None = None) -> str:
     """Grass a TV camera still sees as texture: lighter and darker tufts of 3 to 20 cm and ragged dark scuffs. Needs wearFbm,
     playWear, pitchWearEnv, is3G, is4G, TuftAmount and ScuffAmount. Gives tuftGain, to multiply the grass colour with.
 
@@ -1151,7 +1152,7 @@ def _tufts_hlsl(pos_expr: str = "p") -> str:
                        ((3.2, 3.2, 0.25, 11.3, 0.80), (3.6, 3.0, -0.45, 47.7, 0.70), (8.0, 2.2, 0.7, 83.1, 0.24), (15.0, 1.5, 1.1, 5.9, 0.08)))
     return f"""{TUFT_NOISE_HLSL}
         float2 _tw = {pos_expr};
-        float _tfoot = sqrt(length(ddx(_tw)) * length(ddy(_tw)));        // centimetres per pixel
+        float _tfoot = sqrt(length(ddx({smooth_expr or "_tw"})) * length(ddy({smooth_expr or "_tw"})));        // centimetres per pixel
         float _tsynth = lerp(1.0, 0.3, saturate(is3G + is4G));
         float _tnear = lerp(0.12, 1.0, smoothstep(0.5, 2.2, _tfoot));   // close up the blades themselves are the texture
         float _tscuff = smoothstep(0.44, 0.66, {noise(26.0, 1.4, -0.3, 19.9)} * 0.75 + {noise(8.0, 1.5, 0.9, 61.3)} * 0.55
@@ -1219,11 +1220,116 @@ def _pitch_chalk_sdf_hlsl() -> str:
     """
 
 
+def _turf_march_hlsl() -> str:
+    """The blade layers of build_turf_grass_material, looked through by one pixel from the top down. Same heights, same blades and same
+    rules as TurfShellShearedXY and TurfShellOpacity there: change both together."""
+    return f"""
+        Hit = 0.0;
+        Depth = 0.0;
+        Fine = 0.5;
+        FineA = 0.5;
+        Clump = 0.5;
+        if (SurfType > 3.5 && SurfType < 7.5) {{
+            return Top;
+        }}
+        // The 16 heights of SM_TurfShells, then the 8 for distant views (FarTurfLayerZCm in the plugin).
+        static const float LayerZ[24] = {{ {", ".join(f"{2.20 - 2.08 * i / 15:.4f}" for i in range(16))},
+            1.88, 1.60, 1.40, 1.24, 0.96, 0.76, 0.52, 0.12 }};
+        float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
+        float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
+        float isHybrid = step(7.5, SurfType);
+        float ScaleZ = Top.z / 2.20;       // the carpet of 4G is laid lower
+        float3 ray = Top - CamPosWS;
+        float2 slope = ray.xy / min(ray.z, -0.001);
+        {_pitch_wear_env_hlsl("Mid")}
+        {_wear_fbm_hlsl("Mid")}
+
+        // Lean of a blade tip: mower, players' feet and wind.
+        {_mowing_stripe_hlsl("Mid")}
+        float gust = sin(Mid.x * 0.0022 + Mid.y * 0.0014 + TimeSec * 1.9) * 0.55
+                   + sin(Mid.x * 0.0055 - Mid.y * 0.0040 + TimeSec * 3.1) * 0.35;
+        float2 lean = mowDir * 1.05 + (LiveWearRGB.rg * 2.0 - 1.0) * 2.6 + float2(0.85, 0.52) * gust * saturate(Wind) * 0.45;
+        // How far long waves pull the clump picture aside (make_wandering_xy), and how that changes from blade to blade.
+        float4 angle = Mid.xyxy * float4(0.0151, 0.0133, 0.0089, -0.0097) + Mid.yxyx * float4(0.0067, -0.0074, -0.0113, 0.0104)
+            + float4(0.0, 1.9, 4.1, 2.7);
+        float4 w = sin(angle) * 10.0;
+        float4 dw = cos(angle) * 10.0;
+        float2 wander = float2(w.x + w.z, w.y + w.w);
+        float2x2 pull = float2x2(1.0 + 0.0151 * dw.x + 0.0089 * dw.z, 0.0067 * dw.x - 0.0113 * dw.z,
+                                 -0.0074 * dw.y + 0.0104 * dw.w, 1.0 + 0.0133 * dw.y - 0.0097 * dw.w);
+        float2 dx = ddx(Mid) * View.MaterialTextureDerivativeMultiply;
+        float2 dy = ddy(Mid) * View.MaterialTextureDerivativeMultiply;
+        // Straight from ddx, so that all four pixels of a block share them: the card samples far slower when they differ.
+        float2 dxClump = ddx(Mid + wander) * View.MaterialTextureDerivativeMultiply;
+        float2 dyClump = ddy(Mid + wander) * View.MaterialTextureDerivativeMultiply;
+
+        float distMix = smoothstep(1600.0, 5200.0, length(ray));
+        float effSev = (1.0 - saturate(PitchCond)) * lerp(1.0, 0.34, isHybrid);
+        float natural = 1.0 - is3G - is4G;
+        float baldThresh = lerp(1.18, 0.26, pow(max(effSev, 1e-4), 0.78));
+        float liveScale = lerp(1.05, 0.42, isHybrid);
+        float liveWear = min(LiveWearA * 2.8, 1.0);
+        float yellowThin = saturate(smoothstep(0.14, 0.88, effSev * 1.05 + WearRGB.g * 0.42 + wearFbm * 0.24 - 0.34)) * smoothstep(0.06, 0.26, effSev) * pitchWearEnv * natural;
+        float synthMat = saturate(WearRGB.r * (1.0 - saturate(PitchCond)) * 0.55 * pitchWearEnv + LiveWearA * 0.35) * saturate(is3G + is4G);
+        float thin = yellowThin * 0.20 + synthMat * 0.22;
+        float puddleSub = smoothstep(0.18, 0.86, Masks.x);
+        float waterH = puddleSub > 0.02 ? puddleSub * 0.64 : -1.0;
+        float full = (1.0 - 0.42 * LiveWearRGB.b) * (puddleSub > 0.02 ? 1.0 - 0.50 * smoothstep(0.25, 0.95, puddleSub) : 1.0);
+        float outside = length(max(abs(Mid) - float2(5250.0, 3400.0), 0.0));
+
+        int first = Layers > 8.5 ? 0 : 16;
+        int last = Layers > 8.5 ? 16 : 24;
+        [loop] for (int i = first; i < last; ++i) {{
+            float z = LayerZ[i] * ScaleZ;
+            float h = saturate((z - 0.10) / lerp(2.10, 0.95, is4G));
+            if (h < waterH) {{
+                break;      // every deeper layer is under water too
+            }}
+            float2 at = Top.xy + slope * (z - Top.z);
+            float2 blade = at - lean * pow(saturate((z - 0.10) / 2.10), 1.35);
+            float4 fine = Texture2DSampleGrad(Noise, NoiseSampler, blade / 44.0, dx / 44.0, dy / 44.0);
+            float3 clump = Texture2DSampleGrad(Noise, NoiseSampler, (Mid + wander + mul(pull, blade - Mid)) / 105.0, dxClump / 105.0, dyClump / 105.0).rgb;
+            float bladeField = lerp(fine.r, lerp(clump.g, max(clump.g, fine.r * 0.90), 0.42), distMix);
+            bladeField = lerp(bladeField, saturate(bladeField * 0.55 + 0.48), is4G);
+            bladeField *= lerp(1.0, 0.88, is3G * smoothstep(0.60, 0.05, h));
+            float breakNoise = wearFbm * 0.62 + (fine.r - 0.5) * 0.24 + (clump.g - 0.5) * 0.18;
+            float hotspotBald = smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r + breakNoise * 0.46) * pitchWearEnv;
+            float mudWear = saturate(max(hotspotBald, liveWear * liveScale + breakNoise * 0.22 * step(0.08, liveWear))) * natural;
+            float tuftBreak = fine.r * 0.50 + clump.g * 0.50 + (0.5 + wearFbm) * 0.35;
+            float maxH = full * saturate(1.0 - mudWear * (1.18 - 0.42 * tuftBreak) - thin);
+            maxH *= 1.0 - smoothstep(110.0, 190.0, outside + (clump.g - 0.5) * 60.0);
+            float density = bladeField * maxH + distMix * (1.0 - h) * (1.0 - mudWear * 0.92) * (1.0 - puddleSub) * 0.14;
+            if (density >= h * 0.86 + 0.04) {{
+                Hit = 1.0;
+                Fine = fine.rgb;
+                FineA = fine.a;
+                Clump = clump;
+                float3 found = float3(at, z);
+                Depth = length(found - Top);
+                return found;
+            }}
+        }}
+        return Top;
+        """
+
+
 def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+    """Both ways to draw the grass (r.FM27.OnePassTurf), so that they stay the same. The map holds the one with layers."""
+    build_turf_grass_material(tex, one_pass=True)
+    return build_turf_grass_material(tex, one_pass=False)
+
+
+def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) -> unreal.Material:
     """16-layer masked parallax turf shells with anisotropic mowing lay, below-blade puddles,
-    blade-pierced chalk lines, distance anti-shimmer blending, and live match wear/bend."""
+    blade-pierced chalk lines, distance anti-shimmer blending, and live match wear/bend.
+
+    one_pass: for a single surface at the height of the top layer. Every pixel looks down through the same layers and stops
+    at the first blade (_turf_march_hlsl), and everything that does not depend on the height is worked out once."""
     mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_TurfShells"
+    path = TURF_ONE_PASS if one_pass else f"{MAT_PKG}/M_Gate3_TurfShells"
+    if one_pass:
+        # Without this a commandlet does not find the material it is to replace.
+        unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([path.rsplit("/", 1)[0]])
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
@@ -1241,6 +1347,14 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mask_xy.set_editor_property("g", True)
     mask_xy.set_editor_property("b", False)
     mel.connect_material_expressions(wpos, "", mask_xy, "")
+    if one_pass:
+        mask_xy = make_custom_node(mat, -1200, -260, unreal.CustomMaterialOutputType.CMOT_FLOAT2, ["Top", "CamPosWS"], """
+        // Where this pixel's line of sight is 1 cm above the ground, in the middle of the blades.
+        float3 v = Top - CamPosWS;
+        return Top.xy + v.xy / min(v.z, -0.001) * (1.0 - Top.z);
+        """, "TurfMidXY")
+        mel.connect_material_expressions(wpos, "", mask_xy, "Top")
+        mel.connect_material_expressions(cam_pos, "", mask_xy, "CamPosWS")
 
     uv_pitch = make_custom_node(
         mat,
@@ -1285,48 +1399,12 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     p_tuft = make_scalar_param(mat, "TuftAmount", TUFT_AMOUNT, -560, 620)
     p_scuff = make_scalar_param(mat, "ScuffAmount", SCUFF_AMOUNT, -560, 680)
 
-    sheared_xy = make_custom_node(
-        mat,
-        -520,
-        -120,
-        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
-        ["WorldPos", "Pattern", "LiveWearRGB", "TimeSec", "Wind"],
-        f"""
-        float h = saturate((WorldPos.z - 0.10) / 2.10);
-        float2 p = WorldPos.xy;
-        {_mowing_stripe_hlsl("p")}
-        float2 bend = (LiveWearRGB.rg * 2.0 - 1.0);
-        float gust = sin(p.x * 0.0022 + p.y * 0.0014 + TimeSec * 1.9) * 0.55
-                   + sin(p.x * 0.0055 - p.y * 0.0040 + TimeSec * 3.1) * 0.35;
-        float2 windVec = float2(0.85, 0.52) * gust * saturate(Wind) * 0.45;
-        float bendH = pow(h, 1.35);
-        return p - (mowDir * 1.05 + bend * 2.6 + windVec) * bendH;
-        """,
-        "TurfShellShearedXY",
-    )
-    mel.connect_material_expressions(wpos, "", sheared_xy, "WorldPos")
-    mel.connect_material_expressions(p_pat, "", sheared_xy, "Pattern")
-    mel.connect_material_expressions(s_live_wear, "RGB", sheared_xy, "LiveWearRGB")
-    mel.connect_material_expressions(n_time, "", sheared_xy, "TimeSec")
-    mel.connect_material_expressions(p_wind, "", sheared_xy, "Wind")
-
-    uv_fine = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -180)
-    uv_fine.set_editor_property("const_b", 44.0)
-    mel.connect_material_expressions(sheared_xy, "", uv_fine, "A")
-
-    uv_clump = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -60)
-    uv_clump.set_editor_property("const_b", 105.0)
-    mel.connect_material_expressions(make_wandering_xy(mat, sheared_xy, -460, -60), "", uv_clump, "A")
-
-    s_blade_fine = make_tex_sample(mat, tex["blade_noise"], -120, -200, st_lin, uv_fine)
-    s_blade_clump = make_tex_sample(mat, tex["blade_noise"], -120, -40, st_lin, uv_clump)
-
     shell_masks = make_custom_node(
         mat,
         -120,
         140,
         unreal.CustomMaterialOutputType.CMOT_FLOAT2,
-        ["WorldXY", "WearRGB", "Wetness", "SnowCov", "BladeFine", "PitchCond", "SurfType"],
+        ["WorldXY", "WearRGB", "Wetness", "SnowCov", "PitchCond", "SurfType"],
         """
         float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
         float2 p1 = WorldXY / 680.0;
@@ -1359,7 +1437,6 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float puddleBias = lerp(wearSev * WearRGB.r * insidePitch * 0.16, -0.08, isSynth);
         float puddleField = saturate(fbm * 0.72 + WearRGB.b * 0.36 + puddleBias);
         float puddleMask = smoothstep(0.64, 0.82, puddleField) * smoothstep(0.30, 0.90, saturate(Wetness));
-        float bladeTip = saturate(BladeFine.r * 1.15 + WearRGB.r * 0.25);
         // R5f: opaque snow sheet with ragged cleared patches (hotspot wear + low-noise pockets), not a translucent veil
         float snowCovN = saturate(SnowCov);
         float snowT = lerp(0.92, 0.10, saturate(snowCovN / 0.75));
@@ -1373,17 +1450,83 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mel.connect_material_expressions(s_wear, "RGB", shell_masks, "WearRGB")
     mel.connect_material_expressions(p_wet, "", shell_masks, "Wetness")
     mel.connect_material_expressions(p_snow, "", shell_masks, "SnowCov")
-    mel.connect_material_expressions(s_blade_fine, "RGB", shell_masks, "BladeFine")
     mel.connect_material_expressions(p_cond, "", shell_masks, "PitchCond")
     mel.connect_material_expressions(p_surf, "", shell_masks, "SurfType")
 
-    shell_opacity = make_custom_node(
-        mat,
-        140,
-        160,
-        unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["WorldPos", "CamPosWS", "BladeFine", "BladeClump", "WearRGB", "LiveWearRGB", "LiveWearA", "Masks", "PitchCond", "SurfType"],
-        f"""
+    if one_pass:
+        noise = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -780, -400)
+        noise.set_editor_property("texture", tex["blade_noise"])
+        noise.set_editor_property("sampler_type", st_lin)
+        march = make_custom_node(
+            mat,
+            -120,
+            -120,
+            unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+            ["Top", "CamPosWS", "Mid", "Noise", "Pattern", "LiveWearRGB", "LiveWearA", "WearRGB", "TimeSec", "Wind", "Masks", "PitchCond",
+             "SurfType", "Layers"],
+            _turf_march_hlsl(),
+            "TurfMarch",
+        )
+        outs = []
+        for out_name, out_type in (("Hit", "CMOT_FLOAT1"), ("Depth", "CMOT_FLOAT1"), ("Fine", "CMOT_FLOAT3"), ("FineA", "CMOT_FLOAT1"), ("Clump", "CMOT_FLOAT3")):
+            out = unreal.CustomOutput()
+            out.set_editor_property("output_name", out_name)
+            out.set_editor_property("output_type", getattr(unreal.CustomMaterialOutputType, out_type))
+            outs.append(out)
+        march.set_editor_property("additional_outputs", outs)
+        for node, output, name in ((wpos, "", "Top"), (cam_pos, "", "CamPosWS"), (mask_xy, "", "Mid"), (noise, "", "Noise"), (p_pat, "", "Pattern"),
+                                   (s_live_wear, "RGB", "LiveWearRGB"), (s_live_wear, "A", "LiveWearA"), (s_wear, "RGB", "WearRGB"), (n_time, "", "TimeSec"),
+                                   (p_wind, "", "Wind"), (shell_masks, "", "Masks"), (p_cond, "", "PitchCond"), (p_surf, "", "SurfType"),
+                                   (make_scalar_param(mat, "ShellLayers", 16.0, -560, 740), "", "Layers")):
+            if not mel.connect_material_expressions(node, output, march, name):
+                raise RuntimeError(f"TurfMarch input {name} was not connected")
+        blade_fine, blade_fine_a, blade_clump = (march, "Fine"), (march, "FineA"), (march, "Clump")
+        shell_opacity, wpos = (march, "Hit"), march
+        mat.set_editor_property("pixel_depth_offset_mode", unreal.PixelDepthOffsetMode.PDOM_ALONG_CAMERA_VECTOR)
+    else:
+        sheared_xy = make_custom_node(
+            mat,
+            -520,
+            -120,
+            unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+            ["WorldPos", "Pattern", "LiveWearRGB", "TimeSec", "Wind"],
+            f"""
+        float h = saturate((WorldPos.z - 0.10) / 2.10);
+        float2 p = WorldPos.xy;
+        {_mowing_stripe_hlsl("p")}
+        float2 bend = (LiveWearRGB.rg * 2.0 - 1.0);
+        float gust = sin(p.x * 0.0022 + p.y * 0.0014 + TimeSec * 1.9) * 0.55
+                   + sin(p.x * 0.0055 - p.y * 0.0040 + TimeSec * 3.1) * 0.35;
+        float2 windVec = float2(0.85, 0.52) * gust * saturate(Wind) * 0.45;
+        float bendH = pow(h, 1.35);
+        return p - (mowDir * 1.05 + bend * 2.6 + windVec) * bendH;
+        """,
+            "TurfShellShearedXY",
+        )
+        mel.connect_material_expressions(wpos, "", sheared_xy, "WorldPos")
+        mel.connect_material_expressions(p_pat, "", sheared_xy, "Pattern")
+        mel.connect_material_expressions(s_live_wear, "RGB", sheared_xy, "LiveWearRGB")
+        mel.connect_material_expressions(n_time, "", sheared_xy, "TimeSec")
+        mel.connect_material_expressions(p_wind, "", sheared_xy, "Wind")
+
+        uv_fine = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -180)
+        uv_fine.set_editor_property("const_b", 44.0)
+        mel.connect_material_expressions(sheared_xy, "", uv_fine, "A")
+
+        uv_clump = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -300, -60)
+        uv_clump.set_editor_property("const_b", 105.0)
+        mel.connect_material_expressions(make_wandering_xy(mat, sheared_xy, -460, -60), "", uv_clump, "A")
+
+        s_blade_fine = make_tex_sample(mat, tex["blade_noise"], -120, -200, st_lin, uv_fine)
+        s_blade_clump = make_tex_sample(mat, tex["blade_noise"], -120, -40, st_lin, uv_clump)
+
+        shell_opacity = make_custom_node(
+            mat,
+            140,
+            160,
+            unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+            ["WorldPos", "CamPosWS", "BladeFine", "BladeClump", "WearRGB", "LiveWearRGB", "LiveWearA", "Masks", "PitchCond", "SurfType"],
+            f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
         float isNonGrass = step(3.5, SurfType) * step(SurfType, 7.5);
@@ -1437,18 +1580,20 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         float density = bladeField * maxH + distMix * (1.0 - h) * (1.0 - mudWear * 0.92) * (1.0 - puddleSub) * 0.14;
         return step(h * 0.86 + 0.04, density);
         """,
-        "TurfShellOpacity",
-    )
-    mel.connect_material_expressions(wpos, "", shell_opacity, "WorldPos")
-    mel.connect_material_expressions(cam_pos, "", shell_opacity, "CamPosWS")
-    mel.connect_material_expressions(s_blade_fine, "RGB", shell_opacity, "BladeFine")
-    mel.connect_material_expressions(s_blade_clump, "RGB", shell_opacity, "BladeClump")
-    mel.connect_material_expressions(s_wear, "RGB", shell_opacity, "WearRGB")
-    mel.connect_material_expressions(s_live_wear, "RGB", shell_opacity, "LiveWearRGB")
-    mel.connect_material_expressions(s_live_wear, "A", shell_opacity, "LiveWearA")
-    mel.connect_material_expressions(shell_masks, "", shell_opacity, "Masks")
-    mel.connect_material_expressions(p_cond, "", shell_opacity, "PitchCond")
-    mel.connect_material_expressions(p_surf, "", shell_opacity, "SurfType")
+            "TurfShellOpacity",
+        )
+        mel.connect_material_expressions(wpos, "", shell_opacity, "WorldPos")
+        mel.connect_material_expressions(cam_pos, "", shell_opacity, "CamPosWS")
+        mel.connect_material_expressions(s_blade_fine, "RGB", shell_opacity, "BladeFine")
+        mel.connect_material_expressions(s_blade_clump, "RGB", shell_opacity, "BladeClump")
+        mel.connect_material_expressions(s_wear, "RGB", shell_opacity, "WearRGB")
+        mel.connect_material_expressions(s_live_wear, "RGB", shell_opacity, "LiveWearRGB")
+        mel.connect_material_expressions(s_live_wear, "A", shell_opacity, "LiveWearA")
+        mel.connect_material_expressions(shell_masks, "", shell_opacity, "Masks")
+        mel.connect_material_expressions(p_cond, "", shell_opacity, "PitchCond")
+        mel.connect_material_expressions(p_surf, "", shell_opacity, "SurfType")
+        blade_fine, blade_fine_a, blade_clump = (s_blade_fine, "RGB"), (s_blade_fine, "A"), (s_blade_clump, "RGB")
+        shell_opacity = (shell_opacity, "")
 
     shell_col = make_custom_node(
         mat,
@@ -1457,6 +1602,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
         [
             "WorldPos",
+            "GroundXY",
             "CamVecWS",
             "BladeFine",
             "BladeClump",
@@ -1486,7 +1632,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         // On the TV camera single tufts are smaller than a pixel. Real footage has almost no pixel-size grain there
         // (0.5% contrast, ours had 1.4%), so the height shading settles to its average with distance.
         // Measured in centimetres per pixel, so a long lens keeps its texture.
-        float2 cmPx = fwidth(WorldPos.xy);
+        float2 cmPx = fwidth(GroundXY);
         float calm = smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.40;
         h = lerp(h, 0.66, calm);
         float fineB = lerp(BladeFine.b, 0.5, calm);
@@ -1534,7 +1680,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         bladeCol *= 1.0 + 0.16 * wearFbm;
         bladeCol = lerp(bladeCol, bladeCol * float3(1.30, 1.02, 1.10), playWear * 0.6 * (1.0 - is3G - is4G));
         bladeCol = lerp(bladeCol, float3(0.046, 0.038, 0.016), divot * 0.15 * (1.0 - is3G - is4G));
-        {_tufts_hlsl("p")}
+        {_tufts_hlsl("p", "GroundXY")}
         bladeCol *= tuftGain;
         {_drift_hlsl("p")}
         bladeCol *= driftGain;
@@ -1566,7 +1712,7 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         bladeCol = lerp(bladeCol, snowCol, Masks.y * (1.0 - saturate(mudRag * 1.2)));
 
         float2 ap = abs(p);
-        float aa = max(1.4, length(fwidth(p)) * 0.80);
+        float aa = max(1.4, length(fwidth(GroundXY)) * 0.80);
         float jitter = (BladeFine.r - 0.5) * 3.6 + (BladeClump.g - 0.5) * 1.4;
         float hw = 5.0 + jitter;
         {_pitch_chalk_sdf_hlsl()}
@@ -1580,9 +1726,10 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
         "TurfShellColor",
     )
     mel.connect_material_expressions(wpos, "", shell_col, "WorldPos")
+    mel.connect_material_expressions(mask_xy, "", shell_col, "GroundXY")
     mel.connect_material_expressions(cam_vec_ws, "", shell_col, "CamVecWS")
-    mel.connect_material_expressions(s_blade_fine, "RGB", shell_col, "BladeFine")
-    mel.connect_material_expressions(s_blade_clump, "RGB", shell_col, "BladeClump")
+    mel.connect_material_expressions(*blade_fine, shell_col, "BladeFine")
+    mel.connect_material_expressions(*blade_clump, shell_col, "BladeClump")
     mel.connect_material_expressions(make_scalar_param(mat, "TurfDrift", 1.0, -300, 20), "", shell_col, "TurfDrift")
     mel.connect_material_expressions(s_g4_col, "RGB", shell_col, "G4Col")
     mel.connect_material_expressions(s_wear, "RGB", shell_col, "WearRGB")
@@ -1621,23 +1768,24 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mel.connect_material_expressions(wpos, "", shell_rgh, "WorldPos")
     mel.connect_material_expressions(p_wet, "", shell_rgh, "Wetness")
     mel.connect_material_expressions(shell_masks, "", shell_rgh, "Masks")
-    mel.connect_material_expressions(s_blade_fine, "RGB", shell_rgh, "BladeFine")
+    mel.connect_material_expressions(*blade_fine, shell_rgh, "BladeFine")
 
     shell_ao = make_custom_node(
         mat,
         140,
         300,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["WorldPos", "LiveWearRGB"],
+        ["WorldPos", "GroundXY", "LiveWearRGB"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
-        float2 cmPx = fwidth(WorldPos.xy);
+        float2 cmPx = fwidth(GroundXY);
         h = lerp(h, 0.66, smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.82);
         return lerp(0.16, 1.0, pow(h, 0.78)) * (1.0 - 0.20 * LiveWearRGB.b);
         """,
         "TurfShellAO",
     )
     mel.connect_material_expressions(wpos, "", shell_ao, "WorldPos")
+    mel.connect_material_expressions(mask_xy, "", shell_ao, "GroundXY")
     mel.connect_material_expressions(s_live_wear, "RGB", shell_ao, "LiveWearRGB")
 
     shell_sub = make_custom_node(
@@ -1674,8 +1822,8 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     mel.connect_material_expressions(wpos, "", shell_nrm, "WorldPos")
     mel.connect_material_expressions(p_pat, "", shell_nrm, "Pattern")
     mel.connect_material_expressions(p_wet, "", shell_nrm, "Wetness")
-    mel.connect_material_expressions(s_blade_fine, "RGB", shell_nrm, "BladeFine")
-    mel.connect_material_expressions(s_blade_fine, "A", shell_nrm, "BladeFineA")
+    mel.connect_material_expressions(*blade_fine, shell_nrm, "BladeFine")
+    mel.connect_material_expressions(*blade_fine_a, shell_nrm, "BladeFineA")
     mel.connect_material_expressions(s_live_wear, "RGB", shell_nrm, "LiveWearRGB")
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 120)
@@ -1683,14 +1831,26 @@ def build_turf_shells_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mater
     c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 200)
     c_spec.set_editor_property("r", 0.20)
 
-    mel.connect_material_property(shell_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(shell_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(shell_nrm, "", unreal.MaterialProperty.MP_NORMAL)
-    mel.connect_material_property(shell_ao, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
-    mel.connect_material_property(shell_opacity, "", unreal.MaterialProperty.MP_OPACITY_MASK)
-    mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
-    mel.connect_material_property(shell_sub, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    if one_pass:
+        # Python has no name for the pixel depth offset of a material, but this node has a pin for it.
+        attrs = mel.create_material_expression(mat, unreal.MaterialExpressionMakeMaterialAttributes, 620, 0)
+        for node, output, pin in ((shell_col, "", "BaseColor"), (shell_rgh, "", "Roughness"), (shell_nrm, "", "Normal"), (shell_ao, "", "AmbientOcclusion"),
+                                  (*shell_opacity, "OpacityMask"), (c_met, "", "Metallic"), (c_spec, "", "Specular"), (shell_sub, "", "SubsurfaceColor"),
+                                  (march, "Depth", "PixelDepthOffset")):
+            if not mel.connect_material_expressions(node, output, attrs, pin):
+                raise RuntimeError(f"{pin} was not connected")
+        mat.set_editor_property("use_material_attributes", True)
+        if not mel.connect_material_property(attrs, "", unreal.MaterialProperty.MP_MATERIAL_ATTRIBUTES):
+            raise RuntimeError("the material attributes were not connected")
+    else:
+        mel.connect_material_property(shell_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        mel.connect_material_property(shell_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+        mel.connect_material_property(shell_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+        mel.connect_material_property(shell_ao, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+        mel.connect_material_property(*shell_opacity, unreal.MaterialProperty.MP_OPACITY_MASK)
+        mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
+        mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
+        mel.connect_material_property(shell_sub, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
 
     mat.set_editor_property("used_with_static_lighting", True)
     mel.recompile_material(mat)

@@ -612,17 +612,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			ShellSmc->bVisibleInRayTracing = false;
 			ShellSmc->bAffectDynamicIndirectLighting = false;
 			ShellSmc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			if (!TurfShellsMid)
-			{
-				if (UMaterialInterface* BaseShellMat = ShellSmc->GetMaterial(0))
-				{
-					TurfShellsMid = UMaterialInstanceDynamic::Create(BaseShellMat, this);
-					if (TurfShellsMid)
-					{
-						ShellSmc->SetMaterial(0, TurfShellsMid);
-					}
-				}
-			}
+			UpdateTurfShellLayers();
 		}
 	}
 	BindLiveWearTextureToTurfMids();
