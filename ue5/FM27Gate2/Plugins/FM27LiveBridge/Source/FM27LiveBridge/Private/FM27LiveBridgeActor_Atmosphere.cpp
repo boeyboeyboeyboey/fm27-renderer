@@ -167,7 +167,6 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	bool bFloodCastShadows = false;
 	FLinearColor FloodColor(0.96f, 0.98f, 1.0f, 1.0f);
 	float FloodSpecScale = 0.55f;
-	float StandCanopyCd = 0.0f;
 	float TurfDesat = 0.12f;
 	float TurfBright = 1.0f;
 
@@ -238,10 +237,9 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		AutoExposureBias = -12.0f;
 		FloodIntensityCd = 1800000.0f;
 		bFloodCastShadows = true;
-		StandCanopyCd = 320000.0f;
 		TurfDesat = 0.06f;
 	}
-	else if (Mode == 3) // Night Floodlights (4-corner MegaLights IES spotlights + canopy fill)
+	else if (Mode == 3) // Night Floodlights (floodlights; the stands have their own lamps, see StandLux below)
 	{
 		KeyRot = FRotator(-75.0, 25.0, 0.0);
 		KeyIntensity = 0.0f;
@@ -260,7 +258,6 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		bFloodCastShadows = true;
 		FloodColor = FLinearColor(0.96f, 0.98f, 1.0f, 1.0f);
 		FloodSpecScale = 0.72f;
-		StandCanopyCd = 45000.0f;
 		TurfDesat = 0.06f;
 	}
 
@@ -338,10 +335,9 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		EffectiveWetness = (WeatherPreset == 0) ? CachedWetness : 0.15f;
 		if (Mode == 2)
 		{
-			FloodIntensityCd = 5500000.0f;
+			FloodIntensityCd = 5750000.0f;
 			bFloodCastShadows = true;
 			FloodSpecScale = 0.52f;
-			StandCanopyCd = 900000.0f;
 			VolExtinction = 0.22f;
 			FloodVolScatter = 1.6f;
 			ColorGainVal = FLinearColor(1.02f, 0.96f, 0.95f, 1.0f);
@@ -375,16 +371,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		AutoExposureBias += (Mode == 3) ? 0.05f : ((Mode == 2) ? 2.05f : 2.10f);
 		if (Mode == 2)
 		{
-			FloodIntensityCd = 7000000.0f;
+			FloodIntensityCd = 7300000.0f;
 			bFloodCastShadows = true;
 			FloodSpecScale = 0.68f;
-			StandCanopyCd = 1100000.0f;
 		}
 		else
 		{
 			FloodIntensityCd *= 1.10f;
 			FloodSpecScale = 0.74f;
-			StandCanopyCd = (Mode == 3) ? 35000.0f : 0.0f;
 		}
 		TurfDesat = 0.10f;
 		TurfBright = 0.98f;
@@ -420,16 +414,14 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		AutoExposureBias += (Mode == 3) ? 0.08f : ((Mode == 2) ? 2.35f : 2.25f);
 		if (Mode == 2)
 		{
-			FloodIntensityCd = 8500000.0f;
+			FloodIntensityCd = 8900000.0f;
 			bFloodCastShadows = true;
 			FloodSpecScale = 0.74f;
-			StandCanopyCd = 1100000.0f;
 		}
 		else
 		{
 			FloodIntensityCd *= 1.15f;
 			FloodSpecScale = 0.78f;
-			StandCanopyCd = (Mode == 3) ? 32000.0f : 0.0f;
 		}
 		TurfDesat = 0.12f;
 		TurfBright = 0.94f;
@@ -465,13 +457,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		AutoExposureBias += (Mode == 3) ? -0.20f : ((Mode == 2) ? 0.55f : 1.55f);
 		if (Mode == 2)
 		{
-			FloodIntensityCd = 5500000.0f;
+			FloodIntensityCd = 5750000.0f;
 			bFloodCastShadows = true;
-			StandCanopyCd = 900000.0f;
-		}
-		else
-		{
-			StandCanopyCd = (Mode == 3) ? 35000.0f : 0.0f;
 		}
 		TurfDesat = 0.16f;
 		TurfBright = 0.98f;
@@ -504,7 +491,15 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float AOIntensityVal = 0.65f;
 	float LocalExpShadow = (Mode == 1 && bClearWeather) ? 0.78f : 0.70f;
 	float LocalExpHighlight = 0.86f;
-	float StandCanopyRadius = 11000.0f;
+	// Light on the stands: rows of lamps that exist only in the stored light (standLamps in bake.cpp), which costs nothing per frame.
+	// Set against real matches, where the lower tiers are 0 to 3 stops darker than the lit pitch and the upper ones 2 to 4.
+	// Until a stadium's file is there, four lamps without shadows give the stands about the same, and the pitch a little.
+	static constexpr float StandLux[3][5] = {	// day, evening, night; clear, overcast, rain, heavy rain, snow
+		{ 20000.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+		{ 5000.0f, 2200.0f, 2200.0f, 2200.0f, 2200.0f },
+		{ 750.0f, 750.0f, 750.0f, 750.0f, 750.0f } };
+	StandLampLux = bStadiumIndoorLighting ? 0.0f : StandLux[FMath::Clamp(Mode, 1, 3) - 1][FMath::Clamp(WMode, 1, 5) - 1];
+	float StandCanopyLux = StandLampLux * 0.2f;
 	float StandCanopyHeight = 2200.0f;
 	if (Mode == 3)
 	{
@@ -513,7 +508,6 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		AOIntensityVal = 0.65f;
 		LocalExpShadow = (WMode >= 3) ? 0.74f : 0.90f;	// dry nights: no lift of the dark parts, black hair and boots stay black
 		LocalExpHighlight = 0.92f;
-		StandCanopyCd *= (WMode >= 3) ? 1.35f : 1.05f;
 		if (bClearWeather)
 		{
 			TurfBright *= 0.92f;
@@ -527,8 +521,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			// A hall keeps its house lights on and its roof throws light back, so every tier is lit. These lamps fade slowly
 			// instead of with the square of the distance, which left the upper tiers black. The pitch lamps give back what
 			// the house lights add to the grass.
-			StandCanopyCd = 200.0f;
-			StandCanopyRadius = 26000.0f;
+			StandCanopyLux = 200.0f;
 			StandCanopyHeight = 3500.0f;
 			FloodIntensityCd *= 0.86f;
 		}
@@ -820,19 +813,20 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		{
 			const FVector LampPos = PL->GetActorLocation();
 			PL->SetActorLocation(FVector(LampPos.X, LampPos.Y, StandCanopyHeight));
-			PLC->SetUseInverseSquaredFalloff(!bStadiumIndoorLighting);
+			PLC->SetUseInverseSquaredFalloff(false);	// the intensity is then in lux
 			PLC->SetLightFalloffExponent(1.0f);
 			PLC->SetIntensityUnits(ELightUnits::Candelas);
-			PLC->SetAttenuationRadius(StandCanopyRadius);
+			PLC->SetAttenuationRadius(26000.0f);
 			PLC->SetSourceRadius(150.0f);
 			PLC->bAllowMegaLights = true;
 			PLC->SetCastShadows(false);
 			PLC->SetSpecularScale(0.20f);
 			PLC->SetLightColor(FLinearColor(0.95f, 0.97f, 1.0f, 1.0f));
-			PLC->SetIntensity(StandCanopyCd);
+			PLC->SetIntensity(StandCanopyLux);
 			PLC->MarkRenderStateDirty();
 		}
 	}
+	ShowStandLamps();
 	const int32 EffSurface = GetEffectivePitchSurfaceType();
 	const float EffCondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
 	// Clear days only: on TV sunlit grass has more red in it than ours. One colour cannot match sun and shade (red/green 0.88

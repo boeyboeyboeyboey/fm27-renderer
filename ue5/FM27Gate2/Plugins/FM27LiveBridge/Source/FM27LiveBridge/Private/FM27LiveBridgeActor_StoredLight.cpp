@@ -31,7 +31,7 @@
 static TAutoConsoleVariable<int32> CVarFM27StoredLight(
 	TEXT("r.FM27.StoredLight"),
 	1,
-	TEXT("Without ray tracing: 1 = sky and bounce light come from Saved/StoredLight/<stadium>_<kind of light>.bin, calculated during the match if it does not exist yet, 0 = the same sky light everywhere, 2 = write the sun, lamps and sky of this kind of light anew for all stadiums, calculate nothing."),
+	TEXT("Without ray tracing: 1 = sky light, bounce light and the light on the stands come from Saved/StoredLight/<stadium>_<kind of light>.bin, calculated during the match if it does not exist yet, 0 = the same sky light everywhere, 2 = write the sun, lamps and sky of this kind of light anew for all stadiums, calculate nothing."),
 	ECVF_Default);
 
 void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
@@ -161,7 +161,7 @@ void AFM27LiveBridgeActor::RemoveStoredLight()
 	StoredLightRegistry = nullptr;
 }
 
-/** Sky and bounce light worked out beforehand for one stadium and one kind of light, handed to the engine as its volumetric lightmap:
+/** Sky light, bounce light and the lamps of the stands, worked out beforehand for one stadium and one kind of light, handed to the engine as its volumetric lightmap:
  *  every movable part then reads per pixel how much light reaches that place from each direction. The file holds the engine's own
  *  layout. */
 void AFM27LiveBridgeActor::UpdateStoredLight()
@@ -215,7 +215,7 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	{
 		const FHeader& Head = *reinterpret_cast<const FHeader*>(File.GetData());
 		const int64 Cells = int64(Head.Cells.X) * Head.Cells.Y * Head.Cells.Z, Texels = int64(Head.Texels.X) * Head.Texels.Y * Head.Texels.Z;
-		bLoaded = Head.Magic == 0x334D4C46 && Head.Cells.GetMin() > 0 && Head.Texels.GetMin() > 0 && Head.Cells.GetMax() <= 1024 && Head.Texels.GetMax() <= 2048
+		bLoaded = Head.Magic == 0x344D4C46 && Head.Cells.GetMin() > 0 && Head.Texels.GetMin() > 0 && Head.Cells.GetMax() <= 1024 && Head.Texels.GetMax() <= 2048
 			&& File.Num() == static_cast<int64>(sizeof(FHeader)) + Cells * 4 + Texels * 33 && SameSun(FVector(Head.ToSun));
 		if (bLoaded)
 		{
@@ -252,6 +252,7 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	{
 		StoredLightMissingSince = FPlatformTime::Seconds();
 	}
+	ShowStandLamps();
 	if (bLoaded || bHad)
 	{
 		// The volume holds the sky's light too. A stationary sky light with shadows takes its share per place from the volume, which
@@ -286,14 +287,26 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Stored light: %s"), bLoaded ? *StoredLightPath : *FString::Printf(TEXT("none for '%s' %s"), *ActiveStadiumLabel, *StoredLightKind));
 }
 
-/** Sun and lamps as they are now, one line each, for the calculation. */
+/** The stand lamps are only needed without stored light, except indoors. */
+void AFM27LiveBridgeActor::ShowStandLamps()
+{
+	for (const APointLight* Lamp : StandCanopyLightActors)
+	{
+		if (IsValid(Lamp))
+		{
+			Lamp->GetLightComponent()->SetVisibility(bStadiumIndoorLighting || !StoredLight);
+		}
+	}
+}
+
+/** Sun (and the strength of the stand lamps) and lamps as they are now, one line each, for the calculation. */
 FString AFM27LiveBridgeActor::DescribeStoredLightLamps() const
 {
 	const UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(KeyLightActor->GetLightComponent());
 	const FVector ToSun = -Sun->GetDirection();
 	const FLinearColor SunLux = Sun->GetColoredLightBrightness()
 		* ((SkyAtmosphereComp && Sun->IsUsedAsAtmosphereSunLight()) ? FAtmosphereSetup(*SkyAtmosphereComp).GetTransmittanceAtGroundLevel(ToSun) : FLinearColor::White);
-	FString Text = FString::Printf(TEXT("%.5f %.5f %.5f %.1f %.1f %.1f %d\n"), ToSun.X, ToSun.Y, ToSun.Z, SunLux.R, SunLux.G, SunLux.B, Sun->CastShadows ? 1 : 0);
+	FString Text = FString::Printf(TEXT("%.5f %.5f %.5f %.1f %.1f %.1f %d %.1f\n"), ToSun.X, ToSun.Y, ToSun.Z, SunLux.R, SunLux.G, SunLux.B, Sun->CastShadows ? 1 : 0, StandLampLux);
 	auto AddLamp = [&Text](const ALight* Actor)
 	{
 		const UPointLightComponent* Lamp = IsValid(Actor) ? Cast<UPointLightComponent>(Actor->GetLightComponent()) : nullptr;
@@ -313,9 +326,12 @@ FString AFM27LiveBridgeActor::DescribeStoredLightLamps() const
 	{
 		AddLamp(Lamp);
 	}
-	for (const APointLight* Lamp : StandCanopyLightActors)
+	if (bStadiumIndoorLighting)
 	{
-		AddLamp(Lamp);
+		for (const APointLight* Lamp : StandCanopyLightActors)
+		{
+			AddLamp(Lamp);
+		}
 	}
 	return Text;
 }

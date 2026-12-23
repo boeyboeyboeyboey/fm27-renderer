@@ -1277,6 +1277,9 @@ private:
 	void WriteStoredLightCrowd(const FString& Path) const;
 	void UpdateStoredLightIfDue();
 	void RemoveStoredLight();
+	/** Light on the stands from lamps that only the calculation knows, in lux. 0 = none, or indoors, which has its own. */
+	float StandLampLux = 0.0f;
+	void ShowStandLamps();
 	float ManualWindStrengthOverride = -1.0f;
 	int32 SpawnedCrowdTotalCount = 0;
 	int32 SpawnedCrowdHomeCount = 0;
