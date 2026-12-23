@@ -72,6 +72,12 @@
 
 using namespace FM27BridgeInternal;
 
+static TAutoConsoleVariable<int32> CVarFM27DayFloodlights(
+	TEXT("r.FM27.DayFloodlights"),
+	0,
+	TEXT("Clear days: 0 = four cheap lamps without shadows give the same fill light, 1 = the eight floodlights with shadows."),
+	ECVF_Default);
+
 void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float TimeOfDay,
 	float WetnessStrength,
@@ -713,13 +719,51 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		FloodLightActors.Add(Lamp);
 	}
 	// The presets give the strength of one of four lamps. Dry nights get less light in all: the grass was brighter than on TV.
+	const bool bCheapDayLamps = bDayClear && CVarFM27DayFloodlights.GetValueOnGameThread() == 0;
 	const float LampIntensityCd = FloodIntensityCd * 4.0f / FMath::Max(FloodLightActors.Num(), 1) * ((Mode == 3 && WMode <= 2) ? 0.72f : 1.0f);
 	for (int32 LampIdx = 0; LampIdx < FloodLightActors.Num(); ++LampIdx)
 	{
 		ASpotLight* SL = FloodLightActors[LampIdx];
+		if (bCheapDayLamps)
+		{
+			// Same light at the centre spot as the eight floodlights: 22,300 lux on the grass, 13,200 on a player's side facing
+			// a touchline, 9,800 facing a goal. Four far lamps, one per side of the pitch. Their reach ends at the far stand and
+			// their cones at the other two, which keeps the stands as bright as before. No shadows: eight faint ones under the
+			// sun do not show.
+			struct FDayLamp { double Yaw; float Lux, InnerDeg, OuterDeg, ReachCm; };
+			static constexpr FDayLamp DayLamps[4] = {
+				{ 90.0, 14700.0f, 9.5f, 12.0f, 3800.0f }, { -90.0, 14700.0f, 9.5f, 12.0f, 3800.0f },
+				{ 0.0, 10900.0f, 6.2f, 8.6f, 5600.0f }, { 180.0, 10900.0f, 6.2f, 8.6f, 5600.0f } };
+			static constexpr float DistCm = 30000.0f, FadePower = 0.3f;
+			if (USpotLightComponent* SLC = Cast<USpotLightComponent>(SL->GetLightComponent()))
+			{
+				const FDayLamp& Lamp = DayLamps[LampIdx % 4];
+				const FRotator Aim(-26.0, Lamp.Yaw, 0.0);
+				const float RadiusCm = DistCm + Lamp.ReachCm;
+				const float CentreFade = FMath::Pow(1.0f - FMath::Square(DistCm / RadiusCm), FadePower);
+				SL->SetActorLocationAndRotation(Aim.Vector() * -DistCm, Aim);
+				SLC->SetUseInverseSquaredFalloff(false);	// the intensity is then in lux
+				SLC->SetLightFalloffExponent(FadePower);
+				SLC->SetAttenuationRadius(RadiusCm);
+				SLC->SetInnerConeAngle(Lamp.InnerDeg);
+				SLC->SetOuterConeAngle(Lamp.OuterDeg);
+				SLC->SetSourceRadius(0.0f);
+				SLC->SetIESTexture(nullptr);
+				SLC->SetCastShadows(false);
+				SLC->ContactShadowLength = 0.0f;
+				SLC->SetLightColor(FloodColor);
+				SLC->SetSpecularScale(FloodSpecScale);
+				SLC->SetVolumetricScatteringIntensity(0.0f);
+				SLC->SetIndirectLightingIntensity(1.2f);	// as the floodlights on a clear day
+				SLC->SetIntensity(LampIdx < 4 ? Lamp.Lux / CentreFade : 0.0f);
+				SLC->MarkRenderStateDirty();
+			}
+			continue;
+		}
 		SL->SetActorLocation(FVector(FloodLampX[LampIdx % 4], (LampIdx / 4) % 2 ? 3500.0 : -3500.0, 2950.0));
 		if (USpotLightComponent* SLC = Cast<USpotLightComponent>(SL->GetLightComponent()))
 		{
+			SLC->SetUseInverseSquaredFalloff(true);
 			// Aimed halfway out from the centre spot with a 40/62 degree cone. With the old aim at the centre and a 20/58 cone
 			// the corners got 6% of the average pitch light; now the darkest spot gets 60% and the stands stay dark.
 			const FVector TowerPos = SL->GetActorLocation();

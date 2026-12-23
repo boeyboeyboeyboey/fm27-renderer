@@ -1,6 +1,7 @@
 #include "FM27PoseableMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "ReferenceSkeleton.h"
+#include "SkeletalRenderPublic.h"
 
 namespace
 {
@@ -96,4 +97,29 @@ void UFM27PoseableMeshComponent::ApplyMappedLocalTransforms(
 	{
 		MarkRefreshTransformDirty();
 	}
+}
+
+void UFM27PoseableMeshComponent::SetRenderPosePaused(bool bPaused)
+{
+	if (bRenderPosePaused != bPaused)
+	{
+		bRenderPosePaused = bPaused;
+		if (!bPaused)
+		{
+			MarkRenderDynamicDataDirty();
+		}
+	}
+}
+
+void UFM27PoseableMeshComponent::SendRenderDynamicData_Concurrent()
+{
+	// One pose in 256 still goes out: the engine queues a small entry per pose and only empties the queue when it sends one.
+	if (bRenderPosePaused && MeshObject && MeshObject->bHasBeenUpdatedAtLeastOnce && ++NumHeldPoses < 256)
+	{
+		// Past the skinned mesh's own version on purpose: this only clears the dirty flag.
+		UMeshComponent::SendRenderDynamicData_Concurrent();
+		return;
+	}
+	NumHeldPoses = 0;
+	Super::SendRenderDynamicData_Concurrent();
 }

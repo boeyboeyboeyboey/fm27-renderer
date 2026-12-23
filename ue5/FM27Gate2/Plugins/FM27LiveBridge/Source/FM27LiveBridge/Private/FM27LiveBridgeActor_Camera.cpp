@@ -99,6 +99,8 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	if (CamComp)
 	{
 		CamComp->bConstrainAspectRatio = false;
+		// The camera was never focused: at the default 1 km it only softened the players and the pitch.
+		CamComp->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
 	}
 
 	if (CameraMode == 2)

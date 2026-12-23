@@ -720,6 +720,8 @@ private:
 	void StoreInterpSnapshot(int32 EntityIndex, const FVector& RootPosCm, const FQuat& RootRot, float UeScale, const FTransform* LocalTransforms, bool bFemaleRig, bool bTeleport);
 	void ApplyInterpolatedPoses(double Alpha);
 	void TickPoseInterpolation();
+	bool GetViewHalfSize(double& OutTanH, double& OutTanV, FVector2D& OutPixels) const;
+	void PauseOffscreenPoses();
 	FVector GetCameraBallPosCm(bool bFrameJustApplied) const;
 	void FlushDeferredBallEvents();
 	bool ShouldDeferBallEvents() const;
@@ -939,6 +941,11 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> TurfShellsMid;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> FarTurfShellsComp;
+
+	bool bFarTurfShells = false;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> TurfClumpISM;
 
 	UPROPERTY(Transient)
@@ -1032,6 +1039,11 @@ private:
 	static constexpr int32 LiveWearHeight = 1024;
 	TArray<FColor> LiveWearPixels;
 	int32 LiveWearRelaxCursor = 0;
+	// Changed 32x16 px tiles of the wear map, one bit per tile and one word per tile row. Only these go to the GPU.
+	static constexpr int32 LiveWearTileWidth = 32;
+	static constexpr int32 LiveWearTileHeight = 16;
+	static_assert(LiveWearWidth / LiveWearTileWidth == 64, "one uint64 holds a row of tiles");
+	uint64 LiveWearDirtyTiles[LiveWearHeight / LiveWearTileHeight]{};
 	uint32 LastWearMatchGeneration = 0;
 	FVector2D LastTurfClumpCenterCm = FVector2D(1e9, 1e9);
 	bool bTurfClumpsPopulated = false;
@@ -1041,6 +1053,8 @@ private:
 
 	static float GetSurfaceWearDurabilityFactor(int32 SurfaceType);
 	static float GetSurfaceShellHeightScale(int32 SurfaceType);
+	UStaticMesh* BuildFarTurfShellsMesh();
+	void UpdateTurfShellLayers();
 	static bool DoesSurfaceHave3DBlades(int32 SurfaceType);
 	float NextDebrisRand01();
 	void ApplyPitchSurfaceAndCondition();
@@ -1068,6 +1082,7 @@ private:
 		float PermanentWearStrength,
 		int32& InOutDirtyMinY,
 		int32& InOutDirtyMaxY);
+	void MarkLiveWearDirty(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 	void UploadLiveWearRows(int32 MinY, int32 MaxY);
 	void InitializeTurfClumps();
 	FVector GetTurfClumpFocusPos() const;

@@ -57,6 +57,7 @@
 #include "RHITypes.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "TextureResource.h"
 #include "XmlFile.h"
@@ -71,6 +72,10 @@
 #include "FM27LiveBridgeActorInternal.h"
 
 using namespace FM27BridgeInternal;
+
+static TAutoConsoleVariable<int32> CVarFM27FarTurf(
+	TEXT("r.FM27.FarTurf"), 1,
+	TEXT("1 = draw the grass with 8 blade layers instead of 16 in distant views, 0 = always 16."));
 
 void AFM27LiveBridgeActor::InitializeLiveWearTexture()
 {
@@ -125,6 +130,7 @@ void AFM27LiveBridgeActor::ResetMatchWear()
 		Px = Neutral;
 	}
 	LiveWearRelaxCursor = 0;
+	MarkLiveWearDirty(0, 0, LiveWearWidth - 1, LiveWearHeight - 1);
 	UploadLiveWearRows(0, LiveWearHeight - 1);
 	BindLiveWearTextureToTurfMids();
 	ResetAllPlayerSurfaceState();
@@ -197,10 +203,23 @@ void AFM27LiveBridgeActor::StampLiveWearDisc(
 			Px.A = static_cast<uint8>(FMath::Clamp(NewA, 0, 255));
 		}
 	}
+	MarkLiveWearDirty(MinX, MinY, MaxX, MaxY);
 	InOutDirtyMinY = FMath::Min(InOutDirtyMinY, MinY);
 	InOutDirtyMaxY = FMath::Max(InOutDirtyMaxY, MaxY);
 }
 
+void AFM27LiveBridgeActor::MarkLiveWearDirty(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+{
+	const int32 FirstTile = MinX / LiveWearTileWidth;
+	const int32 LastTile = MaxX / LiveWearTileWidth;
+	const uint64 Bits = (MAX_uint64 >> (63 - (LastTile - FirstTile))) << FirstTile;
+	for (int32 Row = MinY / LiveWearTileHeight; Row <= MaxY / LiveWearTileHeight; ++Row)
+	{
+		LiveWearDirtyTiles[Row] |= Bits;
+	}
+}
+
+// Sends the changed tiles of the rows MinY..MaxY. Each run of neighbouring tiles is one copy region.
 void AFM27LiveBridgeActor::UploadLiveWearRows(int32 MinY, int32 MaxY)
 {
 	if (!IsValid(LiveWearTex) || LiveWearPixels.Num() != LiveWearWidth * LiveWearHeight)
@@ -213,23 +232,60 @@ void AFM27LiveBridgeActor::UploadLiveWearRows(int32 MinY, int32 MaxY)
 	}
 	MinY = FMath::Clamp(MinY, 0, LiveWearHeight - 1);
 	MaxY = FMath::Clamp(MaxY, MinY, LiveWearHeight - 1);
-	const int32 RowCount = MaxY - MinY + 1;
+
+	TArray<FUpdateTextureRegion2D, TInlineAllocator<256>> Runs;
+	int32 PackX = 0;
+	int32 PackY = 0;
+	for (int32 Row = MinY / LiveWearTileHeight; Row <= MaxY / LiveWearTileHeight; ++Row)
+	{
+		uint64 Bits = LiveWearDirtyTiles[Row];
+		LiveWearDirtyTiles[Row] = 0;
+		while (Bits != 0)
+		{
+			const int32 First = static_cast<int32>(FMath::CountTrailingZeros64(Bits));
+			const int32 Count = static_cast<int32>(FMath::CountTrailingZeros64(~(Bits >> First)));
+			Bits = (First + Count >= 64) ? 0 : (Bits & (MAX_uint64 << (First + Count)));
+			const int32 Width = Count * LiveWearTileWidth;
+			if (PackX + Width > LiveWearWidth)
+			{
+				PackX = 0;
+				PackY += LiveWearTileHeight;
+			}
+			Runs.Emplace(First * LiveWearTileWidth, Row * LiveWearTileHeight, PackX, PackY, Width, LiveWearTileHeight);
+			PackX += Width;
+		}
+	}
+	if (Runs.Num() == 0)
+	{
+		return;
+	}
+
 	const uint32 RowPitch = static_cast<uint32>(LiveWearWidth * sizeof(FColor));
-	const SIZE_T NumBytes = static_cast<SIZE_T>(RowCount) * static_cast<SIZE_T>(RowPitch);
-	uint8* CopyBuf = new uint8[NumBytes];
-	FMemory::Memcpy(CopyBuf, LiveWearPixels.GetData() + MinY * LiveWearWidth, NumBytes);
-	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, MinY, 0, 0, LiveWearWidth, RowCount);
+	uint8* CopyBuf = new uint8[static_cast<SIZE_T>(PackY + LiveWearTileHeight) * RowPitch];
+	FUpdateTextureRegion2D* Regions = new FUpdateTextureRegion2D[Runs.Num()];
+	for (int32 i = 0; i < Runs.Num(); ++i)
+	{
+		const FUpdateTextureRegion2D& Run = Runs[i];
+		Regions[i] = Run;
+		for (uint32 y = 0; y < Run.Height; ++y)
+		{
+			FMemory::Memcpy(
+				CopyBuf + (Run.SrcY + y) * RowPitch + Run.SrcX * sizeof(FColor),
+				LiveWearPixels.GetData() + (Run.DestY + y) * LiveWearWidth + Run.DestX,
+				Run.Width * sizeof(FColor));
+		}
+	}
 	LiveWearTex->UpdateTextureRegions(
 		0,
-		1,
-		Region,
+		Runs.Num(),
+		Regions,
 		RowPitch,
 		sizeof(FColor),
 		CopyBuf,
 		[](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
 		{
 			delete[] SrcData;
-			delete Regions;
+			delete[] Regions;
 		});
 }
 
@@ -520,6 +576,101 @@ float AFM27LiveBridgeActor::GetSurfaceWearDurabilityFactor(int32 SurfaceType)
 	case 1:
 	default: return 1.00f; // Natural Grass
 	}
+}
+
+// SM_TurfShells has 16 blade layers and the GPU works out every layer for every pixel. Where a pixel covers more turf than
+// the gap between layers, the extra ones can't be told apart, so the distant view gets this mesh with half of them. The
+// heights are chosen so the grass colour per pixel stays closest to the 16-layer mesh (turf_layers.py in the harness folder).
+UStaticMesh* AFM27LiveBridgeActor::BuildFarTurfShellsMesh()
+{
+	static constexpr float LayerZCm[] = { 0.12f, 0.52f, 0.76f, 0.96f, 1.24f, 1.40f, 1.60f, 1.88f };
+
+	FMeshDescription Desc;
+	FStaticMeshAttributes Attr(Desc);
+	Attr.Register();
+	const FPolygonGroupID Group = Desc.CreatePolygonGroup();
+	TVertexAttributesRef<FVector3f> Positions = Attr.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector3f> Normals = Attr.GetVertexInstanceNormals();
+	TVertexInstanceAttributesRef<FVector3f> Tangents = Attr.GetVertexInstanceTangents();
+	TVertexInstanceAttributesRef<float> BinormalSigns = Attr.GetVertexInstanceBinormalSigns();
+	TVertexInstanceAttributesRef<FVector2f> UVs = Attr.GetVertexInstanceUVs();
+	static const FVector2f Corners[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+	for (const float Z : LayerZCm)
+	{
+		FVertexInstanceID V[4];
+		for (int32 c = 0; c < 4; ++c)
+		{
+			const FVertexID Vert = Desc.CreateVertex();
+			Positions[Vert] = FVector3f(Corners[c].X * 100.0f - 50.0f, Corners[c].Y * 100.0f - 50.0f, Z);
+			V[c] = Desc.CreateVertexInstance(Vert);
+			Normals[V[c]] = FVector3f::ZAxisVector;
+			Tangents[V[c]] = FVector3f::XAxisVector;
+			BinormalSigns[V[c]] = 1.0f;
+			UVs.Set(V[c], 0, Corners[c]);
+		}
+		Desc.CreateTriangle(Group, { V[0], V[2], V[1] });
+		Desc.CreateTriangle(Group, { V[0], V[3], V[2] });
+	}
+
+	UStaticMesh* Mesh = NewObject<UStaticMesh>(this, NAME_None, RF_Transient);
+	Mesh->GetStaticMaterials().Add(FStaticMaterial());
+	UStaticMesh::FBuildMeshDescriptionsParams Params;
+	Params.bMarkPackageDirty = false;
+	Params.bCommitMeshDescription = false;
+	Params.bFastBuild = true;
+	return Mesh->BuildFromMeshDescriptions({ &Desc }, Params) ? Mesh : nullptr;
+}
+
+void AFM27LiveBridgeActor::UpdateTurfShellLayers()
+{
+	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
+	double TanH = 0.0;
+	double TanV = 0.0;
+	FVector2D Pixels;
+	const bool bOurView = GetViewHalfSize(TanH, TanV, Pixels);
+	if (!Shells || (!bOurView && !IsValid(FarTurfShellsComp)))
+	{
+		return;
+	}
+	// Centimetres of turf per pixel at the nearest turf in the picture, which is at its lower edge. 0 (all layers) for any
+	// other camera.
+	double CmPerPixel = 0.0;
+	if (bOurView)
+	{
+		const UCineCameraComponent* Cam = BroadcastCamera->GetCineCameraComponent();
+		const double Down = TanV * Cam->GetUpVector().Z - Cam->GetForwardVector().Z;
+		const double HeightCm = FMath::Max(Cam->GetComponentLocation().Z, 0.0);
+		CmPerPixel = Down > 1.0e-3 ? 2.0 * TanH * HeightCm / (Down * Pixels.X) : 0.0;
+	}
+
+	// Two limits, so a slow zoom doesn't switch back and forth.
+	static constexpr double FarCmPerPixel = 0.80;
+	static constexpr double NearCmPerPixel = 0.70;
+	bFarTurfShells = CmPerPixel > (bFarTurfShells ? NearCmPerPixel : FarCmPerPixel);
+
+	// A second component, because a static one can't change its mesh during play.
+	if (bFarTurfShells && !IsValid(FarTurfShellsComp))
+	{
+		if (UStaticMesh* FarMesh = BuildFarTurfShellsMesh())
+		{
+			FarTurfShellsComp = NewObject<UStaticMeshComponent>(TurfShellsActor, NAME_None, RF_Transient, Shells);
+			FarTurfShellsComp->SetupAttachment(Shells);
+			FarTurfShellsComp->SetRelativeTransform(FTransform::Identity);
+			FarTurfShellsComp->SetStaticMesh(FarMesh);
+			FarTurfShellsComp->RegisterComponent();
+		}
+	}
+	const bool bShowFar = bFarTurfShells && IsValid(FarTurfShellsComp) && CVarFM27FarTurf.GetValueOnGameThread() != 0;
+	if (IsValid(FarTurfShellsComp))
+	{
+		// The material instance is made anew when the scene is set up again.
+		if (FarTurfShellsComp->GetMaterial(0) != Shells->GetMaterial(0))
+		{
+			FarTurfShellsComp->SetMaterial(0, Shells->GetMaterial(0));
+		}
+		FarTurfShellsComp->SetVisibility(bShowFar);
+	}
+	Shells->SetVisibility(!bShowFar);
 }
 
 float AFM27LiveBridgeActor::GetSurfaceShellHeightScale(int32 SurfaceType)

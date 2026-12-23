@@ -24,6 +24,7 @@
 #include "Dom/JsonValue.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
@@ -57,6 +58,7 @@
 #include "Modules/ModuleManager.h"
 #include "ReferenceSkeleton.h"
 #include "RenderingThread.h"
+#include "RenderUtils.h"
 #include "RHITypes.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -632,6 +634,16 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	if (!World)
 	{
 		return false;
+	}
+
+	// Without ray tracing, bend the players while they are drawn: about 300 separate skinning jobs a frame cost more on the
+	// GPU than the repeated vertex work. Ray tracing needs the skinned copies. The console can still override this.
+	if (World->WorldType == EWorldType::Game && !IsRayTracingEnabled())
+	{
+		if (IConsoleVariable* SkinCacheMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.Mode")))
+		{
+			SkinCacheMode->Set(0, ECVF_SetByCode);
+		}
 	}
 
 	if (!PlayerMeshAsset)
@@ -2039,6 +2051,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					Px.R = (Px.R > 128) ? (Px.R - 1) : ((Px.R < 128) ? (Px.R + 1) : 128);
 					Px.G = (Px.G > 128) ? (Px.G - 1) : ((Px.G < 128) ? (Px.G + 1) : 128);
 					if (Px.B > 0) { Px.B = static_cast<uint8>(FMath::Max(0, static_cast<int32>(Px.B) - 2)); }
+					LiveWearDirtyTiles[y / LiveWearTileHeight] |= 1ull << (x / LiveWearTileWidth);
 					bAnyRelaxed = true;
 				}
 			}
@@ -2423,8 +2436,66 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 
 	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 	TickPoseInterpolation();
+	PauseOffscreenPoses();
+	UpdateTurfShellLayers();
 	FlushDeferredBallEvents();
 	PublishSharedVideoCameraState();
+}
+
+// Half the picture's width and height at distance 1. The engine keeps the camera's vertical angle and lets the width follow the
+// window. False when the picture doesn't come from our camera, or in the editor.
+bool AFM27LiveBridgeActor::GetViewHalfSize(double& OutTanH, double& OutTanV, FVector2D& OutPixels) const
+{
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	const UCineCameraComponent* Cam = IsValid(BroadcastCamera) ? BroadcastCamera->GetCineCameraComponent() : nullptr;
+	if (!Cam || !PC || PC->GetViewTarget() != BroadcastCamera || !World->GetGameViewport())
+	{
+		return false;
+	}
+	World->GetGameViewport()->GetViewportSize(OutPixels);
+	if (OutPixels.X < 1.0 || OutPixels.Y < 1.0)
+	{
+		return false;
+	}
+	OutTanV = FMath::Tan(FMath::DegreesToRadians(0.5 * Cam->FieldOfView)) / FMath::Max(Cam->AspectRatio, 0.1f);
+	OutTanH = OutTanV * OutPixels.X / OutPixels.Y;
+	return true;
+}
+
+// Players outside the picture keep their last pose on the GPU. The bone data of all 35 people and their heads is more than a
+// slow PCIe slot carries in time.
+void AFM27LiveBridgeActor::PauseOffscreenPoses()
+{
+	// Room for a shadow that reaches into the picture: 8.5 m for a player in the corner farthest from a floodlight.
+	static constexpr double MarginCm = 1200.0;
+	double TanH = 1.0;
+	double TanV = 1.0;
+	FVector2D Pixels;
+	const bool bCanPause = GetViewHalfSize(TanH, TanV, Pixels);
+	const FTransform CamXf = bCanPause ? BroadcastCamera->GetCineCameraComponent()->GetComponentTransform() : FTransform::Identity;
+	for (int32 i = 0; i < EntityPoseComps.Num(); ++i)
+	{
+		UFM27PoseableMeshComponent* PoseComp = EntityPoseComps[i];
+		if (!PoseComp)
+		{
+			continue;
+		}
+		bool bPause = false;
+		if (bCanPause)
+		{
+			const FVector P = CamXf.InverseTransformPositionNoScale(PoseComp->Bounds.Origin);
+			const double R = PoseComp->Bounds.SphereRadius + MarginCm;
+			bPause = P.X < -R
+				|| FMath::Abs(P.Y) > FMath::Max(P.X, 0.0) * TanH + R * FMath::Sqrt(1.0 + TanH * TanH)
+				|| FMath::Abs(P.Z) > FMath::Max(P.X, 0.0) * TanV + R * FMath::Sqrt(1.0 + TanV * TanV);
+		}
+		PoseComp->SetRenderPosePaused(bPause);
+		if (UFM27FaceMeshComponent* FaceComp = EntityRealFaceComps.IsValidIndex(i) ? Cast<UFM27FaceMeshComponent>(EntityRealFaceComps[i]) : nullptr)
+		{
+			FaceComp->SetRenderPosePaused(bPause);
+		}
+	}
 }
 
 bool AFM27LiveBridgeActor::ShouldDeferBallEvents() const

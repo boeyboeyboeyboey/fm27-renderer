@@ -16,4 +16,14 @@ class FM27LIVEBRIDGE_API UFM27FaceMeshComponent : public USkeletalMeshComponent
 
 public:
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+
+	/** Same as UFM27PoseableMeshComponent::SetRenderPosePaused. */
+	void SetRenderPosePaused(bool bPaused);
+
+protected:
+	virtual void SendRenderDynamicData_Concurrent() override;
+
+private:
+	bool bRenderPosePaused = false;
+	int32 NumHeldPoses = 0;
 };

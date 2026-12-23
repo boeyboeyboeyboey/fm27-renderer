@@ -25,4 +25,14 @@ public:
 	 * standing box and stop drawing a leaning or lying player once that box is off screen.
 	 */
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+
+	/** While paused, new poses stay on the CPU and the renderer keeps the last one. Switching it off sends the current pose. */
+	void SetRenderPosePaused(bool bPaused);
+
+protected:
+	virtual void SendRenderDynamicData_Concurrent() override;
+
+private:
+	bool bRenderPosePaused = false;
+	int32 NumHeldPoses = 0;
 };

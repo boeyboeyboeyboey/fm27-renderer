@@ -27,6 +27,8 @@ public class FM27LiveBridge : ModuleRules
 			"Json",
 			"JsonUtilities",
 			"glTFRuntime",
+			"MeshDescription",
+			"StaticMeshDescription",
 		});
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)

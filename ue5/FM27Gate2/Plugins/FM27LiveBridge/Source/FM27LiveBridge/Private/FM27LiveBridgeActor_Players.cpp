@@ -2,6 +2,7 @@
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
 #include "FM27RealFaceLoadTask.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 #include "Animation/Skeleton.h"
 #include "CineCameraActor.h"
@@ -390,6 +391,56 @@ void FillRealFaceMeshConfig(FglTFRuntimeSkeletalMeshConfig& MeshConfig, UObject*
 	MeshConfig.bMergeAllBonesToBoneTree = false;
 	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
 	MeshConfig.MaterialsConfig.SpecularFactor = 0.36f;
+}
+
+// The loader gives each of a head's 7 parts its own list of all 161 bones, but the file is weighted to a handful near the
+// neck. One shared list, cut after the last bone in use, sends that data once per head instead of 7 times.
+// Call it before a component uses the mesh: the renderer copies the lists then.
+void ShareRealFaceBoneMap(USkeletalMesh* FaceMesh, UglTFRuntimeAsset* Asset)
+{
+	FSkeletalMeshRenderData* RenderData = FaceMesh->GetResourceForRendering();
+	const TSharedPtr<FglTFRuntimeParser> Parser = Asset->GetParser();
+	const TSharedPtr<FJsonObject> Skin = Parser ? Parser->GetJsonObjectFromRootIndex(TEXT("skins"), 0) : nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* Joints = nullptr;
+	if (!RenderData || RenderData->LODRenderData.Num() != 1 || !Skin || !Skin->TryGetArrayField(TEXT("joints"), Joints))
+	{
+		return;
+	}
+	int32 NumBones = 0;
+	for (const TSharedPtr<FJsonValue>& Joint : *Joints)
+	{
+		const TSharedPtr<FJsonObject> Node = Parser->GetJsonObjectFromRootIndex(TEXT("nodes"), static_cast<int32>(Joint->AsNumber()));
+		FString BoneName;
+		const int32 BoneIdx = Node && Node->TryGetStringField(TEXT("name"), BoneName) ? FaceMesh->GetRefSkeleton().FindBoneIndex(FName(*BoneName)) : INDEX_NONE;
+		if (BoneIdx == INDEX_NONE)
+		{
+			return;
+		}
+		NumBones = FMath::Max(NumBones, BoneIdx + 1);
+	}
+	FSkeletalMeshLODRenderData& Lod = RenderData->LODRenderData[0];
+	for (const FSkelMeshRenderSection& Section : Lod.RenderSections)
+	{
+		// The vertices index into the list, so it may only be cut while entry i is bone i.
+		for (int32 b = 0; b < NumBones; ++b)
+		{
+			if (!Section.BoneMap.IsValidIndex(b) || Section.BoneMap[b] != b)
+			{
+				return;
+			}
+		}
+	}
+	if (NumBones == 0 || Lod.RenderSections.IsEmpty())
+	{
+		return;
+	}
+	for (FSkelMeshRenderSection& Section : Lod.RenderSections)
+	{
+		Section.BoneMap.SetNum(NumBones);
+		Section.bUnifiedBoneMap = true;
+	}
+	Lod.UnifiedBoneMap = Lod.RenderSections[0].BoneMap;
+	RenderData->InitUnifiedBoneMapFromLODs();
 }
 } // namespace FM27Bridge_Players
 using namespace FM27Bridge_Players;
@@ -937,6 +988,8 @@ void AFM27LiveBridgeActor::CompleteRealFaceLoad(int32 UniqueId, UglTFRuntimeAsse
 	OutSkinTex = nullptr;
 	OutHairTex = nullptr;
 	OutNeckTex = nullptr;
+
+	ShareRealFaceBoneMap(FaceMesh, Asset);
 
 	const TArray<FSkeletalMaterial>& FaceMats = FaceMesh->GetMaterials();
 	if (FaceMats.IsValidIndex(0) && FaceMats[0].MaterialInterface)
