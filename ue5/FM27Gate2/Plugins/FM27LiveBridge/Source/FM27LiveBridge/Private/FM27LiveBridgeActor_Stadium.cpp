@@ -399,6 +399,7 @@ void AFM27LiveBridgeActor::UpdateStadiumLightingCaptures()
 	{
 		USkyLightComponent::UpdateSkyCaptureContents(World);
 	}
+	bStoredLightDue = true;
 	if (PitchReflectionCaptureActor)
 	{
 		if (UReflectionCaptureComponent* CapComp = PitchReflectionCaptureActor->GetCaptureComponent())

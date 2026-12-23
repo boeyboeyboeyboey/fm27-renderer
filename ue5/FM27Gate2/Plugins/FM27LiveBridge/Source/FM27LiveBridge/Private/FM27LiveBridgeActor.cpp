@@ -190,6 +190,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SharedVideoExporter.Shutdown();
 	Reader.Disconnect();
+	RemoveStoredLight();
 	if (IsValid(TestGltfPreviewActor))
 	{
 		TestGltfPreviewActor->Destroy();
@@ -2428,6 +2429,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	}
 	CameraControls = SharedVideoExporter.ReadCameraControls();
 	ProcessSharedVideoCommands();
+	UpdateStoredLightIfDue();
 	UpdateFreeCameraFromPanel(DeltaTime);
 
 	bIsInsideActorTick = true;
@@ -2466,6 +2468,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	bIsInsideActorTick = true;
 	PollAndApplyNow(DeltaTime);
 	bIsInsideActorTick = false;
+	UpdateStoredLightIfDue();
 
 	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 	TickPoseInterpolation();

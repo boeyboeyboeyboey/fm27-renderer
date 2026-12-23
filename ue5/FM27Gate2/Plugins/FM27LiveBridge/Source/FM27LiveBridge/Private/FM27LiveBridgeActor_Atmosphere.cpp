@@ -283,6 +283,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float VolDist = (Mode == 3) ? 0.65f : 0.45f;
 	float FloodVolScatter = (Mode == 3) ? 1.0f : ((Mode == 2) ? 0.8f : 0.0f);
 	const bool bDayClear = (Mode == 1 && WMode == 1);
+	static const TCHAR* LightNames[] = { TEXT("day"), TEXT("evening"), TEXT("night") };
+	StoredLightKind = IsRayTracingEnabled() ? FString() : FString::Printf(TEXT("%s%d"), LightNames[FMath::Clamp(Mode, 1, 3) - 1], WMode);
 	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : (bDayClear ? 1.04f : 1.09f));
 	float ColorSaturationVal = (Mode == 2) ? 1.03f : ((Mode == 3) ? 0.98f : 1.08f);
 	FLinearColor ColorGainVal = (Mode == 2) ? FLinearColor(1.03f, 0.99f, 0.93f, 1.0f) : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -599,7 +601,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	{
 		if (USkyLightComponent* SLC = SkyLightActor->GetLightComponent())
 		{
-			SLC->SetCastShadows(false);
+			SLC->SetCastShadows(StoredLight.IsValid());
 			if (SLC->bLowerHemisphereIsBlack != bSolidLowerHemi)
 			{
 				// The scene proxy reads this flag at creation, so a flip needs a render state rebuild.

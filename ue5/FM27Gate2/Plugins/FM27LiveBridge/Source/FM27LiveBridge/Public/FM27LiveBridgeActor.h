@@ -1250,6 +1250,22 @@ private:
 	/** Closed roofs and roofs that hang below the floodlights: every lamp keeps its shadow, or the pitch gets too bright. */
 	bool bStadiumRoofBlocksLamps = false;
 	void SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting, bool bRoofBlocksLamps = false);
+	/** Sky and bounce light per place, worked out beforehand (FM27LiveBridgeActor_StoredLight.cpp). */
+	TSharedPtr<class FPrecomputedVolumetricLightmap> StoredLight;
+	UPROPERTY(Transient)
+	TObjectPtr<class UMapBuildDataRegistry> StoredLightRegistry;
+	/** The kind of light now set, as in the file names: day, evening or night and the weather. Empty = no stored light. */
+	FString StoredLightKind;
+	/** What StoredLight was loaded from, and the direction to the sun it is for. */
+	FString StoredLightPath;
+	FVector StoredLightToSun = FVector::ZeroVector;
+	int32 StoredLightSetting = 0;
+	/** Set by every change of light or stadium; the file is loaded once, after all changes of a frame. */
+	bool bStoredLightDue = false;
+	void UpdateStoredLight();
+	void ExportStoredLightInputs(const FString& Folder, const FString& Path);
+	void UpdateStoredLightIfDue();
+	void RemoveStoredLight();
 	float ManualWindStrengthOverride = -1.0f;
 	int32 SpawnedCrowdTotalCount = 0;
 	int32 SpawnedCrowdHomeCount = 0;
