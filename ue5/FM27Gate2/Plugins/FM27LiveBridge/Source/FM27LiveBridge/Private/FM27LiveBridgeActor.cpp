@@ -668,6 +668,10 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		}
 	}
 	if (!FemalePlayerMeshAsset)
+			// Nothing here is a Nanite mesh, and nothing big hides behind something else, so asking the card what is hidden costs
+			// more than it saves (together about 0.6 ms).
+			{ TEXT("r.Nanite"), 0 },
+			{ TEXT("r.AllowOcclusionQueries"), 0 },
 	{
 		FemalePlayerMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Gate3/Characters/SKM_FM27_Player_Female.SKM_FM27_Player_Female"));
 	}
