@@ -645,6 +645,10 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			// Haze in blocks of 16 pixels and 64 steps of depth instead of 8 and 128 (about 2 ms at night and in rain).
 			{ TEXT("r.VolumetricFog.GridPixelSize"), 16 },
 			{ TEXT("r.VolumetricFog.GridSizeZ"), 64 },
+			// Nothing here is a Nanite mesh, and nothing big hides behind something else, so asking the card what is hidden costs
+			// more than it saves (together about 0.6 ms).
+			{ TEXT("r.Nanite"), 0 },
+			{ TEXT("r.AllowOcclusionQueries"), 0 },
 		};
 		for (const auto& Setting : LiveLookSettings)
 		{
@@ -668,10 +672,6 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		}
 	}
 	if (!FemalePlayerMeshAsset)
-			// Nothing here is a Nanite mesh, and nothing big hides behind something else, so asking the card what is hidden costs
-			// more than it saves (together about 0.6 ms).
-			{ TEXT("r.Nanite"), 0 },
-			{ TEXT("r.AllowOcclusionQueries"), 0 },
 	{
 		FemalePlayerMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Gate3/Characters/SKM_FM27_Player_Female.SKM_FM27_Player_Female"));
 	}
