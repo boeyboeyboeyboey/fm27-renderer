@@ -1042,16 +1042,17 @@ def _mowing_stripe_hlsl(pos_expr: str = "p") -> str:
     """FM27 PitchPattern: 0 Horizontal (5.5 m bands), 1 Square (true checker), 2 None. These names are the graphics enum
     FM.Graphics.StadiumBuilder.Pattern; the match engine byte can be higher (5 in our clips), which is drawn as bands.
 
-    mowDir is the way the blades lean, along the mower's path (Y, across the pitch), with soft edges about 60 cm wide
-    that wander a little. The brightness comes from that lean and the camera, see _stripe_gain_hlsl."""
+    mowDir is the way the blades lean, along the mower's path (Y, across the pitch), with edges about 18 cm wide that wander
+    up to 4 cm. With 60 cm edges the stripes looked like soft shadows next to FC 27's (Dec 2026). The brightness comes from that lean and
+    the camera, see _stripe_gain_hlsl."""
     return f"""
         float2 _mp = ({pos_expr});
-        float pxBand = (_mp.x + (sin(_mp.y * 0.0131 + 1.7) * 0.6 + sin(_mp.y * 0.0371 + 0.4) * 0.4) * 9.0) / 550.0;
+        float pxBand = (_mp.x + (sin(_mp.y * 0.0131 + 1.7) * 0.6 + sin(_mp.y * 0.0371 + 0.4) * 0.4) * 4.0) / 550.0;
         float fxBand = frac(pxBand);
-        float sx = lerp(0.5, abs(fmod(floor(pxBand), 2.0)), smoothstep(0.0, 0.055, fxBand) * (1.0 - smoothstep(0.945, 1.0, fxBand)));
-        float pyBand = (_mp.y + (sin(_mp.x * 0.0131 + 4.2) * 0.6 + sin(_mp.x * 0.0371 + 2.1) * 0.4) * 9.0) / 550.0;
+        float sx = lerp(0.5, abs(fmod(floor(pxBand), 2.0)), smoothstep(0.0, 0.016, fxBand) * (1.0 - smoothstep(0.984, 1.0, fxBand)));
+        float pyBand = (_mp.y + (sin(_mp.x * 0.0131 + 4.2) * 0.6 + sin(_mp.x * 0.0371 + 2.1) * 0.4) * 4.0) / 550.0;
         float fyBand = frac(pyBand);
-        float sy = lerp(0.5, abs(fmod(floor(pyBand), 2.0)), smoothstep(0.0, 0.055, fyBand) * (1.0 - smoothstep(0.945, 1.0, fyBand)));
+        float sy = lerp(0.5, abs(fmod(floor(pyBand), 2.0)), smoothstep(0.0, 0.016, fyBand) * (1.0 - smoothstep(0.984, 1.0, fyBand)));
         float isSquare = step(0.5, Pattern) * step(Pattern, 1.5);
         float stripe = lerp(lerp(sx, sx + sy - 2.0 * sx * sy, isSquare), 0.5, step(1.5, Pattern) * step(Pattern, 2.5));
         float2 mowDir = float2(0.0, stripe * 2.0 - 1.0);
@@ -1085,7 +1086,20 @@ def _play_wear_hlsl(pos_expr: str = "p") -> str:
     """
 
 
-TUFT_AMOUNT, SCUFF_AMOUNT = 0.0, 0.0
+TUFT_AMOUNT, SCUFF_AMOUNT = 1.0, 0.0
+
+
+TURF_CALM_HLSL = """
+        // x: how far a pixel is past the point where single tufts can be told apart, from the centimetres it covers, so a long lens
+        // counts too. y: the height that keeps the brightness the grass has at that distance, fitted to pictures from 8 to 200 m
+        // (one value for all distances drew a lighter belt 12 to 17 m from the camera). Heights settle to y by x: the clump
+        // picture showed as curly marks of one size all over the pitch on the Tele Broadcast camera. _tufts_hlsl gives the
+        // texture there instead.
+        float2 cmPx = fwidth(GroundXY);
+        float camDist = length(float3(GroundXY, 1.0) - CamPosWS);
+        return float2(smoothstep(0.55, 1.5, sqrt(cmPx.x * cmPx.y)) * 0.90,
+                      0.275 + 0.17 * smoothstep(950.0, 1700.0, camDist) + 0.13 * smoothstep(1600.0, 5200.0, camDist));
+        """
 TUFT_NOISE_HLSL = """
         struct TuftNoise {
             float dice(int2 c) {                // whole numbers: with floats two cells could round their shared corner differently
@@ -1134,9 +1148,10 @@ def _drift_hlsl(pos_expr: str) -> str:
     """
 
 
-def _tufts_hlsl(pos_expr: str = "p", smooth_expr: str | None = None) -> str:
-    """Grass a TV camera still sees as texture: lighter and darker tufts of 3 to 20 cm and ragged dark scuffs. Needs wearFbm,
-    playWear, pitchWearEnv, is3G, is4G, TuftAmount and ScuffAmount. Gives tuftGain, to multiply the grass colour with.
+def _tufts_hlsl(pos_expr: str = "p") -> str:
+    """Grass a TV camera still sees as texture: soft lighter and darker marks from 3 to 75 cm, none of the sizes leading, none of them
+    from a picture that repeats, and ragged dark scuffs. Needs wearFbm, playWear, pitchWearEnv, is3G, is4G, TuftAmount and ScuffAmount.
+    Gives tuftGain, to multiply the grass colour with.
 
     Sizes and strengths are set against FC 27 at the same camera distance (wiki/fm-look-diagnosis.md). Each size fades out
     before it gets smaller than a pixel, so nothing flickers when the camera pans."""
@@ -1149,12 +1164,13 @@ def _tufts_hlsl(pos_expr: str = "p", smooth_expr: str | None = None) -> str:
         return f"(1.0 - smoothstep({period * 0.45:.2f}, {period * 1.1:.2f}, _tfoot))"
 
     tones = " + ".join(f"{noise(p, stretch, turn, shift)} * {fade(p)} * {weight}" for p, stretch, turn, shift, weight in
-                       ((3.2, 3.2, 0.25, 11.3, 0.80), (3.6, 3.0, -0.45, 47.7, 0.70), (8.0, 2.2, 0.7, 83.1, 0.24), (15.0, 1.5, 1.1, 5.9, 0.08)))
+                       ((3.0, 2.6, 0.12, 11.3, 0.125), (6.0, 2.6, -0.20, 47.7, 0.150), (13.0, 2.4, 0.30, 83.1, 0.100), (30.0, 2.0, -0.50, 5.9, 0.050),
+                        (75.0, 1.6, 0.90, 29.4, 0.028)))
     return f"""{TUFT_NOISE_HLSL}
         float2 _tw = {pos_expr};
-        float _tfoot = sqrt(length(ddx({smooth_expr or "_tw"})) * length(ddy({smooth_expr or "_tw"})));        // centimetres per pixel
+        float _tfoot = sqrt(length(ddx(_tw)) * length(ddy(_tw)));        // centimetres per pixel
         float _tsynth = lerp(1.0, 0.3, saturate(is3G + is4G));
-        float _tnear = lerp(0.12, 1.0, smoothstep(0.5, 2.2, _tfoot));   // close up the blades themselves are the texture
+        float _tnear = lerp(0.12, 1.0, smoothstep(0.45, 1.3, _tfoot));   // close up the blades themselves are the texture
         float _tscuff = smoothstep(0.44, 0.66, {noise(26.0, 1.4, -0.3, 19.9)} * 0.75 + {noise(8.0, 1.5, 0.9, 61.3)} * 0.55
             + wearFbm * 0.45 + playWear * 0.12) * {fade(26.0)} * pitchWearEnv;
         float tuftGain = max(1.0 + ({tones}) * TuftAmount * _tsynth * _tnear, 0.35) * (1.0 - 0.5 * _tscuff * ScuffAmount * _tsynth * lerp(0.4, 1.0, _tnear));
@@ -1595,6 +1611,10 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         blade_fine, blade_fine_a, blade_clump = (s_blade_fine, "RGB"), (s_blade_fine, "A"), (s_blade_clump, "RGB")
         shell_opacity = (shell_opacity, "")
 
+    turf_calm = make_custom_node(mat, -120, 320, unreal.CustomMaterialOutputType.CMOT_FLOAT2, ["GroundXY", "CamPosWS"], TURF_CALM_HLSL, "TurfCalm")
+    mel.connect_material_expressions(mask_xy, "", turf_calm, "GroundXY")
+    mel.connect_material_expressions(cam_pos, "", turf_calm, "CamPosWS")
+
     shell_col = make_custom_node(
         mat,
         140,
@@ -1623,19 +1643,15 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             "TuftAmount",
             "ScuffAmount",
             "TurfDrift",
+            "Calm",
         ],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
         float isHybrid = step(7.5, SurfType);
         float h = saturate((WorldPos.z - 0.10) / lerp(2.10, 0.95, is4G));
-        // On the TV camera single tufts are smaller than a pixel. Real footage has almost no pixel-size grain there
-        // (0.5% contrast, ours had 1.4%), so the height shading settles to its average with distance.
-        // Measured in centimetres per pixel, so a long lens keeps its texture.
-        float2 cmPx = fwidth(GroundXY);
-        float calm = smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.40;
-        h = lerp(h, 0.66, calm);
-        float fineB = lerp(BladeFine.b, 0.5, calm);
+        h = lerp(h, Calm.y, Calm.x);
+        float fineB = lerp(BladeFine.b, 0.5, Calm.x);
         float2 p = WorldPos.xy;
         float insidePitch = step(-5250.0, p.x) * step(p.x, 5250.0) * step(-3400.0, p.y) * step(p.y, 3400.0);
 
@@ -1658,7 +1674,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         bladeCol = lerp(bladeCol, warmTip, smoothstep(0.52, 1.0, h) * (0.35 + 0.50 * fineB));
         bladeCol *= lerp(lerp(0.88, 1.14, macroVar), 1.0, saturate(is3G + is4G) * 0.65);
         bladeCol *= lerp(0.92, 1.08, WearRGB.g);
-        bladeCol *= lerp(0.90, 1.10, lerp(BladeClump.b, 0.5, calm));
+        bladeCol *= lerp(0.90, 1.10, lerp(BladeClump.b, 0.5, Calm.x));
 
         {_mowing_stripe_hlsl("p")}
         float2 camXY = CamVecWS.xy / max(length(CamVecWS.xy), 1e-4);
@@ -1680,7 +1696,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         bladeCol *= 1.0 + 0.16 * wearFbm;
         bladeCol = lerp(bladeCol, bladeCol * float3(1.30, 1.02, 1.10), playWear * 0.6 * (1.0 - is3G - is4G));
         bladeCol = lerp(bladeCol, float3(0.046, 0.038, 0.016), divot * 0.15 * (1.0 - is3G - is4G));
-        {_tufts_hlsl("p", "GroundXY")}
+        {_tufts_hlsl("GroundXY")}
         bladeCol *= tuftGain;
         {_drift_hlsl("p")}
         bladeCol *= driftGain;
@@ -1727,6 +1743,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     )
     mel.connect_material_expressions(wpos, "", shell_col, "WorldPos")
     mel.connect_material_expressions(mask_xy, "", shell_col, "GroundXY")
+    mel.connect_material_expressions(turf_calm, "", shell_col, "Calm")
     mel.connect_material_expressions(cam_vec_ws, "", shell_col, "CamVecWS")
     mel.connect_material_expressions(*blade_fine, shell_col, "BladeFine")
     mel.connect_material_expressions(*blade_clump, shell_col, "BladeClump")
@@ -1755,9 +1772,10 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         140,
         20,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["WorldPos", "Wetness", "Masks", "BladeFine"],
+        ["WorldPos", "Calm", "Wetness", "Masks", "BladeFine"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
+        h = lerp(h, Calm.y, Calm.x);
         float dryRgh = lerp(0.92, 0.76, h) + (BladeFine.b - 0.5) * 0.06;
         // Keep wet grass blades fibrous (~0.42) so floodlights don't turn whole stripes into white plastic glare
         float wetRgh = lerp(dryRgh, 0.42, saturate(Wetness) * 0.78);
@@ -1766,6 +1784,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         "TurfShellRoughness",
     )
     mel.connect_material_expressions(wpos, "", shell_rgh, "WorldPos")
+    mel.connect_material_expressions(turf_calm, "", shell_rgh, "Calm")
     mel.connect_material_expressions(p_wet, "", shell_rgh, "Wetness")
     mel.connect_material_expressions(shell_masks, "", shell_rgh, "Masks")
     mel.connect_material_expressions(*blade_fine, shell_rgh, "BladeFine")
@@ -1775,17 +1794,16 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         140,
         300,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["WorldPos", "GroundXY", "LiveWearRGB"],
+        ["WorldPos", "Calm", "LiveWearRGB"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
-        float2 cmPx = fwidth(GroundXY);
-        h = lerp(h, 0.66, smoothstep(0.9, 3.6, sqrt(cmPx.x * cmPx.y)) * 0.82);
+        h = lerp(h, Calm.y, Calm.x);
         return lerp(0.16, 1.0, pow(h, 0.78)) * (1.0 - 0.20 * LiveWearRGB.b);
         """,
         "TurfShellAO",
     )
     mel.connect_material_expressions(wpos, "", shell_ao, "WorldPos")
-    mel.connect_material_expressions(mask_xy, "", shell_ao, "GroundXY")
+    mel.connect_material_expressions(turf_calm, "", shell_ao, "Calm")
     mel.connect_material_expressions(s_live_wear, "RGB", shell_ao, "LiveWearRGB")
 
     shell_sub = make_custom_node(
@@ -1793,14 +1811,16 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         360,
         -80,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["WorldPos", "BaseCol"],
+        ["WorldPos", "Calm", "BaseCol"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
+        h = lerp(h, Calm.y, Calm.x);
         return BaseCol * lerp(0.06, 0.24, h);
         """,
         "TurfShellSubsurface",
     )
     mel.connect_material_expressions(wpos, "", shell_sub, "WorldPos")
+    mel.connect_material_expressions(turf_calm, "", shell_sub, "Calm")
     mel.connect_material_expressions(shell_col, "", shell_sub, "BaseCol")
 
     shell_nrm = make_custom_node(
@@ -1808,9 +1828,10 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         140,
         420,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["WorldPos", "Pattern", "BladeFine", "BladeFineA", "LiveWearRGB", "Wetness"],
+        ["WorldPos", "Calm", "Pattern", "BladeFine", "BladeFineA", "LiveWearRGB", "Wetness"],
         f"""
         float h = saturate((WorldPos.z - 0.10) / 2.10);
+        h = lerp(h, Calm.y, Calm.x);
         {_mowing_stripe_hlsl("WorldPos.xy")}
         float2 jitter = float2(BladeFine.b - 0.5, BladeFineA - 0.5) * 0.42;
         float2 bend = (LiveWearRGB.rg * 2.0 - 1.0) * 0.35;
@@ -1820,6 +1841,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         "TurfShellNormal",
     )
     mel.connect_material_expressions(wpos, "", shell_nrm, "WorldPos")
+    mel.connect_material_expressions(turf_calm, "", shell_nrm, "Calm")
     mel.connect_material_expressions(p_pat, "", shell_nrm, "Pattern")
     mel.connect_material_expressions(p_wet, "", shell_nrm, "Wetness")
     mel.connect_material_expressions(*blade_fine, shell_nrm, "BladeFine")
