@@ -1,224 +1,55 @@
 {
- "id": "5114336",
- "stadium": "Emirates Stadium",
- "evidence": "match_photo",
- "confidence": "high",
- "sources": [
-  "https://www.gettyimages.com (Adrian Dennis, Arsenal 2-1 Everton, Emirates, id 2153194328) via DuckDuckGo image results"
- ],
- "notes": "Large photo (Getty, Arsenal 2-1 Everton, 2025): black screen, left and right columns of sponsor marks (Emirates, adidas, Emirates), red centre panel with white home digit left, both crests small side by side in the middle, away digit right, FULL TIME in white under the crests. Live clock and goal graphic not seen: clock replaces FULL TIME (guess).",
- "size": [
-  1024,
-  381
- ],
- "home_name": "Arsenal",
- "home_code": "ARS",
- "away_word": "Away",
- "sample": {
-  "away_name": "Everton",
-  "away_code": "EVE",
-  "hs": 2,
-  "as": 1,
-  "min": 90,
-  "sec": 0,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#0B0B0D"
+  "id": "5114336",
+  "stadium": "Emirates Stadium",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.gettyimages.com (Adrian Dennis, Arsenal 2-1 Everton, Emirates, id 2153194328) via DuckDuckGo image results"
+  ],
+  "notes": "1-to-1 rebuild from Arsenal 2-1 Everton ref.jpg: black screen, straight crimson-red rectangular center panel parallel to the board edges (no perspective skew), chunky bold italic white digits flanking smaller centered monochrome white knockout crests, bold upright clock below (replacing FULL TIME in live play), exact Emirates Arabic calligraphy + wordmark and adidas 3-bar logos in both black flanks.",
+  "size": [1024, 381],
+  "home_name": "Arsenal",
+  "home_code": "ARS",
+  "away_word": "Away",
+  "sample": {
+    "away_id": 650,
+    "away_name": "Everton",
+    "away_code": "EVE",
+    "hs": 2,
+    "as": 1,
+    "min": 90,
+    "sec": 0,
+    "add": 0
   },
-  {
-   "t": "rect",
-   "box": [
-    0.25,
-    0.09,
-    0.46,
-    0.87
-   ],
-   "fill": "#E31B23",
-   "fill2": "#C8101A"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.12,
-    0.14,
-    0.07
-   ],
-   "s": "Emirates",
-   "font": "georgia_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.45,
-    0.14,
-    0.1
-   ],
-   "s": "adidas",
-   "font": "arial_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.78,
-    0.14,
-    0.07
-   ],
-   "s": "Emirates",
-   "font": "georgia_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.8,
-    0.12,
-    0.14,
-    0.07
-   ],
-   "s": "Emirates",
-   "font": "georgia_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.8,
-    0.45,
-    0.14,
-    0.1
-   ],
-   "s": "adidas",
-   "font": "arial_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.8,
-    0.78,
-    0.14,
-    0.07
-   ],
-   "s": "Emirates",
-   "font": "georgia_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.385,
-    0.2,
-    0.1,
-    0.32
-   ]
-  },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.485,
-    0.2,
-    0.1,
-    0.32
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.27,
-    0.14,
-    0.11,
-    0.42
-   ],
-   "s": "{HS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.58,
-    0.14,
-    0.11,
-    0.42
-   ],
-   "s": "{AS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.33,
-    0.7,
-    0.3,
-    0.14
-   ],
-   "s": "{MM2}:{SS} {ADD}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#0B0B0D"
-  },
-  {
-   "t": "rect",
-   "box": [
-    0.25,
-    0.09,
-    0.46,
-    0.87
-   ],
-   "fill": "#E31B23",
-   "fill2": "#C8101A"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.28,
-    0.2,
-    0.4,
-    0.36
-   ],
-   "s": "GOAL!",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.3,
-    0.68,
-    0.36,
-    0.14
-   ],
-   "s": "{HN} {HS}-{AS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  }
- ]
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#070709"},
+    {"t": "rect", "box": [0.258, 0.085, 0.454, 0.855], "fill": "#E01922", "fill2": "#B80C15", "dir": "v"},
+    {"t": "line", "points": [[0.258, 0.085], [0.712, 0.085]], "stroke": "#FF4A52", "stroke_w": 0.005, "alpha": 0.35},
+
+    {"t": "image", "box": [0.068, 0.11, 0.130, 0.215], "src": "emirates_white.png"},
+    {"t": "image", "box": [0.074, 0.395, 0.118, 0.195], "src": "adidas_white.png"},
+    {"t": "image", "box": [0.068, 0.675, 0.130, 0.215], "src": "emirates_white.png"},
+
+    {"t": "image", "box": [0.790, 0.11, 0.130, 0.215], "src": "emirates_white.png"},
+    {"t": "image", "box": [0.796, 0.395, 0.118, 0.195], "src": "adidas_white.png"},
+    {"t": "image", "box": [0.790, 0.675, 0.130, 0.215], "src": "emirates_white.png"},
+
+    {"t": "crest", "side": "home", "box": [0.402, 0.258, 0.076, 0.262], "mono": true},
+    {"t": "crest", "side": "away", "box": [0.490, 0.258, 0.076, 0.262], "mono": true},
+    {"t": "text", "box": [0.275, 0.175, 0.116, 0.455], "s": "{HS}", "font": "club_arsenal", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.578, 0.175, 0.116, 0.455], "s": "{AS}", "font": "club_arsenal", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.315, 0.705, 0.34, 0.135], "s": "{MM2}:{SS} {ADD}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.05}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#070709"},
+    {"t": "rect", "box": [0.258, 0.085, 0.454, 0.855], "fill": "#E01922", "fill2": "#B80C15", "dir": "v"},
+    {"t": "image", "box": [0.068, 0.11, 0.130, 0.215], "src": "emirates_white.png"},
+    {"t": "image", "box": [0.074, 0.395, 0.118, 0.195], "src": "adidas_white.png"},
+    {"t": "image", "box": [0.068, 0.675, 0.130, 0.215], "src": "emirates_white.png"},
+    {"t": "image", "box": [0.790, 0.11, 0.130, 0.215], "src": "emirates_white.png"},
+    {"t": "image", "box": [0.796, 0.395, 0.118, 0.195], "src": "adidas_white.png"},
+    {"t": "image", "box": [0.790, 0.675, 0.130, 0.215], "src": "emirates_white.png"},
+    {"t": "text", "box": [0.295, 0.23, 0.38, 0.35], "s": "GOAL!", "font": "arial_black", "color": "#FFFFFF", "stretch": 1.0, "slant": 0.13},
+    {"t": "text", "box": [0.30, 0.69, 0.37, 0.135], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#FFFFFF"}
+  ]
 }

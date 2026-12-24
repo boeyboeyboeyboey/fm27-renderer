@@ -19,11 +19,15 @@ import re
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+from fm27_to_ue5 import board_fonts
 
 REPO = Path(__file__).resolve().parents[2]
 SPEC_DIR = Path(__file__).resolve().parent / "board_specs"
 STADIUMS_DIR = REPO / "stadiums"
+LOGOS_DIR = REPO / "assets" / "generated" / "board_logos"
 CREST_ROOT = Path("E:/Sports Interactive/Football Manager 27/graphics/logos")
 CLUBS_FILE = SPEC_DIR / "clubs.json"
 SCREENS_FILE = SPEC_DIR / "screens.json"
@@ -60,9 +64,19 @@ FONTS = {
     "tahoma_bold": ("tahomabd.ttf", None),
     "trebuchet_bold": ("trebucbd.ttf", None),
     "georgia_bold": ("georgiab.ttf", None),
+    "georgia": ("georgia.ttf", None),
+    "times": ("times.ttf", None),
+    "times_bold": ("timesbd.ttf", None),
+    "baskerville": ("BASKVILL.TTF", None),
+    "palatino": ("pala.ttf", None),
+    "palatino_bold": ("palab.ttf", None),
     "mono_bold": ("consolab.ttf", None),
     "arial_bold_italic": ("arialbi.ttf", None),
     "dot": (None, None),  # 5x7 LED matrix font, drawn here
+    "club_arsenal": (None, None),
+    "club_mancity": (None, None),
+    "club_bvb": (None, None),
+    "club_schalke": (None, None),
 }
 
 _DOT_ROWS = {
@@ -111,25 +125,70 @@ def _dot_scale(cap_px: int) -> int:
     return max(1, cap_px // 7)
 
 
-def _glyph(font: str, cap_px: int, ch: str) -> tuple[Image.Image | None, int, int, float]:
+def _glyph(font: str, cap_px: int, ch: str, stretch: float = 1.0, slant: float = 0.0) -> tuple[Image.Image | None, int, int, float]:
     """Return (alpha image or None, x offset, y offset of its top from the baseline, advance)."""
+    if font in board_fonts.CUSTOM_FONTS:
+        custom = board_fonts.render_custom_glyph(font, cap_px, ch)
+        if custom is not None:
+            im, ox, oy, advance = custom
+            if im is not None and abs(stretch - 1.0) > 1e-3:
+                new_w = max(1, round(im.width * stretch))
+                im = im.resize((new_w, im.height), Image.LANCZOS)
+                ox = round(ox * stretch)
+            advance *= stretch
+            if im is not None and abs(slant) > 1e-3:
+                y_base = -oy
+                y_top_shift = slant * (0 - y_base)
+                y_bot_shift = slant * (im.height - y_base)
+                pad_left = max(0, int(math.ceil(-min(y_top_shift, y_bot_shift, 0.0))) + 1)
+                pad_right = max(0, int(math.ceil(max(y_top_shift, y_bot_shift, 0.0))) + 1)
+                new_w = im.width + pad_left + pad_right
+                c = -pad_left - slant * y_base
+                im = im.transform((new_w, im.height), Image.AFFINE, (1.0, slant, c, 0.0, 1.0, 0.0), resample=Image.BILINEAR)
+                ox -= pad_left
+            return im, ox, oy, advance
+        # Non-digit characters fall back cleanly to the paired base TTF.
+        font = board_fonts.CUSTOM_FONTS[font]
     if font == "dot":
         key = ch if ch in _DOT_ROWS else _strip_accent(ch).upper()
         rows = [int(v, 16) for v in _DOT_ROWS.get(key, _DOT_ROWS[" "]).split()]
         scale = _dot_scale(cap_px)
         if key == " ":
-            return None, 0, 0, 4 * scale
+            return None, 0, 0, 4 * scale * stretch
         im = Image.new("L", (5, 7))
         im.putdata([255 if row >> (4 - x) & 1 else 0 for row in rows for x in range(5)])
-        return im.resize((5 * scale, 7 * scale), Image.NEAREST), 0, -7 * scale, 6 * scale
+        im = im.resize((max(1, round(5 * scale * stretch)), 7 * scale), Image.NEAREST)
+        return im, 0, -7 * scale, 6 * scale * stretch
     f = _font_for_cap(font, cap_px)
     left, top, right, bottom = f.getbbox(ch, anchor="ls")
-    advance = f.getlength(ch)
+    advance = f.getlength(ch) * stretch
     if right <= left or bottom <= top:
         return None, 0, 0, advance
     im = Image.new("L", (right - left, bottom - top))
     ImageDraw.Draw(im).text((-left, -top), ch, fill=255, font=f, anchor="ls")
-    return im, left, top, advance
+    ox, oy = left, top
+    if abs(stretch - 1.0) > 1e-3:
+        new_w = max(1, round(im.width * stretch))
+        im = im.resize((new_w, im.height), Image.LANCZOS)
+        ox = round(left * stretch)
+    if abs(slant) > 1e-3:
+        # Horizontal shear anchored at the baseline (y_img = -oy).
+        # Positive slant tilts the top of the glyph to the right (italic).
+        y_base = -oy
+        # In output coords: x_out = x_in + slant * (y_base - y_in)
+        # Inverse mapping for PIL AFFINE (x_in = a*x_out + b*y_out + c):
+        # x_in = x_out + slant * (y_out - y_base)
+        y_top_shift = slant * (0 - y_base)
+        y_bot_shift = slant * (im.height - y_base)
+        dx_min = min(y_top_shift, y_bot_shift, 0.0)
+        dx_max = max(y_top_shift, y_bot_shift, 0.0)
+        pad_left = max(0, int(math.ceil(-dx_min)) + 1)
+        pad_right = max(0, int(math.ceil(dx_max)) + 1)
+        new_w = im.width + pad_left + pad_right
+        c = -pad_left - slant * y_base
+        im = im.transform((new_w, im.height), Image.AFFINE, (1.0, slant, c, 0.0, 1.0, 0.0), resample=Image.BILINEAR)
+        ox -= pad_left
+    return im, ox, oy, advance
 
 
 def _strip_accent(ch: str) -> str:
@@ -191,28 +250,59 @@ def validate(spec: dict) -> None:
         for i, layer in enumerate(layers):
             where = f"{state}[{i}]"
             kind = layer.get("t")
-            if kind not in ("rect", "ellipse", "poly", "dial", "text", "crest"):
+            if kind not in ("rect", "ellipse", "poly", "dial", "text", "crest", "line", "stripes", "text_pattern", "image"):
                 raise SpecError(f"{where}: unknown layer type {kind!r}")
-            if kind == "poly":
-                if len(layer.get("points", [])) < 3:
-                    raise SpecError(f"{where}: poly needs 3 or more points")
+            if kind in ("poly", "line"):
+                min_pts = 3 if kind == "poly" else 2
+                if len(layer.get("points", [])) < min_pts:
+                    raise SpecError(f"{where}: {kind} needs {min_pts} or more points")
             else:
                 box = layer.get("box")
                 if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box) and box[2] > 0 and box[3] > 0):
                     raise SpecError(f"{where}: box must be [x, y, w, h] as fractions of the screen")
-            if kind == "text":
+            if kind in ("text", "text_pattern"):
                 if layer.get("font") not in FONTS:
                     raise SpecError(f"{where}: unknown font {layer.get('font')!r}, use one of {sorted(FONTS)}")
-                if layer.get("align", "c") not in ("l", "c", "r"):
+                if kind == "text" and layer.get("align", "c") not in ("l", "c", "r"):
                     raise SpecError(f"{where}: align must be l, c or r")
                 _rgba(layer.get("color"))
-                left = TOKEN.sub("", layer.get("s", ""))
-                if "{" in left or "}" in left:
-                    raise SpecError(f"{where}: unknown token in {layer.get('s')!r}")
+                if kind == "text":
+                    left = TOKEN.sub("", layer.get("s", ""))
+                    if "{" in left or "}" in left:
+                        raise SpecError(f"{where}: unknown token in {layer.get('s')!r}")
+                if "stretch" in layer and not (0.25 <= float(layer["stretch"]) <= 4.0):
+                    raise SpecError(f"{where}: stretch must be 0.25..4.0")
+                if "slant" in layer and not (-1.0 <= float(layer["slant"]) <= 1.0):
+                    raise SpecError(f"{where}: slant must be -1.0..1.0")
+            if kind == "stripes":
+                _rgba(layer.get("color"))
+            if kind == "line":
+                _rgba(layer.get("stroke"))
+            if kind == "image":
+                if not isinstance(layer.get("src"), str) or not layer["src"]:
+                    raise SpecError(f"{where}: image requires non-empty src")
+                if "tint" in layer:
+                    _rgba(layer["tint"])
             if kind == "crest" and layer.get("side") not in ("home", "away"):
                 raise SpecError(f"{where}: crest side must be home or away")
             if kind in ("rect", "ellipse", "poly", "dial"):
-                _rgba(layer.get("fill"))
+                has_fill = "fill" in layer
+                has_stroke = "stroke" in layer
+                if kind == "dial" and not has_fill:
+                    raise SpecError(f"{where}: dial requires fill")
+                if not has_fill and not has_stroke and "stops" not in layer:
+                    raise SpecError(f"{where}: {kind} requires fill, stops or stroke")
+                if has_fill:
+                    _rgba(layer["fill"])
+                if has_stroke:
+                    _rgba(layer["stroke"])
+                if "stops" in layer:
+                    stops = layer["stops"]
+                    if not isinstance(stops, list) or len(stops) < 2:
+                        raise SpecError(f"{where}: stops must be a list of [pos, '#RRGGBB']")
+                    for pos, col in stops:
+                        float(pos)
+                        _rgba(col)
             dynamic = _is_dynamic(layer)
             if seen_dynamic and not dynamic:
                 raise SpecError(f"{where}: static layers must come before every crest and every text with a {{token}}")
@@ -233,20 +323,225 @@ def _px(box, size) -> tuple[float, float, float, float]:
     return box[0] * size[0], box[1] * size[1], box[2] * size[0], box[3] * size[1]
 
 
+def _gradient_paint(size: tuple[int, int], bbox: tuple[float, float, float, float], layer: dict) -> Image.Image:
+    """Create a full-canvas RGBA gradient image mapped across bbox (px)."""
+    w_img, h_img = size
+    x, y, bw, bh = bbox
+    if "stops" in layer:
+        stops = sorted(((float(p), _rgba(c)) for p, c in layer["stops"]), key=lambda it: it[0])
+    else:
+        a = _rgba(layer["fill"])
+        b = _rgba(layer["fill2"])
+        stops = [(0.0, a), (1.0, b)]
+    xs = np.linspace(0.0, 1.0, max(1, round(bw)), dtype=np.float32)
+    ys = np.linspace(0.0, 1.0, max(1, round(bh)), dtype=np.float32)
+    gx, gy = np.meshgrid(xs, ys)
+    if "angle" in layer:
+        rad = math.radians(float(layer["angle"]))
+        dx, dy = math.cos(rad), math.sin(rad)
+        proj = (gx - 0.5) * dx + (gy - 0.5) * dy
+        pmin, pmax = float(proj.min()), float(proj.max())
+        t = (proj - pmin) / max(1e-6, pmax - pmin)
+    else:
+        direction = layer.get("dir", "v")
+        if direction == "h":
+            t = gx
+        elif direction == "d":
+            t = 0.5 * (gx + gy)
+        elif direction == "d2":
+            t = 0.5 * (gx + (1.0 - gy))
+        elif direction == "r":
+            cx, cy = layer.get("center", [0.5, 0.5])
+            rf = float(layer.get("radius_frac", 0.7))
+            # Aspect-corrected radial distance across bbox
+            aspect = max(1e-3, bw / max(1.0, bh))
+            dist = np.hypot((gx - cx) * aspect, gy - cy) / max(1e-4, rf * max(aspect, 1.0))
+            t = np.clip(dist, 0.0, 1.0)
+        else:
+            t = gy
+    pos = np.array([s[0] for s in stops], dtype=np.float32)
+    cols = np.array([s[1] for s in stops], dtype=np.float32)
+    out = np.empty((t.shape[0], t.shape[1], 4), dtype=np.uint8)
+    for ch in range(4):
+        out[:, :, ch] = np.clip(np.interp(t, pos, cols[:, ch]).round(), 0, 255).astype(np.uint8)
+    ramp = Image.fromarray(out, mode="RGBA")
+    paint = Image.new("RGBA", size, stops[0][1])
+    paint.paste(ramp, (round(x), round(y)))
+    return paint
+
+
+def _apply_blur(im: Image.Image, layer: dict, size: tuple[int, int]) -> Image.Image:
+    blur = float(layer.get("blur", 0.0))
+    if blur > 0.0:
+        return im.filter(ImageFilter.GaussianBlur(radius=blur * size[1]))
+    return im
+
+
+def _paste_alpha(dst: Image.Image, paint: Image.Image, mask: Image.Image, alpha: float = 1.0) -> None:
+    if alpha < 1.0:
+        mask = mask.point(lambda v: round(v * alpha))
+    layer_img = Image.new("RGBA", dst.size, (0, 0, 0, 0))
+    layer_img.paste(paint, (0, 0), mask)
+    dst.alpha_composite(layer_img)
+
+
 def _draw_static(dst: Image.Image, layer: dict, crisp: bool) -> None:
     size = dst.size
     kind = layer["t"]
     alpha = float(layer.get("alpha", 1.0))
     ss = 1 if crisp else 2
+    blur = float(layer.get("blur", 0.0))
     if kind == "text":
         x, y, w, h = _px(layer["box"], size)
-        glyphs = [_glyph(layer["font"], max(1, round(h)), c) for c in layer["s"]]
-        draw_run(dst, glyphs, (x, y, w, h), layer.get("align", "c"), _rgba(layer["color"], alpha), crisp)
+        stretch = float(layer.get("stretch", 1.0))
+        slant = float(layer.get("slant", 0.0))
+        angle = float(layer.get("angle", 0.0))
+        glyphs = [_glyph(layer["font"], max(1, round(h)), c, stretch=stretch, slant=slant) for c in layer["s"]]
+        tmp = Image.new("RGBA", size, (0, 0, 0, 0))
+        draw_run(tmp, glyphs, (x, y, w, h), layer.get("align", "c"), _rgba(layer["color"], alpha), crisp)
+        if abs(angle) > 1e-3:
+            tmp = tmp.rotate(angle, resample=Image.BICUBIC, center=(x + w / 2, y + h / 2))
+        if "shadow" in layer:
+            sh = layer["shadow"]
+            s_dx = float(sh.get("dx", 0.0)) * size[1]
+            s_dy = float(sh.get("dy", 0.006)) * size[1]
+            s_blur = float(sh.get("blur", 0.008)) * size[1]
+            s_col = _rgba(sh.get("color", "#000000"), float(sh.get("alpha", 0.6)))
+            s_alpha = tmp.getchannel("A")
+            if s_blur > 0.0:
+                s_alpha = s_alpha.filter(ImageFilter.GaussianBlur(radius=s_blur))
+            s_alpha = s_alpha.point(lambda v: v * s_col[3] // 255)
+            sh_img = Image.new("RGBA", size, (0, 0, 0, 0))
+            sh_fill = Image.new("RGBA", size, (s_col[0], s_col[1], s_col[2], 255))
+            sh_img.paste(sh_fill, (round(s_dx), round(s_dy)), s_alpha)
+            dst.alpha_composite(sh_img)
+        if blur > 0.0:
+            tmp = _apply_blur(tmp, layer, size)
+        dst.alpha_composite(tmp)
+        return
+    if kind == "image":
+        src_path = Path(layer["src"])
+        if not src_path.is_absolute():
+            cand = LOGOS_DIR / src_path
+            src_path = cand if cand.is_file() else (REPO / src_path)
+        if not src_path.is_file():
+            print(f"[stadium_boards] warning: image not found: {src_path}")
+            return
+        im = Image.open(src_path).convert("RGBA")
+        if "tint" in layer:
+            tr, tg, tb, _ = _rgba(layer["tint"])
+            a_ch = im.getchannel("A")
+            tinted = Image.new("RGBA", im.size, (tr, tg, tb, 255))
+            tinted.putalpha(a_ch)
+            im = tinted
+        bx, by, bw, bh = _px(layer["box"], size)
+        fit_mode = layer.get("fit", "contain")
+        scale = max(bw / im.width, bh / im.height) if fit_mode == "cover" else min(bw / im.width, bh / im.height)
+        nw, nh = max(1, round(im.width * scale)), max(1, round(im.height * scale))
+        im = im.resize((nw, nh), Image.LANCZOS)
+        if fit_mode == "cover":
+            cx0 = max(0, (nw - round(bw)) // 2)
+            cy0 = max(0, (nh - round(bh)) // 2)
+            im = im.crop((cx0, cy0, cx0 + round(bw), cy0 + round(bh)))
+        angle = float(layer.get("angle", 0.0))
+        if abs(angle) > 1e-3:
+            im = im.rotate(angle, resample=Image.BICUBIC, expand=True)
+        if alpha < 1.0:
+            im.putalpha(im.getchannel("A").point(lambda v: round(v * alpha)))
+        px = round(bx + (bw - im.width) / 2)
+        py = round(by + (bh - im.height) / 2)
+        layer_img = Image.new("RGBA", size, (0, 0, 0, 0))
+        layer_img.paste(im, (px, py), im)
+        dst.alpha_composite(layer_img)
+        return
+    if kind == "line":
+        pts = [(p[0] * size[0] * ss, p[1] * size[1] * ss) for p in layer["points"]]
+        sw = max(1, round(float(layer.get("stroke_w", 0.006)) * size[1] * ss))
+        mask = Image.new("L", (size[0] * ss, size[1] * ss))
+        ImageDraw.Draw(mask).line(pts, fill=255, width=sw, joint="curve")
+        if ss > 1:
+            mask = mask.resize(size, Image.BOX)
+        paint = Image.new("RGBA", size, _rgba(layer["stroke"]))
+        layer_img = Image.new("RGBA", size, (0, 0, 0, 0))
+        if alpha < 1.0:
+            mask = mask.point(lambda v: round(v * alpha))
+        layer_img.paste(paint, (0, 0), mask)
+        if blur > 0.0:
+            layer_img = _apply_blur(layer_img, layer, size)
+        dst.alpha_composite(layer_img)
+        return
+    if kind == "stripes":
+        bx, by, bw, bh = _px(layer["box"], size)
+        ang = float(layer.get("angle", 0.0))
+        pitch = max(2.0, float(layer.get("pitch", 0.08)) * size[1])
+        stripe_w = max(1.0, pitch * float(layer.get("width", 0.5)))
+        diag = int(math.hypot(size[0], size[1]) * 1.4)
+        pat = Image.new("L", (diag, diag), 0)
+        pd = ImageDraw.Draw(pat)
+        y_pos = 0.0
+        while y_pos < diag:
+            pd.rectangle([0, y_pos, diag, y_pos + stripe_w], fill=255)
+            y_pos += pitch
+        pat = pat.rotate(ang, resample=Image.BILINEAR)
+        px0 = (pat.width - size[0]) // 2
+        py0 = (pat.height - size[1]) // 2
+        pat = pat.crop((px0, py0, px0 + size[0], py0 + size[1]))
+        clip = Image.new("L", size, 0)
+        cd = ImageDraw.Draw(clip)
+        if "clip_poly" in layer:
+            cd.polygon([(p[0] * size[0], p[1] * size[1]) for p in layer["clip_poly"]], fill=255)
+        else:
+            cd.rectangle([bx, by, bx + bw, by + bh], fill=255)
+        mask = ImageChops.multiply(pat, clip)
+        if alpha < 1.0:
+            mask = mask.point(lambda v: round(v * alpha))
+        paint = Image.new("RGBA", size, _rgba(layer["color"]))
+        layer_img = Image.new("RGBA", size, (0, 0, 0, 0))
+        layer_img.paste(paint, (0, 0), mask)
+        if blur > 0.0:
+            layer_img = _apply_blur(layer_img, layer, size)
+        dst.alpha_composite(layer_img)
+        return
+    if kind == "text_pattern":
+        bx, by, bw, bh = _px(layer["box"], size)
+        cap_px = max(6, round(float(layer.get("size", 0.12)) * size[1]))
+        stretch = float(layer.get("stretch", 1.0))
+        slant = float(layer.get("slant", 0.0))
+        ang = float(layer.get("angle", 0.0))
+        step_x = max(8.0, float(layer.get("step_x", 0.25)) * size[0])
+        step_y = max(8.0, float(layer.get("step_y", 0.2)) * size[1])
+        stagger = float(layer.get("stagger", 0.5)) * step_x
+        glyphs = [_glyph(layer["font"], cap_px, c, stretch=stretch, slant=slant) for c in layer["s"]]
+        text_w = sum(g[3] for g in glyphs)
+        diag = int(math.hypot(size[0], size[1]) * 1.4)
+        tile = Image.new("RGBA", (diag, diag), (0, 0, 0, 0))
+        col = _rgba(layer["color"], alpha)
+        row_idx = 0
+        yy = -cap_px
+        while yy < diag + cap_px:
+            xx = -text_w + (stagger if row_idx % 2 else 0.0)
+            while xx < diag + text_w:
+                draw_run(tile, glyphs, (xx, yy, max(1.0, text_w), cap_px), "l", col, crisp)
+                xx += step_x
+            yy += step_y
+            row_idx += 1
+        if abs(ang) > 1e-3:
+            tile = tile.rotate(ang, resample=Image.BILINEAR)
+        px0 = (tile.width - size[0]) // 2
+        py0 = (tile.height - size[1]) // 2
+        tile = tile.crop((px0, py0, px0 + size[0], py0 + size[1]))
+        clip = Image.new("L", size, 0)
+        ImageDraw.Draw(clip).rectangle([bx, by, bx + bw, by + bh], fill=255)
+        tile.putalpha(ImageChops.multiply(tile.getchannel("A"), clip))
+        if blur > 0.0:
+            tile = _apply_blur(tile, layer, size)
+        dst.alpha_composite(tile)
         return
     mask = Image.new("L", (size[0] * ss, size[1] * ss))
     d = ImageDraw.Draw(mask)
     if kind == "poly":
-        d.polygon([(p[0] * size[0] * ss, p[1] * size[1] * ss) for p in layer["points"]], fill=255)
+        pts = [(p[0] * size[0] * ss, p[1] * size[1] * ss) for p in layer["points"]]
+        d.polygon(pts, fill=255)
         xs, ys = [p[0] for p in layer["points"]], [p[1] for p in layer["points"]]
         x, y, w, h = _px((min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)), size)
     else:
@@ -259,25 +554,41 @@ def _draw_static(dst: Image.Image, layer: dict, crisp: bool) -> None:
                 r = min(w, h) / 2
                 xy = [(x + w / 2 - r) * ss, (y + h / 2 - r) * ss, (x + w / 2 + r) * ss, (y + h / 2 + r) * ss]
             d.ellipse(xy, fill=255)
-    if ss > 1:
-        mask = mask.resize(size, Image.BOX)
-    if alpha < 1.0:
-        mask = mask.point(lambda v: round(v * alpha))
-    a = _rgba(layer["fill"])
-    if "fill2" in layer:
-        b = _rgba(layer["fill2"])
-        horizontal = layer.get("dir", "v") == "h"
-        n = max(2, round(w if horizontal else h))
-        ramp = Image.new("RGBA", (n, 1))
-        ramp.putdata([tuple(round(a[k] + (b[k] - a[k]) * i / (n - 1)) for k in range(4)) for i in range(n)])
-        if not horizontal:
-            ramp = ramp.transpose(Image.ROTATE_270)
-        ramp = ramp.resize((max(1, round(w)), max(1, round(h))))
-        paint = Image.new("RGBA", size, a)
-        paint.paste(ramp, (round(x), round(y)))
-    else:
-        paint = Image.new("RGBA", size, a)
-    dst.paste(paint, (0, 0), mask)
+    if "fill" in layer or "stops" in layer:
+        fill_mask = mask.resize(size, Image.BOX) if ss > 1 else mask
+        if "fill2" in layer or "stops" in layer:
+            paint = _gradient_paint(size, (x, y, w, h), layer)
+        else:
+            paint = Image.new("RGBA", size, _rgba(layer["fill"]))
+        if blur > 0.0:
+            layer_img = Image.new("RGBA", size, (0, 0, 0, 0))
+            m = fill_mask.point(lambda v: round(v * alpha)) if alpha < 1.0 else fill_mask
+            layer_img.paste(paint, (0, 0), m)
+            layer_img = _apply_blur(layer_img, layer, size)
+            dst.alpha_composite(layer_img)
+        else:
+            _paste_alpha(dst, paint, fill_mask, alpha)
+    if "stroke" in layer:
+        sw = max(1, round(float(layer.get("stroke_w", 0.008)) * size[1] * ss))
+        s_alpha = float(layer.get("stroke_alpha", alpha))
+        s_mask = Image.new("L", (size[0] * ss, size[1] * ss))
+        sd = ImageDraw.Draw(s_mask)
+        if kind == "poly":
+            pts = [(p[0] * size[0] * ss, p[1] * size[1] * ss) for p in layer["points"]]
+            sd.line(pts + [pts[0]], fill=255, width=sw, joint="curve")
+        elif kind == "rect":
+            xy = [x * ss, y * ss, (x + w) * ss - 1, (y + h) * ss - 1]
+            sd.rounded_rectangle(xy, radius=float(layer.get("radius", 0.0)) * size[1] * ss, outline=255, width=sw)
+        else:
+            xy = [x * ss, y * ss, (x + w) * ss - 1, (y + h) * ss - 1]
+            if kind == "dial":
+                r = min(w, h) / 2
+                xy = [(x + w / 2 - r) * ss, (y + h / 2 - r) * ss, (x + w / 2 + r) * ss, (y + h / 2 + r) * ss]
+            sd.ellipse(xy, outline=255, width=sw)
+        if ss > 1:
+            s_mask = s_mask.resize(size, Image.BOX)
+        s_paint = Image.new("RGBA", size, _rgba(layer["stroke"]))
+        _paste_alpha(dst, s_paint, s_mask, s_alpha)
     if kind == "dial":
         d = ImageDraw.Draw(dst)
         hand = _rgba(layer.get("color", "#FFFFFF"))
@@ -314,10 +625,15 @@ def bake(spec: dict, out_dir: Path, screens: list[dict] | None = None) -> dict:
                 continue
             box = [round(v, 2) for v in _px(layer["box"], size)]
             if layer["t"] == "crest":
-                dynamic.append({"t": "crest", "side": layer["side"], "box": box})
+                entry = {"t": "crest", "side": layer["side"], "box": box}
+                if layer.get("mono"):
+                    entry["mono"] = True
+                dynamic.append(entry)
                 continue
             tokens = set(TOKEN.findall(layer["s"]))
-            key = (layer["font"], max(1, round(box[3])), bool(tokens & NAME_TOKENS))
+            stretch = round(float(layer.get("stretch", 1.0)), 3)
+            slant = round(float(layer.get("slant", 0.0)), 3)
+            key = (layer["font"], max(1, round(box[3])), bool(tokens & NAME_TOKENS), stretch, slant)
             index = sets.setdefault(key, len(sets))
             color = _rgba(layer["color"], float(layer.get("alpha", 1.0)))
             dynamic.append({"t": "text", "s": layer["s"], "box": box, "align": layer.get("align", "c"), "color": list(color),
@@ -327,9 +643,9 @@ def bake(spec: dict, out_dir: Path, screens: list[dict] | None = None) -> dict:
     extra = "".join(sorted({c for state in ("normal", "goal") for layer in spec[state] if _is_dynamic(layer) and layer["t"] == "text"
                             for c in TOKEN.sub("", layer["s"])} | set(spec["home_name"] + spec["home_code"] + spec["away_word"])))
     rendered = []
-    for (font, cap, names), _ in sorted(sets.items(), key=lambda kv: kv[1]):
+    for (font, cap, names, stretch, slant), _ in sorted(sets.items(), key=lambda kv: kv[1]):
         chars = sorted(set((NAME_CHARS if names else DIGIT_CHARS) + extra + extra.upper()))
-        rendered.append({c: _glyph(font, cap, c) for c in chars})
+        rendered.append({c: _glyph(font, cap, c, stretch=stretch, slant=slant) for c in chars})
     atlas, tables = _pack(rendered)
     atlas.convert("RGB").save(out_dir / "glyphs.png")
     doc["glyph_sets"] = tables
@@ -380,6 +696,22 @@ def clubs() -> dict[str, dict]:
     return json.loads(CLUBS_FILE.read_text(encoding="utf-8")) if CLUBS_FILE.is_file() else {}
 
 
+def to_mono_white(im: Image.Image) -> Image.Image:
+    """Convert a club crest to crisp white knockout line-art matching real PL/Arsenal scoreboards."""
+    rgba = im.convert("RGBA")
+    arr = np.asarray(rgba, dtype=np.float32)
+    a = arr[..., 3] / 255.0
+    lum = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]) / 255.0
+    gray = Image.fromarray(np.round(lum * 255.0).astype(np.uint8), mode="L")
+    blur = np.asarray(gray.filter(ImageFilter.GaussianBlur(radius=2.5)), dtype=np.float32) / 255.0
+    detail = (lum - blur) * 3.0 + 0.5
+    out_a = a * np.clip(np.maximum(lum > 0.72, detail > 0.56).astype(np.float32), 0.0, 1.0)
+    out = np.zeros((arr.shape[0], arr.shape[1], 4), dtype=np.uint8)
+    out[..., :3] = 255
+    out[..., 3] = np.round(out_a * 255.0).astype(np.uint8)
+    return Image.fromarray(out, mode="RGBA")
+
+
 def composite(baked_dir: Path, state: str, values: dict, home_id: int = 0, away_id: int = 0) -> Image.Image:
     doc = json.loads((baked_dir / "board.json").read_text(encoding="utf-8"))
     crisp = doc["dot_cell_px"] > 0
@@ -396,6 +728,8 @@ def composite(baked_dir: Path, state: str, values: dict, home_id: int = 0, away_
             im = im.crop(im.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox() or (0, 0, im.width, im.height))
             scale = min(w / im.width, h / im.height)
             im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
+            if item.get("mono"):
+                im = to_mono_white(im)
             canvas.alpha_composite(im, (max(0, round(x + (w - im.width) / 2)), max(0, round(y + (h - im.height) / 2))))
             continue
         text = TOKEN.sub(lambda m: str(values[m[1]]), item["s"])
