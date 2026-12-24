@@ -15,7 +15,8 @@ from build_goal_net import PROP, custom, finish, mel, new_material, uv
 def build_flag() -> None:
     """The mesh is a flag upright with its cloth flat. FlagShape, which the plugin draws, has one pixel per point: in the first row how far
     the point is from there, in the second the same for the picture before, in the third the direction it faces. UV0 runs over the cloth
-    from the pole and from the top and is -1 on the pole, UV1 is the pixel of the point."""
+    from the pole and from the top. On the pole it is -1 and how far up the sleeve of the cloth, below 0 on the bare pole. UV1 is the pixel
+    of the point. ClothColor is the home club's."""
     mat = new_material("M_CornerFlag")
     mat.set_editor_property("two_sided", True)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)  # the sun shines through thin cloth
@@ -46,13 +47,15 @@ def build_flag() -> None:
                     "float3 n = normalize(Faces + float3(0.0, 0.0, 1e-4)); return dot(n, ToCamera) < 0.0 ? -n : n;", "CornerFlagNormal")
     mel.connect_material_property(normal, "", PROP.MP_NORMAL)
 
-    # The colours of the stiff flag in build_gate3_live_scene.py, with a sewn edge
-    color = custom(mat, -300, -200, "FLOAT4", {"UV": (uv(mat, 0, -700, -200), "")}, """
-        if (UV.x < -0.01) return float4(0.92, 0.92, 0.90, 0.0);
-        float quarter = step(0.5, frac(UV.x * 2.0)) * step(0.5, frac((1.0 - UV.y) * 2.0));
-        float3 cloth = lerp(float3(0.84, 0.06, 0.05), float3(0.95, 0.72, 0.05), quarter * 0.65);
-        float edge = min(min(UV.y, 1.0 - UV.y) * 0.7, 1.0 - UV.x);
-        return float4(cloth * lerp(0.72, 1.0, smoothstep(0.018, 0.030, edge)), 1.0);
+    # One plain colour with a sewn edge, pulled over the top of the pole like a sleeve
+    cloth_color = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -700, -60)
+    cloth_color.set_editor_property("parameter_name", "ClothColor")
+    cloth_color.set_editor_property("default_value", unreal.LinearColor(0.62, 0.03, 0.03, 1.0))
+    color = custom(mat, -300, -200, "FLOAT4", {"UV": (uv(mat, 0, -700, -200), ""), "Cloth": (cloth_color, "")}, """
+        bool onPole = UV.x < -0.01;
+        if (onPole && UV.y < 0.0) return float4(0.92, 0.92, 0.90, 0.0);
+        float edge = onPole ? UV.y * 0.9 : min(min(UV.y, 1.0 - UV.y) * 0.9, 1.0 - UV.x);
+        return float4(Cloth.rgb * lerp(0.72, 1.0, smoothstep(0.018, 0.030, edge)), 1.0);
     """, "CornerFlagColor")
     base = custom(mat, -60, -240, "FLOAT3", {"C": (color, "")}, "return C.rgb;", "CornerFlagBase")
     through = custom(mat, -60, -120, "FLOAT3", {"C": (color, "")}, "return C.rgb * C.a * 0.55;", "CornerFlagThrough")

@@ -56,7 +56,8 @@ void AFM27LiveBridgeActor::FFM27CornerFlagsDelete::operator()(FFM27CornerFlags* 
 	delete Flags;
 }
 
-/** The flag upright with its cloth flat. UV0 runs over the cloth, and is -1 on the pole. UV1 is the pixel of the point in the shape. */
+/** The flag upright with its cloth flat. UV0 runs over the cloth. On the pole it is -1 and how far up the sleeve of the cloth the point is,
+ *  below 0 on the bare pole. UV1 is the pixel of the point in the shape. */
 static UStaticMesh* BuildCornerFlagMesh(UObject* Outer)
 {
 	using namespace FM27CornerFlag;
@@ -71,6 +72,7 @@ static UStaticMesh* BuildCornerFlagMesh(UObject* Outer)
 	TVertexInstanceAttributesRef<FVector2f> UVs = Attr.GetVertexInstanceUVs();
 	UVs.SetNumChannels(2);
 	TArray<FVertexInstanceID> Points;
+	const float SleeveFromCm = FFlag::RestOfMesh(NumPoints - 1).Z;
 	for (int32 i = 0; i < NumPoints; ++i)
 	{
 		const FPoint P = FFlag::RestOfMesh(i);
@@ -82,7 +84,7 @@ static UStaticMesh* BuildCornerFlagMesh(UObject* Outer)
 		Tangents[V] = FVector3f::XAxisVector;
 		BinormalSigns[V] = 1.0f;
 		const int32 Cloth = i - NumPolePoints;
-		UVs.Set(V, 0, Cloth < 0 ? FVector2f(-1.0f, P.Z / PoleCm)
+		UVs.Set(V, 0, Cloth < 0 ? FVector2f(-1.0f, (P.Z - SleeveFromCm) / ClothHighCm)
 			: FVector2f(static_cast<float>(Cloth % ClothCols) / (ClothCols - 1), static_cast<float>(Cloth / ClothCols) / (ClothRows - 1)));
 		UVs.Set(V, 1, FVector2f(i + 0.5f, 0.5f));
 	}

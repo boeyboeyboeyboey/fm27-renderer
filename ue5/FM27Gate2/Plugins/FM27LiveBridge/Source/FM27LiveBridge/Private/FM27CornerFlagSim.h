@@ -11,9 +11,9 @@ namespace FM27CornerFlag
 	using FM27GoalNet::FPoint;
 
 	constexpr float PoleCm = 151.0f;		// FM27's own flag is 1.51 m high, its cloth 48 cm long
-	constexpr float PoleRadiusCm = 1.4f;
+	constexpr float PoleRadiusCm = 2.2f;		// middle of eight measured match photos: 4.4 cm thick
 	constexpr float ClothLongCm = 48.0f;
-	constexpr float ClothHighCm = 34.0f;
+	constexpr float ClothHighCm = 42.0f;		// the same photos: along the pole
 	constexpr int PoleRings = 12;
 	constexpr int PoleSides = 6;
 	constexpr int ClothCols = 11;
