@@ -266,6 +266,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	LiveWearPixels.Empty();
 	SlideMarkTex = nullptr;
 	SlideMarkPixels.Empty();
+	DestroyGoalNets();
 	bTurfClumpsPopulated = false;
 	ClearStadiumCrowds();
 	DestroyReactiveStadiumSystems();
@@ -313,6 +314,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	StandCanopyLightActors.Empty();
 	PitchReflectionCaptureActor = nullptr;
 	GoalNetMids.Empty();
+	StiffNetParts.Empty();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Act = *It;
@@ -322,6 +324,15 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		}
 		const FString Label = Act->GetActorNameOrLabel();
 		const FString Name = Act->GetName();
+
+		// The net of the map with its bars, which the moving nets replace. Posts and bars of the goal stay.
+		if (Label.StartsWith(TEXT("Goal_Net")) || Label.StartsWith(TEXT("Goal_Back")) || Label.StartsWith(TEXT("Goal_Side")) || Label.StartsWith(TEXT("Goal_Rear")))
+		{
+			if (const AStaticMeshActor* Part = Cast<AStaticMeshActor>(Act))
+			{
+				StiffNetParts.Add(Part->GetStaticMeshComponent());
+			}
+		}
 
 		if (!BallActor && (Label == TEXT("MatchBall") || Name.StartsWith(TEXT("MatchBall"))))
 		{
@@ -631,6 +642,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	}
 	BindLiveWearTextureToTurfMids();
 
+	InitializeGoalNets();
 	ApplyGoalNetAppearance();
 }
 
@@ -1433,6 +1445,10 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 void AFM27LiveBridgeActor::HideAllEntities()
 {
+	if (bHasLastSlot)
+	{
+		ResetGoalNets();
+	}
 	for (int32 i = 0; i < EntityActors.Num(); ++i)
 	{
 		if (IsValid(EntityActors[i]))
@@ -1545,6 +1561,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		{
 			ResetMatchWear();
 			ClearTurfDebris();
+			ResetGoalNets();
 		}
 		LastWearMatchGeneration = Meta.MatchGeneration;
 		ReseedEffectRngs(static_cast<int32>(Meta.MatchGeneration));
@@ -1569,9 +1586,12 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	if (bGlobalTimeCut)
 	{
 		bHasPrevBallPos = false;
+		ResetGoalNets();
 	}
 	if (!bDuplicateFrameSeq)
 	{
+		NetPrevMatchTime = (bGlobalTimeCut || !bHasLastFrameMatchTime) ? Slot.MatchTime : LastFrameMatchTime;
+		NetCurrMatchTime = Slot.MatchTime;
 		LastFrameMatchTime = Slot.MatchTime;
 		bLastFrameIsReplay = bCurrentIsReplay;
 		bHasLastFrameMatchTime = true;
@@ -1618,7 +1638,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			const FVector DeltaBall = LatestBallPosCm - PrevBallPosCm;
 			const double SafeBallDt = FMath::Max(static_cast<double>(DeltaTime), 0.004);
 			BallVelCmPerSec = DeltaBall / SafeBallDt;
-			if (bInsideGoalFrame && (DeltaBall.SizeSquared() > 25.0 && (FrameNowSec - NetImpactTimeSec) > 0.25))
+			if (bInsideGoalFrame && !AreGoalNetsMoving() && (DeltaBall.SizeSquared() > 25.0 && (FrameNowSec - NetImpactTimeSec) > 0.25))
 			{
 				FVector PushDir = DeltaBall.GetSafeNormal();
 				if (PushDir.IsNearlyZero())
@@ -1667,7 +1687,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				const double AbsX = FMath::Abs(LatestBallPosCm.X);
 				const double AbsY = FMath::Abs(LatestBallPosCm.Y);
 				// Crossbar / Post impact check
-				if (FMath::Abs(AbsX - 5250.0) < 30.0 && AbsY <= 385.0 && FMath::Abs(LatestBallPosCm.Z - 244.0) < 30.0)
+				if (!AreGoalNetsMoving() && FMath::Abs(AbsX - 5250.0) < 30.0 && AbsY <= 385.0 && FMath::Abs(LatestBallPosCm.Z - 244.0) < 30.0)
 				{
 					LastAutoContactSec = FrameNowSec;
 					if (ShouldDeferBallEvents())
@@ -1683,7 +1703,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 						TriggerBallContactForTest(1, LatestBallPosCm, BallVelCmPerSec);
 					}
 				}
-				else if (FMath::Abs(AbsX - 5250.0) < 30.0 && FMath::Abs(AbsY - 366.0) < 30.0 && LatestBallPosCm.Z <= 255.0)
+				else if (!AreGoalNetsMoving() && FMath::Abs(AbsX - 5250.0) < 30.0 && FMath::Abs(AbsY - 366.0) < 30.0 && LatestBallPosCm.Z <= 255.0)
 				{
 					LastAutoContactSec = FrameNowSec;
 					if (ShouldDeferBallEvents())
@@ -1736,6 +1756,10 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				}
 			}
 			LastBallVelZ = BallVelCmPerSec.Z;
+		}
+		if (!bDuplicateFrameSeq)
+		{
+			FindGoalFrameHit(LatestBallPosCm, Slot.MatchTime);
 		}
 		PrevBallPosCm = LatestBallPosCm;
 		bHasPrevBallPos = true;
@@ -2505,6 +2529,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	if (!Reader.IsConnected())
 	{
 		DrawEverything();	// the free camera still moves
+		UpdateGoalNets(DeltaTime);
 		UpdateCrowdAtmosphere(DeltaTime);
 		UpdateReactiveStadiumSystems(DeltaTime);
 		if (NetImpactPower > 0.0f)
@@ -2538,6 +2563,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 
 	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 	TickPoseInterpolation();
+	UpdateGoalNets(DeltaTime);
 	PauseOffscreenPoses();
 	ChoosePlayerLods();
 	UpdateTurfShellLayers();

@@ -747,6 +747,20 @@ private:
 	int32 CalibrateLoadedStadiumMaterials(UStaticMeshComponent* Smc) const;
 	void ApplyGoalNetAppearance();
 	void UpdateGoalNetImpactMaterial(const FVector& PosCm, const FVector& DirCm, float PhaseRad, float StrengthCm);
+	// Goal nets that move (FM27LiveBridgeActor_Net.cpp)
+	void InitializeGoalNets();
+	void DestroyGoalNets();
+	void ResetGoalNets();
+	void ShowGoalNets(bool bMoving);
+	void UpdateGoalNets(float DeltaTime);
+	void ShakeGoalNet(const FVector& WorldPosCm, const FVector& BallVelCm);
+	void FindGoalFrameHit(const FVector& BallPosCm, double MatchTime);
+	void PlaceGoalCords(int32 Goal);
+	void UploadGoalNetShape(int32 Goal, bool bCut);
+	void CollectLimbsAtGoal(int32 Goal);
+	void LogGoalNets(double Ms, double MatchTime, const FVector& Ball) const;
+	bool AreGoalNetsMoving() const;
+	UStaticMesh* BuildGoalNetMesh();
 	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId = 0);
 	bool LoadGlbStadiumFromSpec(
 		const FString& GlbPath,
@@ -1199,6 +1213,31 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> GoalNetMids;
+
+	// The moving nets with their poles and cords, and the parts of the map they replace. In twos: goal at -X, goal at +X.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> MovingNetParts;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> GoalPoleComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> GoalCordComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> StiffNetParts;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> MovingNetMids;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTexture2D>> GoalNetShapeTex;
+
+	struct FFM27GoalNets;
+	struct FFM27GoalNetsDelete { void operator()(FFM27GoalNets* Nets) const; };
+	TUniquePtr<FFM27GoalNets, FFM27GoalNetsDelete> GoalNets;
+	float NetPrevMatchTime = 0.0f;	// match times of the two frames the picture lies between
+	float NetCurrMatchTime = 0.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> WeatherPrecipISM;

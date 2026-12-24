@@ -492,6 +492,7 @@ void AFM27LiveBridgeActor::TriggerBallContactForTest(int32 ContactId, const FVec
 		PostHitDirCm = ImpactDir;
 		PostHitAge = 0.0f;
 		PostHitAmpCm = FMath::Clamp(1.4f + Speed / 1400.0f, 1.4f, 3.2f);
+		ShakeGoalNet(WorldPosCm, BallVelCm);
 		// Shaken-off rainwater droplet mist along the struck crossbar / post when wet or raining!
 		if (bEnableTurfDebris && (LastEffectiveWetness > 0.12f || LastRainIntensity > 0.05f))
 		{
