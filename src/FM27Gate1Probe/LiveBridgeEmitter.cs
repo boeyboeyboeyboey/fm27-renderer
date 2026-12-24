@@ -402,6 +402,8 @@ internal static unsafe class LiveBridgeEmitter
             meta->TimeOfDay = weather.time;
             meta->WeatherDay = weather.day;
             meta->PitchPattern = pitch.pitchPattern;
+            meta->PitchConditionRating = pitch.pitchConditionRating;
+            meta->PitchRatingValid = 1u;
             meta->PrecipitationType = MapPrecipitationType(weather.precipitationType.ToString(), weather.precipitationIntensity);
             meta->PrecipitationIntensity = Math.Clamp(weather.precipitationIntensity, 0f, 1f);
             meta->StadiumId = unchecked((int)setup.Stadium.stadiumSetupInfo.stadiumID);

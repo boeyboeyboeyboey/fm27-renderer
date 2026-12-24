@@ -1551,17 +1551,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	const float SurfaceWearFactor = GetSurfaceWearDurabilityFactor(EffectiveSurface);
 	const float NewClockMinutes = static_cast<float>(Slot.ClockMinutes) + static_cast<float>(Slot.ClockSeconds) / 60.0f;
 	UpdateMinutesPlayed(Slot, Meta, NewClockMinutes);
-	if (FMath::Abs(NewClockMinutes - LastMatchClockMinutes) >= 0.25f)
-	{
-		LastMatchClockMinutes = NewClockMinutes;
-		if (PitchConditionOverride < 0.0f)
-		{
-			const float EffCondNorm = FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);
-			if (IsValid(PitchSurfaceMid)) { PitchSurfaceMid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm); }
-			if (IsValid(TurfShellsMid)) { TurfShellsMid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm); }
-			if (IsValid(TurfClumpMid)) { TurfClumpMid->SetScalarParameterValue(TEXT("PitchCondition"), EffCondNorm); }
-		}
-	}
+	UpdateTurfWear(Meta);
 	const double FrameNowSec = FPlatformTime::Seconds();
 	const bool bDuplicateFrameSeq = bHasLastAppliedFrameSeq && (Slot.FrameSeq == LastAppliedFrameSeq);
 	const bool bCurrentIsReplay = (Slot.FrameFlags & EFM27FrameFlags::IsReplay) != 0u;
@@ -1752,7 +1742,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		if (bEnableLiveMatchWear && LatestBallPosCm.Z < 16.0)
 		{
 			const FVector2D BallDir = FVector2D(BallVelCmPerSec.X, BallVelCmPerSec.Y).GetSafeNormal();
-			StampLiveWearDisc(LatestBallPosCm, BallDir, 15.0f, 0.22f, 0.01f * SurfaceWearFactor, WearDirtyMinY, WearDirtyMaxY);
+			StampLiveWearDisc(LatestBallPosCm, BallDir, 15.0f, 0.22f, 0.0f, WearDirtyMinY, WearDirtyMaxY);
 		}
 
 		if (BallActor)
@@ -2007,7 +1997,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			}
 			const bool bSliding = (PelvisZ < 52.0 && SpeedCm > 240.0f);
 			const float TrampleAmt = bSliding ? 0.85f : FMath::Clamp(0.24f + SpeedCm / 950.0f, 0.24f, 0.65f);
-			const float WearAmt = (bSliding ? 0.14f : FMath::Clamp(0.0012f + SpeedCm / 220000.0f, 0.0012f, 0.0045f)) * SurfaceWearFactor;
+			const float WearAmt = bSliding ? 0.14f * SurfaceWearFactor : 0.0f;	// only sliding damages the pitch, running leaves it as it was at kick-off
 			const float FootRadius = bSliding ? 18.0f : 15.0f;
 			static constexpr int32 FootSlots[2] = { 20, 24 }; // foot_l, foot_r
 			bool bPlantedFoot = false;

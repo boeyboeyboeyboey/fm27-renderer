@@ -271,7 +271,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf", meta = (ClampMin = "0", ClampMax = "8"))
 	int32 PitchSurfaceOverride = 0;
 
-	/** <0=Auto (190 with gentle match-minute degradation), 0..200 = FM27 PitchCondition (Terrible=0, VeryPoor=30, Poor=50, Ok=80, Good=130, VeryGood=170, Perfect=200). */
+	/** <0=Auto (the game's rating, 190 without one), 0..200 = FM27 PitchCondition (Terrible=0, VeryPoor=30, Poor=50, Ok=80, Good=130, VeryGood=170, Perfect=200). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FM27|Turf", meta = (ClampMin = "-1.0", ClampMax = "200.0"))
 	float PitchConditionOverride = -1.0f;
 
@@ -980,6 +980,15 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> LiveWearTex;
 
+	// Our two pictures behind the wear (prepare_turf_wear.py), for the grass materials
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> TurfWearMaskTex;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> TurfDirtTex;
+
+	bool bTurfWearPicturesLoaded = false;
+
 	struct FFM27DebrisParticle
 	{
 		FVector Pos = FVector::ZeroVector;
@@ -1045,7 +1054,9 @@ private:
 	float GetSkinSweat(int32 EntityIndex) const;
 	float GetShirtSoak(int32 EntityIndex) const;
 	bool bHideDefaultPitchActive = false;
-	float LastMatchClockMinutes = 0.0f;
+	float FeedPitchRating = -1.0f;	// 0 terrible .. 200 perfect, below 0: the game sent none
+	uint32 TurfWearSeed = 0u;		// where the patches of wear lie, see UpdateTurfWear
+	bool bTurfWearPushed = false;
 	double LastBallVelZ = 0.0;
 	double LastBallImpactDebrisSec = -10.0;
 	double EntityLastDebrisSec[FM27_MAX_ENTITIES]{};
@@ -1069,6 +1080,7 @@ private:
 	bool bInitialTurfShellsCached = false;
 
 	static float GetSurfaceWearDurabilityFactor(int32 SurfaceType);
+	void UpdateTurfWear(const FFM27MatchMetaBlock& Meta);
 	static float GetSurfaceShellHeightScale(int32 SurfaceType);
 	UStaticMesh* BuildTurfLayersMesh(TConstArrayView<float> LayerZCm);
 	void ChooseTurfMaterial();

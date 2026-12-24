@@ -561,9 +561,54 @@ float AFM27LiveBridgeActor::GetEffectivePitchConditionRating() const
 	{
 		return FMath::Clamp(PitchConditionOverride, 0.0f, 200.0f);
 	}
-	const float Durability = GetSurfaceWearDurabilityFactor(GetEffectivePitchSurfaceType());
-	const float MatchDeg = FMath::Clamp(LastMatchClockMinutes, 0.0f, 120.0f) * 0.22f * Durability;
-	return FMath::Clamp(190.0f - MatchDeg, 0.0f, 200.0f);
+	return FeedPitchRating >= 0.0f ? FeedPitchRating : 190.0f;
+}
+
+// Takes over the game's pitch rating and tells the grass materials where the patches of wear lie in this match (WearShift).
+// The pitch keeps its condition from kick-off to the end. Only slides add to it (StampLiveWearDisc).
+void AFM27LiveBridgeActor::UpdateTurfWear(const FFM27MatchMetaBlock& Meta)
+{
+	const float Rating = (Meta.PitchRatingValid == 1u && Meta.PitchConditionRating >= 0.0f && Meta.PitchConditionRating <= 200.0f) ? Meta.PitchConditionRating : -1.0f;
+	if (Rating != FeedPitchRating)
+	{
+		FeedPitchRating = Rating;
+		ApplyPitchSurfaceAndCondition();
+	}
+	// The same match always gets the same pitch, another match another one.
+	uint32 Seed = HashCombine(GetTypeHash(Meta.StadiumId), GetTypeHash(Meta.HomeTeamId));
+	Seed = HashCombine(HashCombine(Seed, GetTypeHash(Meta.AwayTeamId)), GetTypeHash(Meta.WeatherDay));
+	if (bTurfWearPushed && Seed == TurfWearSeed)
+	{
+		return;
+	}
+	TurfWearSeed = Seed;
+	bTurfWearPushed = true;
+	if (!bTurfWearPicturesLoaded)
+	{
+		bTurfWearPicturesLoaded = true;
+		TurfWearMaskTex = LoadObject<UTexture2D>(nullptr, TEXT("/FM27LiveBridge/T_TurfWearMask.T_TurfWearMask"));
+		TurfDirtTex = LoadObject<UTexture2D>(nullptr, TEXT("/FM27LiveBridge/T_TurfDirt.T_TurfDirt"));
+		if (!TurfWearMaskTex || !TurfDirtTex)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[Turf] T_TurfWearMask or T_TurfDirt is missing (build_turf_one_pass.py imports them), drawing bare soil in one colour"));
+		}
+	}
+	const bool bPictures = TurfWearMaskTex && TurfDirtTex;
+	FRandomStream Rng(static_cast<int32>(Seed));
+	const float ShiftX = Rng.FRand();
+	const float ShiftY = Rng.FRand();
+	for (UMaterialInstanceDynamic* Mid : { PitchSurfaceMid.Get(), TurfShellsMid.Get(), TurfClumpMid.Get() })
+	{
+		if (IsValid(Mid))
+		{
+			Mid->SetVectorParameterValue(TEXT("WearShift"), FLinearColor(ShiftX, ShiftY, bPictures ? 1.0f : 0.0f, 0.0f));
+			if (bPictures)
+			{
+				Mid->SetTextureParameterValue(TEXT("TurfWearMask"), TurfWearMaskTex);
+				Mid->SetTextureParameterValue(TEXT("TurfDirt"), TurfDirtTex);
+			}
+		}
+	}
 }
 
 float AFM27LiveBridgeActor::GetSurfaceWearDurabilityFactor(int32 SurfaceType)
@@ -767,6 +812,7 @@ void AFM27LiveBridgeActor::ApplyPitchSurfaceAndCondition()
 	PushOne(PitchSurfaceMid);
 	PushOne(TurfShellsMid);
 	PushOne(TurfClumpMid);
+	bTurfWearPushed = false;	// a grass material may be new: UpdateTurfWear tells it again
 	for (UMaterialInstanceDynamic* KitMid : KitShirtMats)
 	{
 		if (IsValid(KitMid))

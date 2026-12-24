@@ -206,7 +206,9 @@ struct FFM27MatchMetaBlock
 	float                 TemperatureC;
 	float                 StadiumLatitude;
 	float                 StadiumLongitude;
-	uint8                 MetaReserved2[880];
+	uint32                PitchRatingValid; // 1 = the next one comes from the game
+	float                 PitchConditionRating; // 0 terrible .. 200 perfect
+	uint8                 MetaReserved2[872];
 };
 
 struct FFM27BallState
@@ -294,6 +296,7 @@ static_assert(offsetof(FFM27MatchMetaBlock, PrecipitationType) == 4056, "MatchMe
 static_assert(offsetof(FFM27MatchMetaBlock, PrecipitationIntensity) == 4060, "MatchMetaBlock::PrecipitationIntensity offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, EntityAppearances) == 4096, "MatchMetaBlock::EntityAppearances offset mismatch");
 static_assert(offsetof(FFM27MatchMetaBlock, ClimateValid) == 7296, "MatchMetaBlock::ClimateValid offset mismatch");
+static_assert(offsetof(FFM27MatchMetaBlock, PitchRatingValid) == 7312, "MatchMetaBlock::PitchRatingValid offset mismatch");
 
 static_assert(offsetof(FFM27EntityFrame, RootPos) == 4, "EntityFrame::RootPos offset mismatch");
 static_assert(offsetof(FFM27EntityFrame, RootRot) == 16, "EntityFrame::RootRot offset mismatch");

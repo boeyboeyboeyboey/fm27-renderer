@@ -253,7 +253,9 @@ internal unsafe struct MatchMetaBlock
     [FieldOffset(7300)] public float TemperatureC;
     [FieldOffset(7304)] public float StadiumLatitude;
     [FieldOffset(7308)] public float StadiumLongitude;
-    [FieldOffset(7312)] public fixed byte MetaReserved2[880];
+    [FieldOffset(7312)] public uint PitchRatingValid;  // 1 = the next one comes from the game
+    [FieldOffset(7316)] public float PitchConditionRating;   // 0 terrible .. 200 perfect
+    [FieldOffset(7320)] public fixed byte MetaReserved2[872];
 }
 
 [StructLayout(LayoutKind.Explicit, Size = 48)]

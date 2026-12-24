@@ -220,7 +220,9 @@ class MatchMetaBlock(ctypes.LittleEndianStructure):
         ("temperature_c", ctypes.c_float),
         ("stadium_latitude", ctypes.c_float),
         ("stadium_longitude", ctypes.c_float),
-        ("meta_reserved2", ctypes.c_uint8 * 880),
+        ("pitch_rating_valid", ctypes.c_uint32),
+        ("pitch_condition_rating", ctypes.c_float),
+        ("meta_reserved2", ctypes.c_uint8 * 872),
     ]
 
 
@@ -309,6 +311,7 @@ def validate_schema_sizes() -> None:
     assert MatchMetaBlock.precipitation_intensity.offset == 4060
     assert MatchMetaBlock.entity_appearances.offset == 4096
     assert MatchMetaBlock.climate_valid.offset == 7296
+    assert MatchMetaBlock.pitch_rating_valid.offset == 7312
 
 
 validate_schema_sizes()

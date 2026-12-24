@@ -226,6 +226,9 @@ def build_meta_block(
         mb.wind_strength = max(0.0, float(wind_override))
     if time_of_day_override is not None:
         mb.time_of_day = float(time_of_day_override)
+    if pitch.get("ConditionRating") is not None:
+        mb.pitch_rating_valid = 1
+        mb.pitch_condition_rating = float(pitch["ConditionRating"])
     # Temperature and place of the ground, for how much players sweat. Clips made before 20 Dec 2026 hold neither.
     climate = climate_override or (weather.get("TemperatureC"), weather.get("Latitude"), weather.get("Longitude"), mb.weather_day)
     if None not in climate:
