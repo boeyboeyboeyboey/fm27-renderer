@@ -64,7 +64,7 @@ static void standLamps(){ auto add=[](float x,float y,float ax,float ay){ for(fl
     for(int s=-1;s<2;s+=2){ for(int i=-3;i<4;i++)add(i*1600.f,s*3900.f,0,(float)s); for(int i=-2;i<3;i++)add(s*5700.f,i*1500.f,(float)s,0); for(int t=-1;t<2;t+=2)add(s*5700.f,t*3900.f,(float)s,(float)t); } }
 // Set against the ray-traced look, which bounces more and less green light than the real surfaces (grass .06 .10 .03, crowd .14 .11 .10)
 // and lets the grass see about twice as much sky as the roof leaves open.
-static const V GrassBounce{.18f,.17f,.13f}, CrowdBounce{.36f,.27f,.22f}; static const float GrassSky=1.8f; static const V SnowBounce{.55f,.56f,.58f};
+static const V GrassBounce{.18f,.17f,.13f}, CrowdBounce{.36f,.27f,.22f}; static const float GrassSky=1.8f; static const V SnowBounce{.28f,.28f,.27f};
 static V sky(const Kind&kind,V d){ if(d.z<-.02f)return{0,0,0}; float x=std::fabs(d.x),y=std::fabs(d.y),z=std::fabs(d.z);int f;float u,v,m; if(x>=y&&x>=z){m=x;f=d.x>0?0:1;u=d.x>0?-d.z:d.z;v=-d.y;}else if(y>=z){m=y;f=d.y>0?2:3;u=d.x;v=d.y>0?d.z:-d.z;}else{m=z;f=d.z>0?4:5;u=d.z>0?d.x:-d.x;v=-d.y;}
         int i=std::min(15,(int)((u/m*.5f+.5f)*16)),j=std::min(15,(int)((v/m*.5f+.5f)*16)); return kind.sky[f*256+j*16+i]; }
 static std::vector<V> dirs(int n){ std::vector<V> r(n);for(int i=0;i<n;i++){float z=1-(2*i+1.f)/n,a=i*2.39996323f,s=std::sqrt(1-z*z);r[i]={s*std::cos(a),s*std::sin(a),z};}return r; }
@@ -79,7 +79,7 @@ static const float NearSun=2, NearReach=1000;
 static void direct(V p,V n,int tri,int side,float away,V*e){ size_t t=(size_t)tri*2+side; if(LampHave[t])for(int k=0;k<K;k++)e[k]=unpack(LampCache[t*K+k]);
     else{lamps(T[tri].a+(T[tri].e1+T[tri].e2)*(1/3.f),n,e);for(int k=0;k<K;k++)LampCache[t*K+k]=pack(e[k]);_ReadWriteBarrier();LampHave[t]=1;}
     float c=dot(n,Kinds[0].toSun); if(c<=0)return; int lit=-1,under=-1; for(int k=0;k<K;k++){const Kind&s=Kinds[k];if(s.sun.x<=0)continue;float w=1;if(lit<0)lit=!trace(p+n*1.5f,s.toSun,1e6f,nullptr,true);if(!lit){w=s.shadow?0:NearSun*std::max(0.f,1-away/NearReach);if(w<=0)continue;if(under<0)under=trace(p+n*1.5f,s.toSun,300,nullptr,true,true);if(under)continue;}e[k]=e[k]+s.sun*(c*w);} }
-// What a triangle gives back: under snow (weather 5) the pitch is white.
+// What a triangle gives back: under snow (weather 5) about a quarter of the pitch is white.
 static V colour(int tri,const Kind&k){return k.snow&&Person[tri]==2?SnowBounce:Col[tri];}
 static void indirect(int tri,int side,V n,V*e){ size_t t=(size_t)tri*2+side; if(Have[t]){for(int k=0;k<K;k++)e[k]=unpack(Cache[t*K+k]);return;} V p=T[tri].a+(T[tri].e1+T[tri].e2)*(1/3.f)+n*2.f; for(int k=0;k<K;k++)e[k]={0,0,0}; float w=0;
     for(size_t r=0;r<HD.size();r++){V d=HD[r];float c=dot(d,n);if(c<=0)continue;w+=c;Hit h;if(!trace(p,d,1e6f,&h,false))for(int k=0;k<K;k++)e[k]=e[k]+Kinds[k].rayNear[r]*c;else{V m=Nrm[h.tri],a[MAXK];int z=dot(m,d)>0;if(z)m=m*-1.f;direct(p+d*h.t,m,h.tri,z,1e9f,a);for(int k=0;k<K;k++)e[k]=e[k]+colour(h.tri,Kinds[k])*a[k]*(c/PI);}}

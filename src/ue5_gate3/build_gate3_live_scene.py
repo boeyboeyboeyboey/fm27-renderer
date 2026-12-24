@@ -603,11 +603,11 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         mat,
         -120,
         -480,
-        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4,
         ["WorldXY", "G1Col", "WearRGB", "Wetness", "SnowCov", "PitchCond", "SurfType"],
         """
         float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
-        // 3-octave rotated 2D hash fBm noise (organic puddles and natural dusted/drifted snow, zero zebra stripes)
+        // 3-octave rotated 2D hash fBm noise (organic puddles, zero zebra stripes)
         float2 p1 = WorldXY / 680.0;
         float2 i1 = floor(p1); float2 f1 = smoothstep(0.0, 1.0, frac(p1));
         float a1 = frac(sin(dot(i1, float2(127.1, 311.7))) * 43758.5453);
@@ -642,12 +642,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float puddleMask = smoothstep(0.64, 0.82, puddleField) * smoothstep(0.30, 0.90, saturate(Wetness));
 
         float bladeTip = saturate(G1Col.g * 1.9 + WearRGB.r * 0.35);
-        // R5f: opaque snow sheet with ragged cleared patches (hotspot wear + low-noise pockets), not a translucent veil
-        float snowCovN = saturate(SnowCov);
-        float snowT = lerp(0.92, 0.10, saturate(snowCovN / 0.75));
-        float snowField = n1 * 0.50 + n2 * 0.42 + n3 * 0.06 - smoothstep(0.30, 0.95, WearRGB.r) * 0.20 + (1.0 - insidePitch) * 0.30 + 0.10; // R5f: 52 cm axis-aligned octave down-weighted to 0.06 (at 0.29 it made square green cells)
-        float snowMask = smoothstep(snowT - 0.09, snowT + 0.11, snowField) * smoothstep(0.0, 0.22, snowCovN);
-        return float2(puddleMask, snowMask);
+        """ + _snow_hlsl("WorldXY", "sqrt(length(ddx(WorldXY)) * length(ddy(WorldXY)))") + """
+        return float4(puddleMask, snowLie, snowDust, snowRaw);
         """,
         "BroadcastTurfMasks",
     )
@@ -772,10 +768,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float turfLum = dot(turf, float3(0.299, 0.587, 0.114));
         turf = lerp(turf, float3(turfLum, turfLum, turfLum), saturate(TurfDesat) * (1.0 - isNonGrass * 0.65)) * TurfBright;
 
-        // R5f: matte white snow with soft blue-grey shade (world noise), cleared where mud shows through
-        float snowShade = saturate(0.55 + wearFbm * 1.7 + (BladeNoise.r - 0.5) * 0.40);
-        float3 snowCol = lerp(float3(0.66, 0.72, 0.82), float3(0.87, 0.89, 0.93), snowShade) * (0.96 + 0.06 * G1MicroNrm.x);
-        turf = lerp(turf, snowCol, Masks.y * (1.0 - saturate(mudRag * 1.2)));
+        // Under blades this is the bottom of the gaps, without them (gravel, clay, sand) it is the surface the snow lies on.
+        {_snow_on_blades_hlsl("turf", "lerp(0.12, 0.34, max(isNonGrass, is4G))", "0.5", "0.0")}
 
         // FIFA chalk / lime lines (organic blade-perturbed on grass, sharp lime powder scuffed by wear on non-grass)
         float2 p = WorldXY;
@@ -805,9 +799,10 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
             d = min(d, abs(length(cCorner) - 100.0));
         }}
         float lineScuff = lerp(mudWear * 0.65, ngWear * 0.45, isNonGrass);
+        float snowLines = saturate(SnowCov * 10.0);     // in snow the lines are swept and painted orange
         float chalkMask = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch * (1.0 - lineScuff) * (1.0 - Masks.x * 0.45);
-        float3 chalkCol = lerp(lerp(float3(0.48, 0.50, 0.46), float3(0.86, 0.85, 0.81), isNonGrass), float3(0.88, 0.40, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
-        chalkMask *= lerp(saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear), 1.0, max(isNonGrass, saturate(SnowCov)));
+        float3 chalkCol = lerp(lerp(float3(0.48, 0.50, 0.46), float3(0.86, 0.85, 0.81), isNonGrass), float3(0.88, 0.40, 0.08), snowLines);
+        chalkMask *= lerp(saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear), 1.0, max(isNonGrass, snowLines));
         return lerp(turf, chalkCol, chalkMask * lerp(0.74, 0.94, isNonGrass));
         """,
         "BroadcastTurfBaseColor",
@@ -1177,6 +1172,60 @@ def _tufts_hlsl(pos_expr: str = "p") -> str:
     """
 
 
+SNOW_FLECKS = ((70.0, 38.0, 0.36, 8.3), (30.0, 17.0, 0.46, 19.7), (13.0, 8.0, 0.52, 33.1), (6.0, 4.0, 0.55, 51.9))
+
+
+def _snow_hlsl(pos_expr: str, foot_expr: str, areas: str = "float3(n1, n2, n3)") -> str:
+    """Where snow lies on the pitch: ragged flecks from 6 to 70 cm drawn out by the wind, evenly scattered, fewer where they run most.
+    Needs SnowCov (0 none, 1 as much as heavy snow in FC 27, about a quarter of the pitch), WearRGB and insidePitch.
+    foot_expr: centimetres per pixel. areas: the three sizes of the puddle noise (0 to 1): more or less gathers there,
+    and they bend the flecks. Gives snowRaw (above 0 = snow lies here, 1 = all of it), snowLie (the same as a share, 0 to 1)
+    and snowDust (thin white on the tips everywhere). _snow_on_blades_hlsl turns them into white blades.
+
+    A size that gets smaller than a pixel fades out, and the edge between snow and grass gets as much softer as that size would have
+    broken it up. So nothing flickers when the camera pans, and the amount stays the same at every distance."""
+    # Value noise has a variance of 0.046, and a smoothstep of half width s spreads like a variance of s * s / 5.
+    flecks = "".join(f"""
+            {{ float _sw = {weight} * (1.0 - smoothstep({math.sqrt(a * b) * 0.45:.2f}, {math.sqrt(a * b) * 1.1:.2f}, _sfoot));
+              _slost += {weight * weight:.4f} - _sw * _sw;
+              if (_sw > 0.0) _sfleck += _sw * tufts.at(_sr / float2({a}, {b}) + {shift}); }}""" for a, b, weight, shift in SNOW_FLECKS)
+    return f"""{TUFT_NOISE_HLSL}
+        float snowRaw = -9.0, snowLie = 0.0, snowDust = 0.0;
+        float _sfoot = {foot_expr};
+        [branch] if (SnowCov > 0.002) {{
+            float3 _sarea = {areas} - 0.5;
+            float2 _sp = {pos_expr} + float2(_sarea.y * 30.0 - _sarea.z * 10.0, _sarea.y * 45.0 + _sarea.z * 14.0);
+            float2 _sr = float2(_sp.x * 0.940 + _sp.y * 0.343, _sp.y * 0.940 - _sp.x * 0.343);
+            float _sdrift = dot(_sarea.xy, float2(0.60, 0.65));
+            float _splay = smoothstep(0.30, 0.95, WearRGB.r) * insidePitch;
+            float _sfleck = 0.0, _slost = 0.0;{flecks}
+            float _sfall = saturate(SnowCov);
+            float _sany = saturate(SnowCov * 10.0);
+            snowRaw = (_sfleck + _sdrift * 0.34 - 0.22 * _splay - 0.38 - 0.36 * (1.0 - _sfall) - 1.5 * (1.0 - _sany)) / sqrt(0.045 + 0.23 * _slost);
+            snowLie = smoothstep(-1.0, 1.0, snowRaw);
+            snowDust = clamp(lerp(0.04, 0.13, _sfall) + _sdrift * 0.30 + _sfleck * 0.28 - 0.08 * _splay, 0.0, 0.75) * _sany;
+        }}
+    """
+
+
+def _snow_on_blades_hlsl(col: str, height: str, blade: str, calm: str, masks: str = "Masks") -> str:
+    """Snow on single blades: it lies on the tips first and reaches the gaps between them only where a fleck is thick. Needs mudRag and
+    grazing: seen from low down the tips hide the gaps, so the same snow looks whiter.
+    height 0 to 1 up the blade, blade a random number per blade, calm (0 to 0.90) how far a pixel is past showing single blades.
+    Near the camera most blades have a white tip: FC 27 too is far whiter close up than from the TV camera."""
+    return f"""
+        if (SnowCov > 0.002) {{
+            float _snear = saturate(1.0 - {calm} / 0.90);     // Calm stops at 0.90
+            float _sblade = (({height}) - 0.32) * 2.8 + (({blade}) - 0.5) * 1.9;
+            float _slie = smoothstep(-1.0, 1.0, ({masks}.w + _sblade * _snear) / lerp(1.6, 1.0, _snear)) * lerp(0.62, 0.88, _snear);
+            float _stip = lerp({masks}.z * (0.19 + 0.55 * grazing), saturate({masks}.z * 7.0) * smoothstep(0.15, 0.75, {height}), _snear);
+            float _swhite = (1.0 - (1.0 - _slie) * (1.0 - _stip)) * (1.0 - saturate(mudRag * 1.2));
+            float _sshade = saturate(0.55 + clamp({masks}.w, -1.0, 1.0) * 0.18 + _sblade * _snear * 0.20);
+            {col} = lerp({col}, lerp(float3(0.45, 0.49, 0.57), float3(0.70, 0.72, 0.76), _sshade), _swhite);
+        }}
+    """
+
+
 def _puddle_fbm_hlsl(pos_expr: str = "WorldXY") -> str:
     """Shared 3-octave rotated 2D hash fBm matching BroadcastTurfMasks & TurfShellMasks."""
     return f"""
@@ -1419,7 +1468,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         mat,
         -120,
         140,
-        unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4,
         ["WorldXY", "WearRGB", "Wetness", "SnowCov", "PitchCond", "SurfType"],
         """
         float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
@@ -1453,12 +1502,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float puddleBias = lerp(wearSev * WearRGB.r * insidePitch * 0.16, -0.08, isSynth);
         float puddleField = saturate(fbm * 0.72 + WearRGB.b * 0.36 + puddleBias);
         float puddleMask = smoothstep(0.64, 0.82, puddleField) * smoothstep(0.30, 0.90, saturate(Wetness));
-        // R5f: opaque snow sheet with ragged cleared patches (hotspot wear + low-noise pockets), not a translucent veil
-        float snowCovN = saturate(SnowCov);
-        float snowT = lerp(0.92, 0.10, saturate(snowCovN / 0.75));
-        float snowField = n1 * 0.50 + n2 * 0.42 + n3 * 0.06 - smoothstep(0.30, 0.95, WearRGB.r) * 0.20 + (1.0 - insidePitch) * 0.30 + 0.10; // R5f: 52 cm axis-aligned octave down-weighted to 0.06 (at 0.29 it made square green cells)
-        float snowMask = smoothstep(snowT - 0.09, snowT + 0.11, snowField) * smoothstep(0.0, 0.22, snowCovN);
-        return float2(puddleMask, snowMask);
+        """ + _snow_hlsl("WorldXY", "sqrt(length(ddx(WorldXY)) * length(ddy(WorldXY)))") + """
+        return float4(puddleMask, snowLie, snowDust, snowRaw);
         """,
         "TurfShellMasks",
     )
@@ -1723,9 +1768,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float lum = dot(bladeCol, float3(0.299, 0.587, 0.114));
         bladeCol = lerp(bladeCol, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
 
-        float snowShade = saturate(0.55 + wearFbm * 1.7 + (BladeFine.r - 0.5) * 0.40 + (h - 0.5) * 0.30);
-        float3 snowCol = lerp(float3(0.66, 0.72, 0.82), float3(0.87, 0.89, 0.93), snowShade);
-        bladeCol = lerp(bladeCol, snowCol, Masks.y * (1.0 - saturate(mudRag * 1.2)));
+        {_snow_on_blades_hlsl("bladeCol", "h", "BladeFine.b", "Calm.x")}
 
         float2 ap = abs(p);
         float aa = max(1.4, length(fwidth(GroundXY)) * 0.80);
@@ -1733,10 +1776,10 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float hw = 5.0 + jitter;
         {_pitch_chalk_sdf_hlsl()}
         float rawLine = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch;
+        float snowLines = saturate(SnowCov * 10.0);     // in snow the lines are swept and painted orange
         float paintHold = smoothstep(0.16, 0.42, h) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.62 + 0.55 * BladeFine.r) * saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear);
-        float3 lineCol = lerp(float3(0.50, 0.52, 0.48), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
-        // R5f: orange lines are painted on the snow surface, so they show on every shell layer under snow
-        paintHold = lerp(paintHold, 0.95, Masks.y * smoothstep(0.10, 0.40, saturate(SnowCov)) * (1.0 - saturate(mudRag * 1.2)));
+        float3 lineCol = lerp(float3(0.50, 0.52, 0.48), float3(0.94, 0.43, 0.08), snowLines);
+        paintHold = lerp(paintHold, 0.95, snowLines * (1.0 - saturate(mudRag * 1.2)));
         return lerp(bladeCol, lineCol, rawLine * paintHold);
         """,
         "TurfShellColor",
@@ -1779,7 +1822,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float dryRgh = lerp(0.92, 0.76, h) + (BladeFine.b - 0.5) * 0.06;
         // Keep wet grass blades fibrous (~0.42) so floodlights don't turn whole stripes into white plastic glare
         float wetRgh = lerp(dryRgh, 0.42, saturate(Wetness) * 0.78);
-        return clamp(lerp(wetRgh, 0.72, Masks.y), 0.34, 0.94);
+        return clamp(lerp(wetRgh, 0.72, max(Masks.y, Masks.z)), 0.34, 0.94);
         """,
         "TurfShellRoughness",
     )
@@ -1794,17 +1837,19 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         140,
         300,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["WorldPos", "Calm", "LiveWearRGB"],
+        ["WorldPos", "Calm", "LiveWearRGB", "Masks"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
         h = lerp(h, Calm.y, Calm.x);
-        return lerp(0.16, 1.0, pow(h, 0.78)) * (1.0 - 0.20 * LiveWearRGB.b);
+        float ao = lerp(0.16, 1.0, pow(h, 0.78)) * (1.0 - 0.20 * LiveWearRGB.b);
+        return lerp(ao, max(ao, 0.85), Masks.y);        // a thick fleck fills the gaps between the blades
         """,
         "TurfShellAO",
     )
     mel.connect_material_expressions(wpos, "", shell_ao, "WorldPos")
     mel.connect_material_expressions(turf_calm, "", shell_ao, "Calm")
     mel.connect_material_expressions(s_live_wear, "RGB", shell_ao, "LiveWearRGB")
+    mel.connect_material_expressions(shell_masks, "", shell_ao, "Masks")
 
     shell_sub = make_custom_node(
         mat,
@@ -2116,10 +2161,15 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         float lum = dot(col, float3(0.299, 0.587, 0.114));
         col = lerp(col, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
 
-        // Apply snow before chalk so winter orange lines stay crisp on top of snow (matching TurfShellColor)
-        float snowShade = saturate(0.55 + wearFbm * 1.7 + (bladeHash - 0.5) * 0.40 + (tip - 0.5) * 0.30);
-        float3 snowCol = lerp(float3(0.66, 0.72, 0.82), float3(0.87, 0.89, 0.93), snowShade);
-        col = lerp(col, snowCol, smoothstep(0.10, 0.40, saturate(SnowCov)) * 0.92 * (0.35 + 0.65 * tip) * (1.0 - saturate(mudRag * 1.2)));
+        // The same flecks as on the layers. These blades are close, so every size of them shows.
+        float3 snowAreas = 0.5;
+        if (SnowCov > 0.002) {{
+            {_puddle_fbm_hlsl("p")}
+            snowAreas = float3(n1, n2, n3);
+        }}
+        {_snow_hlsl("p", "0.3", "snowAreas")}
+        float4 snowHere = float4(0.0, snowLie, snowDust, snowRaw);
+        {_snow_on_blades_hlsl("col", "tip * 0.85", "bladeHash", "0.0", "snowHere")}
 
         float2 ap = abs(p);
         float aa = 1.4;
@@ -2127,7 +2177,9 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         {_pitch_chalk_sdf_hlsl()}
         float rawLine = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch;
         float paintHold = smoothstep(0.18, 0.45, tip) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.76 + 0.36 * bladeHash) * saturate(0.80 + 0.45 * wearFbm) * (1.0 - 0.30 * playWear);
-        float3 lineCol = lerp(float3(0.60, 0.615, 0.565), float3(0.94, 0.43, 0.08), smoothstep(0.10, 0.40, saturate(SnowCov)));
+        float snowLines = saturate(SnowCov * 10.0);
+        paintHold = lerp(paintHold, 0.95, snowLines * (1.0 - saturate(mudRag * 1.2)));
+        float3 lineCol = lerp(float3(0.60, 0.615, 0.565), float3(0.94, 0.43, 0.08), snowLines);
         return lerp(col, lineCol, rawLine * paintHold);
         """,
         "TurfClumpColor",

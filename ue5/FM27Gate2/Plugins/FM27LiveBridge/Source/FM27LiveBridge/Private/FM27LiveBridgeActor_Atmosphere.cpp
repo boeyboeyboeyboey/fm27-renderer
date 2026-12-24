@@ -461,9 +461,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			bFloodCastShadows = true;
 		}
 		TurfDesat = 0.16f;
-		TurfBright = 0.98f;
+		TurfBright = 0.72f;	// the grass between the snow is dark in FC 27 too, and the snow stands out against it
 		EffectiveWetness = 0.20f;
-		SnowCoverage = 0.62f;
+		// 0.4 is a light dusting. 1 is heavy snow as in FC 27, about a quarter of the pitch white, so that players in white stay easy to see.
+		SnowCoverage = (WeatherPreset == 0) ? FMath::Lerp(0.4f, 1.0f, FMath::SmoothStep(0.1f, 0.85f, CachedPrecipIntensity)) : 1.0f;
 		SnowIntensity = (WeatherPreset == 0) ? FMath::Clamp(CachedPrecipIntensity, 0.45f, 1.0f) : 0.88f;
 		VolExtinction = (Mode == 3) ? 0.45f : ((Mode == 2) ? 0.45f : 0.25f);
 		FloodVolScatter = (Mode == 3) ? 2.2f : ((Mode == 2) ? 2.0f : 0.0f);
@@ -724,7 +725,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	const bool bRoofNeedsAllLamps = bStadiumRoofBlocksLamps && !IsRayTracingEnabled();
 	const bool bCheapDayLamps = (bDayClear || bEveningClear) && !bRoofNeedsAllLamps && CVarFM27DayFloodlights.GetValueOnGameThread() == 0;
 	const bool bHalfLampShadows = CVarFM27LampShadows.GetValueOnGameThread() < 8 && !bRoofNeedsAllLamps && !IsRayTracingEnabled();
-	const float LampIntensityCd = FloodIntensityCd * 4.0f / FMath::Max(FloodLightActors.Num(), 1) * ((Mode == 3 && WMode <= 2) ? 0.72f : 1.0f);
+	const float LampIntensityCd = FloodIntensityCd * 4.0f / FMath::Max(FloodLightActors.Num(), 1) * ((Mode == 3 && (WMode <= 2 || WMode == 5)) ? 0.72f : 1.0f);
 	for (int32 LampIdx = 0; LampIdx < FloodLightActors.Num(); ++LampIdx)
 	{
 		ASpotLight* SL = FloodLightActors[LampIdx];
@@ -1102,7 +1103,8 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 					continue;
 				}
 				Rot = FRotator(hs * 180.0f, hx * 360.0f + WeatherSimTime * 25.0f, hy * 90.0f).Quaternion();
-				const float S = 4.2f + 3.6f * hs;
+				// From high up the lens is long: a flake nearer than 18 m looked like a balloon in front of the players.
+				const float S = (4.2f + 3.6f * hs) * FMath::Min(1.0f, static_cast<float>(FVector::Dist(Pos, CamLoc) / FMath::Lerp(420.0, 1800.0, HeightBlend)));
 				Scale = FVector(S, S, S * 1.15f);
 			}
 			PrecipTransforms[i] = FTransform(Rot, Pos, Scale);
