@@ -168,19 +168,63 @@ namespace FM27Bridge_Boards
 		}
 	}
 
+	/** Convert a club crest to crisp white knockout line-art (mirrors to_mono_white in stadium_boards.py). */
+	static void MakeMonoWhite(const TArray<FColor>& Src, const FIntPoint& Size, TArray<FColor>& Out)
+	{
+		const int32 W = Size.X, H = Size.Y;
+		TArray<float> Lum;
+		Lum.SetNumUninitialized(W * H);
+		for (int32 i = 0; i < W * H; ++i)
+		{
+			const FColor& P = Src[i];
+			Lum[i] = (0.299f * P.R + 0.587f * P.G + 0.114f * P.B) / 255.0f;
+		}
+		// Simple box blur (radius 2) approximating Gaussian blur for high-pass detail extraction
+		TArray<float> Blur;
+		Blur.SetNumUninitialized(W * H);
+		for (int32 y = 0; y < H; ++y)
+		{
+			const int32 y0 = FMath::Max(0, y - 2), y1 = FMath::Min(H - 1, y + 2);
+			for (int32 x = 0; x < W; ++x)
+			{
+				const int32 x0 = FMath::Max(0, x - 2), x1 = FMath::Min(W - 1, x + 2);
+				float Sum = 0.0f;
+				int32 Count = 0;
+				for (int32 v = y0; v <= y1; ++v)
+				{
+					for (int32 u = x0; u <= x1; ++u)
+					{
+						Sum += Lum[v * W + u];
+						++Count;
+					}
+				}
+				Blur[y * W + x] = Sum / FMath::Max(1, Count);
+			}
+		}
+		Out.SetNumUninitialized(W * H);
+		for (int32 i = 0; i < W * H; ++i)
+		{
+			const float Detail = (Lum[i] - Blur[i]) * 3.0f + 0.5f;
+			const bool bOn = (Lum[i] > 0.72f) || (Detail > 0.56f);
+			Out[i] = FColor(255, 255, 255, bOn ? Src[i].A : 0);
+		}
+	}
+
 	/** Fit an RGBA image into a box, averaging source pixels with premultiplied alpha so edges stay clean. */
-	static void DrawImageFit(TArray<FColor>& Canvas, const FIntPoint& Size, const FVector4d& Box, const TArray<FColor>& Pixels, const FIntPoint& ImageSize)
+	static void DrawImageFit(TArray<FColor>& Canvas, const FIntPoint& Size, const FVector4d& Box, const TArray<FColor>& Pixels, const FIntPoint& ImageSize, bool bMonoWhite = false)
 	{
 		const double Scale = FMath::Min(Box.Z / ImageSize.X, Box.W / ImageSize.Y);
 		const int32 W = FMath::Max(1, FMath::RoundToInt32(ImageSize.X * Scale));
 		const int32 H = FMath::Max(1, FMath::RoundToInt32(ImageSize.Y * Scale));
 		const int32 X0 = FMath::RoundToInt32(Box.X + (Box.Z - W) * 0.5);
 		const int32 Y0 = FMath::RoundToInt32(Box.Y + (Box.W - H) * 0.5);
-		for (int32 y = FMath::Max(0, -Y0); y < H && Y0 + y < Size.Y; ++y)
+		TArray<FColor> Scaled;
+		Scaled.SetNumZeroed(W * H);
+		for (int32 y = 0; y < H; ++y)
 		{
 			const int32 V0 = (y * ImageSize.Y) / H;
 			const int32 V1 = FMath::Max(V0 + 1, ((y + 1) * ImageSize.Y) / H);
-			for (int32 x = FMath::Max(0, -X0); x < W && X0 + x < Size.X; ++x)
+			for (int32 x = 0; x < W; ++x)
 			{
 				const int32 U0 = (x * ImageSize.X) / W;
 				const int32 U1 = FMath::Max(U0 + 1, ((x + 1) * ImageSize.X) / W);
@@ -195,9 +239,29 @@ namespace FM27Bridge_Boards
 				}
 				if (A > 0)
 				{
-					Blend(Canvas[(Y0 + y) * Size.X + X0 + x],
-						FColor(static_cast<uint8>(R / A), static_cast<uint8>(G / A), static_cast<uint8>(B / A), 255),
-						static_cast<int32>(A / ((V1 - V0) * (U1 - U0))));
+					Scaled[y * W + x] = FColor(
+						static_cast<uint8>(R / A),
+						static_cast<uint8>(G / A),
+						static_cast<uint8>(B / A),
+						static_cast<uint8>(A / ((V1 - V0) * (U1 - U0))));
+				}
+			}
+		}
+		TArray<FColor> Mono;
+		const TArray<FColor>* DrawSrc = &Scaled;
+		if (bMonoWhite)
+		{
+			MakeMonoWhite(Scaled, FIntPoint(W, H), Mono);
+			DrawSrc = &Mono;
+		}
+		for (int32 y = FMath::Max(0, -Y0); y < H && Y0 + y < Size.Y; ++y)
+		{
+			for (int32 x = FMath::Max(0, -X0); x < W && X0 + x < Size.X; ++x)
+			{
+				const FColor& P = (*DrawSrc)[y * W + x];
+				if (P.A > 0)
+				{
+					Blend(Canvas[(Y0 + y) * Size.X + X0 + x], FColor(P.R, P.G, P.B, 255), P.A);
 				}
 			}
 		}
@@ -333,6 +397,7 @@ void AFM27LiveBridgeActor::LoadStadiumBoard()
 			if (Obj->GetStringField(TEXT("t")) == TEXT("crest"))
 			{
 				Item.CrestSide = (Obj->GetStringField(TEXT("side")) == TEXT("away")) ? 1 : 0;
+				Item.bMono = Obj->HasField(TEXT("mono")) && Obj->GetBoolField(TEXT("mono"));
 			}
 			else
 			{
@@ -505,7 +570,7 @@ void AFM27LiveBridgeActor::RenderStadiumBoard()
 			const FFM27ClubCrest* Crest = FindClubCrest(Item.CrestSide == 0 ? HomeId : BoardAwayTeamId);
 			if (Crest)
 			{
-				DrawImageFit(Canvas, Board.Size, Item.Box, Crest->Pixels, Crest->Size);
+				DrawImageFit(Canvas, Board.Size, Item.Box, Crest->Pixels, Crest->Size, Item.bMono);
 			}
 			else
 			{

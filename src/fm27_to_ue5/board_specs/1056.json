@@ -1,26 +1,54 @@
 {
-  "id": "1056", "stadium": "Santiago Bernabeu",
-  "evidence": "match_photo", "confidence": "medium",
-  "sources": ["https://duckduckgo.com/ image search 'Bernabeu pantalla 360 marcador' (two low-resolution press photos of the 360 videomarcador: a 0-0 test frame at 45:00 and Real Madrid 0-4 Barcelona at 88:50)"],
-  "notes": "Photos are low resolution. Seen: slanted score panels shaded from pale lilac-white to royal blue, club crest on the left of each panel and one large white digit on the right, a live video window between the two panels, and the clock in small white digits (45:00, 88:50) on a dark navy strip. This ribbon is the straight side of a 360 degree ring: home panel, clock strip, away panel. Exact panel widths and the goal graphic were not seen; the GOL graphic is a guess.",
+  "id": "1056",
+  "stadium": "Santiago Bernabeu",
+  "evidence": "match_photo",
+  "confidence": "medium",
+  "sources": [
+    "https://duckduckgo.com/ image search 'Bernabeu pantalla 360 marcador' (two press photos of the 360 videomarcador: 0-0 at 45:00 and Real Madrid 0-4 Barcelona at 88:50)"
+  ],
+  "notes": "1-to-1 rebuild from Bernabeu 360 videomarcador ref.jpg: deep midnight-blue halo background with soft glowing royal-blue light sweeps, slanted score wings with smooth multi-stop lilac-white -> royal-blue -> deep-navy gradients and luminous edge lines, crest on the bright side and crisp white digit on the blue side, dark navy center clock strip with soft ambient glow.",
   "size": [2048, 433],
-  "home_name": "REAL MADRID", "home_code": "RMA", "away_word": "VISITANTE",
-  "sample": {"away_name": "Barcelona", "away_code": "FCB", "hs": 0, "as": 4, "min": 88, "sec": 50, "add": 0},
+  "home_name": "REAL MADRID",
+  "home_code": "RMA",
+  "away_word": "VISITANTE",
+  "sample": {
+    "away_id": 1668,
+    "away_name": "FC Barcelona",
+    "away_code": "FCB",
+    "hs": 0,
+    "as": 4,
+    "min": 88,
+    "sec": 50,
+    "add": 0
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A1B55", "fill2": "#06103A"},
-    {"t": "poly", "points": [[0.03, 0.04], [0.43, 0.04], [0.40, 0.96], [0.0, 0.96]], "fill": "#2B55C8"},
-    {"t": "poly", "points": [[0.03, 0.04], [0.16, 0.04], [0.13, 0.96], [0.0, 0.96]], "fill": "#DDE4F5"},
-    {"t": "poly", "points": [[0.57, 0.04], [0.97, 0.04], [1.0, 0.96], [0.60, 0.96]], "fill": "#2B55C8"},
-    {"t": "poly", "points": [[0.84, 0.04], [0.97, 0.04], [1.0, 0.96], [0.87, 0.96]], "fill": "#DDE4F5"},
-    {"t": "crest", "side": "home", "box": [0.045, 0.14, 0.1, 0.72]},
-    {"t": "crest", "side": "away", "box": [0.855, 0.14, 0.1, 0.72]},
-    {"t": "text", "box": [0.25, 0.16, 0.12, 0.68], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.63, 0.16, 0.12, 0.68], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.43, 0.36, 0.14, 0.28], "s": "{MM2}:{SS}", "font": "din", "color": "#FFFFFF"}
+    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#040A2B"], [0.5, "#0A1E6B"], [1.0, "#040A2B"]], "dir": "h"},
+    {"t": "ellipse", "box": [0.35, -0.30, 0.30, 1.60], "fill": "#2252D6", "alpha": 0.25, "blur": 0.14},
+    {"t": "line", "points": [[0.0, 0.04], [1.0, 0.04]], "stroke": "#3E72FF", "stroke_w": 0.008, "alpha": 0.32, "blur": 0.015},
+    {"t": "line", "points": [[0.0, 0.96], [1.0, 0.96]], "stroke": "#3E72FF", "stroke_w": 0.008, "alpha": 0.32, "blur": 0.015},
+
+    {"t": "poly", "points": [[0.032, 0.02], [0.415, 0.02], [0.382, 0.98], [0.000, 0.98]], "stops": [[0.0, "#EEF2FD"], [0.24, "#DFE6FA"], [0.34, "#4A74E8"], [0.70, "#1D49C8"], [1.0, "#091B62"]], "angle": 0},
+    {"t": "line", "points": [[0.032, 0.02], [0.000, 0.98]], "stroke": "#FFFFFF", "stroke_w": 0.009, "alpha": 0.85},
+    {"t": "line", "points": [[0.415, 0.02], [0.382, 0.98]], "stroke": "#5688FF", "stroke_w": 0.006, "alpha": 0.55},
+
+    {"t": "poly", "points": [[0.585, 0.02], [0.968, 0.02], [1.000, 0.98], [0.618, 0.98]], "stops": [[0.0, "#091B62"], [0.30, "#1D49C8"], [0.66, "#4A74E8"], [0.76, "#DFE6FA"], [1.0, "#EEF2FD"]], "angle": 0},
+    {"t": "line", "points": [[0.968, 0.02], [1.000, 0.98]], "stroke": "#FFFFFF", "stroke_w": 0.009, "alpha": 0.85},
+    {"t": "line", "points": [[0.585, 0.02], [0.618, 0.98]], "stroke": "#5688FF", "stroke_w": 0.006, "alpha": 0.55},
+
+    {"t": "rect", "box": [0.415, 0.28, 0.17, 0.44], "fill": "#1434A6", "alpha": 0.30, "blur": 0.06},
+
+    {"t": "crest", "side": "home", "box": [0.045, 0.14, 0.095, 0.72]},
+    {"t": "crest", "side": "away", "box": [0.860, 0.14, 0.095, 0.72]},
+    {"t": "text", "box": [0.225, 0.17, 0.125, 0.66], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.06},
+    {"t": "text", "box": [0.650, 0.17, 0.125, 0.66], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.06},
+    {"t": "text", "box": [0.425, 0.35, 0.150, 0.30], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F5F8FF", "stretch": 1.05}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A1B55", "fill2": "#2B55C8", "dir": "h"},
-    {"t": "text", "box": [0.2, 0.12, 0.6, 0.55], "s": "GOOOL!", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.3, 0.74, 0.4, 0.15], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#DDE4F5"}
+    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#050D36"], [0.5, "#1E4FD9"], [1.0, "#050D36"]], "dir": "h"},
+    {"t": "ellipse", "box": [0.20, -0.4, 0.60, 1.8], "fill": "#4B7EFF", "alpha": 0.35, "blur": 0.18},
+    {"t": "line", "points": [[0.0, 0.05], [1.0, 0.05]], "stroke": "#DDE6FF", "stroke_w": 0.012, "alpha": 0.75},
+    {"t": "line", "points": [[0.0, 0.95], [1.0, 0.95]], "stroke": "#DDE6FF", "stroke_w": 0.012, "alpha": 0.75},
+    {"t": "text", "box": [0.20, 0.12, 0.60, 0.54], "s": "¡GOOOL!", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.15},
+    {"t": "text", "box": [0.30, 0.73, 0.40, 0.15], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#E2EAFF", "stretch": 1.08}
   ]
 }

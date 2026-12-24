@@ -1,29 +1,56 @@
 {
-  "id": "1293", "stadium": "Signal Iduna Park",
-  "evidence": "match_photo", "confidence": "high",
-  "sources": ["https://duckduckgo.com/?q=Signal+Iduna+Park+Anzeigetafel+Endstand+BVB&iax=images&ia=images (Dortmund 5-1 Augsburg, 90:00, Bundesliga 2025-26)"],
-  "notes": "Seen large: warm yellow screen with black angled blocks at the left and right edges, black score 5 - 1 with spaced dash at the top, home crest under the home digit and away crest under the away digit, bold black clock 90:00 at the bottom centre. A sponsor logo above the score is left out. Yellow tone estimated.",
+  "id": "1293",
+  "stadium": "Signal Iduna Park",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://duckduckgo.com/?q=Signal+Iduna+Park+Anzeigetafel+Endstand+BVB&iax=images&ia=images (Dortmund 5-1 Augsburg, 90:00, Bundesliga 2025-26)"
+  ],
+  "notes": "1-to-1 rebuild from Dortmund 5-1 Augsburg ref.jpg: sampled warm canary-yellow (#F1D157 -> #E5C346) and charcoal ink (#242421), exact traced giant rotated edge-letter strokes (left: bottom N, middle A, top stem+diagonal; right: mirrored 180 deg), official Brinkhoff's No.1 banner at top center, ultra-wide heavy score '5 - 1' (arial_black stretch 1.88), home/away crests tucked underneath each digit, ultra-wide '90:00' at bottom center, and real 2025 stacked italic TOR / TOR / TOR goal graphic.",
   "size": [1024, 585],
-  "home_name": "Borussia Dortmund", "home_code": "BVB", "away_word": "Gast",
-  "sample": {"away_name": "FC Augsburg", "away_code": "FCA", "hs": 5, "as": 1, "min": 90, "sec": 0, "add": 0},
+  "home_name": "Borussia Dortmund",
+  "home_code": "BVB",
+  "away_word": "Gast",
+  "sample": {
+    "away_id": 2238,
+    "away_name": "FC Augsburg",
+    "away_code": "FCA",
+    "hs": 5,
+    "as": 1,
+    "min": 90,
+    "sec": 0,
+    "add": 0
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F3BE3F", "fill2": "#EDB52E"},
-    {"t": "poly", "points": [[0, 0.06], [0.1, 0.06], [0, 0.2]], "fill": "#14110A"},
-    {"t": "poly", "points": [[0, 0.3], [0.04, 0.3], [0.05, 0.5], [0, 0.45]], "fill": "#14110A"},
-    {"t": "poly", "points": [[0, 0.6], [0.05, 0.64], [0.05, 0.78], [0, 0.74]], "fill": "#14110A"},
-    {"t": "poly", "points": [[1, 0.06], [0.92, 0.06], [1, 0.2]], "fill": "#14110A"},
-    {"t": "poly", "points": [[1, 0.3], [0.96, 0.3], [0.95, 0.5], [1, 0.45]], "fill": "#14110A"},
-    {"t": "poly", "points": [[1, 0.6], [0.95, 0.64], [0.95, 0.78], [1, 0.74]], "fill": "#14110A"},
-    {"t": "text", "box": [0.16, 0.14, 0.68, 0.28], "s": "{HS}  -  {AS}", "font": "din_bold", "color": "#14110A"},
-    {"t": "crest", "side": "home", "box": [0.17, 0.5, 0.13, 0.23]},
-    {"t": "crest", "side": "away", "box": [0.7, 0.5, 0.13, 0.23]},
-    {"t": "text", "box": [0.35, 0.65, 0.3, 0.1], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#14110A"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F1D157", "fill2": "#E5C346", "dir": "d"},
+
+    {"t": "poly", "points": [[0.032, 0.0], [0.056, 0.0], [0.095, 0.09], [0.095, 0.11], [0.032, 0.045]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.0, 0.10], [0.095, 0.10], [0.095, 0.22], [0.0, 0.22]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.0, 0.35], [0.015, 0.35], [0.095, 0.49], [0.095, 0.56], [0.0, 0.56]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.0, 0.41], [0.035, 0.41], [0.018, 0.455], [0.0, 0.455]], "fill": "#F1D157"},
+    {"t": "poly", "points": [[0.0, 0.595], [0.095, 0.595], [0.095, 0.720], [0.0, 0.720]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.025, 0.855], [0.095, 0.735], [0.095, 0.99], [0.025, 0.99]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.046, 0.880], [0.078, 0.820], [0.078, 0.99], [0.046, 0.99]], "fill": "#F1D157"},
+
+    {"t": "poly", "points": [[0.905, 0.01], [0.975, 0.01], [0.975, 0.145], [0.905, 0.265]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.922, 0.01], [0.954, 0.01], [0.954, 0.180], [0.922, 0.120]], "fill": "#F1D157"},
+    {"t": "poly", "points": [[0.905, 0.280], [1.0, 0.280], [1.0, 0.405], [0.905, 0.405]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.905, 0.44], [1.0, 0.44], [1.0, 0.65], [0.985, 0.65], [0.905, 0.51]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.965, 0.545], [1.0, 0.545], [1.0, 0.59], [0.982, 0.59]], "fill": "#F1D157"},
+    {"t": "poly", "points": [[0.905, 0.78], [1.0, 0.78], [1.0, 0.90], [0.905, 0.90]], "fill": "#22221F"},
+    {"t": "poly", "points": [[0.905, 0.89], [0.905, 0.91], [0.968, 1.0], [0.944, 1.0]], "fill": "#22221F"},
+
+    {"t": "image", "box": [0.382, 0.040, 0.236, 0.195], "src": "brinkhoffs_no1.png"},
+
+    {"t": "text", "box": [0.155, 0.265, 0.690, 0.235], "s": "{HS} - {AS}", "font": "club_bvb", "color": "#242421"},
+    {"t": "crest", "side": "home", "box": [0.215, 0.560, 0.138, 0.228]},
+    {"t": "crest", "side": "away", "box": [0.648, 0.560, 0.138, 0.228]},
+    {"t": "text", "box": [0.320, 0.835, 0.360, 0.095], "s": "{MM2}:{SS}", "font": "club_bvb", "color": "#242421"}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F3BE3F", "fill2": "#EDB52E"},
-    {"t": "poly", "points": [[0, 0.06], [0.1, 0.06], [0, 0.2]], "fill": "#14110A"},
-    {"t": "poly", "points": [[1, 0.06], [0.9, 0.06], [1, 0.2]], "fill": "#14110A"},
-    {"t": "text", "box": [0.1, 0.2, 0.8, 0.4], "s": "TOOOR!", "font": "din_bold", "color": "#14110A"},
-    {"t": "text", "box": [0.2, 0.72, 0.6, 0.12], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#14110A"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F2D250", "fill2": "#E7C542", "dir": "d"},
+    {"t": "text", "box": [0.06, 0.04, 0.88, 0.27], "s": "TOR", "font": "arial_black", "color": "#1E1E1B", "stretch": 1.48, "slant": 0.22},
+    {"t": "text", "box": [0.06, 0.36, 0.88, 0.27], "s": "TOR", "font": "arial_black", "color": "#1E1E1B", "stretch": 1.48, "slant": 0.22},
+    {"t": "text", "box": [0.06, 0.68, 0.88, 0.27], "s": "TOR", "font": "arial_black", "color": "#1E1E1B", "stretch": 1.48, "slant": 0.22}
   ]
 }

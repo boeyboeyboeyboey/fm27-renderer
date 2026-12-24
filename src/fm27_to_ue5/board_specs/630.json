@@ -1,166 +1,47 @@
 {
- "id": "630",
- "stadium": "Stamford Bridge",
- "evidence": "match_photo",
- "confidence": "medium",
- "sources": [
-  "https://www.gettyimages.com (Soccrates Images, Chelsea 1-3 Real Madrid, id 1239819200) via DuckDuckGo image results"
- ],
- "notes": "Large photo (Getty, Chelsea v Real Madrid CL 2022, in play 87:38): ultramarine board with faint pale lines; big home crest left, away crest right, light-cyan clock above a white '1:3' (colon separator), scorer lines (surname + minutes) below in white caps. Scorers are not in our data so left empty. Other thumbnails show FULL TIME serif-italic and cream/blue list boards from other seasons. Goal graphic not seen.",
- "size": [
-  1024,
-  640
- ],
- "home_name": "Chelsea",
- "home_code": "CHE",
- "away_word": "Away",
- "sample": {
-  "away_name": "Real Madrid",
-  "away_code": "RMA",
-  "hs": 1,
-  "as": 3,
-  "min": 87,
-  "sec": 38,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#3A2BD6",
-   "fill2": "#2A1DB8"
+  "id": "630",
+  "stadium": "Stamford Bridge",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.alamy.com (Jay Patel, Chelsea 0-1 Arsenal, 24 Jan 2026, id 716735341) saved as 630/ref_inplay.jpg",
+    "https://media.gettyimages.com/id/2181366403 (Serena Taylor, Chelsea 2-1 Newcastle United, Premier League, 27 Oct 2024) saved as 630/ref_pl.jpg (FULL TIME state)"
+  ],
+  "notes": "1-to-1 rebuild from Stamford Bridge's live in-play scoreboard (630/ref_inplay.jpg, 24 Jan 2026): full-bleed Chelsea royal blue, no horizontal divider line between rows, left half two-row stacked monochrome white crests + classic serif numerals (times_bold), right half clean classic serif live clock '54:47' (MM:SS) centered vertically beside the scores, plus Premier League No room for racism mark cleanly at bottom-right.",
+  "size": [1024, 640],
+  "home_name": "Chelsea",
+  "home_code": "CHE",
+  "away_word": "Away",
+  "sample": {
+    "away_id": 602,
+    "away_name": "Arsenal",
+    "away_code": "ARS",
+    "hs": 0,
+    "as": 1,
+    "min": 54,
+    "sec": 47,
+    "add": 0
   },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0,
-     0.72
-    ],
-    [
-     1,
-     0.66
-    ],
-    [
-     1,
-     0.68
-    ],
-    [
-     0,
-     0.74
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.08
-  },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.1,
-    0.14,
-    0.23,
-    0.36
-   ]
-  },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.67,
-    0.14,
-    0.23,
-    0.36
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.4,
-    0.17,
-    0.2,
-    0.09
-   ],
-   "s": "{MM2}:{SS}",
-   "font": "din_semi",
-   "color": "#8ED4F2"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.35,
-    0.34,
-    0.3,
-    0.24
-   ],
-   "s": "{HS}:{AS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#3A2BD6",
-   "fill2": "#2A1DB8"
-  },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0,
-     0.72
-    ],
-    [
-     1,
-     0.66
-    ],
-    [
-     1,
-     0.68
-    ],
-    [
-     0,
-     0.74
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.08
-  },
-  {
-   "t": "text",
-   "box": [
-    0.08,
-    0.2,
-    0.84,
-    0.34
-   ],
-   "s": "GOAL!",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.2,
-    0.66,
-    0.6,
-    0.1
-   ],
-   "s": "{HN} {HS}:{AS}",
-   "font": "din_semi",
-   "color": "#8ED4F2"
-  }
- ]
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1137B5", "fill2": "#08227E", "dir": "d"},
+    {"t": "ellipse", "box": [0.15, -0.10, 0.70, 0.80], "fill": "#1E4EE6", "alpha": 0.22, "blur": 0.16},
+    {"t": "text", "box": [0.06, 0.06, 0.24, 0.032], "s": "PREMIER LEAGUE", "font": "din_semi", "color": "#DDE8FF", "align": "l", "stretch": 0.96},
+    {"t": "image", "box": [0.76, 0.81, 0.18, 0.13], "src": "pl_no_room_for_racism.png", "alpha": 0.90},
+
+    {"t": "crest", "side": "home", "box": [0.075, 0.165, 0.195, 0.275], "mono": true},
+    {"t": "text", "box": [0.295, 0.175, 0.145, 0.265], "s": "{HS}", "font": "times_bold", "color": "#FFFFFF", "align": "c", "stretch": 1.00},
+
+    {"t": "crest", "side": "away", "box": [0.075, 0.560, 0.195, 0.275], "mono": true},
+    {"t": "text", "box": [0.295, 0.570, 0.145, 0.265], "s": "{AS}", "font": "times_bold", "color": "#FFFFFF", "align": "c", "stretch": 1.00},
+
+    {"t": "text", "box": [0.505, 0.390, 0.435, 0.215], "s": "{MM2}:{SS}", "font": "times", "color": "#FFFFFF", "align": "c", "stretch": 1.02},
+    {"t": "text", "box": [0.600, 0.635, 0.255, 0.080], "s": "{ADD}", "font": "times", "color": "#A6CCFF", "align": "c"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1137B5", "fill2": "#08227E", "dir": "d"},
+    {"t": "ellipse", "box": [0.10, -0.10, 0.80, 0.80], "fill": "#2258F5", "alpha": 0.30, "blur": 0.16},
+    {"t": "text", "box": [0.06, 0.06, 0.24, 0.032], "s": "PREMIER LEAGUE", "font": "din_semi", "color": "#DDE8FF", "align": "l", "stretch": 0.96},
+    {"t": "text", "box": [0.08, 0.24, 0.84, 0.36], "s": "GOAL!", "font": "times_bold", "color": "#FFFFFF", "stretch": 1.05},
+    {"t": "text", "box": [0.18, 0.68, 0.64, 0.12], "s": "{HN} {HS}-{AS}", "font": "times_bold", "color": "#FFFFFF", "stretch": 1.04}
+  ]
 }

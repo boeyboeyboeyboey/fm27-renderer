@@ -14,6 +14,7 @@ struct FFM27BoardItem
 {
 	FVector4d Box = FVector4d(0, 0, 0, 0); // x, y, width, height in board pixels
 	int32 CrestSide = -1;
+	bool bMono = false;
 	FString Text;
 	TCHAR Align = TEXT('c');
 	bool bUpper = true;

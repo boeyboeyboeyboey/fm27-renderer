@@ -1,300 +1,51 @@
 {
- "id": "5114325",
- "stadium": "Etihad Stadium",
- "evidence": "match_photo",
- "confidence": "high",
- "sources": [
-  "https://www.gettyimages.com (Matthew Ashton, Man City 4-1 Man United, id 1238983246) via DuckDuckGo image results"
- ],
- "notes": "Large photo (Getty, Man City 4-1 Man Utd): sky-blue screen with pale diagonal bands, lighter FULL TIME tab at top centre, a white-outlined band across the middle with home crest left, white '4-1', away crest right, white tab with NESCAFE sponsor bottom left. Live clock replaces FULL TIME (guess). Goal graphic not seen.",
- "size": [
-  1024,
-  415
- ],
- "home_name": "Manchester City",
- "home_code": "MCI",
- "away_word": "Away",
- "sample": {
-  "away_name": "Manchester United",
-  "away_code": "MUN",
-  "hs": 4,
-  "as": 1,
-  "min": 90,
-  "sec": 0,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#6AB4E6",
-   "fill2": "#4F9BD6"
+  "id": "5114325",
+  "stadium": "Etihad Stadium",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.gettyimages.com (Matthew Ashton, Man City 4-1 Man United, id 1238983246) via DuckDuckGo image results"
+  ],
+  "notes": "1-to-1 rebuild from Man City 4-1 Man Utd ref.jpg: vibrant sky-blue diagonal gradient with faint horizontal texture lines, subtle slanted glass bands, crisp white slanted wireframe parallelogram wrapping both crests and wide white '4 - 1', frosted light-blue clock tab seated on the top border line (replacing FULL TIME), angled pale-white NESCAFE tab cleanly tucked at bottom-left with zero crest collision.",
+  "size": [1024, 415],
+  "home_name": "Manchester City",
+  "home_code": "MCI",
+  "away_word": "Away",
+  "sample": {
+    "away_id": 680,
+    "away_name": "Manchester United",
+    "away_code": "MUN",
+    "hs": 4,
+    "as": 1,
+    "min": 90,
+    "sec": 0,
+    "add": 0
   },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0,
-     0.25
-    ],
-    [
-     1,
-     0.22
-    ],
-    [
-     1,
-     0.8
-    ],
-    [
-     0,
-     0.84
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.14
-  },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0.0,
-     0.0
-    ],
-    [
-     0.35,
-     0.0
-    ],
-    [
-     0.2,
-     0.25
-    ],
-    [
-     0,
-     0.25
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.1
-  },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0.62,
-     0.78
-    ],
-    [
-     1,
-     0.78
-    ],
-    [
-     1,
-     1
-    ],
-    [
-     0.55,
-     1
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.18
-  },
-  {
-   "t": "rect",
-   "box": [
-    0.34,
-    0.04,
-    0.32,
-    0.2
-   ],
-   "fill": "#A9D3F0"
-  },
-  {
-   "t": "rect",
-   "box": [
-    0.04,
-    0.82,
-    0.24,
-    0.16
-   ],
-   "fill": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.06,
-    0.87,
-    0.2,
-    0.07
-   ],
-   "s": "NESCAF\u00c9",
-   "font": "arial_bold",
-   "color": "#3A1A12"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.38,
-    0.09,
-    0.24,
-    0.1
-   ],
-   "s": "{MM2}:{SS} {ADD}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.07,
-    0.2,
-    0.22,
-    0.6
-   ]
-  },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.71,
-    0.2,
-    0.22,
-    0.6
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.34,
-    0.34,
-    0.32,
-    0.3
-   ],
-   "s": "{HS}-{AS}",
-   "font": "din_semi",
-   "color": "#F4F8FC"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#6AB4E6",
-   "fill2": "#4F9BD6"
-  },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0,
-     0.25
-    ],
-    [
-     1,
-     0.22
-    ],
-    [
-     1,
-     0.8
-    ],
-    [
-     0,
-     0.84
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.14
-  },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0.0,
-     0.0
-    ],
-    [
-     0.35,
-     0.0
-    ],
-    [
-     0.2,
-     0.25
-    ],
-    [
-     0,
-     0.25
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.1
-  },
-  {
-   "t": "poly",
-   "points": [
-    [
-     0.62,
-     0.78
-    ],
-    [
-     1,
-     0.78
-    ],
-    [
-     1,
-     1
-    ],
-    [
-     0.55,
-     1
-    ]
-   ],
-   "fill": "#FFFFFF",
-   "alpha": 0.18
-  },
-  {
-   "t": "rect",
-   "box": [
-    0.34,
-    0.04,
-    0.32,
-    0.2
-   ],
-   "fill": "#A9D3F0"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.1,
-    0.2,
-    0.8,
-    0.36
-   ],
-   "s": "GOAL!",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.25,
-    0.64,
-    0.5,
-    0.12
-   ],
-   "s": "{HN} {HS}-{AS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  }
- ]
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#53B4EA", "fill2": "#3596DA", "dir": "d"},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#FFFFFF", "alpha": 0.055, "angle": 0, "pitch": 0.06, "width": 0.25},
+    {"t": "poly", "points": [[0.0, 0.0], [0.34, 0.0], [0.22, 1.0], [0.0, 1.0]], "fill": "#FFFFFF", "alpha": 0.07},
+    {"t": "poly", "points": [[0.56, 0.0], [0.90, 0.0], [0.78, 1.0], [0.44, 1.0]], "fill": "#B5E4FA", "alpha": 0.09},
+    {"t": "poly", "points": [[0.29, 0.0], [0.44, 0.0], [0.39, 0.26], [0.24, 0.26]], "stroke": "#FFFFFF", "stroke_w": 0.004, "alpha": 0.22},
+    {"t": "poly", "points": [[0.73, 0.0], [0.92, 0.0], [0.87, 0.25], [0.68, 0.25]], "stroke": "#FFFFFF", "stroke_w": 0.004, "alpha": 0.16},
+
+    {"t": "poly", "points": [[0.075, 0.265], [0.955, 0.235], [0.925, 0.785], [0.045, 0.815]], "fill": "#2C87CC", "alpha": 0.28, "stroke": "#FFFFFF", "stroke_w": 0.010, "stroke_alpha": 0.88},
+    {"t": "poly", "points": [[0.335, 0.075], [0.655, 0.065], [0.642, 0.250], [0.322, 0.260]], "fill": "#A8DCF7", "alpha": 0.74},
+
+    {"t": "poly", "points": [[0.032, 0.815], [0.278, 0.805], [0.262, 1.0], [0.016, 1.0]], "stops": [[0.0, "#F2F8FD"], [0.65, "#CBE8F8"], [1.0, "#7AC3EC"]], "dir": "v", "alpha": 0.72},
+    {"t": "image", "box": [0.048, 0.835, 0.200, 0.140], "src": "nescafe.png"},
+
+    {"t": "text", "box": [0.365, 0.115, 0.245, 0.095], "s": "{MM2}:{SS} {ADD}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.08},
+    {"t": "crest", "side": "home", "box": [0.108, 0.312, 0.188, 0.450]},
+    {"t": "crest", "side": "away", "box": [0.704, 0.292, 0.188, 0.450]},
+    {"t": "text", "box": [0.335, 0.365, 0.33, 0.295], "s": "{HS} - {AS}", "font": "club_mancity", "color": "#F5FAFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#53B4EA", "fill2": "#3596DA", "dir": "d"},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#FFFFFF", "alpha": 0.055, "angle": 0, "pitch": 0.06, "width": 0.25},
+    {"t": "poly", "points": [[0.075, 0.265], [0.955, 0.235], [0.925, 0.785], [0.045, 0.815]], "fill": "#2C87CC", "alpha": 0.28, "stroke": "#FFFFFF", "stroke_w": 0.010, "stroke_alpha": 0.88},
+    {"t": "poly", "points": [[0.335, 0.075], [0.655, 0.065], [0.642, 0.250], [0.322, 0.260]], "fill": "#A8DCF7", "alpha": 0.74},
+    {"t": "text", "box": [0.14, 0.30, 0.72, 0.32], "s": "GOAL!", "font": "gothic_bold", "color": "#FFFFFF", "stretch": 1.22},
+    {"t": "text", "box": [0.22, 0.65, 0.56, 0.105], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.08}
+  ]
 }

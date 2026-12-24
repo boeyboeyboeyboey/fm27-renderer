@@ -1,170 +1,58 @@
 {
- "id": "1311",
- "stadium": "Veltins-Arena",
- "evidence": "match_photo",
- "confidence": "high",
- "sources": [
-  "https://duckduckgo.com/?q=Veltins-Arena+W%C3%BCrfel+Anzeige+Endstand+Schalke+Spielstand&iax=images&ia=images (Alamy, Schalke 0:1 Holstein Kiel, 2. Bundesliga, 90:00 +7)"
- ],
- "notes": "Seen large on the cube: blue face with a faint pattern of club-code letters, tall white score 0:1 with colon dots in the middle, Schalke crest top left of the score with a big cyan 'S04' bottom left, away code (KSV) big in cyan top right with the away crest under it, and a black band at the bottom with clock and added time (90:00 +7) in small white text plus tiny club names. Pattern background reduced to a plain gradient.",
- "size": [
-  1024,
-  683
- ],
- "home_name": "FC Schalke 04",
- "home_code": "S04",
- "away_word": "Gast",
- "sample": {
-  "away_name": "Holstein Kiel",
-  "away_code": "KSV",
-  "hs": 0,
-  "as": 1,
-  "min": 90,
-  "sec": 0,
-  "add": 7
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#0A3CC8",
-   "fill2": "#06207A"
+  "id": "1311",
+  "stadium": "Veltins-Arena",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://duckduckgo.com/?q=Veltins-Arena+W%C3%BCrfel+Anzeige+Endstand+Schalke+Spielstand&iax=images&ia=images (Alamy, Schalke 0:1 Holstein Kiel, 2. Bundesliga, 90:00 +7)"
+  ],
+  "notes": "1-to-1 rebuild from Schalke 0:1 Holstein Kiel ref.jpg: deepened royal navy cube with tight high-contrast angled repeating S04 background text (-9 deg), clean solid dark-navy corner blocks drawn on top of the pattern behind FC SCHALKE 04 (top-left) and HOLSTEIN KIEL (bottom-right), ultra-tall condensed white '0:1' center, home crest top-left with big cyan S04 underneath, away cyan code KSV top-right with away crest underneath, pure black bottom clock bar with monochrome white Schalke crest bottom-left, white '90:00 +7' centered, and 2. Bundesliga logo bottom-right.",
+  "size": [1024, 683],
+  "home_name": "FC Schalke 04",
+  "home_code": "S04",
+  "away_word": "Gast",
+  "sample": {
+    "away_id": 2245,
+    "away_name": "Holstein Kiel",
+    "away_code": "KSV",
+    "hs": 0,
+    "as": 1,
+    "min": 90,
+    "sec": 0,
+    "add": 7
   },
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0.8,
-    1,
-    0.2
-   ],
-   "fill": "#06070C"
-  },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.06,
-    0.14,
-    0.14,
-    0.21
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.03,
-    0.5,
-    0.29,
-    0.14
-   ],
-   "s": "{HC}",
-   "font": "din_bold",
-   "color": "#33E0E8",
-   "align": "l"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.68,
-    0.5,
-    0.29,
-    0.14
-   ],
-   "s": "{AC}",
-   "font": "din_bold",
-   "color": "#33E0E8",
-   "align": "r"
-  },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.8,
-    0.14,
-    0.14,
-    0.21
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.35,
-    0.14,
-    0.3,
-    0.5
-   ],
-   "s": "{HS}:{AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.3,
-    0.86,
-    0.26,
-    0.07
-   ],
-   "s": "{MM2}:{SS}",
-   "font": "din_bold",
-   "color": "#FFFFFF",
-   "align": "r"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.58,
-    0.86,
-    0.1,
-    0.07
-   ],
-   "s": "{ADD}",
-   "font": "din_bold",
-   "color": "#FFFFFF",
-   "align": "l"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#0A3CC8",
-   "fill2": "#06207A"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.2,
-    0.9,
-    0.38
-   ],
-   "s": "TOOOR!",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.15,
-    0.68,
-    0.7,
-    0.13
-   ],
-   "s": "{HC} {HS}:{AS} {AC}",
-   "font": "din_bold",
-   "color": "#33E0E8"
-  }
- ]
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#061E8C", "fill2": "#041569", "dir": "d"},
+    {"t": "text_pattern", "box": [0, 0, 1, 0.80], "s": "S04", "font": "impact", "color": "#1E5EFF", "alpha": 0.84, "size": 0.25, "angle": -9, "step_x": 0.26, "step_y": 0.22, "stagger": 0.5},
+    {"t": "rect", "box": [0, 0, 0.34, 0.135], "fill": "#061A78"},
+    {"t": "rect", "box": [0.63, 0.65, 0.37, 0.15], "fill": "#061A78"},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#050609"},
+    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#1E5EFF", "stroke_w": 0.004, "alpha": 0.70},
+    {"t": "image", "box": [0.895, 0.830, 0.078, 0.135], "src": "bundesliga_white.png"},
+
+    {"t": "text", "box": [0.055, 0.060, 0.265, 0.036], "s": "{HN}", "font": "din_bold", "color": "#F0F5FF", "align": "l", "stretch": 1.02},
+    {"t": "text", "box": [0.66, 0.700, 0.29, 0.036], "s": "{AN}", "font": "din_bold", "color": "#F0F5FF", "align": "c", "stretch": 1.02},
+
+    {"t": "crest", "side": "home", "box": [0.068, 0.155, 0.160, 0.230]},
+    {"t": "text", "box": [0.028, 0.435, 0.235, 0.220], "s": "{HC}", "font": "impact", "color": "#3DF2FF", "align": "c", "stretch": 0.82},
+
+    {"t": "text", "box": [0.737, 0.155, 0.235, 0.215], "s": "{AC}", "font": "impact", "color": "#3DF2FF", "align": "c", "stretch": 0.82},
+    {"t": "crest", "side": "away", "box": [0.765, 0.415, 0.160, 0.230]},
+
+    {"t": "text", "box": [0.305, 0.125, 0.390, 0.585], "s": "{HS}:{AS}", "font": "club_schalke", "color": "#FFFFFF"},
+
+    {"t": "crest", "side": "home", "box": [0.032, 0.825, 0.095, 0.145], "mono": true},
+    {"t": "text", "box": [0.365, 0.865, 0.195, 0.075], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "r"},
+    {"t": "text", "box": [0.578, 0.876, 0.085, 0.052], "s": "{ADD}", "font": "din_bold", "color": "#FFFFFF", "align": "l"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#062FFF", "fill2": "#041BB5", "dir": "d"},
+    {"t": "poly", "points": [[0.78, 0.0], [1.0, 0.0], [1.0, 0.80], [0.64, 0.80]], "fill": "#041684", "alpha": 0.45},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#050609"},
+    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#1E5EFF", "stroke_w": 0.004, "alpha": 0.70},
+    {"t": "image", "box": [0.895, 0.830, 0.078, 0.135], "src": "bundesliga_white.png"},
+    {"t": "text", "box": [0.10, 0.18, 0.80, 0.44], "s": "TOR!", "font": "arial_black", "color": "#FFFFFF", "stretch": 1.05},
+    {"t": "crest", "side": "home", "box": [0.032, 0.825, 0.095, 0.145], "mono": true},
+    {"t": "text", "box": [0.365, 0.865, 0.270, 0.075], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "c"}
+  ]
 }
