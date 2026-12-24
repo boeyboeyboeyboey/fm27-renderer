@@ -267,6 +267,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	SlideMarkTex = nullptr;
 	SlideMarkPixels.Empty();
 	DestroyGoalNets();
+	DestroyCornerFlags();
 	bTurfClumpsPopulated = false;
 	ClearStadiumCrowds();
 	DestroyReactiveStadiumSystems();
@@ -315,6 +316,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	PitchReflectionCaptureActor = nullptr;
 	GoalNetMids.Empty();
 	StiffNetParts.Empty();
+	StiffFlagParts.Empty();
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Act = *It;
@@ -331,6 +333,13 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			if (const AStaticMeshActor* Part = Cast<AStaticMeshActor>(Act))
 			{
 				StiffNetParts.Add(Part->GetStaticMeshComponent());
+			}
+		}
+		else if (Label.StartsWith(TEXT("CornerFlag_")))
+		{
+			if (const AStaticMeshActor* Part = Cast<AStaticMeshActor>(Act))
+			{
+				StiffFlagParts.Add(Part->GetStaticMeshComponent());
 			}
 		}
 
@@ -643,6 +652,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	BindLiveWearTextureToTurfMids();
 
 	InitializeGoalNets();
+	InitializeCornerFlags();
 	ApplyGoalNetAppearance();
 }
 
@@ -1448,6 +1458,7 @@ void AFM27LiveBridgeActor::HideAllEntities()
 	if (bHasLastSlot)
 	{
 		ResetGoalNets();
+		ResetCornerFlags();
 	}
 	for (int32 i = 0; i < EntityActors.Num(); ++i)
 	{
@@ -1562,6 +1573,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			ResetMatchWear();
 			ClearTurfDebris();
 			ResetGoalNets();
+			ResetCornerFlags();
 		}
 		LastWearMatchGeneration = Meta.MatchGeneration;
 		ReseedEffectRngs(static_cast<int32>(Meta.MatchGeneration));
@@ -1587,6 +1599,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	{
 		bHasPrevBallPos = false;
 		ResetGoalNets();
+		ResetCornerFlags();
 	}
 	if (!bDuplicateFrameSeq)
 	{
@@ -1720,7 +1733,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					}
 				}
 				// Corner flag impact check
-				else if (FMath::Abs(AbsX - 5250.0) < 42.0 && FMath::Abs(AbsY - 3400.0) < 42.0 && LatestBallPosCm.Z <= 168.0)
+				else if (!AreCornerFlagsMoving() && FMath::Abs(AbsX - 5250.0) < 42.0 && FMath::Abs(AbsY - 3400.0) < 42.0 && LatestBallPosCm.Z <= 168.0)
 				{
 					LastAutoContactSec = FrameNowSec;
 					if (ShouldDeferBallEvents())
@@ -2530,6 +2543,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	{
 		DrawEverything();	// the free camera still moves
 		UpdateGoalNets(DeltaTime);
+		UpdateCornerFlags();
 		UpdateCrowdAtmosphere(DeltaTime);
 		UpdateReactiveStadiumSystems(DeltaTime);
 		if (NetImpactPower > 0.0f)
@@ -2564,6 +2578,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 	TickPoseInterpolation();
 	UpdateGoalNets(DeltaTime);
+	UpdateCornerFlags();
 	PauseOffscreenPoses();
 	ChoosePlayerLods();
 	UpdateTurfShellLayers();
@@ -2598,6 +2613,21 @@ static bool MayBeInPicture(const FVector& P, double R, double TanH, double TanV)
 	return P.X >= -R
 		&& FMath::Abs(P.Y) <= FMath::Max(P.X, 0.0) * TanH + R * FMath::Sqrt(1.0 + TanH * TanH)
 		&& FMath::Abs(P.Z) <= FMath::Max(P.X, 0.0) * TanV + R * FMath::Sqrt(1.0 + TanV * TanV);
+}
+
+bool AFM27LiveBridgeActor::IsInPicture(const FVector& Where, double RadiusCm, double& OutPixels) const
+{
+	double TanH = 1.0;
+	double TanV = 1.0;
+	FVector2D Pixels(1.0, 1.0);
+	OutPixels = UE_BIG_NUMBER;
+	if (!GetViewHalfSize(TanH, TanV, Pixels))
+	{
+		return true;
+	}
+	const FVector P = BroadcastCamera->GetCineCameraComponent()->GetComponentTransform().InverseTransformPositionNoScale(Where);
+	OutPixels = RadiusCm * Pixels.Y / (TanV * FMath::Max(P.X, 1.0));
+	return MayBeInPicture(P, RadiusCm, TanH, TanV);
 }
 
 static TAutoConsoleVariable<int32> CVarFM27PlayerLods(
