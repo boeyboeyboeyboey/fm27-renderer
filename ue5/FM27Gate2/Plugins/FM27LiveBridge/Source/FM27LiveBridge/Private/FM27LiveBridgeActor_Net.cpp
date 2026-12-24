@@ -357,10 +357,10 @@ void AFM27LiveBridgeActor::UploadGoalNetShape(int32 Goal, bool bCut)
 		});
 }
 
-/** The bodies of the players near a goal, as drawn */
-void AFM27LiveBridgeActor::CollectLimbsAtGoal(int32 Goal)
+/** The bodies of the players around a place on the pitch, as drawn, seen from where ToLocal says */
+void AFM27LiveBridgeActor::CollectLimbs(const FVector& Centre, const FVector2D& HalfSize, TFunctionRef<FM27GoalNet::FPoint(const FVector&)> ToLocal,
+	TArray<FM27GoalNet::FLimb>& Out) const
 {
-	TArray<FM27GoalNet::FLimb>& Out = GoalNets->Limbs;
 	struct FLimbSpec { int32 From; int32 To; float RadiusCm; };
 	static constexpr FLimbSpec Specs[] = {	// slots of FFM27Retargeter
 		{ 1, 6, 15.0f }, { 6, 9, 11.0f },
@@ -375,8 +375,8 @@ void AFM27LiveBridgeActor::CollectLimbsAtGoal(int32 Goal)
 		{
 			continue;
 		}
-		const FPoint At = ToGoal(Goal, Person->GetActorLocation());
-		if (At.X < -130.0f || At.X > 420.0f || FMath::Abs(At.Y) > 560.0f)
+		const FVector At = Person->GetActorLocation() - Centre;
+		if (FMath::Abs(At.X) > HalfSize.X || FMath::Abs(At.Y) > HalfSize.Y)
 		{
 			continue;
 		}
@@ -390,13 +390,20 @@ void AFM27LiveBridgeActor::CollectLimbsAtGoal(int32 Goal)
 			if (Bones.IsValidIndex(A) && Bones.IsValidIndex(B))
 			{
 				FM27GoalNet::FLimb& L = Out.AddDefaulted_GetRef();
-				L.A = ToGoal(Goal, ToWorld.TransformPosition(Bones[A].GetLocation()));
-				L.B = ToGoal(Goal, ToWorld.TransformPosition(Bones[B].GetLocation()));
+				L.A = ToLocal(ToWorld.TransformPosition(Bones[A].GetLocation()));
+				L.B = ToLocal(ToWorld.TransformPosition(Bones[B].GetLocation()));
 				L.RadiusCm = Specs[k].RadiusCm;
 				L.Id = i * 32 + k;
 			}
 		}
 	}
+}
+
+/** The match time of the picture. It runs with the ball, so in a slow replay cloth moves slowly and in a stopped match it stands still. */
+double AFM27LiveBridgeActor::GetDrawnMatchTime() const
+{
+	const bool bBlend = InterpBallAppliedAlpha >= 0.0f && bEnablePoseInterpolation;
+	return FMath::Lerp(static_cast<double>(NetPrevMatchTime), static_cast<double>(NetCurrMatchTime), bBlend ? static_cast<double>(InterpBallAppliedAlpha) : 1.0);
 }
 
 /** Once per picture, after the ball and the players are in their place */
@@ -428,9 +435,7 @@ void AFM27LiveBridgeActor::UpdateGoalNets(float DeltaTime)
 		}
 	}
 
-	// The match time of the picture. It runs with the ball, so a slow replay has a slow net and a stopped match a still one.
-	const bool bBlend = InterpBallAppliedAlpha >= 0.0f && bEnablePoseInterpolation;
-	const double MatchTime = FMath::Lerp(static_cast<double>(NetPrevMatchTime), static_cast<double>(NetCurrMatchTime), bBlend ? static_cast<double>(InterpBallAppliedAlpha) : 1.0);
+	const double MatchTime = GetDrawnMatchTime();
 	const double Dt = MatchTime - G.LastMatchTime;
 	const bool bReset = G.bReset || Dt < -0.02 || Dt > 0.6;
 	G.bReset = false;
@@ -457,7 +462,8 @@ void AFM27LiveBridgeActor::UpdateGoalNets(float DeltaTime)
 		{
 			Net.Reset();
 		}
-		CollectLimbsAtGoal(g);
+		// From 1.3 m in front of the goal line to 4.2 m behind it
+		CollectLimbs(FVector((g == 0 ? -1.0 : 1.0) * (GoalLineCm + 145.0), 0.0, 0.0), FVector2D(275.0, 560.0), [g](const FVector& P) { return ToGoal(g, P); }, G.Limbs);
 		if (Net.Step(static_cast<float>(FMath::Clamp(bReset ? 0.0 : Dt, 0.0, 0.25)), ToGoal(g, Ball), G.Limbs.GetData(), G.Limbs.Num()))
 		{
 			bChanged = true;

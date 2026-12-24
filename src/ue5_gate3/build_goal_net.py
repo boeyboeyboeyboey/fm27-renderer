@@ -142,6 +142,7 @@ def build_rig() -> None:
     finish(mat)
 
 
-build_net()
-build_rig()
-unreal.log("[GoalNet] built")
+if __name__ == "__main__":
+    build_net()
+    build_rig()
+    unreal.log("[GoalNet] built")

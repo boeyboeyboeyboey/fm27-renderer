@@ -8,6 +8,11 @@
 #include "FM27SharedVideoExporter.h"
 #include "FM27LiveBridgeActor.generated.h"
 
+namespace FM27GoalNet
+{
+	struct FPoint;
+	struct FLimb;
+}
 class ACineCameraActor;
 class ADirectionalLight;
 class AExponentialHeightFog;
@@ -726,6 +731,8 @@ private:
 	void ApplyInterpolatedPoses(double Alpha);
 	void TickPoseInterpolation();
 	bool GetViewHalfSize(double& OutTanH, double& OutTanV, FVector2D& OutPixels) const;
+	/** Whether a ball of this radius may be in the picture, and how many pixels high it would be. True if the view is not known. */
+	bool IsInPicture(const FVector& Where, double RadiusCm, double& OutPixels) const;
 	void PauseOffscreenPoses();
 	void ChoosePlayerLods();
 	void SkipUnseenEffects(bool bKnownView, const FTransform& CamXf, double TanH, double TanV, double TallestPixels);
@@ -757,9 +764,18 @@ private:
 	void FindGoalFrameHit(const FVector& BallPosCm, double MatchTime);
 	void PlaceGoalCords(int32 Goal);
 	void UploadGoalNetShape(int32 Goal, bool bCut);
-	void CollectLimbsAtGoal(int32 Goal);
+	void CollectLimbs(const FVector& Centre, const FVector2D& HalfSize, TFunctionRef<FM27GoalNet::FPoint(const FVector&)> ToLocal, TArray<FM27GoalNet::FLimb>& Out) const;
+	double GetDrawnMatchTime() const;
 	void LogGoalNets(double Ms, double MatchTime, const FVector& Ball) const;
 	bool AreGoalNetsMoving() const;
+	// Corner flags of cloth (FM27LiveBridgeActor_Flags.cpp)
+	void InitializeCornerFlags();
+	void DestroyCornerFlags();
+	void ResetCornerFlags();
+	void UpdateCornerFlags();
+	void HitCornerFlag(const FVector& WorldPosCm, const FVector& VelCm);
+	void UploadCornerFlagShape(int32 Flag, bool bCut);
+	bool AreCornerFlagsMoving() const;
 	UStaticMesh* BuildGoalNetMesh();
 	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId = 0);
 	bool LoadGlbStadiumFromSpec(
@@ -1236,6 +1252,20 @@ private:
 	struct FFM27GoalNets;
 	struct FFM27GoalNetsDelete { void operator()(FFM27GoalNets* Nets) const; };
 	TUniquePtr<FFM27GoalNets, FFM27GoalNetsDelete> GoalNets;
+
+	// The cloth corner flags and the parts of the map they replace: SW, NW, SE, NE
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> CornerFlagComps;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTexture2D>> CornerFlagShapeTex;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> StiffFlagParts;
+
+	struct FFM27CornerFlags;
+	struct FFM27CornerFlagsDelete { void operator()(FFM27CornerFlags* Flags) const; };
+	TUniquePtr<FFM27CornerFlags, FFM27CornerFlagsDelete> CornerFlags;
 	float NetPrevMatchTime = 0.0f;	// match times of the two frames the picture lies between
 	float NetCurrMatchTime = 0.0f;
 

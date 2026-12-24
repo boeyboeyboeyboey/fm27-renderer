@@ -520,6 +520,10 @@ void AFM27LiveBridgeActor::TriggerBallContactForTest(int32 ContactId, const FVec
 		UE_LOG(LogFM27LiveBridge, Log, TEXT("BallContact(AdHoarding) LED glitch at (%.0f, %.0f, %.0f)"),
 			WorldPosCm.X, WorldPosCm.Y, WorldPosCm.Z);
 	}
+	else if (ContactId == 6 && AreCornerFlagsMoving())
+	{
+		HitCornerFlag(WorldPosCm, BallVelCm);
+	}
 	else if (ContactId == 6) // CornerFlag=6
 	{
 		static const FVector Corners[4] = {

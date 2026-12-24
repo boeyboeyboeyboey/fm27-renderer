@@ -433,6 +433,19 @@ void AFM27LiveBridgeActor::ApplyGoalNetAppearance()
 			Mid->SetScalarParameterValue(TEXT("NetPattern"), PatternVal);
 		}
 	}
+
+	// Corner flags in the home club's shirt colour. A white one would vanish on its white pole, so it takes the colour of the numbers, or red
+	// when they are pale too.
+	const auto PaleBy = [](const FLinearColor& C) { return FMath::Min3(C.R, C.G, C.B); };
+	const FLinearColor FlagCol = PaleBy(HomeCol) < 0.55f ? HomeCol : PaleBy(TeamNumberColors[0]) < 0.3f ? TeamNumberColors[0] : FLinearColor(0.62f, 0.03f, 0.03f);
+	for (UStaticMeshComponent* Part : CornerFlagComps)
+	{
+		UMaterialInstanceDynamic* Mid = IsValid(Part) ? Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0)) : nullptr;
+		if (Mid)
+		{
+			Mid->SetVectorParameterValue(TEXT("ClothColor"), FlagCol);
+		}
+	}
 }
 
 void AFM27LiveBridgeActor::ToggleTeamColoredNets()
