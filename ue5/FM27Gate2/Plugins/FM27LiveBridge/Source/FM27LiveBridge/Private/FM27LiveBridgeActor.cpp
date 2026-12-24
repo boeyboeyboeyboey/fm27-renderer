@@ -54,6 +54,7 @@
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ReferenceSkeleton.h"
@@ -620,6 +621,28 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	ApplyGoalNetAppearance();
 }
 
+/** Swaps a player body for its copy with simpler versions, if build_player_lods.py made one on this PC after the body last changed. */
+static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
+{
+	const FString Original = Body ? Body->GetOutermost()->GetName() : FString();
+	FString OriginalFile;
+	FString CopyFile;
+	const FString Copy = TEXT("/FM27LiveBridge/Players/") + FPackageName::GetShortName(Original);
+	if (!Original.StartsWith(TEXT("/Game/Gate3/Characters/")) || !FPackageName::DoesPackageExist(Copy, &CopyFile))
+	{
+		return;
+	}
+	if (FPackageName::DoesPackageExist(Original, &OriginalFile) && IFileManager::Get().GetTimeStamp(*OriginalFile) > IFileManager::Get().GetTimeStamp(*CopyFile))
+	{
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("%s is older than the body it was made from, run build_player_lods.py again"), *Copy);
+		return;
+	}
+	if (USkeletalMesh* WithLods = LoadObject<USkeletalMesh>(nullptr, *Copy))
+	{
+		Body = WithLods;
+	}
+}
+
 bool AFM27LiveBridgeActor::InitializeLiveRig()
 {
 	UWorld* World = GetWorld();
@@ -704,6 +727,18 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 				{
 					FemaleBodyTypeMeshes[Bt] = FemalePlayerMeshAsset;
 				}
+			}
+		}
+	}
+	if (World->IsGameWorld())	// the editor would save the copies into the map
+	{
+		UseBodyWithLods(PlayerMeshAsset);
+		UseBodyWithLods(FemalePlayerMeshAsset);
+		for (TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
+		{
+			for (TObjectPtr<USkeletalMesh>& Body : *Bodies)
+			{
+				UseBodyWithLods(Body);
 			}
 		}
 	}
@@ -1156,6 +1191,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			UFM27PoseableMeshComponent* PoseComp = NewObject<UFM27PoseableMeshComponent>(Act, TEXT("LivePoseMesh"));
 			PoseComp->SetupAttachment(RootComp);
 			PoseComp->SetSkinnedAssetAndUpdate(PlayerMeshAsset, true);
+			PoseComp->SetForcedLOD(1);	// ChoosePlayerLods picks it, never the engine
 			PoseComp->SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
 			PoseComp->SetCastShadow(true);
 			PoseComp->SetReceivesDecals(false);
@@ -2468,6 +2504,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 	TickPoseInterpolation();
 	PauseOffscreenPoses();
+	ChoosePlayerLods();
 	UpdateTurfShellLayers();
 	FlushDeferredBallEvents();
 	PublishSharedVideoCameraState();
@@ -2492,6 +2529,47 @@ bool AFM27LiveBridgeActor::GetViewHalfSize(double& OutTanH, double& OutTanV, FVe
 	OutTanV = FMath::Tan(FMath::DegreesToRadians(0.5 * Cam->FieldOfView)) / FMath::Max(Cam->AspectRatio, 0.1f);
 	OutTanH = OutTanV * OutPixels.X / OutPixels.Y;
 	return true;
+}
+
+static TAutoConsoleVariable<int32> CVarFM27PlayerLods(
+	TEXT("r.FM27.PlayerLods"), 1,
+	TEXT("1 = draw players with fewer triangles the smaller they are in the picture, 0 = always all triangles."));
+
+// A body has 46,000 points, about ten for each pixel it covers from the TV camera. Versions 1 to 3 have 20,000, 11,000 and 6,000 and are
+// used while the player is lower than this many pixels (screenshots compared on 24 Dec 2026).
+static constexpr double PlayerLodPixels[] = { 420.0, 230.0, 120.0 };
+
+void AFM27LiveBridgeActor::ChoosePlayerLods()
+{
+	double TanH = 1.0;
+	double TanV = 1.0;
+	FVector2D Pixels(1.0, 1.0);
+	const bool bChoose = CVarFM27PlayerLods.GetValueOnGameThread() != 0 && GetViewHalfSize(TanH, TanV, Pixels);
+	const FTransform CamXf = bChoose ? BroadcastCamera->GetCineCameraComponent()->GetComponentTransform() : FTransform::Identity;
+	for (UFM27PoseableMeshComponent* PoseComp : EntityPoseComps)
+	{
+		if (!PoseComp)
+		{
+			continue;
+		}
+		const int32 Current = PoseComp->GetPredictedLODLevel();
+		int32 Wanted = 0;
+		if (bChoose)
+		{
+			const double Distance = FMath::Max(CamXf.InverseTransformPositionNoScale(PoseComp->Bounds.Origin).X, 1.0);
+			const double HeightPixels = 185.0 * 0.5 * Pixels.Y / (TanV * Distance);
+			while (Wanted < UE_ARRAY_COUNT(PlayerLodPixels) && HeightPixels < PlayerLodPixels[Wanted] * (Current > Wanted ? 1.0 : 0.92))
+			{
+				++Wanted;
+			}
+		}
+		// The engine counts forced versions from 1 and limits them to those the body has.
+		PoseComp->SetForcedLOD(Wanted + 1);
+		if (PoseComp->UpdateLODStatus())
+		{
+			PoseComp->MarkRenderDynamicDataDirty();
+		}
+	}
 }
 
 // Players outside the picture keep their last pose on the GPU. The bone data of all 35 people and their heads is more than a

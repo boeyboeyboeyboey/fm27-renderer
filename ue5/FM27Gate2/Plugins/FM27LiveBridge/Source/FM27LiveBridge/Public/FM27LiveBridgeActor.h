@@ -727,6 +727,7 @@ private:
 	void TickPoseInterpolation();
 	bool GetViewHalfSize(double& OutTanH, double& OutTanV, FVector2D& OutPixels) const;
 	void PauseOffscreenPoses();
+	void ChoosePlayerLods();
 	FVector GetCameraBallPosCm(bool bFrameJustApplied) const;
 	void FlushDeferredBallEvents();
 	bool ShouldDeferBallEvents() const;

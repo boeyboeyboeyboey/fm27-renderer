@@ -47,6 +47,8 @@ stadiums/bundles/
 /stadiums/_extras/
 /stadiums/board_clubs.json
 ue5/FM27Gate2/Plugins/glTFRuntime/
+# Player bodies with simpler versions, MetaHuman-based. build_player_lods.py makes them on every PC.
+ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Players/
 
 # Python bytecode caches
 __pycache__/

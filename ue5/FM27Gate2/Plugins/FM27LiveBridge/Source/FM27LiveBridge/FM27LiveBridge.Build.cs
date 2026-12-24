@@ -28,6 +28,7 @@ public class FM27LiveBridge : ModuleRules
 			"JsonUtilities",
 			"glTFRuntime",
 			"MeshDescription",
+			"SkeletalMeshDescription",
 			"StaticMeshDescription",
 		});
 
