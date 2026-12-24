@@ -187,10 +187,21 @@ void AFM27LiveBridgeActor::BeginPlay()
 	}
 }
 
+// With the show flag alone the engine still takes the picture apart and puts it together again, so this is its own switch.
+static void SetSkinGlow(bool bOn)
+{
+	static IConsoleVariable* const Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SSS.Scale"));
+	if (Var && (Var->GetFloat() > 0.0f) != bOn)
+	{
+		Var->Set(bOn ? 1.0f : 0.0f, ECVF_SetByCode);
+	}
+}
+
 void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SharedVideoExporter.Shutdown();
 	Reader.Disconnect();
+	DrawEverything();
 	StopStoredLightCalculation();
 	RemoveStoredLight();
 	if (IsValid(TestGltfPreviewActor))
@@ -672,6 +683,12 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			// more than it saves (together about 0.6 ms).
 			{ TEXT("r.Nanite"), 0 },
 			{ TEXT("r.AllowOcclusionQueries"), 0 },
+			// The card sends 4 KB of status messages back per frame instead of 256 KB, nearly all of it empty.
+			{ TEXT("r.GPUMessage.MaxBufferSize"), 1 },
+			// The light for nets, glass and rain in blocks twice as large (0.2 ms).
+			{ TEXT("r.TranslucencyLightingVolume.Dim"), 32 },
+			// Scratch memory from the ordinary pools. The shared kind saved no graphics memory here and cost 0.3 ms.
+			{ TEXT("r.RDG.TransientAllocator"), 0 },
 		};
 		for (const auto& Setting : LiveLookSettings)
 		{
@@ -2470,6 +2487,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	const double NowSec = FPlatformTime::Seconds();
 	if (!Reader.IsConnected())
 	{
+		DrawEverything();	// the free camera still moves
 		UpdateCrowdAtmosphere(DeltaTime);
 		UpdateReactiveStadiumSystems(DeltaTime);
 		if (NetImpactPower > 0.0f)
@@ -2531,6 +2549,14 @@ bool AFM27LiveBridgeActor::GetViewHalfSize(double& OutTanH, double& OutTanV, FVe
 	return true;
 }
 
+// False when a ball of radius R around P, seen from the camera, is outside the picture.
+static bool MayBeInPicture(const FVector& P, double R, double TanH, double TanV)
+{
+	return P.X >= -R
+		&& FMath::Abs(P.Y) <= FMath::Max(P.X, 0.0) * TanH + R * FMath::Sqrt(1.0 + TanH * TanH)
+		&& FMath::Abs(P.Z) <= FMath::Max(P.X, 0.0) * TanV + R * FMath::Sqrt(1.0 + TanV * TanV);
+}
+
 static TAutoConsoleVariable<int32> CVarFM27PlayerLods(
 	TEXT("r.FM27.PlayerLods"), 1,
 	TEXT("1 = draw players with fewer triangles the smaller they are in the picture, 0 = always all triangles."));
@@ -2539,13 +2565,24 @@ static TAutoConsoleVariable<int32> CVarFM27PlayerLods(
 // used while the player is lower than this many pixels (screenshots compared on 24 Dec 2026).
 static constexpr double PlayerLodPixels[] = { 420.0, 230.0, 120.0 };
 
+static TAutoConsoleVariable<int32> CVarFM27SkipUnseen(
+	TEXT("r.FM27.SkipUnseen"), 1,
+	TEXT("1 = leave out what cannot be seen: the soft glow of skin while all players are small, mirror images while they are small and the ")
+	TEXT("pitch has no puddles, and the clouds while no sky can be in the picture, 0 = always draw them."));
+
+// The glow of skin reaches about 1 cm. While the tallest player is lower than this many pixels, that is less than two pixels and nobody
+// sees it (players of up to 300 pixels compared at four times the size, 24 Dec 2026).
+static constexpr double SkinGlowPixels = 320.0;
+
 void AFM27LiveBridgeActor::ChoosePlayerLods()
 {
 	double TanH = 1.0;
 	double TanV = 1.0;
 	FVector2D Pixels(1.0, 1.0);
-	const bool bChoose = CVarFM27PlayerLods.GetValueOnGameThread() != 0 && GetViewHalfSize(TanH, TanV, Pixels);
-	const FTransform CamXf = bChoose ? BroadcastCamera->GetCineCameraComponent()->GetComponentTransform() : FTransform::Identity;
+	const bool bChoose = CVarFM27PlayerLods.GetValueOnGameThread() != 0;
+	const bool bKnownView = GetViewHalfSize(TanH, TanV, Pixels);
+	const FTransform CamXf = bKnownView ? BroadcastCamera->GetCineCameraComponent()->GetComponentTransform() : FTransform::Identity;
+	double TallestPixels = 0.0;
 	for (UFM27PoseableMeshComponent* PoseComp : EntityPoseComps)
 	{
 		if (!PoseComp)
@@ -2554,11 +2591,16 @@ void AFM27LiveBridgeActor::ChoosePlayerLods()
 		}
 		const int32 Current = PoseComp->GetPredictedLODLevel();
 		int32 Wanted = 0;
-		if (bChoose)
+		if (bKnownView)
 		{
-			const double Distance = FMath::Max(CamXf.InverseTransformPositionNoScale(PoseComp->Bounds.Origin).X, 1.0);
-			const double HeightPixels = 185.0 * 0.5 * Pixels.Y / (TanV * Distance);
-			while (Wanted < UE_ARRAY_COUNT(PlayerLodPixels) && HeightPixels < PlayerLodPixels[Wanted] * (Current > Wanted ? 1.0 : 0.92))
+			const FVector P = CamXf.InverseTransformPositionNoScale(PoseComp->Bounds.Origin);
+			const double HeightPixels = 185.0 * 0.5 * Pixels.Y / (TanV * FMath::Max(P.X, 1.0));
+			const AActor* Person = PoseComp->GetOwner();
+			if (Person && !Person->IsHidden() && MayBeInPicture(P, PoseComp->Bounds.SphereRadius, TanH, TanV))
+			{
+				TallestPixels = FMath::Max(TallestPixels, HeightPixels);
+			}
+			while (bChoose && Wanted < UE_ARRAY_COUNT(PlayerLodPixels) && HeightPixels < PlayerLodPixels[Wanted] * (Current > Wanted ? 1.0 : 0.92))
 			{
 				++Wanted;
 			}
@@ -2569,6 +2611,44 @@ void AFM27LiveBridgeActor::ChoosePlayerLods()
 		{
 			PoseComp->MarkRenderDynamicDataDirty();
 		}
+	}
+	SkipUnseenEffects(bKnownView && Reader.IsConnected(), CamXf, TanH, TanV, TallestPixels);
+}
+
+void AFM27LiveBridgeActor::SkipUnseenEffects(bool bKnownView, const FTransform& CamXf, double TanH, double TanV, double TallestPixels)
+{
+	if (!bKnownView || CVarFM27SkipUnseen.GetValueOnGameThread() == 0)
+	{
+		DrawEverything();
+		return;
+	}
+	const bool bSkipGlow = TallestPixels < SkinGlowPixels * (bSkipSkinGlow ? 1.0 : 0.92);
+	if (bSkipGlow != bSkipSkinGlow)
+	{
+		bSkipSkinGlow = bSkipGlow;
+		SetSkinGlow(!bSkipGlow);
+	}
+	// Clouds are above the horizon. They come back while the highest corner of the picture is still about 5 degrees below it, because
+	// they need a few frames to build up.
+	const double TopZ = CamXf.GetUnitAxis(EAxis::X).Z + TanV * FMath::Abs(CamXf.GetUnitAxis(EAxis::Z).Z) + TanH * FMath::Abs(CamXf.GetUnitAxis(EAxis::Y).Z);
+	FEngineShowFlags& Show = GetWorld()->GetGameViewport()->EngineShowFlags;
+	Show.SetCloud(TopZ > -0.1);
+	// The pitch material starts its puddles at a wetness of 0.3. Boards, boots and eyes mirror a little too, but only up close.
+	Show.SetScreenSpaceReflections(!bSkipSkinGlow || LastEffectiveWetness > 0.3f);
+}
+
+void AFM27LiveBridgeActor::DrawEverything()
+{
+	if (bSkipSkinGlow)
+	{
+		bSkipSkinGlow = false;
+		SetSkinGlow(true);
+	}
+	const UWorld* World = GetWorld();
+	if (UGameViewportClient* Viewport = World && World->IsGameWorld() ? World->GetGameViewport() : nullptr)
+	{
+		Viewport->EngineShowFlags.SetCloud(true);
+		Viewport->EngineShowFlags.SetScreenSpaceReflections(true);
 	}
 }
 
@@ -2595,9 +2675,7 @@ void AFM27LiveBridgeActor::PauseOffscreenPoses()
 		{
 			const FVector P = CamXf.InverseTransformPositionNoScale(PoseComp->Bounds.Origin);
 			const double R = PoseComp->Bounds.SphereRadius + MarginCm;
-			bPause = P.X < -R
-				|| FMath::Abs(P.Y) > FMath::Max(P.X, 0.0) * TanH + R * FMath::Sqrt(1.0 + TanH * TanH)
-				|| FMath::Abs(P.Z) > FMath::Max(P.X, 0.0) * TanV + R * FMath::Sqrt(1.0 + TanV * TanV);
+			bPause = !MayBeInPicture(P, R, TanH, TanV);
 		}
 		PoseComp->SetRenderPosePaused(bPause);
 		if (UFM27FaceMeshComponent* FaceComp = EntityRealFaceComps.IsValidIndex(i) ? Cast<UFM27FaceMeshComponent>(EntityRealFaceComps[i]) : nullptr)

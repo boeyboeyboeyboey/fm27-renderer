@@ -728,6 +728,9 @@ private:
 	bool GetViewHalfSize(double& OutTanH, double& OutTanV, FVector2D& OutPixels) const;
 	void PauseOffscreenPoses();
 	void ChoosePlayerLods();
+	void SkipUnseenEffects(bool bKnownView, const FTransform& CamXf, double TanH, double TanV, double TallestPixels);
+	void DrawEverything();
+	bool bSkipSkinGlow = false;
 	FVector GetCameraBallPosCm(bool bFrameJustApplied) const;
 	void FlushDeferredBallEvents();
 	bool ShouldDeferBallEvents() const;
