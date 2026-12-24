@@ -980,6 +980,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> LiveWearTex;
 
+	// Where slides tore the pitch, kept until the end of the match
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> SlideMarkTex;
+
 	// Our two pictures behind the wear (prepare_turf_wear.py), for the grass materials
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> TurfWearMaskTex;
@@ -1073,6 +1077,25 @@ private:
 	static_assert(LiveWearWidth / LiveWearTileWidth == 64, "one uint64 holds a row of tiles");
 	uint64 LiveWearDirtyTiles[LiveWearHeight / LiveWearTileHeight]{};
 	uint32 LastWearMatchGeneration = 0;
+
+	// 2.6 x 3.9 cm per pixel, two bytes: the direction of the slide, as long as the pitch is torn there (128 = untouched). Only
+	// a slide changes it.
+	static constexpr int32 SlideMarkWidth = 4096;
+	static constexpr int32 SlideMarkHeight = 2048;
+	TArray<uint16> SlideMarkPixels;
+	// One shin or thigh of a player that lies on the grass
+	struct FSlideTrack
+	{
+		FVector2D StartFront, StartBack, LastFront, LastBack, Dir;
+		float DraggedCm = 0.0f;
+		float HardCm = 0.0f;	// how much of it was fast enough to tear the pitch
+		float PeakSpeedCm = 0.0f;
+		float Force = 0.0f;	// 0 just hard enough for a mark, 1 the deepest
+		bool bDown = false;
+		bool bTorn = false;
+	};
+	static constexpr int32 SlidePartCount = 4;
+	FSlideTrack SlideTracks[FM27_MAX_ENTITIES][SlidePartCount];
 	FVector2D LastTurfClumpCenterCm = FVector2D(1e9, 1e9);
 	bool bTurfClumpsPopulated = false;
 	FVector InitialTurfShellsLoc = FVector::ZeroVector;
@@ -1112,6 +1135,12 @@ private:
 		float PermanentWearStrength,
 		int32& InOutDirtyMinY,
 		int32& InOutDirtyMaxY);
+	void ResetSlideMarks();
+	void EndSlide(int32 EntityIndex, int32 Part);
+	void StopPlayerSlides(int32 EntityIndex);
+	void TrackPlayerSlides(int32 EntityIndex, const FVector (&Body)[5], float Dt);
+	void StampSlideMark(const FSlideTrack& Track, int32 Part, const FVector2D& Front, const FVector2D& Back, float StepCm, float Fade);
+	void UploadSlideMarks(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 	void MarkLiveWearDirty(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 	void UploadLiveWearRows(int32 MinY, int32 MaxY);
 	void InitializeTurfClumps();

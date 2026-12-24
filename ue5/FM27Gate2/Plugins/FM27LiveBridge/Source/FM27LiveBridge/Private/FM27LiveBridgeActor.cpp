@@ -264,6 +264,8 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	TurfShellsMid = nullptr;
 	LiveWearTex = nullptr;
 	LiveWearPixels.Empty();
+	SlideMarkTex = nullptr;
+	SlideMarkPixels.Empty();
 	bTurfClumpsPopulated = false;
 	ClearStadiumCrowds();
 	DestroyReactiveStadiumSystems();
@@ -1548,7 +1550,6 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		ReseedEffectRngs(static_cast<int32>(Meta.MatchGeneration));
 	}
 	const int32 EffectiveSurface = GetEffectivePitchSurfaceType();
-	const float SurfaceWearFactor = GetSurfaceWearDurabilityFactor(EffectiveSurface);
 	const float NewClockMinutes = static_cast<float>(Slot.ClockMinutes) + static_cast<float>(Slot.ClockSeconds) / 60.0f;
 	UpdateMinutesPlayed(Slot, Meta, NewClockMinutes);
 	UpdateTurfWear(Meta);
@@ -1819,6 +1820,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				EntityExertion[i] = 0.0f;
 				EntityStainSide[i] = 0.0f;
 				EntityLastSlideStainSec[i] = -10.0;
+				StopPlayerSlides(static_cast<int32>(i));
 				PushPlayerSurfaceCustomData(static_cast<int32>(i), true);
 			}
 			continue;
@@ -1997,7 +1999,6 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			}
 			const bool bSliding = (PelvisZ < 52.0 && SpeedCm > 240.0f);
 			const float TrampleAmt = bSliding ? 0.85f : FMath::Clamp(0.24f + SpeedCm / 950.0f, 0.24f, 0.65f);
-			const float WearAmt = bSliding ? 0.14f * SurfaceWearFactor : 0.0f;	// only sliding damages the pitch, running leaves it as it was at kick-off
 			const float FootRadius = bSliding ? 18.0f : 15.0f;
 			static constexpr int32 FootSlots[2] = { 20, 24 }; // foot_l, foot_r
 			bool bPlantedFoot = false;
@@ -2012,11 +2013,37 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					{
 						if (bEnableLiveMatchWear)
 						{
-							StampLiveWearDisc(FootWorld, MoveDir, FootRadius, TrampleAmt, WearAmt, WearDirtyMinY, WearDirtyMaxY);
+							StampLiveWearDisc(FootWorld, MoveDir, FootRadius, TrampleAmt, 0.0f, WearDirtyMinY, WearDirtyMaxY);
 						}
 						bPlantedFoot = true;
 						DebrisFootPos = FootWorld;
 					}
+				}
+			}
+			// Hard slides damage the pitch until the end of the match, running does not. Keepers dive too softly for that, artificial grass
+			// does not tear, and a replay shows a slide that has left its mark already. While the match time stands still, a slide waits.
+			if (bEnableLiveMatchWear && !bDuplicateFrameSeq && (bGlobalTimeCut || FMath::Abs(MatchDt) > 0.002f))
+			{
+				static constexpr int32 BodySlots[5] = { 1, 19, 20, 23, 24 }; // pelvis, calf_l, foot_l, calf_r, foot_r
+				FVector Body[5];
+				bool bTrack = bPlayer && !EntityIsGoalkeeper[i] && !bCurrentIsReplay && !bGlobalTimeCut && !PostState.bWasTeleportReset
+					&& MatchDt > 0.002f && MatchDt < 0.25f && EffectiveSurface != 2 && EffectiveSurface != 3;
+				for (int32 b = 0; b < 5 && bTrack; ++b)
+				{
+					const int32 BoneIdx = MannyMap[BodySlots[b]];
+					bTrack = BoneIdx >= 0 && CsTransforms.IsValidIndex(BoneIdx);
+					if (bTrack)
+					{
+						Body[b] = CompToWorld.TransformPosition(CsTransforms[BoneIdx].GetLocation());
+					}
+				}
+				if (bTrack)
+				{
+					TrackPlayerSlides(static_cast<int32>(i), Body, MatchDt);
+				}
+				else
+				{
+					StopPlayerSlides(static_cast<int32>(i));
 				}
 			}
 			if (bEnableTurfDebris && bPlantedFoot && i < UE_ARRAY_COUNT(EntityLastDebrisSec))

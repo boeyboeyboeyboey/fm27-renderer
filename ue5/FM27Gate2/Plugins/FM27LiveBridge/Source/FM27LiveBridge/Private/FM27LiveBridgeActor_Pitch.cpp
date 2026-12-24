@@ -97,6 +97,19 @@ void AFM27LiveBridgeActor::InitializeLiveWearTexture()
 			LiveWearTex->UpdateResource();
 		}
 	}
+	if (!SlideMarkTex)
+	{
+		SlideMarkTex = UTexture2D::CreateTransient(SlideMarkWidth, SlideMarkHeight, PF_R8G8, TEXT("T_FM27_SlideMarks"));
+		if (SlideMarkTex)
+		{
+			SlideMarkTex->SRGB = false;
+			SlideMarkTex->AddressX = TA_Clamp;
+			SlideMarkTex->AddressY = TA_Clamp;
+			SlideMarkTex->NeverStream = true;
+			SlideMarkTex->Filter = TF_Bilinear;
+			SlideMarkTex->UpdateResource();
+		}
+	}
 	LiveWearPixels.SetNumUninitialized(LiveWearWidth * LiveWearHeight);
 	ResetMatchWear();
 	BindLiveWearTextureToTurfMids();
@@ -104,21 +117,16 @@ void AFM27LiveBridgeActor::InitializeLiveWearTexture()
 
 void AFM27LiveBridgeActor::BindLiveWearTextureToTurfMids()
 {
-	if (!IsValid(LiveWearTex))
+	for (UMaterialInstanceDynamic* Mid : { PitchSurfaceMid.Get(), TurfShellsMid.Get(), TurfClumpMid.Get() })
 	{
-		return;
-	}
-	if (IsValid(PitchSurfaceMid))
-	{
-		PitchSurfaceMid->SetTextureParameterValue(TEXT("LiveWearTex"), LiveWearTex);
-	}
-	if (IsValid(TurfShellsMid))
-	{
-		TurfShellsMid->SetTextureParameterValue(TEXT("LiveWearTex"), LiveWearTex);
-	}
-	if (IsValid(TurfClumpMid))
-	{
-		TurfClumpMid->SetTextureParameterValue(TEXT("LiveWearTex"), LiveWearTex);
+		if (IsValid(Mid) && IsValid(LiveWearTex))
+		{
+			Mid->SetTextureParameterValue(TEXT("LiveWearTex"), LiveWearTex);
+		}
+		if (IsValid(Mid) && IsValid(SlideMarkTex))
+		{
+			Mid->SetTextureParameterValue(TEXT("SlideMarkTex"), SlideMarkTex);
+		}
 	}
 }
 
@@ -136,6 +144,7 @@ void AFM27LiveBridgeActor::ResetMatchWear()
 	LiveWearRelaxCursor = 0;
 	MarkLiveWearDirty(0, 0, LiveWearWidth - 1, LiveWearHeight - 1);
 	UploadLiveWearRows(0, LiveWearHeight - 1);
+	ResetSlideMarks();
 	BindLiveWearTextureToTurfMids();
 	ResetAllPlayerSurfaceState();
 	FlushRenderingCommands();
@@ -290,6 +299,209 @@ void AFM27LiveBridgeActor::UploadLiveWearRows(int32 MinY, int32 MaxY)
 		{
 			delete[] SrcData;
 			delete[] Regions;
+		});
+}
+
+// The parts of the body that can tear the pitch: both shins, both thighs with the hip. Front and Back count into Body of
+// TrackPlayerSlides. A part lies on the grass while both ends are lower than their height. Soil: more or fewer patches of bare soil.
+struct FSlidePart { int32 Front, Back; float FrontZCm, BackZCm, FrontRadiusCm, BackRadiusCm, Soil; };
+static constexpr FSlidePart SlideParts[] = {
+	{ 1, 2, 14.0f, 18.0f, 10.0f, 7.0f, 0.0f },
+	{ 3, 4, 14.0f, 18.0f, 10.0f, 7.0f, 0.0f },
+	{ 1, 0, 16.0f, 27.0f, 7.0f, 10.0f, -0.26f },
+	{ 3, 0, 16.0f, 27.0f, 7.0f, 10.0f, -0.26f },
+};
+// Only a hard slide tears the pitch: this fast for this far while the body is on the grass. The one tackle in our recordings has 2 to
+// 3 m/s for 0.3 m and leaves nothing. A slide on both knees is rare and always meant, so it needs less.
+static TAutoConsoleVariable<float> CVarSlideMarkMinSpeed(
+	TEXT("r.FM27.SlideMarkMinSpeed"), 350.0f,
+	TEXT("How fast (cm/s) a player has to slide over the grass to tear it. Lower: more tackles leave a mark."), ECVF_Default);
+static constexpr float KneeSlideMinSpeedCm = 250.0f;
+static constexpr float SlideHardCm = 40.0f;
+static constexpr float SlideEndSpeedCm = 110.0f;
+static constexpr float SlideMaxSpeedCm = 1200.0f;	// faster is a jump in the data
+static constexpr float SlideFullForceCm = 250.0f;	// this much faster than the limit: the deepest damage
+
+void AFM27LiveBridgeActor::ResetSlideMarks()
+{
+	for (int32 i = 0; i < FM27_MAX_ENTITIES; ++i)
+	{
+		StopPlayerSlides(i);
+	}
+	SlideMarkPixels.Init(0x8080, SlideMarkWidth * SlideMarkHeight);
+	UploadSlideMarks(0, 0, SlideMarkWidth - 1, SlideMarkHeight - 1);
+}
+
+void AFM27LiveBridgeActor::EndSlide(int32 EntityIndex, int32 Part)
+{
+	FSlideTrack& Track = SlideTracks[EntityIndex][Part];
+	if (Track.bDown && (Track.bTorn || Track.DraggedCm > 20.0f))
+	{
+		// To set r.FM27.SlideMarkMinSpeed by real matches
+		UE_LOG(LogTemp, Log, TEXT("[FM27LiveBridge] Slide: player %d part %d, %.1f m at up to %.1f m/s, %s"), EntityIndex, Part,
+			Track.DraggedCm * 0.01f, Track.PeakSpeedCm * 0.01f, Track.bTorn ? TEXT("marks the pitch") : TEXT("too soft for a mark"));
+	}
+	Track = FSlideTrack();
+}
+
+void AFM27LiveBridgeActor::StopPlayerSlides(int32 EntityIndex)
+{
+	for (int32 p = 0; p < SlidePartCount; ++p)
+	{
+		EndSlide(EntityIndex, p);
+	}
+}
+
+// Follows the parts of a player's body and tears the pitch where one slides over it hard. Body: pelvis, left knee, left ankle, right
+// knee, right ankle.
+void AFM27LiveBridgeActor::TrackPlayerSlides(int32 EntityIndex, const FVector (&Body)[5], float Dt)
+{
+	static_assert(UE_ARRAY_COUNT(SlideParts) == SlidePartCount, "one track per part");
+	const FVector2D Hip(Body[0]);
+	const FVector2D ShinL = FVector2D(Body[1] - Body[2]).GetSafeNormal();
+	const FVector2D ShinR = FVector2D(Body[3] - Body[4]).GetSafeNormal();
+	// Both shins on the grass and side by side. In a tackle one leg is stretched out, so they point apart.
+	const bool bBothShins = Body[1].Z < 16.0 && Body[2].Z < 20.0 && Body[3].Z < 16.0 && Body[4].Z < 20.0 && FVector2D::DotProduct(ShinL, ShinR) > 0.7;
+	const float TackleMinCm = FMath::Max(CVarSlideMarkMinSpeed.GetValueOnGameThread(), SlideEndSpeedCm);
+	for (int32 p = 0; p < SlidePartCount; ++p)
+	{
+		const FSlidePart& Part = SlideParts[p];
+		FSlideTrack& Track = SlideTracks[EntityIndex][p];
+		const FVector2D Front(Body[Part.Front]);
+		const FVector2D Back(Body[Part.Back]);
+		const float Slack = (Track.bDown && Track.bTorn) ? 5.0f : 0.0f;	// a body bounces a little while it slides
+		if (Body[Part.Front].Z > Part.FrontZCm + Slack || Body[Part.Back].Z > Part.BackZCm + Slack)
+		{
+			EndSlide(EntityIndex, p);
+			continue;
+		}
+		const FVector2D Step = Track.bDown ? Front - Track.LastFront : FVector2D::ZeroVector;
+		const FVector2D Way = Step.GetSafeNormal();
+		const float StepCm = static_cast<float>(Step.Size());
+		const float SpeedCm = StepCm / Dt;
+		// In a tackle and on both knees a knee goes ahead of the hip, 17 to 44 cm in our poses. In a dive, on the belly and in a fall both
+		// knees trail, 6 cm ahead at most: too little weight on any one spot to tear the grass. Upright on both knees the hip is above them.
+		const double KneeAheadCm = FMath::Max(FVector2D::DotProduct(FVector2D(Body[1]) - Hip, Way), FVector2D::DotProduct(FVector2D(Body[3]) - Hip, Way));
+		const bool bKneeSlide = bBothShins && FVector2D::DotProduct(ShinL, Way) > 0.5;
+		const double MinAheadCm = (bKneeSlide && Body[0].Z > 32.0) ? -10.0 : (Track.bTorn ? 0.0 : 10.0);
+		if (!Track.bDown || SpeedCm < SlideEndSpeedCm || SpeedCm > SlideMaxSpeedCm || KneeAheadCm < MinAheadCm)
+		{
+			EndSlide(EntityIndex, p);
+			Track.bDown = true;
+			Track.StartFront = Track.LastFront = Front;
+			Track.StartBack = Track.LastBack = Back;
+			continue;
+		}
+		const float MinSpeedCm = bKneeSlide ? FMath::Min(KneeSlideMinSpeedCm, TackleMinCm) : TackleMinCm;
+		Track.DraggedCm += StepCm;
+		Track.HardCm += SpeedCm >= MinSpeedCm ? StepCm : 0.0f;
+		Track.PeakSpeedCm = FMath::Max(Track.PeakSpeedCm, SpeedCm);
+		if (Track.bTorn)
+		{
+			StampSlideMark(Track, p, Front, Back, StepCm, FMath::SmoothStep(SlideEndSpeedCm * 0.8f, SlideEndSpeedCm * 2.0f, SpeedCm));
+		}
+		else if (Track.HardCm >= SlideHardCm)
+		{
+			// Hard enough: tear it from where the slide began
+			Track.bTorn = true;
+			Track.Force = FMath::SmoothStep(0.0f, SlideFullForceCm, Track.PeakSpeedCm - MinSpeedCm);
+			Track.Dir = (Front - Track.StartFront).GetSafeNormal();
+			Track.LastFront = Track.StartFront;
+			Track.LastBack = Track.StartBack;
+			StampSlideMark(Track, p, Front, Back, Track.DraggedCm, 1.0f);
+		}
+		Track.LastFront = Front;
+		Track.LastBack = Back;
+	}
+}
+
+// Tears the pitch where a part of the body went from its last place to Front and Back: ragged patches of bare soil about as wide as a
+// knee, and torn, flattened grass between them. The harder the slide, the more soil.
+void AFM27LiveBridgeActor::StampSlideMark(const FSlideTrack& Track, int32 PartIndex, const FVector2D& Front, const FVector2D& Back, float StepCm, float Fade)
+{
+	if (SlideMarkPixels.Num() != SlideMarkWidth * SlideMarkHeight)
+	{
+		return;
+	}
+	const FSlidePart& Part = SlideParts[PartIndex];
+	const FVector2D PixelsPerCm((SlideMarkWidth - 1) / 10600.0, (SlideMarkHeight - 1) / 7900.0);
+	const FVector2D Origin(5300.0, 3950.0);
+	FBox2D Box(ForceInit);
+	for (const FVector2D& P : { Front, Back, Track.LastFront, Track.LastBack })
+	{
+		Box += (P + Origin) * PixelsPerCm;
+	}
+	Box = Box.ExpandBy(FMath::Max(Part.FrontRadiusCm, Part.BackRadiusCm) * 1.3 * PixelsPerCm.X);
+	// The edge stays untouched, because the materials stretch it over everything outside
+	const int32 MinX = FMath::Max(FMath::FloorToInt32(Box.Min.X), 4);
+	const int32 MinY = FMath::Max(FMath::FloorToInt32(Box.Min.Y), 4);
+	const int32 MaxX = FMath::Min(FMath::CeilToInt32(Box.Max.X), SlideMarkWidth - 5);
+	const int32 MaxY = FMath::Min(FMath::CeilToInt32(Box.Max.Y), SlideMarkHeight - 5);
+	if (MinX > MaxX || MinY > MaxY)
+	{
+		return;
+	}
+	const FVector2D MoveDir = (Front - Track.LastFront).GetSafeNormal();
+	const int32 Poses = FMath::Clamp(FMath::CeilToInt32(StepCm / 4.0f), 1, 32);
+	const FVector2D Side(-Track.Dir.Y, Track.Dir.X);
+	const FVector2D NoiseShift(FMath::Fmod(FMath::Abs(Track.StartFront.X), 97.0) + PartIndex * 11.3, FMath::Fmod(FMath::Abs(Track.StartFront.Y), 89.0));
+	for (int32 y = MinY; y <= MaxY; ++y)
+	{
+		uint16* Row = SlideMarkPixels.GetData() + y * SlideMarkWidth;
+		for (int32 x = MinX; x <= MaxX; ++x)
+		{
+			const FVector2D Here = FVector2D(x, y) / PixelsPerCm - Origin;
+			float Torn = 0.0f;
+			for (int32 k = 0; k <= Poses; ++k)
+			{
+				const float T = static_cast<float>(k) / static_cast<float>(Poses);
+				const FVector2D A = FMath::Lerp(Track.LastFront, Front, T);
+				const FVector2D AB = FMath::Lerp(Track.LastBack, Back, T) - A;
+				const float Along = FMath::Clamp(static_cast<float>(FVector2D::DotProduct(Here - A, AB) / FMath::Max(AB.SizeSquared(), 1.0)), 0.0f, 1.0f);
+				const float Dist = static_cast<float>(FVector2D::Distance(Here, A + AB * Along)) / FMath::Lerp(Part.FrontRadiusCm, Part.BackRadiusCm, Along);
+				const float Begin = FMath::SmoothStep(0.0f, 22.0f, Track.DraggedCm - StepCm * (1.0f - T));
+				Torn = FMath::Max(Torn, (1.3f - Dist) * Begin);
+			}
+			if (Torn <= 0.0f)
+			{
+				continue;
+			}
+			const FVector2D Local(FVector2D::DotProduct(Here - Track.StartFront, Track.Dir), FVector2D::DotProduct(Here - Track.StartFront, Side));
+			const float Rag = FMath::PerlinNoise2D(FVector2D(Local.X / 9.0, Local.Y / 5.0) + NoiseShift);
+			const float Clump = FMath::PerlinNoise2D(FVector2D(Local.X / 30.0, Local.Y / 26.0) + NoiseShift);
+			const float Patch = FMath::SmoothStep(-0.10f, 0.12f, Clump + Rag * 0.22f + FMath::Lerp(-0.06f, 0.08f, Track.Force) + Part.Soil);
+			const float Amount = FMath::SmoothStep(0.05f, 0.55f, Torn + Rag * 0.45f) * FMath::Lerp(0.36f, 1.0f, Patch) * Fade;
+			const float Old = FVector2D((Row[x] & 0xFF) - 128.0, (Row[x] >> 8) - 128.0).Size() / 127.0f;
+			if (Amount > Old)
+			{
+				const int32 R = FMath::Clamp(FMath::RoundToInt32(128.0 + 127.0 * Amount * MoveDir.X), 0, 255);
+				const int32 G = FMath::Clamp(FMath::RoundToInt32(128.0 + 127.0 * Amount * MoveDir.Y), 0, 255);
+				Row[x] = static_cast<uint16>(R | (G << 8));
+			}
+		}
+	}
+	UploadSlideMarks(MinX, MinY, MaxX, MaxY);
+}
+
+void AFM27LiveBridgeActor::UploadSlideMarks(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+{
+	if (!IsValid(SlideMarkTex) || !SlideMarkTex->GetResource() || !FApp::CanEverRender() || SlideMarkPixels.Num() != SlideMarkWidth * SlideMarkHeight)
+	{
+		return;
+	}
+	const int32 Width = MaxX - MinX + 1;
+	const int32 Height = MaxY - MinY + 1;
+	uint16* CopyBuf = new uint16[static_cast<SIZE_T>(Width) * Height];
+	for (int32 y = 0; y < Height; ++y)
+	{
+		FMemory::Memcpy(CopyBuf + y * Width, SlideMarkPixels.GetData() + (MinY + y) * SlideMarkWidth + MinX, Width * sizeof(uint16));
+	}
+	SlideMarkTex->UpdateTextureRegions(0, 1, new FUpdateTextureRegion2D(MinX, MinY, 0, 0, Width, Height), Width * sizeof(uint16), sizeof(uint16),
+		reinterpret_cast<uint8*>(CopyBuf),
+		[](uint8* SrcData, const FUpdateTextureRegion2D* Region)
+		{
+			delete[] reinterpret_cast<uint16*>(SrcData);
+			delete Region;
 		});
 }
 

@@ -540,11 +540,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
     s_wear, s_wear_mask, s_patch, p_shift = make_wear_here(mat, tex, mask_xy, uv_pitch, -440, 140)
     s_dirt = make_dirt(mat, tex, mask_xy, s_patch, p_shift, -440, 1400)
-    s_live_wear = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -440, 280)
-    s_live_wear.set_editor_property("parameter_name", "LiveWearTex")
-    s_live_wear.set_editor_property("texture", tex["live_wear_default"])
-    s_live_wear.set_editor_property("sampler_type", st_lin)
-    mel.connect_material_expressions(uv_pitch, "", s_live_wear, "UVs")
+    live_wear = make_live_wear(mat, tex, uv_pitch, -440, 280, s_dirt)
     s_blade_n = make_tex_sample(mat, tex["blade_noise"], -440, 400, st_lin, uv_blade)
     s_blade_n.set_editor_property("sampler_source", _shared_wrap_sampler_mode())
 
@@ -720,7 +716,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float baldThresh = {BALD_THRESH};
         float hotspotBald = smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r + breakNoise * 0.46) * pitchWearEnv;
         float liveWearScale = lerp(1.05, 0.42, isHybrid);
-        float mudWear = saturate(max(hotspotBald, {LIVE_BARE} * insidePitch * liveWearScale + breakNoise * 0.22 * step(0.08, {LIVE_BARE})));
+        float mudWear = saturate(max(hotspotBald, {LIVE_BARE} * liveWearScale + breakNoise * 0.22 * step(0.08, {LIVE_BARE})));
         mudWear = max(mudWear, thinSoil) * (1.0 - is3G - is4G);
 
         // 3G black SBR rubber crumb infill bed + displaced infill wear; 4G matted pale carpet traffic wear (NEVER mud!)
@@ -811,6 +807,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float chalkMask = (1.0 - smoothstep(hw - aa, hw + aa, d)) * insidePitch * (1.0 - lineScuff) * (1.0 - Masks.x * 0.45);
         float3 chalkCol = lerp(lerp(float3(0.48, 0.50, 0.46), float3(0.86, 0.85, 0.81), isNonGrass), float3(0.88, 0.40, 0.08), snowLines);
         chalkMask *= lerp(saturate(0.80 + 0.45 * wearFbm), 1.0, max(isNonGrass, snowLines));
+        chalkMask *= 1.0 - 0.88 * {LIVE_BARE};      // the slide took the paint with the grass
         return lerp(turf, chalkCol, chalkMask * lerp(0.74, 0.94, isNonGrass));
         """,
         "BroadcastTurfBaseColor",
@@ -857,6 +854,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         // Wet mud has a dull sheen in patches. Any glossier and the floodlights turn it white.
         float mudWetPatch = wearAmt * saturate(Wetness) * smoothstep(-0.4, 1.0, -Dirt.x - 0.3 * Dirt.y);
         wetRgh = lerp(wetRgh, 0.34, mudWetPatch * 0.92);
+        // Freshly torn soil is crumbly. With the sheen of old mud it was paler in rain than when dry.
+        wetRgh = lerp(wetRgh, 0.80, {LIVE_BARE} * saturate(Wetness) * 0.8);
         return lerp(wetRgh, 0.72, Masks.y * 0.85);
         """,
         "BroadcastTurfRoughness",
@@ -948,7 +947,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_expressions(p_bright, "", turf_col, "TurfBright")
     mel.connect_material_expressions(p_snow, "", turf_col, "SnowCov")
     mel.connect_material_expressions(turf_masks, "", turf_col, "Masks")
-    mel.connect_material_expressions(s_live_wear, "A", turf_col, "LiveWearA")
+    mel.connect_material_expressions(live_wear["A"], "", turf_col, "LiveWearA")
     mel.connect_material_expressions(s_blade_n, "RGB", turf_col, "BladeNoise")
     mel.connect_material_expressions(p_tuft, "", turf_col, "TuftAmount")
     mel.connect_material_expressions(s_dirt, "", turf_col, "Dirt")
@@ -957,13 +956,13 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_expressions(s_dirt, "", turf_rgh, "Dirt")
     mel.connect_material_expressions(s_agg, "A", turf_rgh, "SurfAggA")
     mel.connect_material_expressions(turf_masks, "", turf_rgh, "Masks")
-    mel.connect_material_expressions(s_live_wear, "A", turf_rgh, "LiveWearA")
+    mel.connect_material_expressions(live_wear["A"], "", turf_rgh, "LiveWearA")
     wire_all(turf_nrm)
     mel.connect_material_expressions(s_agg_nrm, "RGB", turf_nrm, "SurfAggNrm")
     mel.connect_material_expressions(turf_masks, "", turf_nrm, "Masks")
     mel.connect_material_expressions(n_time, "", turf_nrm, "TimeSec")
     mel.connect_material_expressions(p_ripples, "", turf_nrm, "RainRipples")
-    mel.connect_material_expressions(s_live_wear, "A", turf_nrm, "LiveWearA")
+    mel.connect_material_expressions(live_wear["A"], "", turf_nrm, "LiveWearA")
 
     turf_spec = make_custom_node(
         mat,
@@ -976,6 +975,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         float baldThresh = {BALD_THRESH};
         float soil = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r), {LIVE_BARE})) * (1.0 - step(1.5, SurfType) * step(SurfType, 7.5));
         float wetSpec = lerp(0.24, 0.92, saturate(Wetness) * 0.22 + Masks.x * 0.78 * (1.0 - soil));      // muddy water mirrors far less than clear water
+        wetSpec *= 1.0 - 0.6 * {LIVE_BARE} * saturate(Wetness);
         return lerp(wetSpec, 0.38, Masks.y);
         """,
         "BroadcastTurfSpecular",
@@ -983,7 +983,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_expressions(s_wear, "", turf_spec, "WearRGB")
     mel.connect_material_expressions(p_cond, "", turf_spec, "PitchCond")
     mel.connect_material_expressions(p_surf, "", turf_spec, "SurfType")
-    mel.connect_material_expressions(s_live_wear, "A", turf_spec, "LiveWearA")
+    mel.connect_material_expressions(live_wear["A"], "", turf_spec, "LiveWearA")
     mel.connect_material_expressions(p_wet, "", turf_spec, "Wetness")
     mel.connect_material_expressions(turf_masks, "", turf_spec, "Masks")
 
@@ -1077,9 +1077,10 @@ TIRED_HLSL = """float tired = smoothstep(0.32, 0.92, (1.0 - saturate(PitchCond))
 def _tired_grass_hlsl(col: str) -> str:
     """The grass between the bare places of a bad pitch: dull, and thin in soft patches of one to six metres where the soil shines
     through, as in the photo of Tranmere 2020 (P3_mud_bald_pitch). Without it the muddy places lay in a perfect lawn.
-    Changes col. Gives mudCol (MUD_HLSL) and thinSoil, how much soil lies open there. Needs tired (TIRED_HLSL), Dirt, WearRGB, wearFbm and
-    pitchWearEnv."""
+    Changes col. Gives mudCol (MUD_HLSL) and thinSoil, how much soil lies open there. Needs tired (TIRED_HLSL), Dirt, WearRGB, wearFbm,
+    pitchWearEnv, LiveWearA and Wetness."""
     return f"""{MUD_HLSL}
+        mudCol *= 1.0 - (0.34 + 0.26 * saturate(Wetness)) * {LIVE_BARE};      // freshly torn, still moist
         float _tenv = tired * lerp(0.85, 1.0, pitchWearEnv);
         float _thin = Dirt.x * 0.90 + Dirt.z * 0.18 + wearFbm * 0.40 + (WearRGB.r - 0.28) * 2.2;
         float thinGrass = _tenv * smoothstep(-1.2, 1.7, _thin);
@@ -1127,6 +1128,39 @@ def make_wear_here(mat, tex: dict[str, unreal.Texture2D], xy_node, uv_pitch, x: 
     mel.connect_material_expressions(s_patch, "A", here, "Patch")
     mel.connect_material_expressions(shift, "", here, "Shift")
     return here, s_mask, s_patch, shift
+
+
+def make_live_wear(mat, tex: dict[str, unreal.Texture2D], uv_pitch, x: int, y: int, dirt=None, vertex: bool = False):
+    """What the match does to the grass. LiveWearTex, which the plugin draws around the feet: RG the way the blades lie, B how flat,
+    A soil torn open. SlideMarkTex, where hard slides tore the pitch: RG the way of the slide, as long as the damage is deep (0.35 torn and
+    flattened grass, 1 bare soil). Returns the RGB and A of both together. dirt: the Dirt input, frays the edge of the soil."""
+    mel = unreal.MaterialEditingLibrary
+    reads = []
+    for i, parameter in enumerate(("LiveWearTex", "SlideMarkTex")):
+        read = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, x - 260, y + 160 * i)
+        read.set_editor_property("parameter_name", parameter)
+        read.set_editor_property("texture", tex["live_wear_default"])      # untouched grass for both
+        read.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        if i == 1:
+            read.set_editor_property("sampler_source", _shared_wrap_sampler_mode())      # saves one of the 16 samplers, the UVs never wrap
+        if vertex:
+            read.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+            read.set_editor_property("const_mip_value", 0.0)
+        mel.connect_material_expressions(uv_pitch, "", read, "UVs")
+        reads.append(read)
+    torn = "float2 slide = (Slide.rg * 255.0 - 128.0) / 127.0; float torn = min(length(slide), 1.0);"
+    rgb = make_custom_node(mat, x, y, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["Live", "Slide"], f"""{torn}
+        return lerp(Live, float3(0.5 + slide / max(torn, 0.01) * 0.48, 0.85), smoothstep(0.06, 0.30, torn));""", "LiveWearRGB")
+    fray = " + Dirt.z * 0.06" if dirt is not None else ""
+    a = make_custom_node(mat, x, y + 160, unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["LiveA", "Slide"] + (["Dirt"] if dirt is not None else []), f"""{torn}
+        return max(LiveA, smoothstep(0.42, 0.78, torn{fray}) * step(0.02, torn) / 2.8);     // LIVE_BARE counts from here""", "LiveWearA")
+    mel.connect_material_expressions(reads[0], "RGB", rgb, "Live")
+    mel.connect_material_expressions(reads[0], "A", a, "LiveA")
+    for node in (rgb, a):
+        mel.connect_material_expressions(reads[1], "RGB", node, "Slide")
+    if dirt is not None:
+        mel.connect_material_expressions(dirt, "", a, "Dirt")
+    return {"RGB": rgb, "A": a}
 
 
 def make_dirt(mat, tex: dict[str, unreal.Texture2D], xy_node, s_patch, shift, x: int, y: int):
@@ -1507,11 +1541,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
 
     s_wear, s_wear_mask, s_patch, p_shift = make_wear_here(mat, tex, mask_xy, uv_pitch, -780, -80)
     s_dirt = make_dirt(mat, tex, mask_xy, s_patch, p_shift, -780, 1000)
-    s_live_wear = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -780, 60)
-    s_live_wear.set_editor_property("parameter_name", "LiveWearTex")
-    s_live_wear.set_editor_property("texture", tex["live_wear_default"])
-    s_live_wear.set_editor_property("sampler_type", st_lin)
-    mel.connect_material_expressions(uv_pitch, "", s_live_wear, "UVs")
+    live_wear = make_live_wear(mat, tex, uv_pitch, -780, 60, s_dirt)
     s_g4_col = make_tex_sample(mat, tex["g4_col"], -780, -240, st_col, uv_macro)
 
     uv_agg = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -940, 220)
@@ -1602,7 +1632,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             outs.append(out)
         march.set_editor_property("additional_outputs", outs)
         for node, output, name in ((wpos, "", "Top"), (cam_pos, "", "CamPosWS"), (mask_xy, "", "Mid"), (noise, "", "Noise"), (p_pat, "", "Pattern"),
-                                   (s_live_wear, "RGB", "LiveWearRGB"), (s_live_wear, "A", "LiveWearA"), (s_wear, "", "WearRGB"), (n_time, "", "TimeSec"),
+                                   (live_wear["RGB"], "", "LiveWearRGB"), (live_wear["A"], "", "LiveWearA"), (s_wear, "", "WearRGB"), (n_time, "", "TimeSec"),
                                    (p_wind, "", "Wind"), (shell_masks, "", "Masks"), (p_cond, "", "PitchCond"), (p_surf, "", "SurfType"),
                                    (make_scalar_param(mat, "ShellLayers", 16.0, -560, 740), "", "Layers")):
             if not mel.connect_material_expressions(node, output, march, name):
@@ -1632,7 +1662,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         )
         mel.connect_material_expressions(wpos, "", sheared_xy, "WorldPos")
         mel.connect_material_expressions(p_pat, "", sheared_xy, "Pattern")
-        mel.connect_material_expressions(s_live_wear, "RGB", sheared_xy, "LiveWearRGB")
+        mel.connect_material_expressions(live_wear["RGB"], "", sheared_xy, "LiveWearRGB")
         mel.connect_material_expressions(n_time, "", sheared_xy, "TimeSec")
         mel.connect_material_expressions(p_wind, "", sheared_xy, "Wind")
         mel.connect_material_expressions(p_cond, "", sheared_xy, "PitchCond")
@@ -1716,8 +1746,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         mel.connect_material_expressions(s_blade_fine, "RGB", shell_opacity, "BladeFine")
         mel.connect_material_expressions(s_blade_clump, "RGB", shell_opacity, "BladeClump")
         mel.connect_material_expressions(s_wear, "", shell_opacity, "WearRGB")
-        mel.connect_material_expressions(s_live_wear, "RGB", shell_opacity, "LiveWearRGB")
-        mel.connect_material_expressions(s_live_wear, "A", shell_opacity, "LiveWearA")
+        mel.connect_material_expressions(live_wear["RGB"], "", shell_opacity, "LiveWearRGB")
+        mel.connect_material_expressions(live_wear["A"], "", shell_opacity, "LiveWearA")
         mel.connect_material_expressions(shell_masks, "", shell_opacity, "Masks")
         mel.connect_material_expressions(p_cond, "", shell_opacity, "PitchCond")
         mel.connect_material_expressions(p_surf, "", shell_opacity, "SurfType")
@@ -1862,8 +1892,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(s_wear, "", shell_col, "WearRGB")
     mel.connect_material_expressions(s_wear_mask, "A", shell_col, "WearA")
     mel.connect_material_expressions(s_agg, "RGB", shell_col, "SurfAggRGB")
-    mel.connect_material_expressions(s_live_wear, "RGB", shell_col, "LiveWearRGB")
-    mel.connect_material_expressions(s_live_wear, "A", shell_col, "LiveWearA")
+    mel.connect_material_expressions(live_wear["RGB"], "", shell_col, "LiveWearRGB")
+    mel.connect_material_expressions(live_wear["A"], "", shell_col, "LiveWearA")
     mel.connect_material_expressions(p_wet, "", shell_col, "Wetness")
     mel.connect_material_expressions(p_pat, "", shell_col, "Pattern")
     mel.connect_material_expressions(p_desat, "", shell_col, "TurfDesat")
@@ -1915,7 +1945,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     )
     mel.connect_material_expressions(wpos, "", shell_ao, "WorldPos")
     mel.connect_material_expressions(turf_calm, "", shell_ao, "Calm")
-    mel.connect_material_expressions(s_live_wear, "RGB", shell_ao, "LiveWearRGB")
+    mel.connect_material_expressions(live_wear["RGB"], "", shell_ao, "LiveWearRGB")
     mel.connect_material_expressions(shell_masks, "", shell_ao, "Masks")
 
     shell_sub = make_custom_node(
@@ -1961,7 +1991,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(p_wet, "", shell_nrm, "Wetness")
     mel.connect_material_expressions(*blade_fine, shell_nrm, "BladeFine")
     mel.connect_material_expressions(*blade_fine_a, shell_nrm, "BladeFineA")
-    mel.connect_material_expressions(s_live_wear, "RGB", shell_nrm, "LiveWearRGB")
+    mel.connect_material_expressions(live_wear["RGB"], "", shell_nrm, "LiveWearRGB")
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 120)
     c_met.set_editor_property("r", 0.0)
@@ -2042,13 +2072,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
     st_col = unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
     st_lin = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR
 
-    s_live_vs = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -680, -200)
-    s_live_vs.set_editor_property("parameter_name", "LiveWearTex")
-    s_live_vs.set_editor_property("texture", tex["live_wear_default"])
-    s_live_vs.set_editor_property("sampler_type", st_lin)
-    s_live_vs.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
-    s_live_vs.set_editor_property("const_mip_value", 0.0)
-    mel.connect_material_expressions(uv_pitch_vs, "", s_live_vs, "UVs")
+    live_vs = make_live_wear(mat, tex, uv_pitch_vs, -680, -200, vertex=True)
 
     uv_pitch_ps = make_custom_node(
         mat,
@@ -2061,11 +2085,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
     )
     mel.connect_material_expressions(wpos_xy, "", uv_pitch_ps, "WorldXY")
 
-    s_live_ps = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -680, -40)
-    s_live_ps.set_editor_property("parameter_name", "LiveWearTex")
-    s_live_ps.set_editor_property("texture", tex["live_wear_default"])
-    s_live_ps.set_editor_property("sampler_type", st_lin)
-    mel.connect_material_expressions(uv_pitch_ps, "", s_live_ps, "UVs")
+    live_ps = make_live_wear(mat, tex, uv_pitch_ps, -680, -40)
 
     uv_macro = mel.create_material_expression(mat, unreal.MaterialExpressionDivide, -920, 80)
     uv_macro.set_editor_property("const_b", 1350.0)
@@ -2151,8 +2171,8 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
     mel.connect_material_expressions(uv0, "", clump_wpo, "UV")
     mel.connect_material_expressions(obj_pos, "", clump_wpo, "ObjPosWS")
     mel.connect_material_expressions(cam_pos, "", clump_wpo, "CamPosWS")
-    mel.connect_material_expressions(s_live_vs, "RGB", clump_wpo, "LiveWearRGB")
-    mel.connect_material_expressions(s_live_vs, "A", clump_wpo, "LiveWearA")
+    mel.connect_material_expressions(live_vs["RGB"], "", clump_wpo, "LiveWearRGB")
+    mel.connect_material_expressions(live_vs["A"], "", clump_wpo, "LiveWearA")
     mel.connect_material_expressions(s_wear_vs, "", clump_wpo, "WearRGB")
     mel.connect_material_expressions(p_pat, "", clump_wpo, "Pattern")
     mel.connect_material_expressions(p_wet, "", clump_wpo, "Wetness")
@@ -2256,8 +2276,8 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
     mel.connect_material_expressions(s_wear, "", clump_col, "WearRGB")
     mel.connect_material_expressions(s_dirt, "", clump_col, "Dirt")
     mel.connect_material_expressions(s_agg, "RGB", clump_col, "SurfAggRGB")
-    mel.connect_material_expressions(s_live_ps, "RGB", clump_col, "LiveWearRGB")
-    mel.connect_material_expressions(s_live_ps, "A", clump_col, "LiveWearA")
+    mel.connect_material_expressions(live_ps["RGB"], "", clump_col, "LiveWearRGB")
+    mel.connect_material_expressions(live_ps["A"], "", clump_col, "LiveWearA")
     mel.connect_material_expressions(p_wet, "", clump_col, "Wetness")
     mel.connect_material_expressions(p_pat, "", clump_col, "Pattern")
     mel.connect_material_expressions(p_desat, "", clump_col, "TurfDesat")
