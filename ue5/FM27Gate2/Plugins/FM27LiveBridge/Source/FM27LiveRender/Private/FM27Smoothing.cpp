@@ -1,10 +1,14 @@
 #include "FM27Smoothing.h"
 
 #include "Camera/CameraTypes.h"
+#include "Async/Async.h"
+#include "DynamicResolutionState.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "GlobalShader.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -18,13 +22,17 @@
 #include "UnrealClient.h"
 
 static TAutoConsoleVariable<int32> CVarFM27Smoothing(
-	TEXT("r.FM27.Smoothing"), 0,
+	TEXT("r.FM27.Smoothing"), 1,
 	TEXT("1 = edges are smoothed by our own single pass, 0 = by the engine (TSR). Can be changed during a match."), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarPictures(TEXT("r.FM27.Smoothing.Pictures"), 24.0f, TEXT("How many pictures a still place is made of."), ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> CVarMovingPictures(TEXT("r.FM27.Smoothing.MovingPictures"), 10.0f, TEXT("The same for a moving one."), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarPictures(TEXT("r.FM27.Smoothing.Pictures"), 32.0f, TEXT("How many pictures a still place is made of."), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarMovingPictures(TEXT("r.FM27.Smoothing.MovingPictures"), 4.0f, TEXT("The same for a moving one."), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarKeepBox(TEXT("r.FM27.Smoothing.KeepBox"), 2.2f, TEXT("How far the past may differ from its surroundings in a steady place, in standard deviations."), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarTightBox(TEXT("r.FM27.Smoothing.TightBox"), 1.0f, TEXT("The same where something has changed."), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarNarrow(TEXT("r.FM27.Smoothing.Narrow"), 3.0f, TEXT("Higher = a crisper picture with less smoothing."), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarSharpen(TEXT("r.FM27.Smoothing.Sharpen"), 0.3f, TEXT("How much fine detail is raised in the picture that is shown."), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarCalm(TEXT("r.FM27.Smoothing.Calm"), 1.0f, TEXT("Higher = thin rails and nets jitter less, scrolling boards smear more."), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarCrowdMoves(TEXT("r.FM27.Smoothing.CrowdMoves"), 0.0f, TEXT("Set by the plugin: 0 = the crowd sits, 1 = it jumps. Its movement is not in the velocities."), ECVF_RenderThreadSafe);
+static TAutoConsoleVariable<float> CVarStreak(TEXT("r.FM27.Smoothing.Streak"), 5.5f, TEXT("Lower = what is gone disappears sooner, rails and nets jitter more."), ECVF_RenderThreadSafe);
 
 namespace
 {
@@ -50,6 +58,11 @@ namespace
 			SHADER_PARAMETER(float, KeepBox)
 			SHADER_PARAMETER(float, TightBox)
 			SHADER_PARAMETER(float, Narrow)
+			SHADER_PARAMETER(float, Sharpen)
+			SHADER_PARAMETER(float, Calm)
+			SHADER_PARAMETER(float, Streak)
+			SHADER_PARAMETER(float, CrowdMoves)
+			SHADER_PARAMETER(FVector3f, WorldOffset)
 			SHADER_PARAMETER(uint32, bCut)
 			SHADER_PARAMETER(uint32, Frame)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EyeExposure)
@@ -61,6 +74,7 @@ namespace
 			SHADER_PARAMETER_SAMPLER(SamplerState, Bilinear)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutColor)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutState)
+			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutPicture)
 		END_SHADER_PARAMETER_STRUCT()
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -79,7 +93,7 @@ namespace
 		float PreExposure = 1.0f;
 
 		virtual const TCHAR* GetDebugName() const override { return SmoothingName; }
-		virtual uint64 GetGPUSizeBytes() const override { return static_cast<uint64>(Size.X) * Size.Y * 12; }
+		virtual uint64 GetGPUSizeBytes() const override { return static_cast<uint64>(Size.X) * Size.Y * 16; }
 		virtual void AddRef() const override { FRefCountedObject::AddRef(); }
 		virtual FReturnedRefCountValue Release() const override { return FRefCountedObject::Release(); }
 		virtual FReturnedRefCountValue GetRefCount() const override { return FRefCountedObject::GetRefCount(); }
@@ -98,9 +112,11 @@ namespace
 			const FIntPoint Size = Inputs.OutputViewRect.Size();
 			const FPast* Past = static_cast<const FPast*>(Inputs.PrevHistory.GetReference());
 			const bool bPast = Past && Past->Color && Past->State && Past->Size == Size && !View.bCameraCut;
-			const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(Size, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
+			const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(Size, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
 			const FRDGTextureDesc StateDesc = FRDGTextureDesc::Create2D(Size, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
 			FRDGTextureRef Color = GraphBuilder.CreateTexture(ColorDesc, TEXT("FM27.Smoothing.Color"));
+			const FRDGTextureDesc PictureDesc = FRDGTextureDesc::Create2D(Size, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV);
+			FRDGTextureRef Picture = GraphBuilder.CreateTexture(PictureDesc, TEXT("FM27.Smoothing.Picture"));
 			FRDGTextureRef State = GraphBuilder.CreateTexture(StateDesc, TEXT("FM27.Smoothing.State"));
 			FRDGTextureRef Black = GSystemTextures.GetBlackDummy(GraphBuilder);
 
@@ -129,6 +145,12 @@ namespace
 			P->Bilinear = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
 			P->OutColor = GraphBuilder.CreateUAV(Color);
 			P->OutState = GraphBuilder.CreateUAV(State);
+			P->OutPicture = GraphBuilder.CreateUAV(Picture);
+			P->WorldOffset = FVector3f(-View.ViewMatrices.GetPreViewTranslation());
+			P->CrowdMoves = CVarCrowdMoves.GetValueOnRenderThread();
+			P->Streak = CVarStreak.GetValueOnRenderThread();
+			P->Calm = CVarCalm.GetValueOnRenderThread();
+			P->Sharpen = CVarSharpen.GetValueOnRenderThread();
 
 			TShaderMapRef<FFM27SmoothingCS> Shader(GetGlobalShaderMap(View.GetFeatureLevel()));
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("FM27 smoothing %dx%d", Size.X, Size.Y), Shader, P, FComputeShaderUtils::GetGroupCount(Size, 8));
@@ -140,7 +162,7 @@ namespace
 			GraphBuilder.QueueTextureExtraction(State, &Next->State);
 
 			FOutputs Outputs;
-			Outputs.FullRes = FScreenPassTexture(Color, Inputs.OutputViewRect);
+			Outputs.FullRes = FScreenPassTexture(Picture, Inputs.OutputViewRect);
 			Outputs.NewHistory = Next;
 			return Outputs;
 		}
@@ -162,6 +184,24 @@ namespace
 	};
 	FSmoothTest Test;
 
+	/** Uncompressed, because packing a PNG takes longer than everything else in the test */
+	void SaveBmp(FString Path, int32 Width, int32 Height, const TArray<FColor>& Pixels)
+	{
+		Async(EAsyncExecution::ThreadPool, [Path = MoveTemp(Path), Width, Height, Pixels]()
+		{
+			TArray64<uint8> File;
+			auto Put = [&File](uint32 Value, int32 Bytes) { File.Append(reinterpret_cast<const uint8*>(&Value), Bytes); };
+			const uint32 Data = Width * Height * 4;
+			File.Reserve(54 + Data);
+			Put(0x4D42, 2); Put(54 + Data, 4); Put(0, 4); Put(54, 4);
+			Put(40, 4); Put(Width, 4); Put(static_cast<uint32>(-Height), 4); Put(1, 2); Put(32, 2); Put(0, 4); Put(Data, 4); Put(0, 4); Put(0, 4); Put(0, 4); Put(0, 4);
+			File.Append(reinterpret_cast<const uint8*>(Pixels.GetData()), Data);
+			FFileHelper::SaveArrayToFile(File, *(Path + TEXT(".part")));
+			IFileManager::Get().Move(*Path, *(Path + TEXT(".part")));
+		});
+	}
+	FDelegateHandle Captured;
+
 	FAutoConsoleCommand SmoothTestCommand(TEXT("fm27.SmoothTest"), TEXT("Pictures for comparing edge smoothing, see FM27Smoothing.cpp"), FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		if (Args.Num() >= 3 && Test.Which < 0)
@@ -176,6 +216,10 @@ namespace
 			}
 			Rest.ParseIntoArray(Test.Settings, TEXT(";"));
 			Test.Which = 0;
+			Captured = UGameViewportClient::OnScreenshotCaptured().AddLambda([](int32 Width, int32 Height, const TArray<FColor>& Pixels)
+			{
+				SaveBmp(FPaths::ConvertRelativePathToFull(FScreenshotRequest::GetFilename()), Width, Height, Pixels);
+			});
 		}
 	}));
 }
@@ -199,6 +243,7 @@ void FFM27SmoothingExtension::SetupViewPoint(APlayerController* Player, FMinimal
 		if (Test.Which < 0)
 		{
 			Player->GetWorldSettings()->SetTimeDilation(1.0f);
+			UGameViewportClient::OnScreenshotCaptured().Remove(Captured);
 			FFileHelper::SaveStringToFile(TEXT("done"), *FPaths::Combine(Test.Folder, TEXT("done.txt")));
 			return;
 		}
@@ -261,7 +306,7 @@ void FFM27SmoothingExtension::SetupViewPoint(APlayerController* Player, FMinimal
 	InViewInfo.Rotation.Yaw += Pictures * Test.Rate;
 	if (!Shot.IsEmpty())
 	{
-		FScreenshotRequest::RequestScreenshot(FPaths::Combine(Test.Folder, Shot + TEXT(".png")), false, false);
+		FScreenshotRequest::RequestScreenshot(FPaths::Combine(Test.Folder, Shot + TEXT(".bmp")), false, false);
 	}
 }
 
@@ -273,8 +318,10 @@ void FFM27SmoothingExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFami
 	{
 		return;
 	}
-	static const IConsoleVariable* ScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
-	if (ScreenPercentage && ScreenPercentage->GetFloat() > 0.0f && !FMath::IsNearlyEqual(ScreenPercentage->GetFloat(), 100.0f))
+	// Only where the picture is drawn in its full size. Not asked from r.ScreenPercentage: 0 there means that the engine picks a size
+	const ISceneViewFamilyScreenPercentage* Scale = InViewFamily.GetScreenPercentageInterface();
+	if (!Scale || !FMath::IsNearlyEqual(Scale->GetResolutionFractionsUpperBound()[GDynamicPrimaryResolutionFraction], 1.0f, 0.001f)
+		|| !FMath::IsNearlyEqual(InViewFamily.SecondaryViewFraction, 1.0f))
 	{
 		return;
 	}
