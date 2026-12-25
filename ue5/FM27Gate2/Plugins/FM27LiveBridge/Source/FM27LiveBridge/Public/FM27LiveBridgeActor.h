@@ -740,6 +740,12 @@ private:
 	int32 PlayerBodiesShown = 1;
 	void UpdateKitPrint();
 	float KitPrintShown = -1.0f;
+	void UpdateBoots();
+	void CheckBootSwitches();
+	void CopySurfaceDataToBoots(int32 EntityIdx);
+	void SetBootParameter(FName Name, float Value);
+	UMaterialInstanceDynamic* GetBootMaterial(int32 Design);
+	int32 BootsShown = -1;
 	void UpdateKeeperParts();
 	void CheckKeeperSwitches();
 	void CopySurfaceDataToKeeperPart(int32 EntityIdx);
@@ -849,6 +855,16 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UFM27PoseableMeshComponent>> EntityPoseComps;
+
+	/** Scanned football boots of everybody, both feet in one */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USkeletalMeshComponent>> EntityBootParts;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ScanBootMids;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ScanBootsMaterial;
 
 	/** Gloves and long sleeves of the goalkeepers, empty for everybody else */
 	UPROPERTY(Transient)

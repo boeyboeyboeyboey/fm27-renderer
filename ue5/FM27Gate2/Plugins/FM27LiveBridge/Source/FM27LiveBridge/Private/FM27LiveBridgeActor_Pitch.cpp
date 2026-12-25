@@ -1041,11 +1041,8 @@ void AFM27LiveBridgeActor::ApplyPitchSurfaceAndCondition()
 			KitMid->SetScalarParameterValue(TEXT("WeatherWetness"), LastEffectiveWetness);
 		}
 	}
-	if (IsValid(PlayerBootsMid))
-	{
-		PlayerBootsMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
-		PlayerBootsMid->SetScalarParameterValue(TEXT("WeatherWetness"), LastEffectiveWetness);
-	}
+	SetBootParameter(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
+	SetBootParameter(TEXT("WeatherWetness"), LastEffectiveWetness);
 
 	const float ShellZ = GetSurfaceShellHeightScale(EffSurface);
 	const bool bShowShells = !bHideDefaultPitchActive && (ShellZ > 0.01f);

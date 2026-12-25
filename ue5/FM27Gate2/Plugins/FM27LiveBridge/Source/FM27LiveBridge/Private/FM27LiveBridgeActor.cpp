@@ -288,6 +288,7 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	EntityActors.Empty();
 	EntityPoseComps.Empty();
 	EntityKeeperParts.Empty();
+	EntityBootParts.Empty();
 	EntityHeadAnchors.Empty();
 	EntityFallbackHeadComps.Empty();
 	EntityFallbackHairComps.Empty();
@@ -2413,6 +2414,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	}
 
 	CheckKeeperSwitches();
+	CheckBootSwitches();
 	if (KitPrintShown != (CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f))
 	{
 		UpdateKitPrint();
