@@ -749,6 +749,8 @@ public:
 	FString GetPlayerSurfaceStats(int32 EntityIndex) const;
 
 	/** Read-only access for HUD rendering. */
+	/** The TV graphic after a goal, part of the exported picture */
+	void DrawGoalGraphic(class UCanvas* Canvas);
 	bool ShouldDrawHud() const { return bShowHud && !SharedVideoExporter.IsActivelyExporting(); }
 
 protected:
@@ -850,6 +852,22 @@ private:
 	float HeadsBallTime = 0.0f;
 	FVector SlowBallVelCm = FVector::ZeroVector;	// the ball's speed a moment ago
 	int32 BallTeam = INDEX_NONE;		// the last team that had it
+	int32 StrikeOf[2] = { INDEX_NONE, INDEX_NONE };	// the last strike: each team's nearest when the ball began to change its way, not the marker it flies past a moment later
+	double StrikeGapCm[2] = { 0.0, 0.0 };
+	float StrikeStartSec = 0.0f;		// match time
+	float StrikeSec = 0.0f;				// the last frame that still belongs to it
+	FVector StrikeFromCm = FVector::ZeroVector;
+	float StrikePeakCm = 0.0f;			// the ball's highest speed since, cm/s
+	float ShotSpeedSec = 0.0f;
+	FVector ShotSpeedFromCm = FVector::ZeroVector;
+	void WatchShots(int32 Toucher, float MatchTime, double KickCm, const FVector& BallBeforeCm);
+	bool IsOwnStrike(int32 Side) const;
+	int32 FindScorer(int32 Side) const;
+	TSharedPtr<struct FFM27GoalGraphic> GoalGraphic;
+	struct FFM27GoalGraphic& GetGoalGraphic();
+	void BeginGoalGraphic(int32 Side);
+	void EndGoalGraphic();
+	void LoadClubNames();
 	void DrawHeldBall();
 	int32 FindBallHolder(const FVector& Ball, double& OutHeight) const;
 	bool GetDrawnHands(int32 Index, FVector& OutLeft, FVector& OutRight) const;

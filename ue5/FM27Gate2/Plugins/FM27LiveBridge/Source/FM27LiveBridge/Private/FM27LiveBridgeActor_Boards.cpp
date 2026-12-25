@@ -416,24 +416,7 @@ void AFM27LiveBridgeActor::LoadStadiumBoard()
 		}
 	}
 
-	if (!ClubNames.IsValid())
-	{
-		ClubNames = MakeShared<FFM27ClubNames>();
-		if (const TSharedPtr<FJsonObject> Clubs = LoadJson(FPaths::Combine(ResolveEffectiveStadiumsDir(), TEXT("board_clubs.json"))); Clubs.IsValid())
-		{
-			Clubs->TryGetStringArrayField(TEXT("crest_dirs"), ClubNames->CrestDirs);
-			for (const TSharedPtr<FJsonValue>& Value : Clubs->GetArrayField(TEXT("clubs")))
-			{
-				const TSharedPtr<FJsonObject> Club = Value->AsObject();
-				if (!Club.IsValid())
-				{
-					continue;
-				}
-				ClubNames->Names.Add(static_cast<int32>(Club->GetNumberField(TEXT("id"))),
-					TPair<FString, FString>(Club->GetStringField(TEXT("name")), Club->GetStringField(TEXT("code"))));
-			}
-		}
-	}
+	LoadClubNames();
 
 	StadiumBoard = Board;
 	RenderStadiumBoard();
@@ -496,6 +479,29 @@ void AFM27LiveBridgeActor::UpdateStadiumScreenVisibility(bool bCutawayActive)
 			const bool bCutAway = bCutawayActive
 				&& ((P.Y < RoofCutawayYCm && P.Z > RoofCutawayMinZCm) || (P.Y < RoofHighCutawayYCm && P.Z > RoofHighCutawayMinZCm));
 			Act->SetActorHiddenInGame(bCutAway);
+		}
+	}
+}
+
+/** Names, codes and crests are the same for all boards and for the TV graphic: read once */
+void AFM27LiveBridgeActor::LoadClubNames()
+{
+	if (!ClubNames.IsValid())
+	{
+		ClubNames = MakeShared<FFM27ClubNames>();
+		if (const TSharedPtr<FJsonObject> Clubs = LoadJson(FPaths::Combine(ResolveEffectiveStadiumsDir(), TEXT("board_clubs.json"))); Clubs.IsValid())
+		{
+			Clubs->TryGetStringArrayField(TEXT("crest_dirs"), ClubNames->CrestDirs);
+			for (const TSharedPtr<FJsonValue>& Value : Clubs->GetArrayField(TEXT("clubs")))
+			{
+				const TSharedPtr<FJsonObject> Club = Value->AsObject();
+				if (!Club.IsValid())
+				{
+					continue;
+				}
+				ClubNames->Names.Add(static_cast<int32>(Club->GetNumberField(TEXT("id"))),
+					TPair<FString, FString>(Club->GetStringField(TEXT("name")), Club->GetStringField(TEXT("code"))));
+			}
 		}
 	}
 }
@@ -762,6 +768,7 @@ void AFM27LiveBridgeActor::StartGoalReaction(int32 ScoringSide)
 	// 53 = big celebration, 57 = conceded (crowd mood ids, MapCrowdMoodToShaderParams)
 	SetCrowdMoods(ScoringSide == 0 ? 53 : 57, ScoringSide == 0 ? 57 : 53);
 	BeginGoalShots(ScoringSide);
+	BeginGoalGraphic(ScoringSide);
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Goal reaction: %s scored, now %d-%d at %d:%02d"),
 		ScoringSide == 0 ? TEXT("home") : TEXT("away"), BoardHomeScore, BoardAwayScore, BoardClockMin, BoardClockSec);
 }
@@ -790,6 +797,12 @@ void AFM27LiveBridgeActor::UpdateMatchScore(
 		ScoreGeneration = Generation;
 		bScoreKnown = false;
 		EndGoalReaction();
+		EndGoalGraphic();
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			StrikeOf[Side] = INDEX_NONE;			// the players of the last match
+			LastCarrierOfTeam[Side] = INDEX_NONE;
+		}
 	}
 	BoardHomeTeamId = HomeTeamId;
 	BoardAwayTeamId = AwayTeamId;
@@ -822,6 +835,7 @@ void AFM27LiveBridgeActor::UpdateMatchScore(
 	else
 	{
 		EndGoalReaction(); // goal ruled out, or the match was skipped forward
+		EndGoalGraphic();
 		EndMatchShot();
 	}
 }

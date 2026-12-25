@@ -30,7 +30,6 @@ namespace FM27Bridge_Shots
 	constexpr double ReactionSec = 3.0;
 	constexpr double TakerShortestSec = 0.7;	// or it would only flash up
 	constexpr double TakerSec = 3.0;
-	constexpr double LastTouchSec = 8.0;	// whoever had the ball longer ago is not taken for the scorer
 
 	constexpr double RunHeightCm = 280.0;	// height of the picture at the player
 	constexpr double StandHeightCm = 200.0;
@@ -99,8 +98,8 @@ void AFM27LiveBridgeActor::BeginGoalShots(int32 ScoringSide)
 	{
 		return;
 	}
-	const int32 Person = LastCarrierOfTeam[ScoringSide];
-	if (Person == INDEX_NONE || NetCurrMatchTime - LastCarrierSec[ScoringSide] > LastTouchSec || NetCurrMatchTime < LastCarrierSec[ScoringSide])
+	const int32 Person = FindScorer(ScoringSide);
+	if (Person == INDEX_NONE)
 	{
 		return;
 	}
