@@ -1,6 +1,10 @@
 // The lamps' short contact shadows at players, ball and goals, for FM27LampContact.cpp. The engine works them out for every lamp and
 // every pixel of the picture, stands and sky included. Here only tiles near something that throws one are looked at. The ray is the engine's
 // own (ScreenSpaceShadowRayCast.ush), and what a lamp gives a pixel is worked out as in DeferredLightingCommon.ush.
+// While skin gets its light bleed the engine reads its colour as white and puts the real one back in the bleed pass, which is over by now.
+// With white, two to five times too much light was taken away: shaded skin turned orange-red and black.
+#define ALLOW_SSS_MATERIAL_OVERRIDE 0
+
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/DeferredShadingCommon.ush"
 #include "/Engine/Private/BRDF.ush"
@@ -21,6 +25,12 @@ RWTexture2D<float4> SceneColor;
 
 // Light of a floodlight every 5 degrees from its middle: IES_StadiumFloodlight in build_gate3_live_scene.py, also in bake.cpp.
 static const float Beam[19] = { 1.0, 0.995, 0.985, 0.97, 0.95, 0.925, 0.895, 0.86, 0.815, 0.76, 0.695, 0.615, 0.52, 0.41, 0.28, 0.14, 0.04, 0.005, 0.0 };
+
+// The light bleed would soften the edge of a shadow on skin, and the light on its pores, but it is over by now. So skin takes the average over
+// the way its light spreads.
+#define SKIN_RAYS 6
+#define SKIN_SPREAD 0.6		// cm
+static const float2 SkinPlaces[SKIN_RAYS] = { float2(0.0, 0.0), float2(0.62, 0.21), float2(-0.35, 0.72), float2(-0.78, -0.30), float2(0.12, -0.55), float2(0.71, -0.66) };
 
 float ShapeOfLamp(float CosAngle)
 {
@@ -48,20 +58,69 @@ void MainCS(uint3 Group : SV_GroupID, uint3 InGroup : SV_GroupThreadID)
 	const float Dither = InterleavedGradientNoise(Pixel + 0.5, View.StateFrameIndexMod8);
 	const float Length = RayLength * GetScreenRayLengthMultiplierForProjectionType(ConvertFromDeviceZ(DeviceZ)).y;
 
-	// Most pixels see every lamp, and for that the depths are enough
-	float4 Hit[MAX_LAMPS];		// where, how far away
+	// Most pixels see every lamp, and for that the depths are enough. Skin seen from close up asks once more below.
+	float4 Hit[MAX_LAMPS];		// where, how far away, how much of the light is blocked
 	bool bAny = false;
 	uint k;
 	for (k = 0; k < Lamps; ++k)
 	{
 		float2 HitUV = 0.0;
 		const float HitAt = CastScreenSpaceShadowRay(Place, normalize(LampPlace[k].xyz - Place), Length, 8, Dither, 2.0, false, HitUV);
-		Hit[k] = float4(HitUV, HitAt, 0.0);
+		Hit[k] = float4(HitUV, HitAt, 1.0);
 		bAny = bAny || HitAt > 0.0;
 	}
-	if (!bAny)
+	const float Depth = ConvertFromDeviceZ(DeviceZ);
+	const float Spread = min(SKIN_SPREAD * 0.5 * View.ViewSizeAndInvSize.y * View.ViewToClip[1][1] / Depth, 24.0);		// in pixels
+	const bool bSoft = Spread > 2.0 && GetScreenSpaceData(UV).GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE;
+	if (!bAny && !bSoft)
 	{
 		return;
+	}
+	float3 SoftNormal = 0.0;
+	if (bSoft)
+	{
+		float2 Turn;
+		sincos(6.2831853 * Dither, Turn.x, Turn.y);
+		float3 Start[SKIN_RAYS];
+		float2 StartUV[SKIN_RAYS];
+		uint i;
+		for (i = 0; i < SKIN_RAYS; ++i)
+		{
+			const float2 To = SkinPlaces[i] * Spread;
+			const float2 At = clamp(floor(Pixel + 0.5 + float2(To.x * Turn.y - To.y * Turn.x, To.x * Turn.x + To.y * Turn.y)), ViewMin, ViewMax - 1.0) + 0.5;
+			const float AtZ = LookupDeviceZ(At * View.BufferSizeAndInvSize.zw);
+			// not across to another arm or to the shirt behind it
+			const bool bSame = AtZ > 0.0 && abs(ConvertFromDeviceZ(AtZ) - Depth) < 3.0 * SKIN_SPREAD;
+			Start[i] = bSame ? SvPositionToTranslatedWorld(float4(At, AtZ, 1.0)) : Place;
+			StartUV[i] = bSame ? At * View.BufferSizeAndInvSize.zw : UV;
+		}
+		for (k = 0; k < Lamps; ++k)
+		{
+			float2 HitUV = 0.0;
+			float Farthest = 0.0, Blocked = 0.0;
+			for (i = 0; i < SKIN_RAYS; ++i)
+			{
+				float2 RayUV = 0.0;
+				const float HitAt = CastScreenSpaceShadowRay(Start[i], normalize(LampPlace[k].xyz - Start[i]), Length, 8, frac(Dither + (i + 0.5) / SKIN_RAYS), 2.0, false, RayUV);
+				if (HitAt > 0.0)
+				{
+					Blocked += 1.0 / SKIN_RAYS;
+					HitUV = RayUV;
+					Farthest = max(Farthest, HitAt);
+				}
+			}
+			Hit[k] = float4(HitUV, Farthest, Blocked);
+			bAny = bAny || Blocked > 0.0;
+		}
+		if (!bAny)
+		{
+			return;
+		}
+		for (i = 0; i < SKIN_RAYS; ++i)
+		{
+			const FGBufferData There = GetScreenSpaceData(StartUV[i]).GBuffer;
+			SoftNormal += There.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE ? There.WorldNormal : 0.0;
+		}
 	}
 
 	const FGBufferData Surface = GetGBufferData(UV);
@@ -72,6 +131,7 @@ void MainCS(uint3 Group : SV_GroupID, uint3 InGroup : SV_GroupThreadID)
 	const bool bThin = IsSubsurfaceModel(Surface.ShadingModelID);
 	const bool bLetsLightIn = bThin && Surface.ShadingModelID != SHADINGMODELID_HAIR && Surface.ShadingModelID != SHADINGMODELID_EYE && Surface.ShadingModelID != SHADINGMODELID_SUBSURFACE_PROFILE;
 
+	const float3 DiffuseNormal = bSoft ? normalize(SoftNormal + 0.001 * Surface.WorldNormal) : Surface.WorldNormal;
 	const float3 ToEye = normalize(View.TranslatedWorldCameraOrigin - Place);
 	const float NoV = saturate(abs(dot(Surface.WorldNormal, ToEye)) + 0.00001);
 	const float Rough = Pow4(max(Surface.Roughness, 0.02));
@@ -94,7 +154,7 @@ void MainCS(uint3 Group : SV_GroupID, uint3 InGroup : SV_GroupThreadID)
 		{
 			continue;
 		}
-		float3 Seen = Surface.DiffuseColor * (saturate(NoL) / PI);
+		float3 Seen = Surface.DiffuseColor * (saturate(dot(DiffuseNormal, L)) / PI);
 		const float3 Half = normalize(L + ToEye);
 		Seen += D_GGX(Rough, saturate(dot(Surface.WorldNormal, Half))) * Vis_SmithJointApprox(Rough, NoV, saturate(NoL)) * F_Schlick(Surface.SpecularColor, saturate(dot(ToEye, Half))) * (saturate(NoL) * Gloss);
 		if (bLetsLightIn)
@@ -104,7 +164,7 @@ void MainCS(uint3 Group : SV_GroupID, uint3 InGroup : SV_GroupThreadID)
 			Seen += ExtractSubsurfaceColor(Surface) * (Surface.GBufferAO * lerp(1.0, Wrapped, Opacity) / (PI * 2.0));
 		}
 		// The engine lets thin things like grass throw weaker shadows from close by. Compared with its pictures that would be too weak here.
-		Taken += Seen * LampPower[k].rgb * (Cone * Reach * ShapeOfLamp(dot(L, -LampToward[k].xyz)) / (DistanceSq + 1.0));
+		Taken += Seen * Hit[k].w * LampPower[k].rgb * (Cone * Reach * ShapeOfLamp(dot(L, -LampToward[k].xyz)) / (DistanceSq + 1.0));
 	}
 	if (any(Taken > 0.0))
 	{
