@@ -1,9 +1,10 @@
 """Goalkeeper gloves and long sleeves: the material of the gloves (M_KeeperGloves) and the ten meshes of prepare_keeper_gloves.py.
 
-    UnrealEditor-Cmd.exe FM27Gate2.uproject -run=pythonscript -script="<this file> [material]"
+    UnrealEditor-Cmd.exe FM27Gate2.uproject -run=pythonscript -script="<this file> [material|meshes]"
 
-The meshes come from the MetaHuman-based bodies, so Git ignores their folder (Content/Keepers) and every PC builds its own. Without them
-goalkeepers keep bare hands and short sleeves. With "material" only the material is made again.
+The meshes come from the MetaHuman-based bodies, so Git ignores their folder (Content/Keepers2) and every PC builds its own. Without them
+goalkeepers keep bare hands and short sleeves. With "material" or "meshes" only that part is made again.
+The FBX files need the UV layer PrintUV for the kit picture that goes around the shirt, prepare_keeper_gloves.py writes it.
 """
 import sys
 from pathlib import Path
@@ -14,8 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_gate3_live_scene as scene
 from build_goal_net import PROP, custom, finish, mel, new_material, uv
 
-FBX = Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\keeper_gloves")
-TARGET = "/FM27LiveBridge/Keepers"
+FBX = Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\keeper_gloves2")
+TARGET = "/FM27LiveBridge/Keepers2"
 
 # UV0: x wrist 0 to finger tip 1 (fingers from 0.42), y back 0 to palm 1. UV1: x over the strap 0 to 1, below 0 on the hand, y 1 in the middle
 # of the back or the palm, 0 at the sides. Style: 0 pads on the fingers, 1 coloured fingers, 2 stripes over the back of the hand.
@@ -61,7 +62,10 @@ def build_material() -> None:
 
 def build_meshes() -> None:
     library = unreal.EditorAssetLibrary
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/FM27LiveBridge"], True)
     gloves = library.load_asset("/FM27LiveBridge/M_KeeperGloves")
+    if gloves is None:
+        raise RuntimeError("M_KeeperGloves is missing, run this script without \"meshes\"")
     kit = next(m.material_interface for m in library.load_asset("/Game/Gate3/Characters/SKM_FM27_Player_Male").materials if str(m.material_slot_name) == "KitCloth")
     for fbx in sorted(FBX.glob("SKM_FM27_Keeper_*.fbx")):
         mesh = scene.import_rigged_player_mesh(f"{TARGET}/{fbx.stem}", fbx, gloves, kit, gloves, {"glove": gloves, "sleeve": kit})
@@ -71,7 +75,8 @@ def build_meshes() -> None:
         unreal.log(f"[Keepers] {fbx.stem} vertices {editor.get_num_verts(mesh, 0)} slots {[str(m.material_slot_name) for m in mesh.materials]}")
 
 
-build_material()
-unreal.log("[Keepers] material built")
+if "meshes" not in sys.argv[1:]:
+    build_material()
+    unreal.log("[Keepers] material built")
 if "material" not in sys.argv[1:]:
     build_meshes()

@@ -50,7 +50,9 @@ ue5/FM27Gate2/Plugins/glTFRuntime/
 # Player bodies with simpler versions, MetaHuman-based. build_player_lods.py makes them on every PC.
 ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Players/
 ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Players2/
+ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Players3/
 ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Keepers/
+ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Keepers2/
 
 # Python bytecode caches
 __pycache__/

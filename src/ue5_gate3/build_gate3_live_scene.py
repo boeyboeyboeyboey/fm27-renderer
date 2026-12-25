@@ -3494,15 +3494,16 @@ return smoothstep(thr, thr + 0.42, early + 0.26 * n) * saturate(front + back + s
 """
 
 
-def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+def build_kit_cloth_material(tex: dict[str, unreal.Texture2D], path: str = f"{MAT_PKG}/M_Gate3_KitCloth") -> unreal.Material:
     """Master kit material: Sortitoutsi kit PNG + our knit, seams and collar ribs + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
     Uses CustomPrimitiveData[0..8] and [10..15] (9 is the boots; 2 is how soaked the shirt is, 13-15 the skin tone under it); slot 8 is the shirt number, printed on the back by KitPrint, and
     10-12 mix the simulated shirt creases (prepare_shirt_folds.py) with the arms and the back.
+    With PrintLayout 1 the kit's colours and the number follow the third UV layer, which goes around the body (lay_kit_print.py).
+    Matches use the plugin's own copy, M_KitCloth: run build_kit_cloth.py as well after a change here.
     """
     mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_KitCloth"
-    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    mat = unreal.load_asset(path) or ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLOTH)
 
@@ -3514,6 +3515,16 @@ def build_kit_cloth_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     p_tex.set_editor_property("parameter_name", "KitTexture")
     p_tex.set_editor_property("texture", tex["fab48_col"])
     p_tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    uv_kit = []
+    for channel in (0, 2):
+        uv_kit.append(mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1300, -100 + 60 * channel))
+        uv_kit[-1].set_editor_property("coordinate_index", channel)
+    s_layout = make_scalar_param(mat, "PrintLayout", 0.0, -1300, 100)
+    uv_print = make_custom_hlsl(
+        mat, "PrintPlace", "return lerp(UV, Around, step(0.5, PrintLayout));",
+        [("UV", uv_kit[0], ""), ("Around", uv_kit[1], ""), ("PrintLayout", s_layout, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2, -1120, -60)
+    mel.connect_material_expressions(uv_print, "", p_tex, "UVs")
 
     s_use = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -960, 80)
     s_use.set_editor_property("parameter_name", "UseKitTexture")
@@ -3591,6 +3602,7 @@ return float4(slope, shade, 0.94 + 0.10 * cloth * tiny + 0.08 * seam.a);
     p_soft.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
     p_soft.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
     p_soft.set_editor_property("const_mip_value", 6)
+    mel.connect_material_expressions(uv_print, "", p_soft, "UVs")
     mul_rgh = make_custom_hlsl(
         mat, "KitRoughness", """
 float2 c = abs(UV - float2(0.5, 0.765));
@@ -3598,7 +3610,7 @@ float chest = saturate((0.115 - c.x) * 40.0) * saturate((0.10 - c.y) * 40.0);
 float film = chest * saturate((distance(Art, Soft) - 0.25) * 4.0) * saturate(UseKit);
 return Rgh * Sewn.a * lerp(1.0, 0.68, film);
 """,
-        [("Rgh", s_rgh, ""), ("Sewn", c_sewn, ""), ("UV", uv0, ""), ("Art", p_tex, "RGB"), ("Soft", p_soft, "RGB"), ("UseKit", s_use, "")],
+        [("Rgh", s_rgh, ""), ("Sewn", c_sewn, ""), ("UV", uv_print, ""), ("Art", p_tex, "RGB"), ("Soft", p_soft, "RGB"), ("UseKit", s_use, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT1, -400, 320,
     )
 
@@ -3617,8 +3629,9 @@ if (num > 0 && num < 100) {
     // Ink width / height of each digit in T_ShirtNumbers_Atlas (printed by generate_shirt_numbers_atlas).
     const float inkW[10] = { 0.582, 0.312, 0.596, 0.601, 0.673, 0.582, 0.577, 0.572, 0.620, 0.577 };
     // The back panel is upside down in the kit template, so right and down (seen from behind) are -u and -v.
-    // The digits are 124 template pixels tall, about 24 cm; 1.02 undoes how the loose shirt stretches the panel sideways.
-    float2 q = float2(0.5 - UV.x, 0.329 - UV.y) * 1024.0 / (float2(1.02, 1.0) * 124.0); // in digit heights
+    // The digits are 124 template pixels tall, about 24 cm. The width undoes how the shirt squeezes the picture sideways: 1.02 when it is
+    // projected, 1.17 when it goes around the body (about 605 template pixels a metre across, 517 down).
+    float2 q = float2(0.5 - UV.x, 0.329 - UV.y) * 1024.0 / (float2(lerp(1.02, 1.17, step(0.5, PrintLayout)), 1.0) * 124.0); // in digit heights
     int ones = num % 10;
     int tens = num / 10;
     float wO = inkW[ones];
@@ -3658,10 +3671,11 @@ return float4(cloth, lerp(BaseRgh, 0.50, print * 0.8));
         [
             ("KitCol", lerp_col, ""),
             ("BaseRgh", mul_rgh, ""),
-            ("UV", uv0, ""),
+            ("UV", uv_print, ""),
             ("ShirtNumber", cpd_num, ""),
             ("NumberColor", v_num, ""),
             ("NumTex", t_num, ""),
+            ("PrintLayout", s_layout, ""),
             ("KitSaturation", make_scalar_param(mat, "KitSaturation", 0.80, -960, 1320), ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -380, -40,

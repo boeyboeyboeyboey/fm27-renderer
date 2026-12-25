@@ -661,6 +661,10 @@ static TAutoConsoleVariable<int32> CVarFM27PlayerBodies(
 	TEXT("r.FM27.PlayerBodies"), 1,
 	TEXT("1 = bodies whose shorts have two separate legs, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27KitPrint(
+	TEXT("r.FM27.KitPrint"), 1,
+	TEXT("1 = the kit picture goes around the shirt, 0 = it is projected from the front and the back as before 25 Dec 2026."));
+
 /** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
@@ -671,11 +675,11 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	{
 		return;
 	}
-	for (const TCHAR* Folder : { TEXT("/FM27LiveBridge/Players2/"), TEXT("/FM27LiveBridge/Players/") })
+	for (const TCHAR* Folder : { TEXT("/FM27LiveBridge/Players3/"), TEXT("/FM27LiveBridge/Players2/"), TEXT("/FM27LiveBridge/Players/") })
 	{
 		const FString Copy = Folder + Name;
 		FString CopyFile;
-		if ((Copy.Contains(TEXT("/Players2/")) && CVarFM27PlayerBodies.GetValueOnGameThread() == 0) || !FPackageName::DoesPackageExist(Copy, &CopyFile))
+		if ((!Copy.Contains(TEXT("/Players/")) && CVarFM27PlayerBodies.GetValueOnGameThread() == 0) || !FPackageName::DoesPackageExist(Copy, &CopyFile))
 		{
 			continue;
 		}
@@ -693,6 +697,37 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	if (USkeletalMesh* Plain = LoadObject<USkeletalMesh>(nullptr, *Original))
 	{
 		Body = Plain;
+	}
+}
+
+/** Tells the kits which layout of the picture to use. Only the bodies in Players3 and the sleeves in Keepers2 have the one that goes around the
+ *  shirt. All players share the kit materials, so one part without it keeps everybody on the old layout. */
+void AFM27LiveBridgeActor::UpdateKitPrint()
+{
+	const auto HasIt = [](const USkeletalMesh* Body) { return !Body || Body->GetOutermost()->GetName().StartsWith(TEXT("/FM27LiveBridge/Players3/")); };
+	bool bBodiesHaveIt = PlayerMeshAsset && HasIt(PlayerMeshAsset) && HasIt(FemalePlayerMeshAsset);
+	for (const TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
+	{
+		for (const USkeletalMesh* Body : *Bodies)
+		{
+			bBodiesHaveIt &= HasIt(Body);
+		}
+	}
+	for (int32 i = 0; i < 10 && bBodiesHaveIt; ++i)
+	{
+		const FString Sleeves = FString::Printf(TEXT("SKM_FM27_Keeper_%s_BT%d"), i < 5 ? TEXT("Male") : TEXT("Female"), i % 5);
+		bBodiesHaveIt = FPackageName::DoesPackageExist(TEXT("/FM27LiveBridge/Keepers2/") + Sleeves) || !FPackageName::DoesPackageExist(TEXT("/FM27LiveBridge/Keepers/") + Sleeves);
+	}
+	KitPrintShown = CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
+	for (const TArray<TObjectPtr<UMaterialInstanceDynamic>>* Kits : { &KitShirtMats, &KitShortsMats })
+	{
+		for (UMaterialInstanceDynamic* Kit : *Kits)
+		{
+			if (Kit)
+			{
+				Kit->SetScalarParameterValue(TEXT("PrintLayout"), bBodiesHaveIt ? KitPrintShown : 0.0f);
+			}
+		}
 	}
 }
 
@@ -824,6 +859,14 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			{
 				FallbackHairMeshes.Add(HM);
 			}
+		}
+	}
+	// The map names the kit material of build_gate3_live_scene.py. The plugin's own copy (build_kit_cloth.py) does the same and also the print around the shirt.
+	if (!KitBaseMaterial || KitBaseMaterial->GetFName() == FName(TEXT("M_Gate3_KitCloth")))
+	{
+		if (UMaterialInterface* Own = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_KitCloth.M_KitCloth"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			KitBaseMaterial = Own;
 		}
 	}
 	if (!KitBaseMaterial)
@@ -1197,6 +1240,8 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 		}
 	}
 
+	UpdateKitPrint();
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Kit material %s, body %s"), *GetNameSafe(KitBaseMaterial), PlayerMeshAsset ? *PlayerMeshAsset->GetOutermost()->GetName() : TEXT("none"));
 	MaleHeadAnchorTransform = ComputeHeadAnchorTransform(PlayerMeshAsset, TEXT("head"));
 	FemaleHeadAnchorTransform = bFemaleRigReady ? ComputeHeadAnchorTransform(FemalePlayerMeshAsset, TEXT("head")) : MaleHeadAnchorTransform;
 	auto BuildRefCS = [](const USkeletalMesh* SkMesh, TArray<FTransform>& OutCS)
@@ -2368,6 +2413,10 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	}
 
 	CheckKeeperSwitches();
+	if (KitPrintShown != (CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f))
+	{
+		UpdateKitPrint();
+	}
 	if (PlayerBodiesShown != CVarFM27PlayerBodies.GetValueOnGameThread() && Reader.HasValidMeta() && GetWorld()->IsGameWorld())
 	{
 		ChoosePlayerBodies();
@@ -2375,6 +2424,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 		{
 			BodyType = INDEX_NONE;	// the match data below then gives everybody a body again
 		}
+		UpdateKitPrint();
 		bMetaChanged = true;
 	}
 	if (bMetaChanged && Reader.HasValidMeta())
