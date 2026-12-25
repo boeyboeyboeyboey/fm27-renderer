@@ -1,4 +1,5 @@
 #include "FM27LiveBridgeActor.h"
+#include "FM27LiveBridgeActorInternal.h"
 #include "FM27LiveBridgeModule.h"
 
 #include "ComponentRecreateRenderStateContext.h"
@@ -92,7 +93,7 @@ void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
 static FString StoredLightFolder()
 {
 	// ProjectSavedDir() is in the user profile with -game.
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved/StoredLight")));
+	return FM27BridgeInternal::FindDataFolder(TEXT("Saved/StoredLight"), TEXT("Saved/StoredLight"));
 }
 
 /** Lets a separate program (src/fm27_to_ue5/stored_light/bake.cpp) work out the light that is missing here, beside the match and only

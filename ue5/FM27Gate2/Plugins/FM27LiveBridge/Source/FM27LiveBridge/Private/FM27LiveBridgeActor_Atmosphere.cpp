@@ -714,9 +714,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		{
 			break;
 		}
-#if WITH_EDITOR
-		Lamp->SetActorLabel(FString::Printf(TEXT("Light_FloodTower_%d"), LampIdx), false);
-#endif
+		GiveLabel(Lamp, FString::Printf(TEXT("Light_FloodTower_%d"), LampIdx));
 		Lamp->SetMobility(EComponentMobility::Movable);
 		FloodLightActors.Add(Lamp);
 	}

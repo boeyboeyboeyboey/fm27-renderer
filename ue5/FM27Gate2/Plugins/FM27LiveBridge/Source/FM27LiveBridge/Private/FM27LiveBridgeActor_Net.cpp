@@ -169,6 +169,7 @@ void AFM27LiveBridgeActor::InitializeGoalNets()
 		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(GoalsRoot, NAME_None, RF_Transient);
 		Part->SetMobility(EComponentMobility::Movable);
 		Part->SetStaticMesh(PartMesh);
+		Part->bIgnoreInstanceForTextureStreaming = true;	// made at run time, the texture streaming of a packaged program has no numbers for it
 		Part->SetMaterial(0, Material);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCastShadow(bShadow);
