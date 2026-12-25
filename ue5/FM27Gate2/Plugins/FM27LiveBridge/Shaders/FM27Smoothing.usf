@@ -1,0 +1,182 @@
+// Edge smoothing over time in one pass, for 100% resolution. Made for a broadcast camera: a slow pan over a pitch, small players, nets, lines.
+// Every pixel keeps two things from picture to picture: its colour, and how it has behaved (blurred brightness, how much its own brightness
+// jumps between pictures, how many pictures it is made of, distance). A thin line that is hit by some pictures and missed by others jumps,
+// but its blurred brightness stays: it is kept. A real change moves the blurred brightness too: the past is dropped.
+#include "/Engine/Private/Common.ush"
+
+int2 InputMin;
+int2 InputMax;			// last pixel
+int2 OutputSize;
+float2 OutputSizeInv;
+float2 Jitter;
+float HistoryExposure;	// brings the past to today's brightness
+float OneOverPreExposure;
+float MaxPictures;
+float MovingPictures;
+float KeepBox;
+float TightBox;
+float Narrow;
+uint bCut;
+uint Frame;
+
+Texture2D EyeExposure;
+Texture2D SceneColor;
+Texture2D<float> SceneDepth;
+Texture2D SceneVelocity;
+Texture2D PastColor;
+Texture2D PastState;
+SamplerState Bilinear;
+RWTexture2D<float3> OutColor;
+RWTexture2D<float4> OutState;
+
+#define EDGE 10
+groupshared float3 TileColor[EDGE * EDGE];
+groupshared float TileDepth[EDGE * EDGE];
+
+static float DisplayExposure;
+
+// Brightness squeezed to 0..1 as the eye sees it, so that one glaring point does not outweigh its neighbours
+float3 Squeeze(float3 C)
+{
+	const float3 Y = float3(dot(C, float3(.25, .5, .25)), dot(C, float3(.5, 0, -.5)), dot(C, float3(-.25, .5, -.25)));
+	return Y * (DisplayExposure / (1.0 + Y.x * DisplayExposure));
+}
+
+float3 Unsqueeze(float3 Y)
+{
+	Y /= max(1.0 - Y.x, 0.001) * DisplayExposure;
+	return max(float3(Y.x + Y.y - Y.z, Y.x + Y.z, Y.x - Y.y - Y.z), 0.0);
+}
+
+// The past with Catmull-Rom weights in five reads (corners left out)
+float3 ReadPast(float2 UV)
+{
+	const float2 At = UV * OutputSize, Mid = floor(At - 0.5) + 0.5, f = At - Mid;
+	const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+	const float2 w12 = w1 + w2, a = (Mid - 1.0) * OutputSizeInv, b = (Mid + w2 / w12) * OutputSizeInv, c = (Mid + 2.0) * OutputSizeInv;
+	const float4 W = float4(w12.x * w0.y, w0.x * w12.y, w3.x * w12.y, w12.x * w3.y);
+	const float WMid = w12.x * w12.y;
+	const float3 Sum = PastColor.SampleLevel(Bilinear, float2(b.x, a.y), 0).rgb * W.x + PastColor.SampleLevel(Bilinear, float2(a.x, b.y), 0).rgb * W.y
+		+ PastColor.SampleLevel(Bilinear, b, 0).rgb * WMid
+		+ PastColor.SampleLevel(Bilinear, float2(c.x, b.y), 0).rgb * W.z + PastColor.SampleLevel(Bilinear, float2(b.x, c.y), 0).rgb * W.w;
+	return max(Sum / (WMid + dot(W, 1.0)), 0.0);
+}
+
+[numthreads(8, 8, 1)]
+void MainCS(uint2 Group : SV_GroupID, uint2 InGroup : SV_GroupThreadID, uint Index : SV_GroupIndex, uint2 P : SV_DispatchThreadID)
+{
+	DisplayExposure = EyeExposure.Load(int3(0, 0, 0)).x * OneOverPreExposure;
+	const int2 First = int2(Group * 8) - 1;
+	for (uint Cell = Index; Cell < EDGE * EDGE; Cell += 64)
+	{
+		const int2 At = clamp(InputMin + First + int2(Cell % EDGE, Cell / EDGE), InputMin, InputMax);
+		TileColor[Cell] = Squeeze(max(SceneColor.Load(int3(At, 0)).rgb, 0.0));
+		TileDepth[Cell] = SceneDepth.Load(int3(At, 0));
+	}
+	GroupMemoryBarrierWithGroupSync();
+	if (any(int2(P) >= OutputSize))
+	{
+		return;
+	}
+	const uint Mid = (InGroup.y + 1) * EDGE + InGroup.x + 1;
+
+	// The movement of the nearest thing around, so that edges move with what they belong to
+	int2 Nearest = 0;
+	float Depth = TileDepth[Mid];
+	for (int k = 0; k < 4; ++k)
+	{
+		const int2 Off = int2((k & 1) * 2 - 1, (k >> 1) * 2 - 1);
+		const float D = TileDepth[Mid + Off.y * EDGE + Off.x];
+		if (D > Depth)
+		{
+			Depth = D;
+			Nearest = Off;
+		}
+	}
+	const float2 UV = (P + 0.5) * OutputSizeInv, Screen = UV * float2(2, -2) + float2(-1, 1);
+	const float4 Moved = SceneVelocity.Load(int3(clamp(InputMin + int2(P) + Nearest, InputMin, InputMax), 0));
+	float3 Velocity;
+	if (Moved.x > 0.0)
+	{
+		Velocity = DecodeVelocityFromTexture(Moved);
+	}
+	else
+	{
+		const float4 Before = mul(float4(Screen, Depth, 1), View.ClipToPrevClip);
+		Velocity = float3(Screen, Depth) - Before.xyz / Before.w;
+	}
+	const float2 PastUV = UV - Velocity.xy * float2(0.5, -0.5);
+	const float Speed = length(Velocity.xy * float2(0.5, -0.5) * OutputSize);		// pixels
+
+	// The nine pixels around, weighted by how far their sample lies from the middle of this pixel
+	float3 Sum = 0, Sum2 = 0, Near = 0, Low = 1e9, High = -1e9;
+	float SumW = 0, NearW = 0, OwnW = 0;
+	for (int y = -1; y <= 1; ++y)
+	{
+		for (int x = -1; x <= 1; ++x)
+		{
+			const float3 C = TileColor[Mid + y * EDGE + x];
+			const float2 d = float2(x, y) - Jitter;
+			const float D2 = dot(d, d), Wide = exp(-0.8 * D2), Sharp = exp(-Narrow * D2);
+			Sum += C * Wide;
+			Sum2 += C * C * Wide;
+			SumW += Wide;
+			Near += C * Sharp;
+			NearW += Sharp;
+			OwnW = max(OwnW, Sharp);
+			Low = min(Low, C);
+			High = max(High, C);
+		}
+	}
+	const float3 Mean = Sum / SumW, Spread = sqrt(max(Sum2 / SumW - Mean * Mean, 0.0));
+	const float3 Now = Near / NearW;
+
+	// What this place looked like before
+	const bool bHasPast = bCut == 0 && all(PastUV > 0.0) && all(PastUV < 1.0);
+	float4 State = bHasPast ? PastState.SampleLevel(Bilinear, PastUV, 0) : 0.0;		// blurred brightness, squared jumps, pictures, distance
+	float Pictures = 0.0, Change = 1.0;
+	float3 Past = Mean;
+	if (bHasPast)
+	{
+		// Something nearer was here a picture ago: what it covered has no past
+		const float Was = ConvertFromDeviceZ(max(Depth - Velocity.z, 1e-7));
+		const float4 Around = PastState.GatherAlpha(Bilinear, PastUV);
+		const float2 f = frac(PastUV * OutputSize - 0.5);
+		const float4 Share = float4((1 - f.x) * f.y, f.x * f.y, f.x * (1 - f.y), (1 - f.x) * (1 - f.y));
+		const float Open = dot(Share, saturate(1.0 - (Was * 0.994 - Around) / (Was * 0.006)));
+		Pictures = State.z * Open;
+
+		Past = Squeeze(ReadPast(PastUV) * HistoryExposure);
+		const float Jumps = sqrt(max(State.y, 0.0)), Diff = abs(Mean.x - State.x);
+		Change = saturate((Diff - (0.55 * Jumps + 0.30 * Spread.x + 0.004)) / (0.35 * Spread.x + 0.012));
+		Pictures *= 1.0 - Change;
+
+		// Colours the surroundings cannot explain are pulled back to them: hardly for a place that has been steady, at once for a changed one
+		const float Steady = saturate(Pictures / 6.0) * (1.0 - Change);
+		const float3 Room = Spread * lerp(TightBox, KeepBox, Steady) + float3(Jumps * 1.6 * Steady, 0, 0) + 0.002;
+		const float3 Pulled = clamp(Past, min(Mean - Room, lerp(Mean, Low, Steady)), max(Mean + Room, lerp(Mean, High, Steady)));
+		Pictures *= 1.0 / (1.0 + 6.0 * abs(Pulled.x - Past.x) / max(Mean.x, 0.02));
+		Past = Pulled;
+	}
+	Pictures = min(Pictures, lerp(MaxPictures, MovingPictures, saturate(Speed * 0.5)));
+
+	// Few pictures yet: a softer mix of this one, or bare edges would flash
+	const float3 Fresh = lerp(Mean, Now, saturate(0.25 + Pictures * 0.25));
+	const float Own = lerp(1.0, OwnW, saturate(Pictures * 0.25));
+	const float Alpha = Own / (Pictures + Own);
+	const float3 Result = lerp(Past, Fresh, Alpha);
+
+	const float StateAlpha = max(1.0 / (Pictures + 1.0), 0.12);
+	const float Jump = Now.x - (bHasPast ? lerp(State.x, Mean.x, Change) : Mean.x);
+	float4 NewState;
+	NewState.x = lerp(State.x, Mean.x, max(StateAlpha, Change));
+	NewState.y = lerp(State.y, Jump * Jump, StateAlpha) * (1.0 - Change);
+	NewState.z = min(Pictures + Own, MaxPictures);
+	NewState.w = ConvertFromDeviceZ(max(Depth, 1e-7));
+	OutState[P] = select(isfinite(NewState), NewState, 0.0);
+
+	// The stored colour has only 6 and 5 bits below its exponent: rounding up or down at random keeps the mean right
+	const float Dice = InterleavedGradientNoise(P + 0.5, Frame & 63) - 0.5;
+	const float3 C = Unsqueeze(Result) * (1.0 + Dice * float3(1.0 / 64.0, 1.0 / 64.0, 1.0 / 32.0));
+	OutColor[P] = select(isfinite(C), min(C, 65000.0), 0.0);
+}
