@@ -287,6 +287,7 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	}
 	EntityActors.Empty();
 	EntityPoseComps.Empty();
+	EntityKeeperParts.Empty();
 	EntityHeadAnchors.Empty();
 	EntityFallbackHeadComps.Empty();
 	EntityFallbackHairComps.Empty();
@@ -2366,6 +2367,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 		bHasLastSlot = false;
 	}
 
+	CheckKeeperSwitches();
 	if (PlayerBodiesShown != CVarFM27PlayerBodies.GetValueOnGameThread() && Reader.HasValidMeta() && GetWorld()->IsGameWorld())
 	{
 		ChoosePlayerBodies();

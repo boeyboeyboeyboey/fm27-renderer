@@ -1751,6 +1751,8 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		EntityBootStyle[i] = (Desc.Kind == EFM27EntityKindCode::Player) ? static_cast<float>(kBootStyleMix[(SeedHash >> 9) & 15u]) : 0.0f;
 	}
 
+	UpdateKeeperParts();
+
 	// 0, 0 is open sea: a ground without a place in the game.
 	bFeedHasClimate = Meta.ClimateValid == 1u && (Meta.StadiumLatitude != 0.0f || Meta.StadiumLongitude != 0.0f) && FMath::Abs(Meta.TemperatureC) < 55.0f && FMath::Abs(Meta.StadiumLatitude) <= 90.0f && FMath::Abs(Meta.StadiumLongitude) <= 180.0f;
 	FeedTemperatureC = Meta.TemperatureC;

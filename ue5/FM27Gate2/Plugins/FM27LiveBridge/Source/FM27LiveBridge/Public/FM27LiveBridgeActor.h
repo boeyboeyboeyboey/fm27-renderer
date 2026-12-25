@@ -738,6 +738,10 @@ private:
 	/** The set of bodies that r.FM27.PlayerBodies names */
 	void ChoosePlayerBodies();
 	int32 PlayerBodiesShown = 1;
+	void UpdateKeeperParts();
+	void CheckKeeperSwitches();
+	void CopySurfaceDataToKeeperPart(int32 EntityIdx);
+	int32 KeeperPartsShown = 0;	// see WantedKeeperParts
 	void SkipUnseenEffects(bool bKnownView, const FTransform& CamXf, double TanH, double TanV, double TallestPixels);
 	void DrawEverything();
 	bool bSkipSkinGlow = false;
@@ -843,6 +847,13 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UFM27PoseableMeshComponent>> EntityPoseComps;
+
+	/** Gloves and long sleeves of the goalkeepers, empty for everybody else */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USkeletalMeshComponent>> EntityKeeperParts;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> KeeperGlovesMaterial;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> EntityHeadAnchors;

@@ -252,6 +252,7 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 			RFMid->SetScalarParameterValue(TEXT("Specular"), FMath::Lerp(0.36f, 0.42f, FMath::Max(RainOnPlayers * 0.4f, Sweat)));
 		}
 	}
+	CopySurfaceDataToKeeperPart(EntityIndex);
 }
 
 void AFM27LiveBridgeActor::ResetAllPlayerSurfaceState()
