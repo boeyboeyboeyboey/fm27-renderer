@@ -1,4 +1,5 @@
 #include "FM27LiveBridgeActor.h"
+#include "FM27LampContact.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
 #include "FM27FaceMeshComponent.h"
@@ -203,6 +204,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	SharedVideoExporter.Shutdown();
 	Reader.Disconnect();
 	DrawEverything();
+	FM27SetLampContact(FFM27LampContact());
 	StopStoredLightCalculation();
 	RemoveStoredLight();
 	if (IsValid(TestGltfPreviewActor))
@@ -2723,6 +2725,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	PauseOffscreenPoses();
 	ChoosePlayerLods();
 	UpdateTurfShellLayers();
+	UpdateLampContact();
 	FlushDeferredBallEvents();
 	PublishSharedVideoCameraState();
 }

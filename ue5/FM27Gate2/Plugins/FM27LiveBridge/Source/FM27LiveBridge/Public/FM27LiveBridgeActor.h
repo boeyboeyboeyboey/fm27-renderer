@@ -1201,6 +1201,8 @@ private:
 	UStaticMesh* BuildTurfLayersMesh(TConstArrayView<float> LayerZCm);
 	void ChooseTurfMaterial();
 	void UpdateTurfShellLayers();
+	/** Tells the pass for the lamps' contact shadows (FM27LampContact.usf) where lamps, players, ball and goals are. */
+	void UpdateLampContact();
 	static bool DoesSurfaceHave3DBlades(int32 SurfaceType);
 	float NextDebrisRand01();
 	void ApplyPitchSurfaceAndCondition();

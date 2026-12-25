@@ -1,0 +1,114 @@
+// The lamps' short contact shadows at players, ball and goals, for FM27LampContact.cpp. The engine works them out for every lamp and
+// every pixel of the picture, stands and sky included. Here only tiles near something that throws one are looked at. The ray is the engine's
+// own (ScreenSpaceShadowRayCast.ush), and what a lamp gives a pixel is worked out as in DeferredLightingCommon.ush.
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+#include "/Engine/Private/BRDF.ush"
+#include "/Engine/Private/ScreenSpaceShadowRayCast.ush"
+
+#define MAX_LAMPS 8
+
+float4 LampPlace[MAX_LAMPS];	// from the camera's origin, 1 / reach
+float4 LampToward[MAX_LAMPS];	// where it shines, cosine of the outer cone
+float4 LampPower[MAX_LAMPS];	// light per square centimetre at 1 cm, 1 / (cosine of the inner - of the outer cone)
+uint Lamps;
+float Gloss;					// the lamps' scale for shine
+float RayLength;				// share of the picture's height
+uint2 ViewMin;
+uint2 ViewMax;
+StructuredBuffer<uint> Tiles;				// place of a tile of TILE_SIZE pixels, x in the lower half
+RWTexture2D<float4> SceneColor;
+
+// Light of a floodlight every 5 degrees from its middle: IES_StadiumFloodlight in build_gate3_live_scene.py, also in bake.cpp.
+static const float Beam[19] = { 1.0, 0.995, 0.985, 0.97, 0.95, 0.925, 0.895, 0.86, 0.815, 0.76, 0.695, 0.615, 0.52, 0.41, 0.28, 0.14, 0.04, 0.005, 0.0 };
+
+float ShapeOfLamp(float CosAngle)
+{
+	const float Step = min(degrees(acos(clamp(CosAngle, -1.0, 1.0))) / 5.0, 17.999);
+	return lerp(Beam[(uint)Step], Beam[(uint)Step + 1], frac(Step));
+}
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 Group : SV_GroupID, uint3 InGroup : SV_GroupThreadID)
+{
+	const uint Tile = Tiles[Group.x];
+	const uint Across = TILE_SIZE / 8;
+	const uint2 Pixel = ViewMin + uint2(Tile & 0xffff, Tile >> 16) * TILE_SIZE + uint2(Group.y % Across, Group.y / Across) * 8 + InGroup.xy;
+	if (any(Pixel >= ViewMax))
+	{
+		return;
+	}
+	const float2 UV = (Pixel + 0.5) * View.BufferSizeAndInvSize.zw;
+	const float DeviceZ = LookupDeviceZ(UV);
+	if (DeviceZ <= 0.0)
+	{
+		return;
+	}
+	const float3 Place = SvPositionToTranslatedWorld(float4(Pixel + 0.5, DeviceZ, 1.0));
+	const float Dither = InterleavedGradientNoise(Pixel + 0.5, View.StateFrameIndexMod8);
+	const float Length = RayLength * GetScreenRayLengthMultiplierForProjectionType(ConvertFromDeviceZ(DeviceZ)).y;
+
+	// Most pixels see every lamp, and for that the depths are enough
+	float4 Hit[MAX_LAMPS];		// where, how far away
+	bool bAny = false;
+	uint k;
+	for (k = 0; k < Lamps; ++k)
+	{
+		float2 HitUV = 0.0;
+		const float HitAt = CastScreenSpaceShadowRay(Place, normalize(LampPlace[k].xyz - Place), Length, 8, Dither, 2.0, false, HitUV);
+		Hit[k] = float4(HitUV, HitAt, 0.0);
+		bAny = bAny || HitAt > 0.0;
+	}
+	if (!bAny)
+	{
+		return;
+	}
+
+	const FGBufferData Surface = GetGBufferData(UV);
+	if (Surface.ShadingModelID == SHADINGMODELID_UNLIT)
+	{
+		return;
+	}
+	const bool bThin = IsSubsurfaceModel(Surface.ShadingModelID);
+	const bool bLetsLightIn = bThin && Surface.ShadingModelID != SHADINGMODELID_HAIR && Surface.ShadingModelID != SHADINGMODELID_EYE && Surface.ShadingModelID != SHADINGMODELID_SUBSURFACE_PROFILE;
+
+	const float3 ToEye = normalize(View.TranslatedWorldCameraOrigin - Place);
+	const float NoV = saturate(abs(dot(Surface.WorldNormal, ToEye)) + 0.00001);
+	const float Rough = Pow4(max(Surface.Roughness, 0.02));
+
+	float3 Taken = 0.0;
+	for (k = 0; k < Lamps; ++k)
+	{
+		const float HitAt = Hit[k].z;
+		if (HitAt <= 0.0)
+		{
+			continue;
+		}
+		const float3 ToLamp = LampPlace[k].xyz - Place;
+		const float DistanceSq = dot(ToLamp, ToLamp);
+		const float3 L = ToLamp * rsqrt(DistanceSq);
+		const float NoL = dot(Surface.WorldNormal, L);
+		const float Cone = Square(saturate((dot(L, -LampToward[k].xyz) - LampToward[k].w) * LampPower[k].w));
+		const float Reach = Square(saturate(1.0 - Square(DistanceSq * Square(LampPlace[k].w))));
+		if ((NoL <= 0.0 && !bThin) || Cone * Reach <= 0.0 || !CastContactShadow(GetGBufferData(Hit[k].xy)))
+		{
+			continue;
+		}
+		float3 Seen = Surface.DiffuseColor * (saturate(NoL) / PI);
+		const float3 Half = normalize(L + ToEye);
+		Seen += D_GGX(Rough, saturate(dot(Surface.WorldNormal, Half))) * Vis_SmithJointApprox(Rough, NoV, saturate(NoL)) * F_Schlick(Surface.SpecularColor, saturate(dot(ToEye, Half))) * (saturate(NoL) * Gloss);
+		if (bLetsLightIn)
+		{
+			const float Opacity = Surface.CustomData.a;
+			const float Wrapped = pow(saturate(NoL / 1.5 + 0.5 / 1.5), 1.5) * (2.5 / 1.5);
+			Seen += ExtractSubsurfaceColor(Surface) * (Surface.GBufferAO * lerp(1.0, Wrapped, Opacity) / (PI * 2.0));
+		}
+		// The engine lets thin things like grass throw weaker shadows from close by. Compared with its pictures that would be too weak here.
+		Taken += Seen * LampPower[k].rgb * (Cone * Reach * ShapeOfLamp(dot(L, -LampToward[k].xyz)) / (DistanceSq + 1.0));
+	}
+	if (any(Taken > 0.0))
+	{
+		const float4 Was = SceneColor[Pixel];
+		SceneColor[Pixel] = float4(max(Was.rgb - Taken * View.PreExposure, Was.rgb * 0.08), Was.a);
+	}
+}

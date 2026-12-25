@@ -1397,9 +1397,10 @@ def _turf_march_hlsl() -> str:
         if (SurfType > 3.5 && SurfType < 7.5) {{
             return Top;
         }}
-        // The 16 heights of SM_TurfShells, then the 8 for distant views (FarTurfLayerZCm in the plugin).
-        static const float LayerZ[24] = {{ {", ".join(f"{2.20 - 2.08 * i / 15:.4f}" for i in range(16))},
-            1.88, 1.60, 1.40, 1.24, 0.96, 0.76, 0.52, 0.12 }};
+        // The 16 heights of SM_TurfShells, then the 8 for distant views (FarTurfLayerZCm in the plugin), then 4 of those.
+        static const float LayerZ[28] = {{ {", ".join(f"{2.20 - 2.08 * i / 15:.4f}" for i in range(16))},
+            1.88, 1.60, 1.40, 1.24, 0.96, 0.76, 0.52, 0.12,
+            1.88, 1.40, 0.96, 0.12 }};
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
         float isHybrid = step(7.5, SurfType);
@@ -1442,8 +1443,14 @@ def _turf_march_hlsl() -> str:
         float full = (1.0 - 0.42 * LiveWearRGB.b) * (puddleSub > 0.02 ? 1.0 - 0.50 * smoothstep(0.25, 0.95, puddleSub) : 1.0);
         float outside = length(max(abs(Mid) - float2(5250.0, 3400.0), 0.0));
 
-        int first = Layers > 8.5 ? 0 : 16;
-        int last = Layers > 8.5 ? 16 : 24;
+        // Below zero: look at half as many heights, then work out which one of the full set the blade reaches.
+        // Not in puddles, where the water hides every height below its own.
+        bool estimate = Layers < 0.0 && waterH < 0.0;
+        bool near = abs(Layers) > 8.5;
+        int first = near ? (estimate ? 16 : 0) : (estimate ? 24 : 16);
+        int last = near ? (estimate ? 24 : 16) : (estimate ? 28 : 24);
+        float missedZ = 0.0;
+        float missedBy = 0.0;
         [loop] for (int i = first; i < last; ++i) {{
             float z = LayerZ[i] * ScaleZ;
             float h = saturate((z - 0.10) / lerp(2.10, 0.95, is4G));
@@ -1464,7 +1471,21 @@ def _turf_march_hlsl() -> str:
             float maxH = full * saturate(1.0 - mudWear * (1.18 - 0.42 * tuftBreak) - thin);
             maxH *= 1.0 - smoothstep(110.0, 190.0, outside + (clump.g - 0.5) * 60.0);
             float density = bladeField * maxH + distMix * (1.0 - h) * (1.0 - mudWear * 0.92) * (1.0 - puddleSub) * 0.14;
-            if (density >= h * 0.86 + 0.04) {{
+            float over = density - (h * 0.86 + 0.04);
+            if (over < 0.0) {{
+                missedZ = z;
+                missedBy = -over;
+            }} else {{
+                if (estimate) {{
+                    // The blade ends between this height and the one before. Take the highest of the full set below its end.
+                    // At the first height nothing was missed yet, there the blade goes on for as long as it has more than it needs.
+                    float end = i > first ? lerp(z, missedZ, over / max(over + missedBy, 0.0001)) : z + over / 0.86 * lerp(2.10, 0.95, is4G);
+                    [loop] for (int k = near ? 0 : 16; k < (near ? 16 : 24); ++k) {{
+                        float lower = LayerZ[k] * ScaleZ;
+                        z = lower <= end ? max(z, lower) : z;
+                    }}
+                    at = Top.xy + slope * (z - Top.z);
+                }}
                 Hit = 1.0;
                 Fine = fine.rgb;
                 FineA = fine.a;
