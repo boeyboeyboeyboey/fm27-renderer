@@ -24,6 +24,7 @@ static TAutoConsoleVariable<int32> CVarFM27HeadLog(
 void AFM27LiveBridgeActor::UpdateBallCarrier(bool bBallValid, float MatchTime)
 {
 	const float Dt = MatchTime - HeadsBallTime;
+	const FVector VelBefore = HeadsBallVelCm;
 	if (FMath::Abs(Dt) > 0.002f)
 	{
 		HeadsBallVelCm = (bBallValid && Dt > 0.0f && Dt < 0.25f) ? (LatestBallPosCm - HeadsBallPosCm) / Dt : FVector::ZeroVector;
@@ -37,11 +38,18 @@ void AFM27LiveBridgeActor::UpdateBallCarrier(bool bBallValid, float MatchTime)
 		NumLooking += Look.HoldSec > 0.0f ? 1 : 0;
 	}
 	double Nearest = FMath::Square(160.0);
+	double NearestTouch = Nearest;
+	int32 Toucher = INDEX_NONE;		// headers too
 	for (int32 i = 0; bBallValid && i < FM27_MAX_ENTITIES; ++i)
 	{
 		if (bHasEntityPrevPos[i] && EntityKinds[i] == EFM27EntityKindCode::Player)
 		{
 			const double DistSq = FVector::DistSquared2D(EntityPrevPosCm[i], LatestBallPosCm);
+			if (DistSq < NearestTouch && LatestBallPosCm.Z < 270.0)
+			{
+				NearestTouch = DistSq;
+				Toucher = i;
+			}
 			if (DistSq < Nearest && LatestBallPosCm.Z < 200.0)
 			{
 				Nearest = DistSq;
@@ -50,6 +58,14 @@ void AFM27LiveBridgeActor::UpdateBallCarrier(bool bBallValid, float MatchTime)
 				LastBallCarrier = i;
 			}
 		}
+	}
+	// Who touched the ball last: it changes its way beside him. A ball that only flies past somebody keeps its speed.
+	SlowBallVelCm += FMath::Clamp(Dt / 0.08f, 0.0f, 1.0f) * (VelBefore - SlowBallVelCm);
+	const bool bTouched = Dt > 0.002f && Dt < 0.25f && FVector::Dist2D(HeadsBallVelCm, SlowBallVelCm) > 200.0;
+	if (bTouched && Toucher != INDEX_NONE && (EntityTeams[Toucher] == 0 || EntityTeams[Toucher] == 1))
+	{
+		LastCarrierOfTeam[EntityTeams[Toucher]] = Toucher;
+		LastCarrierSec[EntityTeams[Toucher]] = MatchTime;
 	}
 }
 

@@ -674,6 +674,10 @@ FVector AFM27LiveBridgeActor::GetTurfClumpFocusPos() const
 	{
 		return FreeCamLoc + FreeCamRot.Vector() * 1200.0;
 	}
+	if (MatchShot.Kind == EFM27Shot::Run || MatchShot.Kind == EFM27Shot::Stand)
+	{
+		return MatchShot.PosCm;
+	}
 	if (CameraMode == 1 && IsValid(BroadcastCamera))
 	{
 		return BroadcastCamera->GetActorLocation() + BroadcastCamera->GetActorForwardVector() * 1400.0;

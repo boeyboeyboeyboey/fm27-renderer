@@ -42,6 +42,41 @@ class USkeleton;
 class UglTFRuntimeAsset;
 class FglTFRuntimeParser;
 
+enum class EFM27Shot : uint8
+{
+	None,		// the match camera has the picture
+	Wait,		// a goal has just been scored
+	Run,		// the scorer runs off
+	Board,		// the stadium board
+	Stand,		// the scorer and his team mates
+	Opening		// the stadium before the kick-off
+};
+
+/** A camera shot of our own. Times are match time in seconds, places in cm. */
+struct FFM27MatchShot
+{
+	EFM27Shot Kind = EFM27Shot::None;
+	int32   Person = INDEX_NONE;
+	int32   Side = 0;					// who scored: 0 home, 1 away
+	int32   Screen = INDEX_NONE;
+	int32   Recuts = 0;
+	int64   Generation = -1;			// the match it belongs to
+	int32   CameraMode = INDEX_NONE;	// the view it interrupts
+	bool    bFresh = true;
+	double  StartSec = 0.0;
+	double  LastSec = 0.0;
+	double  LastPlaySec = 0.0;
+	FVector PosCm = FVector::ZeroVector;
+	FVector VelCm = FVector::ZeroVector;
+	FVector Forward = FVector::ForwardVector;
+	FVector Dir = FVector::ForwardVector;	// from the person to the camera
+	FVector EyeCm = FVector::ZeroVector;
+	FVector LookCm = FVector::ZeroVector;
+	double  HeightCm = 280.0;
+	double  BlockedSec = 0.0;			// how long somebody has been in the way
+	double  AwaySec = 0.0;				// how long he has had his back to the camera
+};
+
 /** One entity pose as passed to the actor and PoseComp by ApplyFrame (post motion polish); used for render-rate interpolation. */
 struct FFM27InterpPose
 {
@@ -773,10 +808,25 @@ private:
 	FFM27HeadGlance EntityGlances[FM27_MAX_ENTITIES];
 	int32 BallCarrier = INDEX_NONE;		// who has the ball now
 	int32 LastBallCarrier = INDEX_NONE;
+	int32 LastCarrierOfTeam[2] = { INDEX_NONE, INDEX_NONE };
+	float LastCarrierSec[2] = { 0.0f, 0.0f };	// match time
+	FFM27MatchShot MatchShot;
+	int64 OpeningGeneration = -1;		// the match whose opening shot has been decided
+	double GetDrawnMatchSec() const;
+	bool GetDrawnPerson(int32 Index, FVector& OutPosCm, FVector& OutForward) const;
+	bool IsInTheWay(int32 Index, const FVector& EyeCm, const FVector& PersonCm, double GapCm) const;
+	void NotifyCameraCut();
+	void BeginGoalShots(int32 ScoringSide);
+	void StartMatchShot(EFM27Shot Kind, double NowSec);
+	void EndMatchShot();
+	void ChooseShotSide(bool bRuns);
+	bool UpdateMatchShot(const FFM27FrameSlot& Slot);
+	void PlaceShotCamera(const FVector& EyeCm, const FRotator& Rot, double TanHalfV, double FocusCm);
 	int32 NumLooking = 0;				// how many look away right now
 	FVector HeadsBallPosCm = FVector::ZeroVector;
 	FVector HeadsBallVelCm = FVector::ZeroVector;	// in match time
 	float HeadsBallTime = 0.0f;
+	FVector SlowBallVelCm = FVector::ZeroVector;	// the ball's speed a moment ago
 	int32 BallTeam = INDEX_NONE;		// the last team that had it
 	FString HeadLogText;
 	float HeadTestYawDeg = 0.0f;

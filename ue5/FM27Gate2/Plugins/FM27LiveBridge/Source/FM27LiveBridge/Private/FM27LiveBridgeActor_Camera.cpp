@@ -193,6 +193,11 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		return;
 	}
 
+	if (UpdateMatchShot(Slot))
+	{
+		return;
+	}
+
 	if (CameraMode == 1 && (Slot.FrameFlags & EFM27FrameFlags::CameraValid) != 0u)
 	{
 		const FFM27CameraState Camera = GetBlendedCamera(Slot);
