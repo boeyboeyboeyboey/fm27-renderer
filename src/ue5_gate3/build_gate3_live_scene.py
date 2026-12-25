@@ -321,6 +321,7 @@ def import_all_textures() -> dict[str, unreal.Texture2D]:
         "skin_light": import_texture(GEN_DIR / "T_BodySkin_Light.png", "T_BodySkin_Light", "folds_tile"),
         "skin_dark": import_texture(GEN_DIR / "T_BodySkin_Dark.png", "T_BodySkin_Dark", "folds_tile"),
         "skin_relief": import_texture(GEN_DIR / "T_BodySkin_Normal.png", "T_BodySkin_Normal", "normal"),
+        "kit_dirt": import_texture(GEN_DIR / "T_KitDirt.png", "T_KitDirt", "folds_tile", TURF_WEAR_PKG),
         "skin_micro": import_texture(GEN_DIR / "T_SkinMicro_Normal.png", "T_SkinMicro_Normal", "normal"),
         # The bodies' UVs sit one tile to the right (UDIM 1002): clamped, every limb would sample the edge of the map.
         "limb_slopes": import_texture(GEN_DIR / "T_LimbShape_S.png", "T_LimbShape_S", "folds_tile"),
@@ -3517,10 +3518,173 @@ return smoothstep(thr, thr + 0.42, early + 0.26 * n) * saturate(front + back + s
 """
 
 
+# Dirt from the ground on kit and skin: GROUND_HLSL works out what lies on a point of the body (mud, juice, dirt, dirtRgh), the material puts it
+# on. FM27LiveBridgeActor_Mud.cpp knows which part of a player touched the ground and sends 15 amounts, three in one number, in the data
+# slots 17 to 21 (22 is 1 while this look is on, 23 and 24 are the kind of pitch and how wet it is, for the skin). Place and normal are those of the body at rest, in cm: x to the player's left, y forward, z up.
+# All ten bodies have the same bones there. T_KitDirt (prepare_kit_dirt.py) says how hard a point has to be pressed before it takes dirt.
+DIRT_TILE_CM = 48.0
+# What each kind of pitch leaves (dirt, dirtRgh), how much of it, and how much green juice
+GROUND_COLOURS_HLSL = """
+int ground = (int)round(PitchSurfaceType);
+float wet = saturate(Wetness);
+// Soil on grass pitches. Thin dirt is lighter than thick dirt.
+dirt = lerp(float3(0.108, 0.083, 0.048), float3(0.062, 0.045, 0.025), wet);
+dirtRgh = lerp(0.92, 0.50, wet);
+float amount = 1.0, green = lerp(0.85, 0.45, wet);
+if (ground == 2) {          // 3G: black rubber crumbs
+    dirt = 0.024; dirtRgh = 0.85; amount = 0.62; green = 0.0;
+} else if (ground == 3) {   // 4G
+    dirt = 0.075; dirtRgh = 0.85; amount = 0.35; green = 0.0;
+} else if (ground == 6) {   // clay
+    dirt = lerp(float3(0.28, 0.095, 0.045), float3(0.14, 0.042, 0.018), wet); green = 0.0;
+} else if (ground == 5) {   // gravel
+    dirt = lerp(float3(0.18, 0.185, 0.19), float3(0.08, 0.084, 0.088), wet); green = 0.0;
+} else if (ground == 7) {   // sand
+    dirt = lerp(float3(0.35, 0.285, 0.185), float3(0.17, 0.135, 0.085), wet); green = 0.0;
+} else if (ground == 4) {   // gravel, clay and sand
+    dirt = lerp(float3(0.19, 0.13, 0.076), float3(0.09, 0.06, 0.034), wet); green = 0.0;
+}
+"""
+GROUND_HLSL = """
+struct Ground {
+    float level;        // how hard this point was pressed into the ground, below 0 = not at all
+    float3 u, v;        // directions of the print, v = the way it was dragged
+    float grain;        // 0 = dragged, 1 = pressed
+    float whole;        // 1 = one print across the middle of the body, 0 = one per side, mirrored
+    float3 three(float f) {
+        uint n = (uint)round(f);        // up to 24 bits, so nothing may be added to it
+        return float3(n & 255u, (n >> 8) & 255u, (n >> 16) & 255u) / 255.0;
+    }
+    // One part of the body. The ground is flat, so a point is pressed less the more it faces away from it. The middle of a mark is dense
+    // early on, more dirt makes it wider.
+    void part(float amount, float3 n, float3 toGround, float along, float width, float3 dir, float tilt, float grains, float across2) {
+        if (amount < 0.01) return;
+        float l = amount * 1.45 - 1.15 * ((1.0 - dot(n, toGround)) / width + along * along);
+        if (l <= level) return;
+        level = l;
+        float s, c;
+        sincos(tilt, s, c);
+        float3 across = across2 > 0.5 ? float3(1.0, 0.0, 0.0) : normalize(cross(toGround, dir));
+        u = across * c + dir * s;
+        v = dir * c - across * s;
+        grain = grains;
+        whole = across2;
+    }
+};
+float mud = 0.0, juice = 0.0, dirtRgh = 0.9;
+float3 dirt = 0.0;
+float3 cmX = ddx(LPos), cmY = ddy(LPos);
+if (MudOn > 0.5 && Mud0 + Mud1 + Mud2 + Mud3 + Mud4 > 0.5 && LPos.z < 152.0) {
+    Ground gd;
+    gd.level = 0.0; gd.u = float3(1.0, 0.0, 0.0); gd.v = float3(0.0, 0.0, 1.0); gd.grain = 1.0; gd.whole = 0.0;
+    float3 m0 = gd.three(Mud0), m1 = gd.three(Mud1), m2 = gd.three(Mud2), m3 = gd.three(Mud3), m4 = gd.three(Mud4);
+    bool left = LPos.x > 0.0;
+    float side = left ? 1.0 : -1.0;
+    float3 p = float3(LPos.x * side, LPos.y, LPos.z);           // the right half is the left one mirrored
+    float3 n = normalize(float3(LNrm.x * side, LNrm.y, LNrm.z));
+    // Limbs have a print each. Hips, back and chest share one, and their two sides fade into each other, so that nothing ends in a straight
+    // line down the middle of the body.
+    bool limb = OnArm > 0.5 || LPos.z < 62.0;
+    float toLeft = smoothstep(-6.0, 6.0, LPos.x);
+    float luck = frac(DirtSeed * 0.731 + (limb && !left ? 0.37 : 0.0));
+    float4 tilt = (frac(luck * float4(7.13, 13.7, 23.1, 31.9)) - 0.5) * 0.9;
+    float legs = left ? m4.y : m4.z;
+    if (OnArm > 0.5) {
+        // shoulder, elbow, wrist
+        float3 a = float3(16.0, 0.7, -22.7), b = float3(12.8, 17.6, -16.4);
+        float3 fromS = p - float3(19.0, -2.6, 143.6), fromE = p - float3(35.0, -1.9, 120.9);
+        float ta = saturate(dot(fromS, a) / dot(a, a)), tb = saturate(dot(fromE, b) / dot(b, b));
+        bool fore = distance(fromE, b * tb) < distance(fromS, a * ta);
+        float cm = fore ? 27.8 + 27.2 * tb : 27.8 * ta;
+        float amount = left ? m2.y : m2.z;
+        gd.part(amount, n, fore ? float3(0.80, -0.59, -0.01) : float3(0.62, -0.62, 0.42), (cm - 31.0) / 27.0, 1.15, normalize(fore ? b : a), tilt.x, 0.65, 0.0);
+    } else {
+        gd.part(lerp(m0.y, m0.x, toLeft), n, float3(0.80, -0.60, 0.0), (p.z - 84.0) / 27.0, 1.05, float3(0.0, 0.0, 1.0), tilt.x, 0.0, 0.0);      // hip and buttock
+        gd.part(lerp(left ? m0.z : m1.x, lerp(m1.x, m0.z, toLeft), smoothstep(70.0, 78.0, p.z)), n, float3(0.26, 0.966, 0.0), (p.z - 73.0) / 17.0, 0.75, float3(0.0, 0.0, 1.0), tilt.y, 0.15, 0.0);     // front of the thigh
+        gd.part(lerp(m1.z, m1.y, toLeft), n, float3(0.45, -0.89, 0.0), (p.z - 125.0) / 26.0, 0.85, float3(0.0, 0.0, 1.0), tilt.z, 0.45, 1.0);    // back
+        gd.part(m2.x, n, float3(0.0, 1.0, 0.0), (p.z - 116.0) / 25.0, 0.70, float3(0.0, 0.0, 1.0), tilt.w, 0.30, 1.0);              // chest and belly
+        gd.part(left ? m3.x : m3.y, n, float3(0.10, 0.995, 0.0), (p.z - 46.0) / 13.0, 1.0, float3(0.0, 0.0, 1.0), tilt.z, 0.40, 0.0);      // knee
+        gd.part(left ? m3.z : m4.x, n, float3(0.86, -0.51, 0.0), (p.z - 31.0) / 28.0, 1.10, float3(0.0, 0.0, 1.0), tilt.w, 0.10, 0.0);     // outside of the lower leg
+        // What running throws up: brown from below
+        float3 flat = abs(n.y) > abs(n.x) ? float3(0.0, n.y > 0.0 ? 1.0 : -1.0, 0.0) : float3(n.x > 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+        gd.part(legs * 0.90 * step(p.z, 58.0), flat, flat, sqrt(saturate((p.z - 6.0) / 46.0)), 1.0, float3(0.0, 0.0, 1.0), 0.0, 0.8, 0.0);
+    }
+    // The same sizes as in prepare_kit_dirt.py
+    const float perCm = 1.0 / 48.0;
+    float mirror = gd.whole > 0.5 ? 1.0 : side;
+    p.x = LPos.x * mirror;
+    cmX.x *= mirror; cmY.x *= mirror;
+    float cmPixel = max(length(cmX), length(cmY));
+    float2 shift = frac(luck * float2(17.3, 41.9));
+    float4 print = Texture2DSampleGrad(Dirt, DirtSampler, float2(dot(p, gd.u), dot(p, gd.v)) * perCm + shift,
+                                       float2(dot(cmX, gd.u), dot(cmX, gd.v)) * perCm, float2(dot(cmY, gd.u), dot(cmY, gd.v)) * perCm);
+    float hard = lerp(print.r, print.g, gd.grain) * 0.92;
+    // Nothing on the shoulders and the collar, a fallen player does not lie on them
+    float level = gd.level - 0.22 * saturate(Hollow) * step(0.02, gd.level) - 1.2 * smoothstep(136.0, 151.0, LPos.z);
+    level = min(level, 0.95);       // where the cloth lay in a crease it stays clean, however hard the fall
+    // From far the streaks are smaller than a pixel. The picture is a ranking, so the share of dirty points is the level itself.
+    float far = smoothstep(0.12, 0.60, cmPixel);
+    float thick = saturate((level - hard) * 1.6);
+    // Between the streaks lies a thin film of dust, but not in the folds of the cloth
+    float film = 0.42 * smoothstep(0.0, 0.75, level) * (0.6 + 0.8 * print.a) * (1.0 - smoothstep(0.80, 0.92, hard));
+    float streaks = smoothstep(hard - 0.05, hard + 0.19, level);
+    mud = level <= 0.0 ? 0.0 : lerp(streaks + (1.0 - streaks) * film, saturate(level * 1.08), far);
+    juice = level <= 0.0 ? 0.0 : smoothstep(hard - 0.50, hard + 0.30, level) * saturate(level * 5.0);
+    // Drops above it, on the legs and the back of the shorts
+    float dropLevel = OnArm > 0.5 ? 0.0 : legs * 0.62 * (1.0 - saturate((p.z - 20.0) / 74.0)) * (1.0 - far);
+    if (dropLevel > 0.01) {
+        float3 w = abs(n.y) > abs(n.x) ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
+        float order = Texture2DSampleGrad(Dirt, DirtSampler, float2(dot(p, w), p.z) * perCm + shift.yx, float2(dot(cmX, w), cmX.z) * perCm, float2(dot(cmY, w), cmY.z) * perCm).b;
+        mud = max(mud, 0.9 * (1.0 - smoothstep(dropLevel - 0.02, dropLevel + 0.02, order)));
+    }
+""" + GROUND_COLOURS_HLSL + """    dirt *= lerp(1.20, 0.66, thick) * lerp(0.78, 1.22, print.a) * lerp(0.80, 1.35, lerp(hard, 0.45, far));
+    mud *= amount * lerp(0.80, 0.96, thick);
+    juice *= green;
+}
+"""
+MUD_INPUTS = ("Mud0", "Mud1", "Mud2", "Mud3", "Mud4", "MudOn")      # data slots 17 to 22
+
+
+def add_ground_dirt(mat, dirt_tex, colour, roughness, on_arm: str, hollow, surface, wetness, juice_strength: float, x: int, y: int, uv=None):
+    """Puts the dirt of the ground on a surface. on_arm: HLSL that is 1 on arms and sleeves (UV, LPos). Returns colour and roughness."""
+    mel = unreal.MaterialEditingLibrary
+    rest = []
+    for i, kind in enumerate((unreal.MaterialExpressionPreSkinnedPosition, unreal.MaterialExpressionPreSkinnedNormal)):
+        through = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, x - 260, y + 100 * i)
+        mel.connect_material_expressions(mel.create_material_expression(mat, kind, x - 460, y + 100 * i), "", through, "")
+        rest.append(through)
+    t_dirt = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, x - 260, y + 220)
+    t_dirt.set_editor_property("texture", dirt_tex)
+    t_dirt.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    if uv is None:
+        uv = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, x - 460, y + 300)
+    arm = make_custom_hlsl(mat, "OnArm", f"return {on_arm};", [("UV", uv, ""), ("LPos", rest[0], "")], unreal.CustomMaterialOutputType.CMOT_FLOAT1, x - 260, y + 340)
+    if hollow is None:
+        hollow = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, x - 260, y + 420)
+    both = make_custom_hlsl(
+        mat, "GroundDirt", GROUND_HLSL + f"""
+float3 stained = BaseCol * lerp(float3(1.0, 1.0, 1.0), float3(0.62, 0.60, 0.27), juice * {juice_strength});
+return float4(lerp(stained, dirt, mud), lerp(BaseRgh, dirtRgh, mud));
+""",
+        [("BaseCol", colour, ""), ("BaseRgh", roughness, ""), ("LPos", rest[0], ""), ("LNrm", rest[1], ""), ("Dirt", t_dirt, ""), ("OnArm", arm, ""),
+         ("Hollow", hollow, ""), ("DirtSeed", _make_cpd_scalar(mat, "StainSeed", 5, 1.0, x - 260, y + 500), ""), ("PitchSurfaceType", surface, ""),
+         ("Wetness", wetness, "")]
+        + [(name, _make_cpd_scalar(mat, name, 17 + i, 0.0, x - 260, y + 580 + 80 * i), "") for i, name in enumerate(MUD_INPUTS)],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT4, x, y)
+    outs = []
+    for channels in ("rgb", "a"):
+        mask = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, x + 220, y + 100 * len(outs))
+        for channel in "rgba":
+            mask.set_editor_property(channel, channel in channels)
+        mel.connect_material_expressions(both, "", mask, "")
+        outs.append(mask)
+    return outs
+
+
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D], path: str = f"{MAT_PKG}/M_Gate3_KitCloth") -> unreal.Material:
     """Master kit material: Sortitoutsi kit PNG + our knit, seams and collar ribs + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
-    Uses CustomPrimitiveData[0..8] and [10..15] (9 is the boots; 2 is how soaked the shirt is, 13-15 the skin tone under it); slot 8 is the shirt number, printed on the back by KitPrint, and
+    Uses CustomPrimitiveData[0..8], [10..16] and, for the dirt of the ground, [17..22] (9 is the boots; 2 is how soaked the shirt is, 13-15 the skin tone under it); slot 8 is the shirt number, printed on the back by KitPrint, and
     10-12 mix the simulated shirt creases (prepare_shirt_folds.py) with the arms and the back.
     With PrintLayout 1 the kit's colours and the number follow the third UV layer, which goes around the body (lay_kit_print.py).
     Matches use the plugin's own copy, M_KitCloth: run build_kit_cloth.py as well after a change here.
@@ -3736,8 +3900,8 @@ KitNoise kn;
 
 float3 col = BaseCol;
 float rgh = BaseRgh;
-float lowA = saturate(LowerStain);
-float uppA = saturate(UpperStain);
+float lowA = saturate(LowerStain) * step(MudOn, 0.5);      // the look before 26 Dec 2026, GroundDirt replaces it
+float uppA = saturate(UpperStain) * step(MudOn, 0.5);
 float wetCloth = saturate(Soaked);
 if (lowA + uppA + wetCloth < 0.004) {
     return float4(col, rgh);
@@ -3982,6 +4146,7 @@ return Col * (1.0 - 0.14 * Folds.z) * Sewn.b * garmentAO * Shade;
             ("StainSide", cpd_side, ""),
             ("PitchSurfaceType", s_surf, ""),
             ("Wetness", s_wet, ""),
+            ("MudOn", _make_cpd_scalar(mat, "MudOn", 22, 0.0, -960, 2380), ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -180, -40,
     )
@@ -3998,6 +4163,12 @@ return Col * (1.0 - 0.14 * Folds.z) * Sewn.b * garmentAO * Shade;
     mask_rgh.set_editor_property("b", False)
     mask_rgh.set_editor_property("a", True)
     mel.connect_material_expressions(c_stain, "", mask_rgh, "")
+    # Sleeves by their place in the kit template, the long ones of goalkeepers by their distance from the body
+    fold_hollow = make_custom_hlsl(mat, "FoldHollow", "return Folds.z;", [("Folds", c_folds, "")], unreal.CustomMaterialOutputType.CMOT_FLOAT1, 40, -300)
+    mask_col, mask_rgh = add_ground_dirt(
+        mat, tex["kit_dirt"], mask_col, mask_rgh,
+        "max(step(0.155, abs(UV.x - 0.5)) * step(abs(UV.x - 0.5), 0.262) * step(0.38, UV.y) * step(UV.y, 0.72), step(31.0, abs(LPos.x)) * step(95.0, LPos.z))",
+        fold_hollow, s_surf, s_wet, 1.0, 420, -900, uv0)
 
     # Phase 4B GPU Aerodynamic Kit Flutter WPO (strictly loose hems & sleeve cuffs, zero collar/waist/sock WPO)
     n_time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -580, 960)
@@ -4331,17 +4502,18 @@ return float4(col, 1.0 - (1.0 - amount.x) * (1.0 - amount.y) * (1.0 - amount.z))
 """
 
 
-def build_skin_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+def build_skin_material(tex: dict[str, unreal.Texture2D], path: str = f"{MAT_PKG}/M_Gate3_Skin") -> unreal.Material:
     """Human skin for arms, legs and fallback heads, lit with MetaHuman's light bleed (SSP_FM27Skin).
 
     The player's tone with the colour differences, creases and relief of Epic's scanned body skin (prepare_body_skin.py);
-    muscles, kneecaps and nails (T_LimbShape_*, FemaleShape picks the body); pores and sweat."""
+    muscles, kneecaps and nails (T_LimbShape_*, FemaleShape picks the body); pores and sweat; dirt of the ground on arms and legs.
+    Matches use the plugin's own copy, M_PlayerSkin: run build_kit_cloth.py as well after a change here."""
     mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_Skin"
-    mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
+    own = path != f"{MAT_PKG}/M_Gate3_Skin"
+    mat = (unreal.load_asset(path) if own else None) or ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE_PROFILE)
-    mat.set_editor_property("subsurface_profile", ensure_skin_profile())
+    mat.set_editor_property("subsurface_profile", (unreal.load_asset(f"{MAT_PKG}/SSP_FM27Skin") if own else None) or ensure_skin_profile())
 
     v_skin = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -360, -140)
     v_skin.set_editor_property("parameter_name", "SkinColor")
@@ -4465,6 +4637,9 @@ return float3(lerp(lerp(0.35, 0.55, arm), 0.20, hand), lerp(lerp(0.50, 0.75, arm
 """, [("LPos", n_lpos, "")], unreal.CustomMaterialOutputType.CMOT_FLOAT3, -360, 720)
     c_crease = make_custom_hlsl(mat, "SkinCavity", "return Skin.a;", [("Skin", c_skin, "")],
                                 unreal.CustomMaterialOutputType.CMOT_FLOAT1, -360, 820)
+    painted_col, painted_rgh = add_ground_dirt(
+        mat, tex["kit_dirt"], painted_col, painted_rgh, "step(80.0, LPos.z)", None,
+        _make_cpd_scalar(mat, "GroundType", 23, 1.0, -820, 1320), _make_cpd_scalar(mat, "GroundWet", 24, 0.0, -820, 1400), 0.45, 60, -1300)
     _add_skin_sweat(mat, painted_col, painted_rgh, c_spec, n_all, c_zones, c_crease, 154.0, 60, -140, dry=cover)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
 
