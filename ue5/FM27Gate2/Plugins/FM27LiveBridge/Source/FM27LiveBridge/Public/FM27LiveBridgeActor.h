@@ -737,7 +737,7 @@ private:
 	void ChoosePlayerLods();
 	/** The set of bodies that r.FM27.PlayerBodies names */
 	void ChoosePlayerBodies();
-	int32 PlayerBodiesShown = 1;
+	int32 PlayerBodiesShown = 2;
 	void UpdateKitPrint();
 	float KitPrintShown = -1.0f;
 	void UpdateBoots();
