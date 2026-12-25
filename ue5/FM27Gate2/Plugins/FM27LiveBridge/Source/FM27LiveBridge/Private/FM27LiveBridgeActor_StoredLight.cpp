@@ -87,6 +87,7 @@ void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
 		StoredLightMissingSince = 0.0;
 		CalculateStoredLight();
 	}
+	UpdateSunShadow();
 }
 
 static FString StoredLightFolder()

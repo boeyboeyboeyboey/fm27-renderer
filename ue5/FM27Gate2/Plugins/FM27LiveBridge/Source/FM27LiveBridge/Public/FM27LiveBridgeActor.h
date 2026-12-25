@@ -1455,6 +1455,18 @@ private:
 	void WriteStoredLightKind(const FString& Path, const FString& Lights) const;
 	void WriteStoredLightCrowd(const FString& Path) const;
 	void UpdateStoredLightIfDue();
+	/** The stadium's shadow under the sun, drawn once (FM27LiveBridgeActor_SunShadow.cpp): for which stadium and sun, and the parts that throw
+	 *  no shadow of their own meanwhile. */
+	void UpdateSunShadow();
+	TWeakObjectPtr<AActor> SunShadowStadium;
+	FVector SunShadowDirection = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> SunShadowParts;
+	UPROPERTY(Transient)
+	TObjectPtr<class UTextureRenderTarget2D> SunShadowDepth;
+	UPROPERTY(Transient)
+	TObjectPtr<class UTextureRenderTarget2D> SunShadowAreas;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SunShadowMid;
 	void RemoveStoredLight();
 	/** Light on the stands from lamps that only the calculation knows, in lux. 0 = none, or indoors, which has its own. */
 	float StandLampLux = 0.0f;
