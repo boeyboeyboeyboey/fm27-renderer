@@ -10,6 +10,7 @@ The FBX files of the set "shorts" come from Blender, for each of male_bt0 to mal
     blender -b --factory-startup --python prepare_stage_b3_player_meshes.py -- --variants male_bt0 --keep-head
         --eyes-from <stage_b_assets>/probe_MH_male_bt2_Head.fbx --out-dir <stage_b_assets>/bodies_shorts2
 The set "print" is the same with --kit-print and bodies_print3: its bodies also have the layout of the kit picture that goes around the shirt.
+The set "hem" is made with --kit-print --settle-hem and bodies_hem4: the lower edge of its shirt moves with the shorts under it.
 Give Unreal the path of this script with forward slashes, it reads the start of \\ue5_gate3 as a sign otherwise.
 """
 import sys
@@ -21,7 +22,8 @@ SOURCE = "/Game/Gate3/Characters"
 KEEP = (0.40, 0.16, 0.06)  # share of the triangles in versions 1 to 3 (PlayerLodPixels in FM27LiveBridgeActor.cpp picks one)
 # name: (folder in the plugin's Content, folder with the FBX files of prepare_stage_b3_player_meshes.py)
 SETS = {"shorts": ("Players2", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shorts2")),
-        "print": ("Players3", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_print3"))}
+        "print": ("Players3", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_print3")),
+        "hem": ("Players4", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4"))}
 
 chosen = sys.argv[1] if len(sys.argv) > 1 else ""
 folder, fbx_dir = SETS[chosen] if chosen else ("Players", None)

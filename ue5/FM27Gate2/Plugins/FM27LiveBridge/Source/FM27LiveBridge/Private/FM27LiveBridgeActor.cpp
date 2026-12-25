@@ -659,8 +659,8 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 }
 
 static TAutoConsoleVariable<int32> CVarFM27PlayerBodies(
-	TEXT("r.FM27.PlayerBodies"), 1,
-	TEXT("1 = bodies whose shorts have two separate legs, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
+	TEXT("r.FM27.PlayerBodies"), 2,
+	TEXT("2 = the shirt lies on the shorts when a leg is raised, 1 = shorts with two separate legs only, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
 
 static TAutoConsoleVariable<int32> CVarFM27KitPrint(
 	TEXT("r.FM27.KitPrint"), 1,
@@ -676,11 +676,12 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	{
 		return;
 	}
-	for (const TCHAR* Folder : { TEXT("/FM27LiveBridge/Players3/"), TEXT("/FM27LiveBridge/Players2/"), TEXT("/FM27LiveBridge/Players/") })
+	const TPair<const TCHAR*, int32> Folders[] = { { TEXT("/FM27LiveBridge/Players4/"), 2 }, { TEXT("/FM27LiveBridge/Players3/"), 1 }, { TEXT("/FM27LiveBridge/Players2/"), 1 }, { TEXT("/FM27LiveBridge/Players/"), 0 } };
+	for (const TPair<const TCHAR*, int32>& Folder : Folders)
 	{
-		const FString Copy = Folder + Name;
+		const FString Copy = Folder.Key + Name;
 		FString CopyFile;
-		if ((!Copy.Contains(TEXT("/Players/")) && CVarFM27PlayerBodies.GetValueOnGameThread() == 0) || !FPackageName::DoesPackageExist(Copy, &CopyFile))
+		if (CVarFM27PlayerBodies.GetValueOnGameThread() < Folder.Value || !FPackageName::DoesPackageExist(Copy, &CopyFile))
 		{
 			continue;
 		}
@@ -701,11 +702,15 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	}
 }
 
-/** Tells the kits which layout of the picture to use. Only the bodies in Players3 and the sleeves in Keepers2 have the one that goes around the
+/** Tells the kits which layout of the picture to use. Only the bodies in Players3 and Players4 and the sleeves in Keepers2 have the one that goes around the
  *  shirt. All players share the kit materials, so one part without it keeps everybody on the old layout. */
 void AFM27LiveBridgeActor::UpdateKitPrint()
 {
-	const auto HasIt = [](const USkeletalMesh* Body) { return !Body || Body->GetOutermost()->GetName().StartsWith(TEXT("/FM27LiveBridge/Players3/")); };
+	const auto HasIt = [](const USkeletalMesh* Body)
+	{
+		const FString Package = Body ? Body->GetOutermost()->GetName() : FString();
+		return !Body || Package.StartsWith(TEXT("/FM27LiveBridge/Players3/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players4/"));
+	};
 	bool bBodiesHaveIt = PlayerMeshAsset && HasIt(PlayerMeshAsset) && HasIt(FemalePlayerMeshAsset);
 	for (const TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
 	{

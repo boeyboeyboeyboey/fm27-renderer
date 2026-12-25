@@ -1801,13 +1801,14 @@ def build_socks_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
         is_left = c.x >= 0.0
         leg_cx = cx_l if is_left else cx_r
         leg_cy = cy_l if is_left else cy_r
-        for loop in f.loops:
+        outward = 1.0 if is_left else -1.0
+        angles = [math.atan2((loop.vert.co.x - leg_cx) * outward, leg_cy - loop.vert.co.y) for loop in f.loops]
+        if max(angles) - min(angles) > math.pi:     # lies across the back of the leg, where the angle jumps
+            angles = [a + math.tau if a < 0.0 else a for a in angles]
+        for loop, ang in zip(f.loops, angles):
             p = loop.vert.co
             t_z = clamp01((z_top - p.z) / (z_top - z_bot))
             y_px = lerp(436.0, 692.0, t_z)
-            dx = (p.x - leg_cx) if is_left else -(p.x - leg_cx)
-            dy_front = -(p.y - leg_cy)
-            ang = math.atan2(dx, dy_front)
             t_u = clamp01(0.5 + (ang / math.pi) * 0.45)
             x_px = lerp(794.0, 1016.0, t_u) if is_left else lerp(8.0, 230.0, t_u)
             loop[uv_layer].uv = px_to_uv(x_px, y_px)
@@ -3085,6 +3086,7 @@ def build_player_variant(
     lashes: str = "line",
     flat_out: Path | None = None,
     kit_print: bool = False,
+    settle_hem: bool = False,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -3212,6 +3214,13 @@ def build_player_variant(
         bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
         bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
         bpy.ops.object.mode_set(mode="OBJECT")
+
+    hem_report = None
+    if settle_hem:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from settle_shirt_hem import settle_shirt_hem
+
+        hem_report = settle_shirt_hem(jersey_obj, shorts_obj)
 
     mat_skin = ensure_material("Skin", (0.76, 0.56, 0.45, 1.0))
     mat_kit = ensure_material("KitCloth", (0.75, 0.10, 0.12, 1.0))
@@ -3362,6 +3371,8 @@ def build_player_variant(
     }
     if print_report is not None:
         info["kit_print"] = print_report
+    if hem_report is not None:
+        info["shirt_hem"] = hem_report
     if eye_stray_moved is not None:
         info["eye_stray_faces_moved"] = eye_stray_moved
     if keep_head:
@@ -3541,6 +3552,8 @@ def parse_args() -> argparse.Namespace:
                          "LashLine slot; cards keeps the peeled lash cards in the Eyelashes slot")
     ap.add_argument("--kit-print", action="store_true",
                     help="also lay the kit picture around the shirt, on a third UV layer (lay_kit_print.py)")
+    ap.add_argument("--settle-hem", action="store_true",
+                    help="the lower edge of the shirt moves with the shorts under it (settle_shirt_hem.py)")
     ap.add_argument("--flat-out", default=None,
                     help="only write the kit before its folds, for prepare_kit_drape.py, to this folder")
     args = ap.parse_args(argv)
@@ -3600,7 +3613,7 @@ def main() -> None:
         if out_fbx.exists():
             out_fbx.unlink()
         try:
-            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print)
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, settle_hem=args.settle_hem)
         except Exception as exc:
             print(f"[FAIL] {variant}: {exc}")
             traceback.print_exc()
