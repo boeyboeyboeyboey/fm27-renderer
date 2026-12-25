@@ -704,6 +704,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
 	void SeedPlayerExertionForTest(float ExertionLevel, float LowerStainLevel, float UpperStainLevel);
 
+	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
+	void SeedPlayerMudForTest(float Zones, float Legs);
+
 	/** Everybody looks this many degrees to the side of where he faces, for pictures of necks. 0 = off */
 	UFUNCTION(BlueprintCallable, Category = "FM27|Players")
 	void LookAwayForTest(float YawDeg) { HeadTestYawDeg = YawDeg; }
@@ -1175,6 +1178,34 @@ private:
 	float EntityStainSide[FM27_MAX_ENTITIES]{};
 	double EntityLastSlideStainSec[FM27_MAX_ENTITIES]{};
 	float EntityNextBreathSec[FM27_MAX_ENTITIES]{};
+
+	// Dirt of the ground on kit and skin (FM27LiveBridgeActor_Mud.cpp)
+	static constexpr int32 FM27_MUD_ZONES = 15;
+	static constexpr int32 FM27_MUD_POINTS = 26;
+	struct FFM27PlayerMud
+	{
+		float Zones[FM27_MUD_ZONES]{};        // 0 clean, 1 as dirty as this part can get
+		float Boots = 0.0f;
+		int32 GapsDone = 0;                   // how many entries of UnseenMinutes this player has had his falls for
+	};
+	struct FFM27MudTouch
+	{
+		FVector At[FM27_MUD_POINTS]{};        // where the points of the body were in the last match frame
+		bool bValid = false;
+		uint32 Down = 0;                      // one bit per point: lies on the ground, so its landing has been counted
+	};
+	TMap<int32, FFM27PlayerMud> PlayerMud;    // by player id, so nobody is clean again after a cut
+	TArray<FVector2f> UnseenMinutes;          // from, to: match minutes FM27 jumped over
+	TArray<FFM27MudTouch> PlayerMudTouch;     // one per player slot, on the heap: Unreal allows 64 KB in front of the last property
+	float MudClockMinutes = 0.0f;
+	float GetMudStrength() const;
+	FFM27PlayerMud& GetPlayerMud(int32 EntityIndex);
+	void DrawFall(FFM27PlayerMud& Mud, struct FRandomStream& Luck, float Strength) const;
+	void UpdateMudClock(float ClockMinutes, bool bReplay);
+	void TrackPlayerMud(int32 EntityIndex, float PelvisZ, float Dt);
+	void PushPlayerMud(int32 EntityIndex);
+	void ResetPlayerMud();
+
 	void InitializeBreathVapor();
 	void UpdateBreathVapor(float DeltaTime);
 	void PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut);

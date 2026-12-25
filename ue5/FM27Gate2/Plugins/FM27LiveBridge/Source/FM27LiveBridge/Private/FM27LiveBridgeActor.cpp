@@ -940,6 +940,14 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 			KitBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate2/Materials/M_Gate2_Solid.M_Gate2_Solid"));
 		}
 	}
+	// The same for the skin: the plugin's own copy also gets dirty
+	if (!SkinBaseMaterial || SkinBaseMaterial->GetFName() == FName(TEXT("M_Gate3_Skin")))
+	{
+		if (UMaterialInterface* Own = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_PlayerSkin.M_PlayerSkin"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			SkinBaseMaterial = Own;
+		}
+	}
 	if (!SkinBaseMaterial)
 	{
 		SkinBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_Skin.M_Gate3_Skin"));
@@ -1709,6 +1717,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	const int32 EffectiveSurface = GetEffectivePitchSurfaceType();
 	const float NewClockMinutes = static_cast<float>(Slot.ClockMinutes) + static_cast<float>(Slot.ClockSeconds) / 60.0f;
 	UpdateMinutesPlayed(Slot, Meta, NewClockMinutes);
+	UpdateMudClock(NewClockMinutes, (Slot.FrameFlags & EFM27FrameFlags::IsReplay) != 0u);
 	UpdateTurfWear(Meta);
 	const double FrameNowSec = FPlatformTime::Seconds();
 	const bool bDuplicateFrameSeq = bHasLastAppliedFrameSeq && (Slot.FrameSeq == LastAppliedFrameSeq);
@@ -2238,6 +2247,15 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 						false,
 						false);
 				}
+			}
+
+			if (bPlayer && !bDuplicateFrameSeq && !bCurrentIsReplay && !bGlobalTimeCut && !PostState.bWasTeleportReset && MatchDt > 0.002f && MatchDt < 0.25f)
+			{
+				TrackPlayerMud(static_cast<int32>(i), static_cast<float>(PelvisZ), MatchDt);
+			}
+			else if (!bDuplicateFrameSeq && PlayerMudTouch.IsValidIndex(i))
+			{
+				PlayerMudTouch[i].bValid = false;		// after a cut or a replay he is somewhere else
 			}
 
 			// Phase 4B: Live progressive per-player kit/boot stains & exertion accumulation

@@ -19,6 +19,33 @@ TARGET = "/FM27LiveBridge/Boots"
 KEEP = (0.25, 0.08, 0.03)       # share of the triangles in versions 1 to 3, used together with the simpler versions of the body
 
 
+# Since 26 Dec 2026: the print of the ground (T_KitDirt) instead of noise with hard edges, from the sole upwards. MudOn 0 is the old look.
+MUD_HLSL = """
+if (MudOn > 0.5) {
+    float amt = saturate(LowerStain);
+    if (amt < 0.01) return float4(BaseCol, BaseRgh);
+    float3 n = abs(LNrm);
+    float3 a = n.x > max(n.y, n.z) ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+    float3 b = n.z > max(n.x, n.y) ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
+    float3 dx = ddx(LPos), dy = ddy(LPos);
+    const float perCm = 1.0 / 48.0;
+    float2 shift = frac(StainSeed * float2(0.173, 0.419) + (LPos.x > 0.0 ? 0.0 : 0.37));
+    float4 print = Texture2DSampleGrad(Dirt, DirtSampler, float2(dot(LPos, a), dot(LPos, b)) * perCm + shift, float2(dot(dx, a), dot(dx, b)) * perCm, float2(dot(dy, a), dot(dy, b)) * perCm);
+    float level = amt * 1.12 - 0.62 * saturate((LPos.z - 1.0) / 11.0);
+    float hard = lerp(print.g, print.a, 0.35) * 0.92;
+    float far = smoothstep(0.12, 0.60, max(length(dx), length(dy)));
+    float mud = level <= 0.0 ? 0.0 : lerp(smoothstep(hard - 0.04, hard + 0.16, level), saturate(level * 1.08), far);
+    float thick = saturate((level - hard) * 1.6);
+    mud = max(mud, 0.85 * (1.0 - far) * (1.0 - smoothstep(amt * 0.6 - 0.02, amt * 0.6 + 0.02, print.b)));
+    float dirtRgh; float3 dirt;
+""" + scene.GROUND_COLOURS_HLSL + """
+    dirt *= lerp(1.25, 0.70, thick) * lerp(0.80, 1.20, print.a);
+    mud *= amount * lerp(0.80, 0.96, thick);
+    return float4(lerp(BaseCol, dirt, mud), lerp(BaseRgh, dirtRgh, mud));
+}
+"""
+
+
 def build_material() -> None:
     mat = new_material("M_Boots")
     mat.set_editor_property("used_with_skeletal_mesh", True)
@@ -41,10 +68,16 @@ def build_material() -> None:
     """, "BootColours")
     place = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -820, 520)
     mel.connect_material_expressions(mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -1000, 520), "", place, "")
+    facing = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -820, 680)
+    mel.connect_material_expressions(mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedNormal, -1000, 680), "", facing, "")
+    print_ = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -1000, 780)
+    print_.set_editor_property("texture", unreal.load_asset("/FM27LiveBridge/T_KitDirt"))
+    print_.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     dirty = custom(mat, -300, -100, "FLOAT4", {
+        "LNrm": (facing, ""), "Dirt": (print_, ""), "MudOn": (scene._make_cpd_scalar(mat, "MudOn", 22, 0.0, -1000, 860), ""),
         "BaseCol": (colour, ""), "BaseRgh": scalar("Roughness", 0.36, 180), "LowerStain": (scene._make_cpd_scalar(mat, "LowerStain", 0, 0.0, -1000, 260), ""),
         "StainSeed": (scene._make_cpd_scalar(mat, "StainSeed", 5, 1.0, -1000, 340), ""), "PitchSurfaceType": scalar("PitchSurfaceType", 1.0, 420),
-        "Wetness": scalar("WeatherWetness", 0.0, 460), "LPos": (place, ""), "UV": (uv(mat, 0, -1000, 600), "")}, scene.BOOT_STAIN_HLSL, "BootDirt")
+        "Wetness": scalar("WeatherWetness", 0.0, 460), "LPos": (place, ""), "UV": (uv(mat, 0, -1000, 600), "")}, MUD_HLSL + scene.BOOT_STAIN_HLSL, "BootDirt")
     for channels, target, y in (("rgb", PROP.MP_BASE_COLOR, -160), ("a", PROP.MP_ROUGHNESS, 0)):
         mask = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -80, y)
         for channel in "rgba":

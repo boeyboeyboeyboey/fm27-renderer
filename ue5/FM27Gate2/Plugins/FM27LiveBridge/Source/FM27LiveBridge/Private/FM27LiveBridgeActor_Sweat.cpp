@@ -50,6 +50,7 @@ void AFM27LiveBridgeActor::UpdateMinutesPlayed(const FFM27FrameSlot& Slot, const
 	{
 		SweatMatchTeams = Teams;
 		CameOnMinute.Reset();
+		ResetPlayerMud();
 		SweatMatchFrames = 0;
 	}
 	SweatMatchGeneration = Meta.MatchGeneration;
