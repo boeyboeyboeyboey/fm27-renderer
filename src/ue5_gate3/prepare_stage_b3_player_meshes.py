@@ -3087,6 +3087,7 @@ def build_player_variant(
     flat_out: Path | None = None,
     kit_print: bool = False,
     settle_hem: bool = False,
+    kit_shade: bool = False,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -3315,6 +3316,13 @@ def build_player_variant(
 
         print_report = lay_kit_print(player_mesh_obj, joints["upperarm_l"].z - 0.09, 0.01)
 
+    shade_report = None
+    if kit_shade:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from bake_kit_shade import bake_kit_shade
+
+        shade_report = bake_kit_shade(player_mesh_obj, 0.01)
+
     arm_obj = build_exact_manny_armature(bones_meta)
     mod = player_mesh_obj.modifiers.new("Armature", "ARMATURE")
     mod.object = arm_obj
@@ -3344,6 +3352,7 @@ def build_player_variant(
         global_scale=1.0,
         apply_scale_options="FBX_SCALE_ALL",
         mesh_smooth_type="FACE",
+        colors_type="LINEAR",
         add_leaf_bones=False,
         primary_bone_axis="Y",
         secondary_bone_axis="X",
@@ -3371,6 +3380,8 @@ def build_player_variant(
     }
     if print_report is not None:
         info["kit_print"] = print_report
+    if shade_report is not None:
+        info["kit_shade"] = shade_report
     if hem_report is not None:
         info["shirt_hem"] = hem_report
     if eye_stray_moved is not None:
@@ -3554,6 +3565,8 @@ def parse_args() -> argparse.Namespace:
                     help="also lay the kit picture around the shirt, on a third UV layer (lay_kit_print.py)")
     ap.add_argument("--settle-hem", action="store_true",
                     help="the lower edge of the shirt moves with the shorts under it (settle_shirt_hem.py)")
+    ap.add_argument("--kit-shade", action="store_true",
+                    help="also store how much light reaches the kit, as vertex colour (bake_kit_shade.py)")
     ap.add_argument("--flat-out", default=None,
                     help="only write the kit before its folds, for prepare_kit_drape.py, to this folder")
     args = ap.parse_args(argv)
@@ -3613,7 +3626,7 @@ def main() -> None:
         if out_fbx.exists():
             out_fbx.unlink()
         try:
-            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, settle_hem=args.settle_hem)
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, settle_hem=args.settle_hem, kit_shade=args.kit_shade)
         except Exception as exc:
             print(f"[FAIL] {variant}: {exc}")
             traceback.print_exc()

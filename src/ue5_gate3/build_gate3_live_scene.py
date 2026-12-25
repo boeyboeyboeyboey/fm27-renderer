@@ -3864,6 +3864,21 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
     )
+    # How much light reaches this point: measured per body in Blender (bake_kit_shade.py), 1 on bodies without it. A raised arm opens its armpit,
+    # legs apart open the shorts.
+    cpd_legs = _make_cpd_scalar(mat, "LegsApart", 16, 0.0, -960, 1880)
+    c_shade = make_custom_hlsl(
+        mat, "KitShade", """
+float side = abs(UV.x - 0.5);
+if (side > 0.262 && UV.y < 0.72) return 1.0;      // socks: the shade of their inside would be a dark ring at the top
+float shorts = step(0.162, side) * step(0.72, UV.y);
+float open = max((1.0 - shorts) * smoothstep(0.02, 0.10, side) * saturate(UV.x > 0.5 ? ArmL : ArmR) * 0.8, shorts * saturate(LegsApart) * 0.5);
+return lerp(1.0, lerp(pow(saturate(Reach), 1.6), 1.0, open), saturate(ShadeAmount) * 0.76);
+""",
+        [("Reach", mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -620, 1700), "R"), ("UV", uv0, ""),
+         ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("LegsApart", cpd_legs, ""), ("ShadeAmount", make_scalar_param(mat, "ShadeAmount", 1.0, -620, 1800), "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT1, -420, 1660,
+    )
     c_cavity = make_custom_hlsl(
         mat, "FoldCavity", """
 float u = UV.x;
@@ -3879,11 +3894,12 @@ float shortHemAO = isShort * (1.0 - smoothstep(0.008, 0.048, v)) * 0.16;
 float flankAO = (isFront + isBack) * smoothstep(0.115, 0.162, abs(u - 0.5)) * 0.16;
 float sockAO = isSock * smoothstep(0.53, 0.58, v) * 0.16;
 float garmentAO = 1.0 - saturate(waistAO + hemAO + shortHemAO + flankAO + sockAO);
-return Col * (1.0 - 0.14 * Folds.z) * Sewn.b * garmentAO;
+return Col * (1.0 - 0.14 * Folds.z) * Sewn.b * garmentAO * Shade;
 """,
-        [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, ""), ("UV", uv0, "")],
+        [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, ""), ("UV", uv0, ""), ("Shade", c_shade, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
     )
+    mel.connect_material_property(c_shade, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     c_soak = make_custom_hlsl(
         mat, "KitSoak", KIT_SOAK_HLSL,
         [("UV", uv0, ""), ("Soak", cpd_swt, ""), ("Seed", cpd_seed, "")],

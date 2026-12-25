@@ -10,7 +10,8 @@ The FBX files of the set "shorts" come from Blender, for each of male_bt0 to mal
     blender -b --factory-startup --python prepare_stage_b3_player_meshes.py -- --variants male_bt0 --keep-head
         --eyes-from <stage_b_assets>/probe_MH_male_bt2_Head.fbx --out-dir <stage_b_assets>/bodies_shorts2
 The set "print" is the same with --kit-print and bodies_print3: its bodies also have the layout of the kit picture that goes around the shirt.
-The set "hem" is made with --kit-print --settle-hem and bodies_hem4: the lower edge of its shirt moves with the shorts under it.
+The set "hem" is made with --kit-print --settle-hem --kit-shade and bodies_hem4: the lower edge of its shirt moves with the shorts under it,
+and its vertex colour says how much light reaches the kit.
 Give Unreal the path of this script with forward slashes, it reads the start of \\ue5_gate3 as a sign otherwise.
 """
 import sys

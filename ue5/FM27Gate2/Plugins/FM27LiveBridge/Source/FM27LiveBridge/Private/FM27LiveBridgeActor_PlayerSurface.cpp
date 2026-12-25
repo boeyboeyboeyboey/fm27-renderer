@@ -162,6 +162,25 @@ namespace
 		const float LeanDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Up.Z, -1.0, 1.0)));
 		return FVector3f(Raise(UL, LL), Raise(UR, LR), FMath::SmoothStep(12.0f, 42.0f, LeanDeg));
 	}
+
+	/** 0 = thighs side by side, as in the body the shade between the legs was measured on, 1 = wide apart */
+	float LegsApart(const UFM27PoseableMeshComponent& PoseComp)
+	{
+		static const FName Names[4] = { TEXT("thigh_l"), TEXT("calf_l"), TEXT("thigh_r"), TEXT("calf_r") };
+		const TArray<FTransform>& Bones = PoseComp.GetComponentSpaceTransforms();
+		FVector At[4];
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const int32 Index = PoseComp.GetBoneIndex(Names[k]);
+			if (!Bones.IsValidIndex(Index))
+			{
+				return 0.0f;
+			}
+			At[k] = Bones[Index].GetLocation();
+		}
+		const double Cos = FVector::DotProduct((At[1] - At[0]).GetSafeNormal(), (At[3] - At[2]).GetSafeNormal());
+		return FMath::SmoothStep(20.0f, 80.0f, static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Cos, -1.0, 1.0)))));
+	}
 }
 
 void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut)
@@ -222,6 +241,7 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 	PoseComp->SetCustomPrimitiveDataFloat(13, EntitySkinTone[EntityIndex].R);
 	PoseComp->SetCustomPrimitiveDataFloat(14, EntitySkinTone[EntityIndex].G);
 	PoseComp->SetCustomPrimitiveDataFloat(15, EntitySkinTone[EntityIndex].B);
+	PoseComp->SetCustomPrimitiveDataFloat(16, LegsApart(*PoseComp));
 
 	// Sync per-player athletic sweat sheen onto body skin, neck, and RealFaces head MIDs
 	if (EntitySkinMats.IsValidIndex(EntityIndex) && IsValid(EntitySkinMats[EntityIndex]))
