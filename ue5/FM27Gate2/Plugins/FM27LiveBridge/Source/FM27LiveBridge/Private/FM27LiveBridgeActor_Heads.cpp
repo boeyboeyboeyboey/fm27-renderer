@@ -66,6 +66,11 @@ void AFM27LiveBridgeActor::UpdateBallCarrier(bool bBallValid, float MatchTime)
 	{
 		LastCarrierOfTeam[EntityTeams[Toucher]] = Toucher;
 		LastCarrierSec[EntityTeams[Toucher]] = MatchTime;
+		WatchShots(Toucher, MatchTime);
+	}
+	else
+	{
+		WatchShots(INDEX_NONE, MatchTime);
 	}
 }
 

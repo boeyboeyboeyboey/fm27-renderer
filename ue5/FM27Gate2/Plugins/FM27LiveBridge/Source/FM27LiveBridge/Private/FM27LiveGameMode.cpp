@@ -29,6 +29,10 @@ void AFM27LiveHUD::DrawHUD()
 		break;
 	}
 
+	if (Bridge)
+	{
+		Bridge->DrawGoalGraphic(Canvas);
+	}
 	if (!Bridge || !Bridge->ShouldDrawHud())
 	{
 		return;
