@@ -852,13 +852,17 @@ private:
 	float HeadsBallTime = 0.0f;
 	FVector SlowBallVelCm = FVector::ZeroVector;	// the ball's speed a moment ago
 	int32 BallTeam = INDEX_NONE;		// the last team that had it
-	int32 TeamTouchBy[2] = { INDEX_NONE, INDEX_NONE };	// each team's last touch: who, when, from where, and the ball's highest speed since
-	float TeamTouchSec[2] = { 0.0f, 0.0f };
-	FVector2f ShotFromCm[2] = { FVector2f::ZeroVector, FVector2f::ZeroVector };
-	float ShotPeakCm[2] = { 0.0f, 0.0f };
+	int32 StrikeOf[2] = { INDEX_NONE, INDEX_NONE };	// the last strike: each team's nearest when the ball began to change its way, not the marker it flies past a moment later
+	double StrikeGapCm[2] = { 0.0, 0.0 };
+	float StrikeStartSec = 0.0f;		// match time
+	float StrikeSec = 0.0f;				// the last frame that still belongs to it
+	FVector StrikeFromCm = FVector::ZeroVector;
+	float StrikePeakCm = 0.0f;			// the ball's highest speed since, cm/s
 	float ShotSpeedSec = 0.0f;
 	FVector ShotSpeedFromCm = FVector::ZeroVector;
-	void WatchShots(int32 Toucher, float MatchTime);
+	void WatchShots(int32 Toucher, float MatchTime, double KickCm, const FVector& BallBeforeCm);
+	bool IsOwnStrike(int32 Side) const;
+	int32 FindScorer(int32 Side) const;
 	TSharedPtr<struct FFM27GoalGraphic> GoalGraphic;
 	struct FFM27GoalGraphic& GetGoalGraphic();
 	void BeginGoalGraphic(int32 Side);

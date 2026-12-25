@@ -43,10 +43,11 @@ namespace FM27Bridge_GoalGraphic
 
 	// On a picture 1080 high. FM27's own bar begins at 94% of the height.
 	constexpr double BottomPx = 984.0;
-	constexpr double NameHeightPx = 74.0;
-	constexpr double DetailHeightPx = 36.0;
-	constexpr double CrestWidthPx = 96.0;
+	constexpr double NameHeightPx = 72.0;
+	constexpr double DetailHeightPx = 44.0;
+	constexpr double CrestWidthPx = 100.0;
 	constexpr double PadPx = 26.0;
+	constexpr double LongestNamePx = 720.0;	// longer names are written smaller
 
 	double EaseOut(double T)
 	{
@@ -92,38 +93,73 @@ FFM27GoalGraphic& AFM27LiveBridgeActor::GetGoalGraphic()
 	return *GoalGraphic;
 }
 
-/** Once per match frame: from where each team touched the ball last, and how fast it became after that */
-void AFM27LiveBridgeActor::WatchShots(int32 Toucher, float MatchTime)
+/** Once per match frame: who struck the ball last, from where, and how fast it became. KickCm: how much its speed along the ground changed since the
+    frame before. In free flight that is below 100 in 99 of 100 frames (seven recordings), bounces only show in its height. */
+void AFM27LiveBridgeActor::WatchShots(int32 Toucher, float MatchTime, double KickCm, const FVector& BallBeforeCm)
 {
 	// From one match frame to the next the speed is too rough, it can come out twice as high. A tenth of a second is steady.
 	const float Since = MatchTime - ShotSpeedSec;
-	float Speed = 0.0f;
-	if (Since < 0.0f || Since > 0.4f)
+	if (Since < 0.0f || Since >= 0.09f)
 	{
-		ShotSpeedSec = MatchTime;
-		ShotSpeedFromCm = LatestBallPosCm;
-	}
-	else if (Since >= 0.09f)
-	{
-		Speed = static_cast<float>(FVector::Dist(LatestBallPosCm, ShotSpeedFromCm)) / Since;
-		ShotSpeedSec = MatchTime;
-		ShotSpeedFromCm = LatestBallPosCm;
-	}
-	if (Toucher != INDEX_NONE && EntityTeams[Toucher] <= 1)
-	{
-		const int32 Team = EntityTeams[Toucher];
-		if (TeamTouchBy[Team] != Toucher || MatchTime - TeamTouchSec[Team] > 0.4f || MatchTime < TeamTouchSec[Team])	// the ball gathers speed over some frames
+		if (Since > 0.0f && Since < 0.4f)
 		{
-			ShotFromCm[Team] = FVector2f(FVector2D(LatestBallPosCm));
-			ShotPeakCm[Team] = 0.0f;
+			StrikePeakCm = FMath::Max(StrikePeakCm, FMath::Min(static_cast<float>(FVector::Dist(LatestBallPosCm, ShotSpeedFromCm)) / Since, 5000.0f));
 		}
-		TeamTouchBy[Team] = Toucher;
-		TeamTouchSec[Team] = MatchTime;
+		ShotSpeedSec = MatchTime;
+		ShotSpeedFromCm = LatestBallPosCm;
 	}
-	for (float& Peak : ShotPeakCm)
+	// What a goalkeeper, a post or the net does to a shot is not a strike.
+	const bool bAtLine = FMath::Abs(LatestBallPosCm.X) > 5235.0;
+	const bool bFrame = bAtLine && FMath::Abs(LatestBallPosCm.Y) < 391.0 && (FMath::Abs(FMath::Abs(LatestBallPosCm.Y) - 366.0) < 25.0 || FMath::Abs(LatestBallPosCm.Z - 244.0) < 25.0);
+	if (Toucher == INDEX_NONE || EntityTeams[Toucher] < 0 || EntityTeams[Toucher] > 1 || EntityIsGoalkeeper[Toucher] || bFrame || (bAtLine && FMath::Abs(BallBeforeCm.X) > 5235.0))
 	{
-		Peak = FMath::Max(Peak, FMath::Min(Speed, 5000.0f));
+		return;
 	}
+	const int32 Team = EntityTeams[Toucher];
+	const bool bTeamMate = MatchTime - StrikeStartSec > 0.12f && KickCm > 300.0 && IsOwnStrike(Team) && StrikeOf[Team] != Toucher;	// tapped on at once
+	if (MatchTime - StrikeSec > 0.25f || MatchTime < StrikeSec || bTeamMate)
+	{
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			StrikeOf[Side] = INDEX_NONE;
+			StrikeGapCm[Side] = 160.0;
+		}
+		for (int32 i = 0; i < FM27_MAX_ENTITIES; ++i)
+		{
+			if (bHasEntityPrevPos[i] && EntityKinds[i] == EFM27EntityKindCode::Player && !EntityIsGoalkeeper[i] && (EntityTeams[i] == 0 || EntityTeams[i] == 1))
+			{
+				const double Gap = FVector::Dist2D(EntityPrevPosCm[i], LatestBallPosCm);
+				if (Gap < StrikeGapCm[EntityTeams[i]])
+				{
+					StrikeGapCm[EntityTeams[i]] = Gap;
+					StrikeOf[EntityTeams[i]] = i;
+				}
+			}
+		}
+		StrikeStartSec = MatchTime;
+		StrikeFromCm = LatestBallPosCm;
+		StrikePeakCm = 0.0f;			// not the speed of the cross he heads in
+		ShotSpeedSec = MatchTime;
+		ShotSpeedFromCm = LatestBallPosCm;
+	}
+	StrikeSec = MatchTime;
+}
+
+/** With both teams beside the ball it is the attacker's: in one of the two recorded goals the header and his marker were 1 cm apart. */
+bool AFM27LiveBridgeActor::IsOwnStrike(int32 Side) const
+{
+	return StrikeOf[Side] != INDEX_NONE && (StrikeOf[1 - Side] == INDEX_NONE || StrikeGapCm[Side] < StrikeGapCm[1 - Side] + 60.0);
+}
+
+/** For the graphic and for the camera. After an own goal it is the last attacker who had the ball. */
+int32 AFM27LiveBridgeActor::FindScorer(int32 Side) const
+{
+	const float Now = NetCurrMatchTime;
+	if (IsOwnStrike(Side) && Now >= StrikeStartSec && Now - StrikeSec < 8.0f)
+	{
+		return StrikeOf[Side];
+	}
+	return Now >= LastCarrierSec[Side] && Now - LastCarrierSec[Side] < 8.0f ? LastCarrierOfTeam[Side] : INDEX_NONE;	// longer ago: somebody else
 }
 
 void AFM27LiveBridgeActor::BeginGoalGraphic(int32 Side)
@@ -142,11 +178,10 @@ void AFM27LiveBridgeActor::BeginGoalGraphic(int32 Side)
 	G.Font.Reset(LoadObject<UFont>(nullptr, TEXT("/Engine/EngineFonts/Roboto.Roboto")));
 	LoadClubNames();
 
-	// Not sure who scored if a defender had it after the last attacker (an own goal, or a shot he turned aside): then no name.
-	const int32 Other = LastCarrierOfTeam[1 - Side];
-	const bool bDefenderLast = Other != INDEX_NONE && !EntityIsGoalkeeper[Other] && LastCarrierSec[1 - Side] > LastCarrierSec[Side] + 0.4f;
-	const int32 Person = LastCarrierOfTeam[Side];
-	const bool bKnown = Person != INDEX_NONE && !bDefenderLast && G.StartSec - LastCarrierSec[Side] < 8.0;
+	// Not sure who scored if a defender struck it last (an own goal, or a shot he turned aside): then no name.
+	const int32 Person = FindScorer(Side);
+	const bool bStrike = IsOwnStrike(Side) && Person == StrikeOf[Side];
+	const bool bKnown = Person != INDEX_NONE && (bStrike || StrikeOf[1 - Side] == INDEX_NONE);
 	const FFM27MatchMetaBlock& Meta = Reader.GetCachedMeta();
 	for (uint32 n = 0; bKnown && n < FMath::Min(Meta.EntityDescriptorCount, FM27_MAX_ENTITIES); ++n)
 	{
@@ -171,10 +206,12 @@ void AFM27LiveBridgeActor::BeginGoalGraphic(int32 Side)
 	}
 	const FString Minute = FString::Printf(TEXT("%d'"), BoardClockMin + 1);	// no 45+2: how FM27 counts stoppage time is not known
 	G.Detail = TEXT("GOAL   ") + Minute;
-	if (bKnown && TeamTouchBy[Side] == Person)
+	if (bStrike)
 	{
-		const double Metres = FVector2D::Distance(FVector2D(ShotFromCm[Side]), FVector2D((LatestBallPosCm.X < 0.0 ? -1.0 : 1.0) * 5250.0, 0.0)) / 100.0;
-		const double KmPerHour = 0.036 * ShotPeakCm[Side];
+		const double OwnGoal = GetOwnGoalSide(Side);
+		const FVector2D Goal((OwnGoal != 0.0 ? -FMath::Sign(OwnGoal) : FMath::Sign(LatestBallPosCm.X)) * 5250.0, 0.0);
+		const double Metres = FVector2D::Distance(FVector2D(StrikeFromCm), Goal) / 100.0;
+		const double KmPerHour = 0.036 * StrikePeakCm;
 		if (KmPerHour > 30.0)
 		{
 			G.Detail += FString::Printf(TEXT("   %d KM/H"), FMath::RoundToInt32(KmPerHour));
@@ -209,7 +246,8 @@ void AFM27LiveBridgeActor::BeginGoalGraphic(int32 Side)
 			}
 		}
 	}
-	UE_LOG(LogFM27LiveBridge, Log, TEXT("[Graphic] %s | %s | %s"), *G.Name, *G.Detail, *G.Score);
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("[Graphic] %s | %s | %s (struck %.2f s before, %d at %.0f cm, %d at %.0f cm)"), *G.Name, *G.Detail, *G.Score,
+		G.StartSec - StrikeSec, StrikeOf[0], StrikeGapCm[0], StrikeOf[1], StrikeGapCm[1]);
 }
 
 void AFM27LiveBridgeActor::EndGoalGraphic()
@@ -245,9 +283,13 @@ void AFM27LiveBridgeActor::DrawGoalGraphic(UCanvas* Canvas)
 	const float TextAlpha = static_cast<float>(FMath::Clamp((Open - 0.6) / 0.4, 0.0, 1.0));
 
 	const double S = Canvas->ClipY / 1080.0;
-	const FSlateFontInfo NameFont = Font(TEXT("BoldCondensed"), 50.0, S);
+	FSlateFontInfo NameFont = Font(TEXT("BoldCondensed"), 50.0, S);
+	if (const double NameW = WidthOf(G.Name, NameFont); NameW > LongestNamePx * S)
+	{
+		NameFont = Font(TEXT("BoldCondensed"), 50.0 * LongestNamePx * S / NameW, S);
+	}
 	const FSlateFontInfo ScoreFont = Font(TEXT("BoldCondensed"), 40.0, S);
-	const FSlateFontInfo DetailFont = Font(TEXT("Bold"), 21.0, S);
+	const FSlateFontInfo DetailFont = Font(TEXT("Bold"), 27.0, S);
 	const double Pad = PadPx * S;
 	const double CrestW = G.Crest.IsValid() ? CrestWidthPx * S : 0.0;
 	const double ScoreW = WidthOf(G.Score, ScoreFont) + 2.0 * Pad;

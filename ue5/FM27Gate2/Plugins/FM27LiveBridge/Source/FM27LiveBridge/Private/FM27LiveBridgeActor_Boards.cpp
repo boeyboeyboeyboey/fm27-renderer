@@ -797,6 +797,12 @@ void AFM27LiveBridgeActor::UpdateMatchScore(
 		ScoreGeneration = Generation;
 		bScoreKnown = false;
 		EndGoalReaction();
+		EndGoalGraphic();
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			StrikeOf[Side] = INDEX_NONE;			// the players of the last match
+			LastCarrierOfTeam[Side] = INDEX_NONE;
+		}
 	}
 	BoardHomeTeamId = HomeTeamId;
 	BoardAwayTeamId = AwayTeamId;

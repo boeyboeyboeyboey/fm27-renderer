@@ -25,6 +25,7 @@ void AFM27LiveBridgeActor::UpdateBallCarrier(bool bBallValid, float MatchTime)
 {
 	const float Dt = MatchTime - HeadsBallTime;
 	const FVector VelBefore = HeadsBallVelCm;
+	const FVector PosBefore = HeadsBallPosCm;
 	if (FMath::Abs(Dt) > 0.002f)
 	{
 		HeadsBallVelCm = (bBallValid && Dt > 0.0f && Dt < 0.25f) ? (LatestBallPosCm - HeadsBallPosCm) / Dt : FVector::ZeroVector;
@@ -66,11 +67,11 @@ void AFM27LiveBridgeActor::UpdateBallCarrier(bool bBallValid, float MatchTime)
 	{
 		LastCarrierOfTeam[EntityTeams[Toucher]] = Toucher;
 		LastCarrierSec[EntityTeams[Toucher]] = MatchTime;
-		WatchShots(Toucher, MatchTime);
+		WatchShots(Toucher, MatchTime, FVector::Dist2D(HeadsBallVelCm, VelBefore), PosBefore);
 	}
 	else
 	{
-		WatchShots(INDEX_NONE, MatchTime);
+		WatchShots(INDEX_NONE, MatchTime, 0.0, PosBefore);
 	}
 }
 
