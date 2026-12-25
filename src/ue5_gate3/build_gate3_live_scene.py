@@ -3824,6 +3824,35 @@ return float4(col, saturate(rgh));
 """
     # Shirt creases: slopes (rg) and cavity (b), mixed by pose. The right arm is the left arm set mirrored.
     folds_hlsl = """
+struct SockCloth {
+    float h2(float2 p) { p = frac(p * float2(127.1, 311.7)); p += dot(p, p + 34.5); return frac(p.x * p.y); }
+    // Smooth noise that repeats after n cells of x, so that it closes at the back of the leg
+    float vn(float2 p, float n) {
+        float2 i = floor(p), f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float l = i.x - n * floor(i.x / n), r = fmod(l + 1.0, n);
+        return lerp(lerp(h2(float2(l, i.y)), h2(float2(r, i.y)), f.x), lerp(h2(float2(l, i.y + 1.0)), h2(float2(r, i.y + 1.0)), f.x), f.y);
+    }
+    // Height of the cloth. q.x: around the leg 0..1, q.y: down the sock 0..1 (1 = 5.5 cm above the ground)
+    float up(float2 q, float s) {
+        float2 a = float2(q.x * 3.0, q.y * 19.0 + s * 17.3 + 2.4 * vn(float2(q.x * 5.0, q.y * 5.0 + s * 9.1), 5.0));
+        float rolls = smoothstep(0.18, 0.84, vn(a, 3.0)) + 0.3 * smoothstep(0.30, 0.80, vn(float2(a.x * 2.0, a.y * 1.8 + 11.0), 6.0));
+        float place = 0.8 * smoothstep(0.52, 0.80, q.y) + 0.2 * smoothstep(0.25, 0.50, q.y);
+        return rolls * place;
+    }
+};
+// Socks: rolls at the ankle, different for every player and leg
+if (UV.y > 0.424 && UV.y < 0.678 && (UV.x < 0.228 || UV.x > 0.772)) {
+    float2 q = float2(((UV.x < 0.5 ? UV.x - 0.0078 : UV.x - 0.7754) / 0.2168 - 0.05) / 0.9, (UV.y - 0.4258) / 0.25);
+    float seen = saturate(1.0 - fwidth(q.y) * 45.0) * SockFolds;         // too small to see from the TV camera: no flicker
+    if (seen <= 0.0) return 0.0;
+    SockCloth sc;
+    float s = SockSeed + step(0.5, UV.x) * 3.7;
+    float2 e = float2(0.0044, 0.0016);
+    float h = sc.up(q, s);
+    float2 slope = float2(h - sc.up(q + float2(e.x, 0), s), h - sc.up(q + float2(0, e.y), s)) / float2(e.x * 23.4, e.y * 39.0) * 0.8;
+    return float3(clamp(slope, -0.9, 0.9) * seen, saturate(0.9 - h) * smoothstep(0.55, 0.80, q.y) * seen);
+}
 float4 a = Texture2DSample(TexA, TexASampler, UV);
 float4 b = Texture2DSample(TexB, TexBSampler, UV);
 // Shorts: their own folds, whatever the arms and the back do.
@@ -3861,6 +3890,8 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
             ("ArmR", cpd_arm_r, ""),
             ("Bend", cpd_bend, ""),
             ("FoldAmount", make_scalar_param(mat, "FoldAmount", 0.85, -960, 1960), ""),
+            ("SockFolds", make_scalar_param(mat, "SockFolds", 1.0, -960, 2300), ""),
+            ("SockSeed", cpd_seed, ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
     )

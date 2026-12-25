@@ -670,6 +670,10 @@ static TAutoConsoleVariable<int32> CVarFM27KitShade(
 	TEXT("r.FM27.KitShade"), 1,
 	TEXT("1 = kits are darker where little light gets, between the legs, under the arms and under the shirt, 0 = without. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27SockFolds(
+	TEXT("r.FM27.SockFolds"), 1,
+	TEXT("1 = socks bunch up at the ankle, 0 = smooth. Can be changed during a match."));
+
 /** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
@@ -730,6 +734,7 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 	}
 	KitPrintShown = CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
 	KitShadeShown = CVarFM27KitShade.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
+	SockFoldsShown = CVarFM27SockFolds.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
 	for (const TArray<TObjectPtr<UMaterialInstanceDynamic>>* Kits : { &KitShirtMats, &KitShortsMats })
 	{
 		for (UMaterialInstanceDynamic* Kit : *Kits)
@@ -738,6 +743,7 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 			{
 				Kit->SetScalarParameterValue(TEXT("PrintLayout"), bBodiesHaveIt ? KitPrintShown : 0.0f);
 				Kit->SetScalarParameterValue(TEXT("ShadeAmount"), KitShadeShown);
+				Kit->SetScalarParameterValue(TEXT("SockFolds"), SockFoldsShown);
 			}
 		}
 	}
@@ -2426,7 +2432,8 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 
 	CheckKeeperSwitches();
 	CheckBootSwitches();
-	if (KitPrintShown != (CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f) || KitShadeShown != (CVarFM27KitShade.GetValueOnGameThread() != 0 ? 1.0f : 0.0f))
+	if (KitPrintShown != (CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f) || KitShadeShown != (CVarFM27KitShade.GetValueOnGameThread() != 0 ? 1.0f : 0.0f)
+		|| SockFoldsShown != (CVarFM27SockFolds.GetValueOnGameThread() != 0 ? 1.0f : 0.0f))
 	{
 		UpdateKitPrint();
 	}
