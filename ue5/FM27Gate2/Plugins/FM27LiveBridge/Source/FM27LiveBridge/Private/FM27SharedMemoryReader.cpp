@@ -106,6 +106,7 @@ void FFM27SharedMemoryReader::ResetSessionState(bool bCountRestart)
 	CurrentMatchGeneration = 0;
 	LastMetaSeq = 0;
 	LastFrameSeq = 0;
+	Pacer.Reset();
 	FramesReceived = 0;
 	SkippedFrames = 0;
 	SeqlockRetries = 0;
@@ -240,6 +241,42 @@ bool FFM27SharedMemoryReader::ReadSlotWithSeqlock(uint32 SlotIdx, FFM27FrameSlot
 	return false;
 }
 
+// Only the times of one frame, without copying its 50 people. False when it is no longer in the shared block.
+bool FFM27SharedMemoryReader::ReadSlotTimes(uint64 FrameSeq, double& OutSentSec, double& OutMatchSec) const
+{
+	if (ViewPtr == nullptr || FrameSeq == 0ULL)
+	{
+		return false;
+	}
+	const uint8* SlotAddr = ViewPtr + FM27_RING_OFFSET + static_cast<SIZE_T>((FrameSeq - 1ULL) % FM27_RING_SLOT_COUNT) * FM27_SLOT_BYTES;
+	const volatile uint64* SeqPtr = reinterpret_cast<const volatile uint64*>(SlotAddr);
+	const uint64 Seq1 = *SeqPtr;
+	FPlatformMisc::MemoryBarrier();
+	uint64 Frame = 0;
+	int64 TimestampUs = 0;
+	float MatchTime = 0.0f;
+	FMemory::Memcpy(&Frame, SlotAddr + offsetof(FFM27FrameSlot, FrameSeq), sizeof(Frame));
+	FMemory::Memcpy(&TimestampUs, SlotAddr + offsetof(FFM27FrameSlot, TimestampUs), sizeof(TimestampUs));
+	FMemory::Memcpy(&MatchTime, SlotAddr + offsetof(FFM27FrameSlot, MatchTime), sizeof(MatchTime));
+	FPlatformMisc::MemoryBarrier();
+	if ((Seq1 & 1ULL) != 0ULL || *SeqPtr != Seq1 || Frame != FrameSeq || !FMath::IsFinite(MatchTime))
+	{
+		return false;
+	}
+	OutSentSec = static_cast<double>(TimestampUs) * 1.0e-6;
+	OutMatchSec = static_cast<double>(MatchTime);
+	return true;
+}
+
+void FFM27SharedMemoryReader::SetEvenMotion(bool bEnable)
+{
+	if (bEvenMotion != bEnable)
+	{
+		bEvenMotion = bEnable;
+		Pacer.Reset();
+	}
+}
+
 bool FFM27SharedMemoryReader::ValidateSlot(const FFM27FrameSlot& Slot)
 {
 	if ((Slot.FrameFlags & EFM27FrameFlags::BallValid) != 0u)
@@ -314,7 +351,8 @@ bool FFM27SharedMemoryReader::PollLatest(
 	FFM27FrameSlot& OutSlot,
 	bool& bOutNewFrame,
 	bool& bOutMetaChanged,
-	bool& bOutSessionRestarted)
+	bool& bOutSessionRestarted,
+	double PlaySec)
 {
 	bOutNewFrame = false;
 	bOutMetaChanged = false;
@@ -390,21 +428,51 @@ bool FFM27SharedMemoryReader::PollLatest(
 		return true;
 	}
 
+	uint32 SlotIndex = OutHeader.LatestSlotIndex;
+	uint64 Wanted = OutHeader.WriteSeq;
+	if (bEvenMotion)
+	{
+		if (OutHeader.WriteSeq < Pacer.GetNewest())
+		{
+			Pacer.Reset();	// the writer began to count anew
+			LastFrameSeq = 0;
+		}
+		// The writer may overwrite the oldest two of its frames while we read.
+		constexpr uint64 Readable = FM27_RING_SLOT_COUNT - 2;
+		const uint64 Oldest = OutHeader.WriteSeq > Readable ? OutHeader.WriteSeq - Readable + 1ULL : 1ULL;
+		for (uint64 Seq = FMath::Max<uint64>(Pacer.GetNewest() + 1ULL, Oldest); Seq <= OutHeader.WriteSeq; ++Seq)
+		{
+			double SentSec = 0.0;
+			double MatchSec = 0.0;
+			if (ReadSlotTimes(Seq, SentSec, MatchSec))
+			{
+				Pacer.Observe(Seq, SentSec, MatchSec, NowSec);
+			}
+		}
+		Wanted = Pacer.Choose(LastFrameSeq, PlaySec);
+		if (Wanted <= LastFrameSeq)
+		{
+			return true;	// the next frame's turn has not come
+		}
+		Wanted = FMath::Max(Wanted, Oldest);
+		SlotIndex = static_cast<uint32>((Wanted - 1ULL) % FM27_RING_SLOT_COUNT);
+	}
+
 	uint64 SlotRetries = 0;
-	if (!ReadSlotWithSeqlock(OutHeader.LatestSlotIndex, OutSlot, SlotRetries))
+	if (!ReadSlotWithSeqlock(SlotIndex, OutSlot, SlotRetries))
 	{
 		SeqlockRetries += SlotRetries;
 		return true;
 	}
 	SeqlockRetries += SlotRetries;
 
-	if (OutSlot.MatchGeneration != CurrentMatchGeneration || OutSlot.FrameSeq == 0ULL || OutSlot.FrameSeq <= LastFrameSeq)
+	const bool bUsable = OutSlot.MatchGeneration == CurrentMatchGeneration && OutSlot.FrameSeq != 0ULL && OutSlot.FrameSeq > LastFrameSeq && ValidateSlot(OutSlot);
+	if (!bUsable)
 	{
-		return true;
-	}
-
-	if (!ValidateSlot(OutSlot))
-	{
+		if (bEvenMotion && OutSlot.MatchGeneration <= CurrentMatchGeneration)
+		{
+			LastFrameSeq = FMath::Max(LastFrameSeq, Wanted);	// or it would be tried again for ever. A frame of the next match waits for its match data.
+		}
 		return true;
 	}
 

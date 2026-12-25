@@ -745,6 +745,9 @@ private:
 	void StoreInterpSnapshot(int32 EntityIndex, const FVector& RootPosCm, const FQuat& RootRot, float UeScale, const FTransform* LocalTransforms, bool bFemaleRig, bool bTeleport);
 	void ApplyInterpolatedPoses(double Alpha);
 	void TickPoseInterpolation();
+	double GetBlendAlpha() const;
+	void StoreCameraFrame(const FFM27FrameSlot& Slot, bool bCut);
+	FFM27CameraState GetBlendedCamera(const FFM27FrameSlot& Slot) const;
 	bool GetViewHalfSize(double& OutTanH, double& OutTanV, FVector2D& OutPixels) const;
 	/** Whether a ball of this radius may be in the picture, and how many pixels high it would be. True if the view is not known. */
 	bool IsInPicture(const FVector& Where, double RadiusCm, double& OutPixels) const;
@@ -1663,6 +1666,11 @@ private:
 	bool                 bInterpBallHasCurr = false;
 	float                InterpBallAppliedAlpha = -1.0f;
 	bool                 bHasInterpArrival = false;
+	double               PlaySec = 0.0;			// the time this picture shows
+	uint64               InterpFromFrameSeq = 0;	// the picture lies between this frame and LastAppliedFrameSeq
+	FFM27CameraState     InterpPrevCamera{};		// FM27's own camera in the same two frames
+	FFM27CameraState     InterpCurrCamera{};
+	bool                 bInterpHasCamera = false;
 	double               InterpLastFrameStartSec = 0.0;
 	TArray<FFM27DeferredBallEvent> DeferredBallEvents;
 	double               InterpCurrFrameArrivalSec = 0.0;

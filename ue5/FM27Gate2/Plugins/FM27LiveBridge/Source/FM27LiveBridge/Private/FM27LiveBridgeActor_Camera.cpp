@@ -195,12 +195,13 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 
 	if (CameraMode == 1 && (Slot.FrameFlags & EFM27FrameFlags::CameraValid) != 0u)
 	{
-		const FVector CamLoc = FFM27Retargeter::UnityPosToUE5Cm(Slot.Camera.Pos);
-		const FQuat CamQuat = FFM27Retargeter::UnityQuatToUE5(Slot.Camera.Rot);
+		const FFM27CameraState Camera = GetBlendedCamera(Slot);
+		const FVector CamLoc = FFM27Retargeter::UnityPosToUE5Cm(Camera.Pos);
+		const FQuat CamQuat = FFM27Retargeter::UnityQuatToUE5(Camera.Rot);
 		BroadcastCamera->SetActorLocationAndRotation(CamLoc, CamQuat, false);
 		if (CamComp)
 		{
-			const float ClampedFovDeg = FMath::Clamp(Slot.Camera.VertFovDeg, 10.0f, 100.0f);
+			const float ClampedFovDeg = FMath::Clamp(Camera.VertFovDeg, 10.0f, 100.0f);
 			const float HalfRad = FMath::DegreesToRadians(ClampedFovDeg * 0.5f);
 			const float SensorW = FMath::Max(1.0f, CamComp->Filmback.SensorWidth);
 			const float SensorH = FMath::Max(1.0f, CamComp->Filmback.SensorHeight);

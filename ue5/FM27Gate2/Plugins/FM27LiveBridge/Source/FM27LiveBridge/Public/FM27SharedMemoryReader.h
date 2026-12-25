@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FM27FramePacer.h"
 #include "FM27LiveBridgeSchema.h"
 
 /**
@@ -20,8 +21,13 @@ public:
 	void Disconnect();
 	bool IsConnected() const { return ViewPtr != nullptr; }
 
+	/** On: frames are handed out when their turn comes, by a steady clock. Off: always the newest one. */
+	void SetEvenMotion(bool bEnable);
+	bool IsEvenMotion() const { return bEvenMotion; }
+	const FFM27FramePacer& GetPacer() const { return Pacer; }
+
 	/**
-	 * Poll GlobalHeader and seqlock-read metadata/latest ring slot if new.
+	 * Poll GlobalHeader and seqlock-read metadata/latest ring slot if new. PlaySec is the time of this picture, for the steady clock.
 	 * Returns false only if disconnected (not an error if simply no new frame yet).
 	 */
 	bool PollLatest(
@@ -29,7 +35,8 @@ public:
 		FFM27FrameSlot& OutSlot,
 		bool& bOutNewFrame,
 		bool& bOutMetaChanged,
-		bool& bOutSessionRestarted);
+		bool& bOutSessionRestarted,
+		double PlaySec);
 
 	const FFM27MatchMetaBlock& GetCachedMeta() const { return CachedMeta; }
 	bool HasValidMeta() const { return bHasMeta; }
@@ -50,6 +57,7 @@ private:
 	bool ReadMetaSeqSnapshot(uint64& OutMetaSeq) const;
 	bool ReadMetaWithSeqlock(FFM27MatchMetaBlock& OutMeta, uint64& OutRetries);
 	bool ReadSlotWithSeqlock(uint32 SlotIdx, FFM27FrameSlot& OutSlot, uint64& OutRetries);
+	bool ReadSlotTimes(uint64 FrameSeq, double& OutSentSec, double& OutMatchSec) const;
 
 	static bool ValidateHeader(const FFM27GlobalHeader& Header);
 	static bool ValidateSlot(const FFM27FrameSlot& Slot);
@@ -77,6 +85,9 @@ private:
 	double LastHeartbeatChangeSec = 0.0;
 	bool   bWriterHeartbeatTimedOut = false;
 	uint32 LastStreamFlags = 0;
+
+	FFM27FramePacer Pacer;
+	bool   bEvenMotion = false;
 
 	double HzWindowStartSec = 0.0;
 	uint64 HzWindowFrames = 0;

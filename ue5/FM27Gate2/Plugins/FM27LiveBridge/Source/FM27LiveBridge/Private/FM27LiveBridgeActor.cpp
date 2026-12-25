@@ -695,6 +695,14 @@ static TAutoConsoleVariable<int32> CVarFM27PlayerBodies(
 	TEXT("r.FM27.PlayerBodies"), 2,
 	TEXT("2 = the shirt lies on the shorts when a leg is raised, 1 = shorts with two separate legs only, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27EvenMotion(
+	TEXT("r.FM27.EvenMotion"), 1,
+	TEXT("1 = draw the match by a steady clock, 0 = as the frames arrive from FM27."));
+
+static TAutoConsoleVariable<int32> CVarFM27MotionLog(
+	TEXT("r.FM27.MotionLog"), 0,
+	TEXT("1 = write to the log which moment of the match every picture shows."));
+
 static TAutoConsoleVariable<int32> CVarFM27KitPrint(
 	TEXT("r.FM27.KitPrint"), 1,
 	TEXT("1 = the kit picture goes around the shirt, 0 = it is projected from the front and the back as before 25 Dec 2026."));
@@ -1728,6 +1736,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		LastFrameMatchTime = Slot.MatchTime;
 		bLastFrameIsReplay = bCurrentIsReplay;
 		bHasLastFrameMatchTime = true;
+		InterpFromFrameSeq = bHasLastAppliedFrameSeq ? LastAppliedFrameSeq : 0;
 		LastAppliedFrameSeq = Slot.FrameSeq;
 		bHasLastAppliedFrameSeq = true;
 
@@ -1753,7 +1762,10 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		bHasInterpPrevTimestamp = true;
 		InterpLastFrameStartSec = FrameNowSec;
 		// InterpCurrFrameArrivalSec / bHasInterpArrival are stamped at the end of ApplyFrame, after the per-entity work
+		StoreCameraFrame(Slot, bGlobalTimeCut);
 	}
+	// When the picture reaches this frame
+	const double FrameDrawnAtSec = Reader.IsEvenMotion() ? Reader.GetPacer().DrawnAtSec(Slot.FrameSeq, FrameNowSec) : FrameNowSec + InterpFrameIntervalSec;
 
 	int32 WearDirtyMinY = LiveWearHeight;
 	int32 WearDirtyMaxY = -1;
@@ -1788,7 +1800,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					if (!bNetAlreadyPending)
 					{
 						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
-						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.FireAtSec = FrameDrawnAtSec;
 						Ev.ContactId = 0;
 						Ev.PosCm = LatestBallPosCm;
 						Ev.Vec = PushDir;
@@ -1826,7 +1838,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					if (ShouldDeferBallEvents())
 					{
 						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
-						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.FireAtSec = FrameDrawnAtSec;
 						Ev.ContactId = 1;
 						Ev.PosCm = LatestBallPosCm;
 						Ev.Vec = BallVelCmPerSec;
@@ -1842,7 +1854,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					if (ShouldDeferBallEvents())
 					{
 						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
-						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.FireAtSec = FrameDrawnAtSec;
 						Ev.ContactId = 2;
 						Ev.PosCm = LatestBallPosCm;
 						Ev.Vec = BallVelCmPerSec;
@@ -1859,7 +1871,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					if (ShouldDeferBallEvents())
 					{
 						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
-						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.FireAtSec = FrameDrawnAtSec;
 						Ev.ContactId = 6;
 						Ev.PosCm = LatestBallPosCm;
 						Ev.Vec = BallVelCmPerSec;
@@ -1877,7 +1889,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					if (ShouldDeferBallEvents())
 					{
 						FFM27DeferredBallEvent& Ev = DeferredBallEvents.AddDefaulted_GetRef();
-						Ev.FireAtSec = FrameNowSec + InterpFrameIntervalSec;
+						Ev.FireAtSec = FrameDrawnAtSec;
 						Ev.ContactId = 5;
 						Ev.PosCm = LatestBallPosCm;
 						Ev.Vec = BallVelCmPerSec;
@@ -2408,6 +2420,8 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	}
 
 	const double StartSec = FPlatformTime::Seconds();
+	PlaySec = StartSec;
+	Reader.SetEvenMotion(ShouldDeferBallEvents() && CVarFM27EvenMotion.GetValueOnGameThread() != 0);
 
 	if (!Reader.IsConnected())
 	{
@@ -2429,7 +2443,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	bool bNewFrame = false;
 	bool bMetaChanged = false;
 	bool bSessionRestarted = false;
-	if (!Reader.PollLatest(Header, Slot, bNewFrame, bMetaChanged, bSessionRestarted))
+	if (!Reader.PollLatest(Header, Slot, bNewFrame, bMetaChanged, bSessionRestarted, PlaySec))
 	{
 		HideAllEntities();
 		bHasLastSlot = false;
@@ -2501,7 +2515,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 			World->SendAllEndOfFrameUpdates();
 		}
 	}
-	else if (bHasLastSlot && LastAppliedSlot.IsValid() && BroadcastCamera && CameraMode != 1)
+	else if (bHasLastSlot && LastAppliedSlot.IsValid() && BroadcastCamera && (CameraMode != 1 || Reader.IsEvenMotion()))
 	{
 		// Keep Broadcast TV smoothing or Free-Fly active during FM27 UI pauses or sub-60Hz periods.
 		UpdateBroadcastCamera(*LastAppliedSlot, GetCameraBallPosCm(false), DeltaTime);
@@ -2915,11 +2929,7 @@ FVector AFM27LiveBridgeActor::GetCameraBallPosCm(bool bFrameJustApplied) const
 	{
 		return LatestBallPosCm;
 	}
-	double Alpha = 0.0;
-	if (!bFrameJustApplied)
-	{
-		Alpha = FMath::Clamp((FPlatformTime::Seconds() - InterpCurrFrameArrivalSec) / FMath::Max(InterpFrameIntervalSec, 1.0e-3), 0.0, 1.0);
-	}
+	const double Alpha = (bFrameJustApplied && !Reader.IsEvenMotion()) ? 0.0 : GetBlendAlpha();
 	return FMath::Lerp(InterpBallPrevPos, InterpBallCurrPos, Alpha);
 }
 
@@ -2930,7 +2940,7 @@ void AFM27LiveBridgeActor::FlushDeferredBallEvents()
 		return;
 	}
 	const bool bFlushAll = !ShouldDeferBallEvents();
-	const double NowSec = FPlatformTime::Seconds();
+	const double NowSec = Reader.IsEvenMotion() ? PlaySec : FPlatformTime::Seconds();
 	TArray<FFM27DeferredBallEvent> Due;
 	for (int32 k = DeferredBallEvents.Num() - 1; k >= 0; --k)
 	{
@@ -3090,8 +3100,70 @@ void AFM27LiveBridgeActor::TickPoseInterpolation()
 	{
 		return;
 	}
-	const double IntervalSec = FMath::Max(InterpFrameIntervalSec, 1.0e-3);
-	ApplyInterpolatedPoses((FPlatformTime::Seconds() - InterpCurrFrameArrivalSec) / IntervalSec);
+	const double Alpha = GetBlendAlpha();
+	ApplyInterpolatedPoses(Alpha);
+	if (CVarFM27MotionLog.GetValueOnGameThread() != 0)
+	{
+		const FVector Ball = IsValid(BallActor) ? BallActor->GetActorLocation() : FVector::ZeroVector;
+		const FVector Cam = IsValid(BroadcastCamera) ? BroadcastCamera->GetActorLocation() : FVector::ZeroVector;
+		UE_LOG(LogFM27LiveBridge, Display, TEXT("[Motion] %.6f %.6f %llu %.3f ball %.2f %.2f %.2f cam %.2f %.2f %.2f delay %.1f"), PlaySec,
+			FMath::Lerp(static_cast<double>(NetPrevMatchTime), static_cast<double>(NetCurrMatchTime), Alpha), LastAppliedFrameSeq, Alpha,
+			Ball.X, Ball.Y, Ball.Z, Cam.X, Cam.Y, Cam.Z, Reader.GetPacer().GetDelaySec() * 1000.0);
+	}
+}
+
+// How far the picture has come from the frame before to the latest applied one, 0 to 1.
+double AFM27LiveBridgeActor::GetBlendAlpha() const
+{
+	if (Reader.IsEvenMotion())
+	{
+		return Reader.GetPacer().Blend(InterpFromFrameSeq, LastAppliedFrameSeq, PlaySec);
+	}
+	return FMath::Clamp((FPlatformTime::Seconds() - InterpCurrFrameArrivalSec) / FMath::Max(InterpFrameIntervalSec, 1.0e-3), 0.0, 1.0);
+}
+
+void AFM27LiveBridgeActor::StoreCameraFrame(const FFM27FrameSlot& Slot, bool bCut)
+{
+	if ((Slot.FrameFlags & EFM27FrameFlags::CameraValid) == 0u)
+	{
+		bInterpHasCamera = false;
+		return;
+	}
+	const FFM27CameraState& New = Slot.Camera;
+	const FFM27CameraState& Old = InterpCurrCamera;
+	// More than this in one frame is a cut to another view, which must not be blended (same limits as fm27_camera.py).
+	bCut = bCut || !bInterpHasCamera
+		|| FVector::Dist(FFM27Retargeter::UnityPosToUE5Cm(New.Pos), FFM27Retargeter::UnityPosToUE5Cm(Old.Pos)) > 300.0
+		|| FMath::RadiansToDegrees(FFM27Retargeter::UnityQuatToUE5(New.Rot).AngularDistance(FFM27Retargeter::UnityQuatToUE5(Old.Rot))) > 25.0
+		|| FMath::Abs(New.VertFovDeg - Old.VertFovDeg) > 15.0f;
+	InterpPrevCamera = bCut ? New : Old;
+	InterpCurrCamera = New;
+	bInterpHasCamera = true;
+}
+
+// FM27's own camera at the moment the picture shows, so that it moves along with the players.
+FFM27CameraState AFM27LiveBridgeActor::GetBlendedCamera(const FFM27FrameSlot& Slot) const
+{
+	FFM27CameraState Camera = Slot.Camera;
+	if (Reader.IsEvenMotion() && bInterpHasCamera && Slot.FrameSeq == LastAppliedFrameSeq)
+	{
+		const float Alpha = static_cast<float>(GetBlendAlpha());
+		float Dot = 0.0f;
+		for (int32 k = 0; k < 4; ++k)
+		{
+			Dot += InterpPrevCamera.Rot[k] * InterpCurrCamera.Rot[k];
+		}
+		for (int32 k = 0; k < 3; ++k)
+		{
+			Camera.Pos[k] = FMath::Lerp(InterpPrevCamera.Pos[k], InterpCurrCamera.Pos[k], Alpha);
+		}
+		for (int32 k = 0; k < 4; ++k)
+		{
+			Camera.Rot[k] = FMath::Lerp(Dot < 0.0f ? -InterpPrevCamera.Rot[k] : InterpPrevCamera.Rot[k], InterpCurrCamera.Rot[k], Alpha);
+		}
+		Camera.VertFovDeg = FMath::Lerp(InterpPrevCamera.VertFovDeg, InterpCurrCamera.VertFovDeg, Alpha);
+	}
+	return Camera;
 }
 
 void AFM27LiveBridgeActor::ToggleCameraMode()
