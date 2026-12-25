@@ -91,7 +91,7 @@ Because community packs cannot be redistributed, users convert their own local d
 - End-to-end live streaming works from FM27 to UE 5.8 in real matches, and offline 60 fps capture works from recorded match clips.
 - On an RTX 2070 SUPER (8 GB VRAM), live UE5 Editor rendering with hardware ray-traced Lumen and MegaLights runs around 19 to 21 fps at 1080p; performance tuning and a packaged Windows build are planned for a later phase.
 - Player animation timing and movement still come from FM27; the renderer upgrades presentation and smooths foot contact rather than replacing match animation.
-- Scene actor lookup currently targets the UE5 Editor and headless harnesses rather than a packaged shipping build.
+- `src/ue5_gate3/package_program.py` packs the project into a program that runs without the editor. It is for local use only, because the player bodies inside must not be redistributed.
 - Running the project locally requires a legal Steam copy of Football Manager 27, BepInEx 6 (Unity IL2CPP x64), Unreal Engine 5.8, and user-supplied local asset packs (nothing copyrighted is shipped here).
 
 ## Credits and disclaimer

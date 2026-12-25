@@ -350,12 +350,7 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 		{
 			continue;
 		}
-		FString TargetActorLabel;
-#if WITH_EDITOR
-		TargetActorLabel = A->GetActorNameOrLabel();
-#else
-		TargetActorLabel = A->GetName();
-#endif
+		const FString TargetActorLabel = LabelOf(A);
 		TArray<UStaticMeshComponent*> Smcs;
 		A->GetComponents<UStaticMeshComponent>(Smcs);
 		for (UStaticMeshComponent* Smc : Smcs)

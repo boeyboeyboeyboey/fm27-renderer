@@ -959,6 +959,7 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 			FarTurfShellsComp->SetupAttachment(Shells);
 			FarTurfShellsComp->SetRelativeTransform(FTransform::Identity);
 			FarTurfShellsComp->SetStaticMesh(FarMesh);
+			FarTurfShellsComp->bIgnoreInstanceForTextureStreaming = true;	// made at run time, the texture streaming of a packaged program has no numbers for it
 			FarTurfShellsComp->RegisterComponent();
 		}
 	}

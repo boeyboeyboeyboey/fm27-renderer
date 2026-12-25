@@ -63,6 +63,7 @@
 #include "RHITypes.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "UObject/ObjectSaveContext.h"
 #include "StaticMeshResources.h"
 #include "TextureResource.h"
 #include "XmlFile.h"
@@ -306,6 +307,40 @@ void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 	bRigInitialized = false;
 }
 
+FString AFM27LiveBridgeActor::LabelOf(const AActor* Actor) const
+{
+	const FString* Kept = LabelsForPackage.Find(Actor->GetFName());
+	return Kept ? *Kept : Actor->GetActorNameOrLabel();
+}
+
+void AFM27LiveBridgeActor::GiveLabel(AActor* Actor, const FString& Label)
+{
+#if WITH_EDITOR
+	Actor->SetActorLabel(Label, false);
+#else
+	LabelsForPackage.Add(Actor->GetFName(), Label);
+#endif
+}
+
+#if WITH_EDITOR
+void AFM27LiveBridgeActor::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+	LabelsForPackage.Reset();
+	if (SaveContext.IsCooking() && GetLevel())
+	{
+		for (const AActor* Actor : GetLevel()->Actors)
+		{
+			if (Actor)
+			{
+				LabelsForPackage.Add(Actor->GetFName(), Actor->GetActorNameOrLabel());
+			}
+		}
+		LabelsForPackage.KeySort(FNameLexicalLess());
+	}
+}
+#endif
+
 void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 {
 	UWorld* World = GetWorld();
@@ -327,7 +362,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		{
 			continue;
 		}
-		const FString Label = Act->GetActorNameOrLabel();
+		const FString Label = LabelOf(Act);
 		const FString Name = Act->GetName();
 
 		// The net of the map with its bars, which the moving nets replace. Posts and bars of the goal stay.
@@ -539,12 +574,7 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 			{
 				continue;
 			}
-			FString Label;
-#if WITH_EDITOR
-			Label = Sma->GetActorNameOrLabel();
-#else
-			Label = Sma->GetName();
-#endif
+			const FString Label = LabelOf(Sma);
 			UStaticMeshComponent* Smc = Sma->GetStaticMeshComponent();
 			if (Label.StartsWith(TEXT("Goal_Post")) || Label.StartsWith(TEXT("Goal_Crossbar")))
 			{

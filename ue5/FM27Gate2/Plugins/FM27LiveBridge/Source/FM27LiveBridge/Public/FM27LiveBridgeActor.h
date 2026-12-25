@@ -714,8 +714,18 @@ protected:
 
 public:
 	virtual void Tick(float DeltaTime) override;
+#if WITH_EDITOR
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+#endif
 
 private:
+	/** The label an actor has in the editor. A packaged program has none, so cooking writes them into LabelsForPackage. */
+	FString LabelOf(const AActor* Actor) const;
+	void GiveLabel(AActor* Actor, const FString& Label);
+
+	UPROPERTY()
+	TMap<FName, FString> LabelsForPackage;
+
 	void EnsureSceneActorsBound();
 	void DestroySpawnedPlayers();
 	void DestroyCustomStadium();

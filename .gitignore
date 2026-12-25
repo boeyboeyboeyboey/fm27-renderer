@@ -1,6 +1,7 @@
 # Unreal Engine 5 build and cache outputs
 Binaries/
 DerivedDataCache/
+ue5/FM27Gate2/Build/
 Intermediate/
 Saved/
 *.VC.db

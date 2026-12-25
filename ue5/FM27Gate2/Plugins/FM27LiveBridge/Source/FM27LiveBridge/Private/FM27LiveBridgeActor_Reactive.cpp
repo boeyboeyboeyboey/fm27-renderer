@@ -273,12 +273,7 @@ void AFM27LiveBridgeActor::SyncStadiumAdboardsAndScreens(AActor* TargetStadiumAc
 			{
 				continue;
 			}
-			FString Label;
-#if WITH_EDITOR
-			Label = A->GetActorNameOrLabel();
-#else
-			Label = A->GetName();
-#endif
+			const FString Label = LabelOf(A);
 			TArray<UStaticMeshComponent*> Smcs;
 			A->GetComponents<UStaticMeshComponent>(Smcs);
 			for (UStaticMeshComponent* Smc : Smcs)

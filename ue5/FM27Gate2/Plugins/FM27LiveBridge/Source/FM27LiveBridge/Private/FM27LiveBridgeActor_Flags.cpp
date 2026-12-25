@@ -160,6 +160,7 @@ void AFM27LiveBridgeActor::InitializeCornerFlags()
 		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(GoalsRoot, NAME_None, RF_Transient);
 		Part->SetMobility(EComponentMobility::Movable);
 		Part->SetStaticMesh(Mesh);
+		Part->bIgnoreInstanceForTextureStreaming = true;	// made at run time, the texture streaming of a packaged program has no numbers for it
 		Part->SetMaterial(0, Mid);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetHiddenInGame(true);

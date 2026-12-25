@@ -360,7 +360,7 @@ FString AFM27LiveBridgeActor::ResolveEffectiveStadiumsDir() const
 	{
 		return FPaths::ConvertRelativePathToFull(StadiumsDirectory);
 	}
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../../stadiums")));
+	return FM27BridgeInternal::FindDataFolder(TEXT("stadiums"), TEXT("../../stadiums"));
 }
 
 FString AFM27LiveBridgeActor::ResolveEffectiveKitsDir() const
@@ -369,7 +369,7 @@ FString AFM27LiveBridgeActor::ResolveEffectiveKitsDir() const
 	{
 		return FPaths::ConvertRelativePathToFull(KitsDirectory);
 	}
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../../kits")));
+	return FM27BridgeInternal::FindDataFolder(TEXT("kits"), TEXT("../../kits"));
 }
 
 FString AFM27LiveBridgeActor::ResolveEffectiveFacesDir() const
@@ -378,7 +378,7 @@ FString AFM27LiveBridgeActor::ResolveEffectiveFacesDir() const
 	{
 		return FPaths::ConvertRelativePathToFull(FacesDirectory);
 	}
-	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../../faces/glb")));
+	return FM27BridgeInternal::FindDataFolder(TEXT("faces/glb"), TEXT("../../faces/glb"));
 }
 
 void AFM27LiveBridgeActor::UpdateStadiumLightingCaptures()
@@ -546,9 +546,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	{
 		return false;
 	}
-#if WITH_EDITOR
-	Host->SetActorLabel(FString::Printf(TEXT("CustomStadium_%s"), *Label));
-#endif
+	GiveLabel(Host, FString::Printf(TEXT("CustomStadium_%s"), *Label));
 	USceneComponent* RootComp = NewObject<USceneComponent>(Host, TEXT("CustomStadiumRoot"));
 	Host->SetRootComponent(RootComp);
 	RootComp->SetWorldLocationAndRotation(OffsetCm, RotationDeg);
