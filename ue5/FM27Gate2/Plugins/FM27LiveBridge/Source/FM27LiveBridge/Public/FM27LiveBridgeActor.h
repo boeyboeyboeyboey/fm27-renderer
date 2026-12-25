@@ -49,7 +49,9 @@ enum class EFM27Shot : uint8
 	Run,		// the scorer runs off
 	Board,		// the stadium board
 	Stand,		// the scorer and his team mates
-	Opening		// the stadium before the kick-off
+	Opening,	// the stadium before the kick-off
+	Reaction,	// the shooter after a miss
+	Taker		// the taker of a set piece
 };
 
 /** A camera shot of our own. Times are match time in seconds, places in cm. */
@@ -410,6 +412,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "FM27|Camera")
 	int32 GetCameraMode() const { return CameraMode; }
+
+	/** Player camera: the next player (1) or the one before (-1). */
+	void FollowOtherPlayer(int32 Step);
 
 	UFUNCTION(BlueprintCallable, Category = "FM27")
 	void ToggleOfficials();
@@ -825,6 +830,20 @@ private:
 	void ChooseShotSide(bool bRuns);
 	bool UpdateMatchShot(const FFM27FrameSlot& Slot);
 	void PlaceShotCamera(const FVector& EyeCm, const FRotator& Rot, double TanHalfV, double FocusCm);
+	TSharedPtr<struct FFM27MoreCameras> MoreCameras;		// spidercam, player camera, director
+	struct FFM27MoreCameras& GetMoreCameras();
+	int32 GetCameraModeCount() const;
+	void StartMoreCameras();
+	void FollowBall(const FVector& BallPosCm, float DeltaTime, double SoftLagCm);
+	double GetOwnGoalSide(int32 Team) const;
+	void UpdateSpidercam(const FVector& BallPosCm, float DeltaTime);
+	void ChooseFollowedPlayer(int32 Step);
+	bool UpdatePlayerCamera(const FVector& BallPosCm);
+	FString GetFollowedPlayerLabel() const;
+	void UpdateDirector(const FFM27FrameSlot& Slot, double NowSec, bool bMayCut);
+	bool StartDirectedShot(EFM27Shot Kind, int32 Person, double NowSec);
+	bool IsTakerWaiting() const;
+	int32 GetDirectorLevel() const;
 	int32 NumLooking = 0;				// how many look away right now
 	FVector HeadsBallPosCm = FVector::ZeroVector;
 	FVector HeadsBallVelCm = FVector::ZeroVector;	// in match time
@@ -1771,7 +1790,7 @@ private:
 
 	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night
 	int32   EffectiveWeatherMode = 1;  // 1=Clear, 2=Overcast, 3=Rain, 4=HeavyRain, 5=Snow
-	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly, 3=Tele Broadcast, 4=End to End, 5=Full Width
+	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly, 3=Tele Broadcast, 4=End to End, 5=Full Width, 6=Spidercam, 7=Player Cam
 	bool    bPrevUseTvGantryCamera = true;
 	float   BroadcastFocalMm = 62.0f; // R5b: was 50; gantry near players 5-6% -> 8-11% of frame height
 	float   BroadcastHeightOffsetCm = 0.0f;

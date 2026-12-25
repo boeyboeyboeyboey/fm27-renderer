@@ -51,6 +51,8 @@ internal static class SharedVideoCommandId
     internal const uint CycleLighting = 3u;
     internal const uint CycleWeather = 4u;
     internal const uint ResetFreeCamera = 5u;
+    internal const uint PreviousPlayer = 6u; // player camera
+    internal const uint NextPlayer = 7u;
 }
 
 // Buttons of the free camera that are held down in the panel.

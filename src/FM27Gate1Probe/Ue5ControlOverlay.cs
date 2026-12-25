@@ -853,6 +853,8 @@ internal static class Ue5ControlOverlay
         3u => "Tele Broadcast",
         4u => "End to End",
         5u => "Full Width",
+        6u => "Spidercam",
+        7u => "Player Camera",
         _ => $"Mode {mode}"
     };
 
@@ -864,6 +866,8 @@ internal static class Ue5ControlOverlay
         3u => "Tele",
         4u => "End to End",
         5u => "Full Width",
+        6u => "Spidercam",
+        7u => "Player Cam",
         _ => $"Cam {mode}"
     };
 

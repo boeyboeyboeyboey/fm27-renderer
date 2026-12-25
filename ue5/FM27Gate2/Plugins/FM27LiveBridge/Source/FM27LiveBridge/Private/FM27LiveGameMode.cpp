@@ -57,6 +57,7 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 	const bool bReloadStadium = WasInputKeyJustPressed(EKeys::R);
 	const bool bToggleNetTint = WasInputKeyJustPressed(EKeys::N);
 	const bool bResetCam = WasInputKeyJustPressed(EKeys::BackSpace);
+	const int32 OtherPlayer = (WasInputKeyJustPressed(EKeys::Period) ? 1 : 0) - (WasInputKeyJustPressed(EKeys::Comma) ? 1 : 0);
 
 	float ScrollDelta = 0.0f;
 	if (WasInputKeyJustPressed(EKeys::MouseScrollUp) || WasInputKeyJustPressed(EKeys::Equals))
@@ -83,7 +84,7 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 
 	const bool bHasCamAction = bResetCam || (ScrollDelta != 0.0f) || (FwdAxis != 0.0f) || (RightAxis != 0.0f)
 		|| (UpAxis != 0.0f) || (MouseDx != 0.0f) || (MouseDy != 0.0f);
-	if (!bToggleCam && !bToggleOfficials && !bToggleHud && !bCycleLighting && !bCycleWeather && !bReloadStadium && !bToggleNetTint && !bHasCamAction)
+	if (!bToggleCam && !bToggleOfficials && !bToggleHud && !bCycleLighting && !bCycleWeather && !bReloadStadium && !bToggleNetTint && !bHasCamAction && OtherPlayer == 0)
 	{
 		return;
 	}
@@ -120,6 +121,7 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 			{
 				It->ToggleTeamColoredNets();
 			}
+			It->FollowOtherPlayer(OtherPlayer);
 
 			const int32 CamMode = It->GetCameraMode();
 			const float ClampedDt = FMath::Clamp(DeltaTime, 0.001f, 0.1f);
