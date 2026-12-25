@@ -3084,6 +3084,7 @@ def build_player_variant(
     eye_style: str = "painted",
     lashes: str = "line",
     flat_out: Path | None = None,
+    kit_print: bool = False,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -3296,6 +3297,14 @@ def build_player_variant(
     eye_uv_report = None
     if eye_style == "painted" and eyes_from is not None:
         eye_uv_report = add_eye_uv_layer(player_mesh_obj, eye_pre["eye_centres_m"])
+    print_report = None
+    if kit_print:
+        if len(player_mesh_obj.data.uv_layers) != 2:
+            raise RuntimeError("--kit-print needs --eyes-from as well: the kit material reads the third UV layer")
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from lay_kit_print import lay_kit_print
+
+        print_report = lay_kit_print(player_mesh_obj, joints["upperarm_l"].z - 0.09, 0.01)
 
     arm_obj = build_exact_manny_armature(bones_meta)
     mod = player_mesh_obj.modifiers.new("Armature", "ARMATURE")
@@ -3309,8 +3318,9 @@ def build_player_variant(
     # UE samples the eye texture from UV channel 1, so the painted eye path must export exactly these layers in order.
     if eye_style == "painted" and eyes_from is not None:
         uv_names = [l.name for l in player_mesh_obj.data.uv_layers]
-        if uv_names != ["UVMap", "EyeUV"]:
-            raise RuntimeError(f"UV layer order for {tag} is {uv_names}, expected ['UVMap', 'EyeUV']")
+        expected = ["UVMap", "EyeUV"] + (["PrintUV"] if kit_print else [])
+        if uv_names != expected:
+            raise RuntimeError(f"UV layer order for {tag} is {uv_names}, expected {expected}")
 
     bpy.ops.object.select_all(action="DESELECT")
     arm_obj.select_set(True)
@@ -3350,6 +3360,8 @@ def build_player_variant(
             k: {kk: round(vv, 4) for kk, vv in v.items()} for k, v in neck.items() if isinstance(v, dict)
         },
     }
+    if print_report is not None:
+        info["kit_print"] = print_report
     if eye_stray_moved is not None:
         info["eye_stray_faces_moved"] = eye_stray_moved
     if keep_head:
@@ -3527,6 +3539,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--lashes", choices=list(LASH_MODES), default="line",
                     help="painted mode only: line (default) deletes the lash cards and marks a simple upper-lid "
                          "LashLine slot; cards keeps the peeled lash cards in the Eyelashes slot")
+    ap.add_argument("--kit-print", action="store_true",
+                    help="also lay the kit picture around the shirt, on a third UV layer (lay_kit_print.py)")
     ap.add_argument("--flat-out", default=None,
                     help="only write the kit before its folds, for prepare_kit_drape.py, to this folder")
     args = ap.parse_args(argv)
@@ -3586,7 +3600,7 @@ def main() -> None:
         if out_fbx.exists():
             out_fbx.unlink()
         try:
-            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes)
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print)
         except Exception as exc:
             print(f"[FAIL] {variant}: {exc}")
             traceback.print_exc()

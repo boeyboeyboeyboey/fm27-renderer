@@ -738,6 +738,8 @@ private:
 	/** The set of bodies that r.FM27.PlayerBodies names */
 	void ChoosePlayerBodies();
 	int32 PlayerBodiesShown = 1;
+	void UpdateKitPrint();
+	float KitPrintShown = -1.0f;
 	void UpdateKeeperParts();
 	void CheckKeeperSwitches();
 	void CopySurfaceDataToKeeperPart(int32 EntityIdx);

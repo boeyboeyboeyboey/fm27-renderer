@@ -398,11 +398,11 @@ def make(body, arm, name, out_dir):
         me.materials.append(bpy.data.materials.new(m))
     me.polygons.foreach_set("material_index", [0 if s == "Glove" else 1 for s in slot])
     me.polygons.foreach_set("use_smooth", soft)
-    for layer in ("UVMap", "Glove2"):
+    for layer in ("UVMap", "Glove2", "PrintUV"):     # the sleeve lies the same in both layouts of the kit picture
         l = me.uv_layers.new(name=layer)
         for k, poly in enumerate(me.polygons):
             for n, loop in enumerate(poly.loop_indices):
-                l.data[loop].uv = corner[k][n] if layer == "UVMap" else uvs2[me.loops[loop].vertex_index]
+                l.data[loop].uv = corner[k][n] if layer != "Glove2" else uvs2[me.loops[loop].vertex_index]
     ob = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(ob)
     ob.matrix_world = body.matrix_world
@@ -441,7 +441,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bodies", default=str(ASSETS / "bodies_shorts2"))
     ap.add_argument("--variants", default=",".join(f"{s}_BT{i}" for s in ("Male", "Female") for i in range(5)))
-    ap.add_argument("--out-dir", default=str(ASSETS / "keeper_gloves"))
+    ap.add_argument("--out-dir", default=str(ASSETS / "keeper_gloves2"))
     a = ap.parse_args(argv)
     for v in a.variants.split(","):
         body, arm = load_body(a.bodies, v)

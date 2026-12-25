@@ -89,8 +89,13 @@ void AFM27LiveBridgeActor::UpdateKeeperParts()
 		USkeletalMesh* Mesh = nullptr;
 		if (IsValid(Body) && EntityIsGoalkeeper[i] && (KeeperPartsShown & 3) != 0 && KeeperGlovesMaterial)
 		{
-			const FString Name = FString::Printf(TEXT("/FM27LiveBridge/Keepers/SKM_FM27_Keeper_%s_BT%d"), EntityIsFemale[i] ? TEXT("Female") : TEXT("Male"),
-				FMath::Clamp(EntityBodyType[i], 0, 4));
+			const FString File = FString::Printf(TEXT("SKM_FM27_Keeper_%s_BT%d"), EntityIsFemale[i] ? TEXT("Female") : TEXT("Male"), FMath::Clamp(EntityBodyType[i], 0, 4));
+			// Keepers2 also has the layout of the kit picture that r.FM27.KitPrint uses
+			FString Name = TEXT("/FM27LiveBridge/Keepers2/") + File;
+			if (!FPackageName::DoesPackageExist(Name))
+			{
+				Name = TEXT("/FM27LiveBridge/Keepers/") + File;
+			}
 			Mesh = FPackageName::DoesPackageExist(Name) ? LoadObject<USkeletalMesh>(nullptr, *Name) : nullptr;
 			if (!Mesh)
 			{
