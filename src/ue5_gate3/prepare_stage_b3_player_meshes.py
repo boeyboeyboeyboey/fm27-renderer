@@ -41,7 +41,11 @@ ATLAS_SIZE = 1024.0
 ALL_VARIANTS = tuple(f"{g}_bt{bt}" for g in ("male", "female") for bt in range(5))
 ARTIST_SHORTS_GLB = REPO_ROOT / "downloads" / "khaki_short-sleeved_shorts_sports_suit.glb"  # third-party, glTF importer only
 ARTIST_JERSEY_GLB = REPO_ROOT / "downloads" / "free_tee_design.glb"  # third-party, glTF importer only
-ARTIST_SHORTS_R3 = dict(hem_z=0.62, crotch_z=0.66, ease_loose=0.020)  # r3 fit; looseness 0.038 -> 0.020 (user, 2026-12-05: skirt look on female bodies)
+# Looseness 0.038 -> 0.020 (user, 2026-12-05: skirt look on female bodies). The artist's shorts part into two legs 24 cm above their hem.
+# With the crotch at 0.66 only 4 cm of that was left and the shorts read as a skirt (25 Dec 2026).
+ARTIST_SHORTS_FIT = dict(hem_z=0.62, crotch_z=0.79, ease_loose=0.020)
+SHORTS_INNER_GAP_M = 0.009  # inner wall to thigh, so that the gap between the legs can be seen
+SHORTS_MIDDLE_GAP_M = 0.003  # inner wall to the middle, where the thighs touch
 ARTIST_SHORTS_LOOSE_MALE = 0.034  # men's match shorts stand clear of the thigh (plan approved 2026-12-16)
 SHORTS_Z_BOT_GENERATED = 0.618
 
@@ -1532,6 +1536,7 @@ def apply_shorts_uvs(obj: bpy.types.Object, z_top: float, z_bot: float) -> None:
         c = f.calc_center_median()
         is_left = c.x >= 0.0
         leg_cx = 0.105 if is_left else -0.105
+        face_side = 1.0 if c.y <= 0.0 else -1.0
         for loop in f.loops:
             p = loop.vert.co
             t_z = clamp01((z_top - p.z) / (z_top - z_bot))
@@ -1540,6 +1545,9 @@ def apply_shorts_uvs(obj: bpy.types.Object, z_top: float, z_bot: float) -> None:
             dy = -p.y
             ang = math.atan2(dy, dx)
             a_norm = ang / math.pi
+            # The panel ends meet on the inside of the leg. A face across that line stays on the side of its centre.
+            if abs(a_norm) > 0.5 and a_norm * face_side < 0.0:
+                a_norm = face_side
             aa = abs(a_norm)
             s_a = min(aa, 0.65) * 1.22 + max(0.0, aa - 0.65) * ((1.0 - 0.65 * 1.22) / 0.35)
             t_u = clamp01(0.5 + math.copysign(s_a, a_norm) * 0.46)
@@ -1628,7 +1636,7 @@ def build_artist_jersey_mesh(
 
 
 def build_artist_shorts_mesh(human_obj: bpy.types.Object, male: bool = False) -> bpy.types.Object:
-    """Artist shorts: the round-r3 fit of the Style3D GLB to human_obj (posed and head-free, as build_player_variant
+    """Artist shorts: the fit of the Style3D GLB to human_obj (posed and head-free, as build_player_variant
     leaves it), then the same Sortitoutsi kit UVs as the generated shorts. Weights are bound by build_player_variant."""
     if not ARTIST_SHORTS_GLB.is_file():
         raise FileNotFoundError(f"artist shorts GLB missing: {ARTIST_SHORTS_GLB}")
@@ -1638,7 +1646,7 @@ def build_artist_shorts_mesh(human_obj: bpy.types.Object, male: bool = False) ->
     import fit_artist_garment
 
     verts, tris, _metrics = fit_artist_garment.fit_shorts_geometry(human_obj, ARTIST_SHORTS_GLB,
-                                                                  **dict(ARTIST_SHORTS_R3, **({"ease_loose": ARTIST_SHORTS_LOOSE_MALE} if male else {})))
+                                                                  **dict(ARTIST_SHORTS_FIT, **({"ease_loose": ARTIST_SHORTS_LOOSE_MALE} if male else {})))
     LAST_SHORTS_METRICS.clear()
     LAST_SHORTS_METRICS.update(_shorts_metrics_summary(_metrics, len(tris)))
     me = bpy.data.meshes.new("ShortsMesh")
@@ -1651,8 +1659,109 @@ def build_artist_shorts_mesh(human_obj: bpy.types.Object, male: bool = False) ->
     me.shade_smooth()
     obj = bpy.data.objects.new("ShortsMesh", me)
     bpy.context.collection.objects.link(obj)
-    apply_shorts_uvs(obj, z_top=float(verts[:, 2].max()), z_bot=ARTIST_SHORTS_R3["hem_z"])
+    part_shorts_legs(obj, human_obj)
+    apply_shorts_uvs(obj, z_top=float(verts[:, 2].max()), z_bot=ARTIST_SHORTS_FIT["hem_z"])
     return obj
+
+
+def shorts_leg_sides(obj: bpy.types.Object, soft_m: float = 0.06) -> dict[int, tuple[float, float]]:
+    """{point: (+1 left leg or -1 right leg, 0 at the crotch to 1 from soft_m below it)} for the points of the shorts below the crotch.
+
+    The inner walls of the legs lie close together at the middle, so the side comes from the leg a point is sewn to, not from its x."""
+    co = [v.co for v in obj.data.vertices]
+    for step in range(20):  # the seam ends up to a few millimetres below the height the fit aims at
+        crotch = ARTIST_SHORTS_FIT["crotch_z"] - 0.002 * step
+        parent = {i: i for i, c in enumerate(co) if c.z < crotch}
+
+        def find(i: int) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for e in obj.data.edges:
+            a, b = e.vertices
+            if a in parent and b in parent:
+                parent[find(a)] = find(b)
+        legs: dict[int, list[int]] = {}
+        for i in parent:
+            legs.setdefault(find(i), []).append(i)
+        sizes = sorted((len(p) for p in legs.values()), reverse=True)
+        if len(sizes) >= 2 and sizes[1] > 200:
+            break
+    else:
+        raise RuntimeError(f"shorts have no two legs: pieces of {sizes[:4]} points below {crotch:.3f} m")
+    print(f"[shorts] legs part at {crotch:.3f} m, {sizes[:4]} points")
+    out: dict[int, tuple[float, float]] = {}
+    for points in legs.values():
+        side = 1.0 if sum(co[i].x for i in points) >= 0.0 else -1.0
+        for i in points:
+            t = clamp01((crotch - co[i].z) / soft_m)
+            out[i] = (side, t * t * (3.0 - 2.0 * t))
+    return out
+
+
+def spread_crotch_weights(obj: bpy.types.Object, rounds: int = 24) -> None:
+    """Evens out the bone weights around the crotch along the cloth, so that a high kick stretches a hand's width of it and not one row of
+    faces between the two legs. The inner walls only meet at the seam, so they don't mix below it."""
+    me = obj.data
+    co = np.array([v.co[:] for v in me.vertices])
+    crotch = ARTIST_SHORTS_FIT["crotch_z"]
+
+    def ramp(t: np.ndarray) -> np.ndarray:
+        t = np.clip(t, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    share = ramp((0.10 - np.abs(co[:, 0])) / 0.04) * ramp((co[:, 2] - crotch + 0.09) / 0.04) * ramp((crotch + 0.12 - co[:, 2]) / 0.05)
+    weights = np.zeros((len(co), len(obj.vertex_groups)))
+    for v in me.vertices:
+        for g in v.groups:
+            weights[v.index, g.group] = g.weight
+    ends = np.array([e.vertices[:] for e in me.edges])
+    count = np.bincount(ends.ravel(), minlength=len(co)).reshape(-1, 1)
+    before = np.abs(weights[ends[:, 0]] - weights[ends[:, 1]]).max(axis=1)
+    for _ in range(rounds):
+        near = np.zeros_like(weights)
+        np.add.at(near, ends[:, 0], weights[ends[:, 1]])
+        np.add.at(near, ends[:, 1], weights[ends[:, 0]])
+        weights += 0.5 * share[:, None] * (near / np.maximum(count, 1) - weights)
+    after = np.abs(weights[ends[:, 0]] - weights[ends[:, 1]]).max(axis=1)
+    print(f"[shorts] edges with a weight jump over 0.5: {(before > 0.5).sum()} -> {(after > 0.5).sum()}, largest {before.max():.2f} -> {after.max():.2f}")
+    for i in np.flatnonzero(share > 0.0):
+        for g in obj.vertex_groups:
+            w = float(weights[i, g.index])
+            if w > 1e-4:
+                g.add([int(i)], w, "REPLACE")
+            else:
+                g.remove([int(i)])
+
+
+def part_shorts_legs(obj: bpy.types.Object, human_obj: bpy.types.Object) -> None:
+    """Narrows each leg of the shorts from the inside until its inner wall lies SHORTS_INNER_GAP_M off the thigh. The outer side stays.
+
+    The fit keeps the same distance all around the thigh, which leaves no gap to see between the legs."""
+    legs = shorts_leg_sides(obj, soft_m=0.025)
+    co = np.array([v.co[:] for v in obj.data.vertices])
+    skin = np.array([v.co[:] for v in human_obj.data.vertices])
+    skin = skin[np.abs(skin[:, 0]) < 0.25]
+    for side in (1.0, -1.0):
+        ids = np.array([i for i, (s, _) in legs.items() if s == side])
+        share = np.array([legs[i][1] for i in ids])
+        out, z = side * co[ids, 0], co[ids, 2]
+        bins = np.arange(z.min(), z.max(), 0.01)
+        thigh = skin[side * skin[:, 0] > 0.0]
+        rows = []
+        for b in bins:
+            wall, leg = out[np.abs(z - b) < 0.010], side * thigh[np.abs(thigh[:, 2] - b) < 0.010, 0]
+            rows.append((wall.min(), wall.max(), leg.min()) if len(wall) > 5 and len(leg) > 5 else (np.nan,) * 3)
+        rows = np.array(rows)
+        good = ~np.isnan(rows[:, 0])
+        inner, outer, leg = (np.interp(z, bins[good], np.convolve(np.pad(rows[good, k], 2, "edge"), np.ones(5) / 5, "valid")) for k in range(3))
+        want = np.maximum(leg - SHORTS_INNER_GAP_M, SHORTS_MIDDLE_GAP_M)
+        k = np.where(want > inner, (outer - want) / (outer - inner), 1.0)
+        co[ids, 0] = side * (outer - (outer - out) * (1.0 + (k - 1.0) * share))
+    obj.data.vertices.foreach_set("co", co.reshape(-1))
+    obj.data.update()
 
 
 def build_socks_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
@@ -3068,26 +3177,36 @@ def build_player_variant(
     bpy.data.objects.remove(weight_ref_obj, do_unlink=True)
 
     # Prevent cross-leg weight bleed between left/right thighs and calves on shorts and socks during wide strides
+    # The inner walls of the shorts follow their own leg. Right under the crotch they still share both, or the cloth would tear apart.
+    leg_of = shorts_leg_sides(shorts_obj) if shorts_mode == "artist" else {}
     for leg_part, max_z in ((shorts_obj, 0.86), (socks_obj, 0.50)):
         l_vgs = [leg_part.vertex_groups.get(n) for n in ("thigh_l", "calf_l", "foot_l", "ball_l")]
         r_vgs = [leg_part.vertex_groups.get(n) for n in ("thigh_r", "calf_r", "foot_r", "ball_r")]
         pelvis_vg = leg_part.vertex_groups.get("pelvis")
         for v in leg_part.data.vertices:
-            if v.co.z >= max_z or abs(v.co.x) < 0.015:
-                continue
-            bad_vgs = r_vgs if v.co.x > 0.0 else l_vgs
-            keep_vg = leg_part.vertex_groups.get("thigh_l" if v.co.x > 0.0 else "thigh_r") if leg_part is shorts_obj else leg_part.vertex_groups.get("calf_l" if v.co.x > 0.0 else "calf_r")
+            side, share = leg_of.get(v.index, (0.0, 0.0)) if leg_part is shorts_obj else (0.0, 0.0)
+            if share == 0.0:
+                if v.co.z >= max_z or abs(v.co.x) < 0.015:
+                    continue
+                side, share = v.co.x, 1.0
+            bad_vgs = r_vgs if side > 0.0 else l_vgs
+            keep_vg = leg_part.vertex_groups.get("thigh_l" if side > 0.0 else "thigh_r") if leg_part is shorts_obj else leg_part.vertex_groups.get("calf_l" if side > 0.0 else "calf_r")
             reclaimed = 0.0
             for bvg in bad_vgs:
                 if bvg is not None:
                     w = next((g.weight for g in v.groups if g.group == bvg.index), 0.0)
                     if w > 1e-6:
-                        reclaimed += w
-                        bvg.remove([v.index])
+                        reclaimed += w * share
+                        if share < 1.0:
+                            bvg.add([v.index], w * (1.0 - share), "REPLACE")
+                        else:
+                            bvg.remove([v.index])
             if reclaimed > 1e-6:
                 dst = keep_vg or pelvis_vg
                 if dst is not None:
                     dst.add([v.index], reclaimed, "ADD")
+        if leg_of and leg_part is shorts_obj:
+            spread_crotch_weights(shorts_obj)
         bpy.context.view_layer.objects.active = leg_part
         bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
         bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)

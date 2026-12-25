@@ -656,25 +656,56 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 	ApplyGoalNetAppearance();
 }
 
-/** Swaps a player body for its copy with simpler versions, if build_player_lods.py made one on this PC after the body last changed. */
+static TAutoConsoleVariable<int32> CVarFM27PlayerBodies(
+	TEXT("r.FM27.PlayerBodies"), 1,
+	TEXT("1 = bodies whose shorts have two separate legs, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
+
+/** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
-	const FString Original = Body ? Body->GetOutermost()->GetName() : FString();
+	const FString Name = Body ? FPackageName::GetShortName(Body->GetOutermost()->GetName()) : FString();
+	const FString Original = TEXT("/Game/Gate3/Characters/") + Name;
 	FString OriginalFile;
-	FString CopyFile;
-	const FString Copy = TEXT("/FM27LiveBridge/Players/") + FPackageName::GetShortName(Original);
-	if (!Original.StartsWith(TEXT("/Game/Gate3/Characters/")) || !FPackageName::DoesPackageExist(Copy, &CopyFile))
+	if (!Body || !FPackageName::DoesPackageExist(Original, &OriginalFile))
 	{
 		return;
 	}
-	if (FPackageName::DoesPackageExist(Original, &OriginalFile) && IFileManager::Get().GetTimeStamp(*OriginalFile) > IFileManager::Get().GetTimeStamp(*CopyFile))
+	for (const TCHAR* Folder : { TEXT("/FM27LiveBridge/Players2/"), TEXT("/FM27LiveBridge/Players/") })
 	{
-		UE_LOG(LogFM27LiveBridge, Warning, TEXT("%s is older than the body it was made from, run build_player_lods.py again"), *Copy);
-		return;
+		const FString Copy = Folder + Name;
+		FString CopyFile;
+		if ((Copy.Contains(TEXT("/Players2/")) && CVarFM27PlayerBodies.GetValueOnGameThread() == 0) || !FPackageName::DoesPackageExist(Copy, &CopyFile))
+		{
+			continue;
+		}
+		if (IFileManager::Get().GetTimeStamp(*OriginalFile) > IFileManager::Get().GetTimeStamp(*CopyFile))
+		{
+			UE_LOG(LogFM27LiveBridge, Warning, TEXT("%s is older than the body it was made from, run build_player_lods.py again"), *Copy);
+			continue;
+		}
+		if (USkeletalMesh* WithLods = LoadObject<USkeletalMesh>(nullptr, *Copy))
+		{
+			Body = WithLods;
+			return;
+		}
 	}
-	if (USkeletalMesh* WithLods = LoadObject<USkeletalMesh>(nullptr, *Copy))
+	if (USkeletalMesh* Plain = LoadObject<USkeletalMesh>(nullptr, *Original))
 	{
-		Body = WithLods;
+		Body = Plain;
+	}
+}
+
+void AFM27LiveBridgeActor::ChoosePlayerBodies()
+{
+	PlayerBodiesShown = CVarFM27PlayerBodies.GetValueOnGameThread();
+	UseBodyWithLods(PlayerMeshAsset);
+	UseBodyWithLods(FemalePlayerMeshAsset);
+	for (TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
+	{
+		for (TObjectPtr<USkeletalMesh>& Body : *Bodies)
+		{
+			UseBodyWithLods(Body);
+		}
 	}
 }
 
@@ -773,15 +804,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	}
 	if (World->IsGameWorld())	// the editor would save the copies into the map
 	{
-		UseBodyWithLods(PlayerMeshAsset);
-		UseBodyWithLods(FemalePlayerMeshAsset);
-		for (TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
-		{
-			for (TObjectPtr<USkeletalMesh>& Body : *Bodies)
-			{
-				UseBodyWithLods(Body);
-			}
-		}
+		ChoosePlayerBodies();
 	}
 	if (!FallbackHeadMeshAsset)
 	{
@@ -2343,6 +2366,15 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 		bHasLastSlot = false;
 	}
 
+	if (PlayerBodiesShown != CVarFM27PlayerBodies.GetValueOnGameThread() && Reader.HasValidMeta() && GetWorld()->IsGameWorld())
+	{
+		ChoosePlayerBodies();
+		for (int32& BodyType : EntityBodyType)
+		{
+			BodyType = INDEX_NONE;	// the match data below then gives everybody a body again
+		}
+		bMetaChanged = true;
+	}
 	if (bMetaChanged && Reader.HasValidMeta())
 	{
 		const double MetaT0 = FPlatformTime::Seconds();

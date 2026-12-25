@@ -1,22 +1,38 @@
-"""Copies the player bodies into the plugin's own Content folder and gives each copy simpler versions for distant views.
+"""Makes the player bodies the plugin uses, in its own Content folder, each with simpler versions for distant views.
 
-    UnrealEditor-Cmd.exe FM27Gate2.uproject -run=pythonscript -script=<this file>
+    UnrealEditor-Cmd.exe FM27Gate2.uproject -run=pythonscript -script="<this file> [set]"
 
-The copies hold MetaHuman-based meshes, so Git ignores the folder (Content/Players) and every PC builds its own. Without them the plugin
-uses the originals in /Game/Gate3/Characters, which have only the full version.
+Without a set it copies the bodies of /Game/Gate3/Characters to Content/Players. With a set (see SETS) it imports that set's FBX files to a
+folder of its own and leaves the others alone; `r.FM27.PlayerBodies` chooses between them. All of them hold MetaHuman-based meshes, so Git
+ignores the folders and every PC builds its own. Without them the plugin uses the originals, which have only the full version.
+
+The FBX files of the set "shorts" come from Blender, for each of male_bt0 to male_bt4 and female_bt0 to female_bt4:
+    blender -b --factory-startup --python prepare_stage_b3_player_meshes.py -- --variants male_bt0 --keep-head
+        --eyes-from <stage_b_assets>/probe_MH_male_bt2_Head.fbx --out-dir <stage_b_assets>/bodies_shorts2
+Give Unreal the path of this script with forward slashes, it reads the start of \\ue5_gate3 as a sign otherwise.
 """
+import sys
 from pathlib import Path
 
 import unreal
 
 SOURCE = "/Game/Gate3/Characters"
-TARGET = "/FM27LiveBridge/Players"
 KEEP = (0.40, 0.16, 0.06)  # share of the triangles in versions 1 to 3 (PlayerLodPixels in FM27LiveBridgeActor.cpp picks one)
+# name: (folder in the plugin's Content, folder with the FBX files of prepare_stage_b3_player_meshes.py)
+SETS = {"shorts": ("Players2", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shorts2"))}
+
+chosen = sys.argv[1] if len(sys.argv) > 1 else ""
+folder, fbx_dir = SETS[chosen] if chosen else ("Players", None)
+TARGET = f"/FM27LiveBridge/{folder}"
 
 library = unreal.EditorAssetLibrary
 editor = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
+BODIES = [f"SKM_FM27_Player_{b}" for b in ["Male", "Female"] + [f"{sex}_BT{i}" for sex in ("Male", "Female") for i in range(5)]]
+missing = [n for n in BODIES if fbx_dir and not (fbx_dir / f"{n}.fbx").is_file()]
+if missing:
+    raise FileNotFoundError(f"{fbx_dir} has no {missing}, nothing was changed")
 # UE5 cannot delete assets without a window, so the copies of the last run go as files.
-for old in (Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_plugins_dir())) / "FM27LiveBridge" / "Content" / "Players").glob("*.uasset"):
+for old in (Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_plugins_dir())) / "FM27LiveBridge" / "Content" / folder).glob("*.uasset"):
     old.unlink()
 unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([SOURCE, TARGET], True)
 
@@ -32,11 +48,23 @@ for keep in (1.0,) + KEEP:
 settings.set_editor_property("lod_groups", groups)
 library.save_loaded_asset(settings)
 
-for body in ["Male", "Female"] + [f"{sex}_BT{i}" for sex in ("Male", "Female") for i in range(5)]:
-    name = f"SKM_FM27_Player_{body}"
-    mesh = library.duplicate_asset(f"{SOURCE}/{name}", f"{TARGET}/{name}")
-    if not mesh:
-        raise RuntimeError(f"{name} was not copied")
+
+def make_body(name: str) -> unreal.SkeletalMesh:
+    if fbx_dir is None:
+        return library.duplicate_asset(f"{SOURCE}/{name}", f"{TARGET}/{name}")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import build_gate3_live_scene as scene
+
+    fbx = fbx_dir / f"{name}.fbx"
+    slots = {str(m.material_slot_name).strip().lower(): m.material_interface for m in library.load_asset(f"{SOURCE}/{name}").materials}
+    return scene.import_rigged_player_mesh(f"{TARGET}/{name}", fbx, slots["skin"], slots["kitcloth"], slots["boots"],
+                                           {k: v for k, v in slots.items() if k not in ("skin", "kitcloth", "boots")})
+
+
+for name in BODIES:
+    mesh = make_body(name)
+    if not mesh or mesh.get_name() != name:
+        raise RuntimeError(f"{name} was not made")
     if not unreal.FM27PlayerLodTools.tuck_shorts_under_shirt(mesh):
         raise RuntimeError(f"{name}: found no shorts under the shirt")
     mesh.set_editor_property("lod_settings", settings)
