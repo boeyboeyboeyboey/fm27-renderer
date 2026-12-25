@@ -1,4 +1,5 @@
 #include "FM27LiveBridgeActor.h"
+#include "FM27LampContact.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
 #include "FM27RealFaceLoadTask.h"
@@ -77,6 +78,78 @@ static TAutoConsoleVariable<int32> CVarFM27DayFloodlights(
 	0,
 	TEXT("Clear days and evenings: 0 = four cheap lamps without shadows give the same fill light, 1 = the eight floodlights with shadows. Evenings with ray tracing always use the eight."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarFM27LampContact(
+	TEXT("r.FM27.LampContact"),
+	2,
+	TEXT("The floodlights' short shadows at the feet. 2 = our own pass, only around players, ball and goal posts. ")
+	TEXT("1 = the engine's, for every pixel of the picture and lamp by lamp. 0 = none. Can be changed during a match. Changes nothing under roofs where every lamp has real shadows."));
+
+static constexpr float LampContactLength = 0.06f;
+// In our own pass twice the number gives shadows of the same length and shape. Found by comparing pictures from the TV camera and close up, cause not known.
+static constexpr float OwnLampContactLength = 0.12f;
+
+/** Sets who works out the short shadows of a lamp that throws them. */
+static void ApplyLampContact(ULightComponent* Lamp)
+{
+	Lamp->ContactShadowLength = CVarFM27LampContact.GetValueOnGameThread() == 1 ? LampContactLength : 0.0f;
+	Lamp->MarkRenderStateDirty();
+}
+
+void AFM27LiveBridgeActor::UpdateLampContact()
+{
+	const int32 How = CVarFM27LampContact.GetValueOnGameThread();
+	FFM27LampContact What;
+	for (const ASpotLight* Actor : FloodLightActors)
+	{
+		USpotLightComponent* Lamp = IsValid(Actor) ? Cast<USpotLightComponent>(Actor->GetLightComponent()) : nullptr;
+		if (!Lamp || Lamp->Intensity <= 0.0f || !Lamp->IsVisible() || !Lamp->CastShadows || !Lamp->bCastShadowsFromCinematicObjectsOnly)
+		{
+			continue;
+		}
+		if ((How == 1) != (Lamp->ContactShadowLength > 0.0f))
+		{
+			ApplyLampContact(Lamp);
+		}
+		if (How == 2)
+		{
+			FFM27LampContact::FLamp& Out = What.Lamps.AddDefaulted_GetRef();
+			Out.Place = Lamp->GetComponentLocation();
+			Out.Toward = FVector3f(Lamp->GetForwardVector());
+			Out.Power = Lamp->GetColoredLightBrightness();
+			Out.CosInner = FMath::Cos(FMath::DegreesToRadians(Lamp->InnerConeAngle));
+			Out.CosOuter = FMath::Cos(FMath::DegreesToRadians(Lamp->OuterConeAngle));
+			Out.ReachCm = Lamp->AttenuationRadius;
+			What.Gloss = Lamp->SpecularScale;
+		}
+	}
+	if (!What.Lamps.IsEmpty())
+	{
+		What.RayLength = OwnLampContactLength;
+		for (const UFM27PoseableMeshComponent* Body : EntityPoseComps)
+		{
+			if (IsValid(Body) && Body->IsVisible())
+			{
+				const FVector At = Body->Bounds.Origin;
+				const FVector Half = Body->Bounds.BoxExtent.BoundToBox(FVector(40.0, 40.0, 60.0), FVector(110.0, 110.0, 130.0));
+				What.Around.Emplace(FVector(At.X - Half.X, At.Y - Half.Y, -5.0), At + Half);
+			}
+		}
+		if (IsValid(BallActor) && BallActor->GetActorLocation().Z < 150.0)
+		{
+			const FVector At = BallActor->GetActorLocation();
+			What.Around.Emplace(FVector(At.X - 15.0, At.Y - 15.0, -5.0), At + FVector(15.0));
+		}
+		for (const double Side : { -1.0, 1.0 })
+		{
+			for (const double Post : { -372.0, 372.0 })
+			{
+				What.Around.Emplace(FVector(Side * 5250.0 - 10.0, Post - 10.0, -5.0), FVector(Side * 5250.0 + 10.0, Post + 10.0, 250.0));
+			}
+		}
+	}
+	FM27SetLampContact(MoveTemp(What));
+}
 
 static TAutoConsoleVariable<int32> CVarFM27LampShadows(
 	TEXT("r.FM27.LampShadows"),
@@ -797,7 +870,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			SLC->ShadowResolutionScale = 1.0f;
 			SLC->SetShadowBias(0.08f);
 			SLC->SetShadowSlopeBias(0.16f);
-			SLC->ContactShadowLength = (bLampShadows || !bHalfLampShadows) ? 0.06f : 0.0f;
+			SLC->ContactShadowLength = (bLampShadows || !bHalfLampShadows) ? LampContactLength : 0.0f;
+			if (bLampShadows && bHalfLampShadows)		// under roofs where every lamp has real shadows nothing changes
+			{
+				ApplyLampContact(SLC);
+			}
 			SLC->SetLightColor(FloodColor);
 			SLC->SetSpecularScale(FloodSpecScale);
 			SLC->SetVolumetricScatteringIntensity(FloodVolScatter);

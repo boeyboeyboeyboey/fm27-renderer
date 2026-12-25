@@ -81,6 +81,10 @@ static TAutoConsoleVariable<int32> CVarFM27OnePassTurf(
 	TEXT("r.FM27.OnePassTurf"), 1,
 	TEXT("1 = one surface looks through the grass layers down to the first blade, 0 = every layer is drawn. Both show the same blades."));
 
+static TAutoConsoleVariable<int32> CVarFM27QuickTurf(
+	TEXT("r.FM27.QuickTurf"), 1,
+	TEXT("1 = look for the grass blades at half as many heights and work out where they end, 0 = at every height. Only with r.FM27.OnePassTurf 1."));
+
 void AFM27LiveBridgeActor::InitializeLiveWearTexture()
 {
 	if (!LiveWearTex)
@@ -967,7 +971,12 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	const bool bShowFar = (bOnePassTurf || bFewLayers) && IsValid(FarTurfShellsComp);
 	if (bOnePassTurf && IsValid(TurfShellsMid))
 	{
-		TurfShellsMid->SetScalarParameterValue(TEXT("ShellLayers"), bFewLayers ? 8.0f : 16.0f);
+		// Below zero: the quick search. Right at a boot it draws thin lines between the blades, so there every height is looked at.
+		static constexpr double QuickCmPerPixel = 0.15;
+		static constexpr double ExactCmPerPixel = 0.12;
+		const bool bWasQuick = TurfShellsMid->K2_GetScalarParameterValue(TEXT("ShellLayers")) < 0.0f;
+		const bool bQuick = CVarFM27QuickTurf.GetValueOnGameThread() != 0 && CmPerPixel > (bWasQuick ? ExactCmPerPixel : QuickCmPerPixel);
+		TurfShellsMid->SetScalarParameterValue(TEXT("ShellLayers"), (bFewLayers ? 8.0f : 16.0f) * (bQuick ? -1.0f : 1.0f));
 		TurfShellsMid->SetScalarParameterValue(TEXT("StoredLampShare"), StoredLampShareOnGrass);
 	}
 	if (IsValid(FarTurfShellsComp))

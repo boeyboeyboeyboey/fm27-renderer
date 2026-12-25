@@ -6,6 +6,7 @@ public class FM27LiveRender : ModuleRules
 	public FM27LiveRender(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("Renderer"), "Internal"));	// PostProcessInputs.h, what the engine hands to a pass before its picture effects
 		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "Projects", "RenderCore", "Renderer", "RHI" });
 	}
 }
