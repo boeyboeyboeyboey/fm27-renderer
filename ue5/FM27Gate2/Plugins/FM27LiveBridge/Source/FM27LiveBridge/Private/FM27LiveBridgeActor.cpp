@@ -273,6 +273,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	DestroyReactiveStadiumSystems();
 	UpdateStadiumRoofCutawayMpc(false);
 	DestroySpawnedPlayers();
+	SaveHeadLog();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -1906,6 +1907,8 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		bInterpBallHasCurr = false;
 	}
 
+	UpdateBallCarrier((Slot.FrameFlags & EFM27FrameFlags::BallValid) != 0u, Slot.MatchTime);
+	const bool bMatchStands = bDuplicateFrameSeq || (Slot.FrameFlags & EFM27FrameFlags::IsPaused) != 0u;
 	FTransform LocalTransforms[FM27_MANNY_BODY_BONE_COUNT];
 	int32 NewVisibleCount = 0;
 
@@ -1937,6 +1940,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			{
 				Act->SetActorHiddenInGame(true);
 				EntityPoseStates[i].Reset();
+				EntityGlances[i].HoldSec = 0.0f;
 				bHasEntityPrevPos[i] = false;
 				EntityVelCmPerSec[i] = FVector::ZeroVector;
 				EntityLowerStain[i] = 0.0f;
@@ -1981,6 +1985,8 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		// Goalkeepers track long plays across the half (55 m vs 38 m for outfielders)
 		PolishCfg.MaxHeadLookDistCm = EntityIsGoalkeeper[i] ? 5500.0f : 3800.0f;
 
+		UpdateHeadGlance(static_cast<int32>(i), bMatchStands ? 0.0f : PoseDt, bForceSnap, RootPosCm, RootRot, bBallValidNow, PolishCfg);
+
 		FFM27EntityPoseState WorkingState = EntityPoseStates[i];
 		FFM27EntityPoseState& TargetPoseState = bDuplicateFrameSeq ? WorkingState : EntityPoseStates[i];
 
@@ -2014,6 +2020,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		const FFM27EntityPoseState& PostState = TargetPoseState;
 		if (!bDuplicateFrameSeq)
 		{
+			LogHead(static_cast<int32>(i), Slot.MatchTime, PolishCfg.GlanceWeight);
 			if (PostState.bWasTeleportReset)
 			{
 				++MotionPolishTeleportResets;

@@ -1710,6 +1710,8 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 
 		int32 KitIdx = 4; // Official fallback
 		EntityIsGoalkeeper[i] = false;
+		EntityKinds[i] = Desc.Kind;
+		EntityTeams[i] = Desc.TeamIndex;
 		const uint32 SeedHash = static_cast<uint32>(Desc.UniqueId > 0 ? Desc.UniqueId : (static_cast<int32>(i) + 17)) * 2654435761u;
 		EntityStainSeed[i] = static_cast<float>(SeedHash % 10000u) * 0.01f;
 		if (Desc.Kind == EFM27EntityKindCode::Player)
