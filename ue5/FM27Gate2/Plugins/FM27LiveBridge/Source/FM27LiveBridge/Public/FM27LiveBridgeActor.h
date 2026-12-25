@@ -740,6 +740,7 @@ private:
 	int32 PlayerBodiesShown = 2;
 	void UpdateKitPrint();
 	float KitPrintShown = -1.0f;
+	float KitShadeShown = -1.0f;
 	void UpdateBoots();
 	void CheckBootSwitches();
 	void CopySurfaceDataToBoots(int32 EntityIdx);
