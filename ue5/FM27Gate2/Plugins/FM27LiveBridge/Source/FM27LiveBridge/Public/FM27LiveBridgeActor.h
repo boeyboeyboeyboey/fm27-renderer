@@ -1435,6 +1435,10 @@ private:
 	/** What StoredLight was loaded from, and the direction to the sun it is for. */
 	FString StoredLightPath;
 	FVector StoredLightToSun = FVector::ZeroVector;
+	/** How much of the stored light on the pitch comes straight from lamps, 0 to 1. The blades do not shade each other from that part. */
+	float StoredLampShareOnGrass = 0.0f;
+	/** The file with the light of the lamps does not exist yet, the one loaded does not have it. */
+	bool bStoredLightWithoutLamps = false;
 	int32 StoredLightSetting = 0;
 	/** Set by every change of light or stadium; the file is loaded once, after all changes of a frame. */
 	bool bStoredLightDue = false;
