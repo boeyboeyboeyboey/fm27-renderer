@@ -30,6 +30,11 @@ struct FFM27MotionPolishConfig
 	float MaxHeadLookPitchUpDeg = 18.0f;
 	float MaxHeadLookPitchDownDeg = 12.0f;
 	float MaxHeadLookDistCm = 3800.0f;
+	// A short look somewhere else (UpdateHeadGlance): 1 = the head points there, 0 = no look
+	float   GlanceWeight = 0.0f;
+	FVector GlancePointCm = FVector::ZeroVector;
+	float   GlanceSide = 1.0f;				// the shoulder it goes over, kept when the point passes behind the back
+	float   MaxGlanceYawDeg = 65.0f;		// against the chest
 };
 
 struct FFM27EntityPoseState
@@ -76,6 +81,9 @@ struct FFM27EntityPoseState
 	float   LastLeanRollDeg = 0.0f;
 	float   LastHeadLookYawDeg = 0.0f;
 	float   LastHeadLookPitchDeg = 0.0f;
+	float   LastHeadYawDeg = 0.0f;		// the finished head against the chest
+	float   GlanceYawRad = 0.0f;			// what a look adds now
+	float   GlancePitchRad = 0.0f;
 	bool    bWasTeleportReset = false;
 
 	// R3 motion telemetry, refreshed every non-duplicate frame (the bridge actor accumulates it).
@@ -106,6 +114,9 @@ struct FFM27EntityPoseState
 		LastLeanRollDeg = 0.0f;
 		LastHeadLookYawDeg = 0.0f;
 		LastHeadLookPitchDeg = 0.0f;
+		LastHeadYawDeg = 0.0f;
+		GlanceYawRad = 0.0f;
+		GlancePitchRad = 0.0f;
 		bWasTeleportReset = false;
 		for (int32 f = 0; f < 2; ++f)
 		{

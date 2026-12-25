@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "HAL/PlatformProcess.h"
 #include "GameFramework/Actor.h"
+#include "FM27HeadGlance.h"
 #include "FM27Retargeter.h"
 #include "FM27SharedMemoryReader.h"
 #include "FM27SharedVideoExporter.h"
@@ -668,6 +669,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
 	void SeedPlayerExertionForTest(float ExertionLevel, float LowerStainLevel, float UpperStainLevel);
 
+	/** Everybody looks this many degrees to the side of where he faces, for pictures of necks. 0 = off */
+	UFUNCTION(BlueprintCallable, Category = "FM27|Players")
+	void LookAwayForTest(float YawDeg) { HeadTestYawDeg = YawDeg; }
+
 	UFUNCTION(BlueprintCallable, Category = "FM27|PlayerSurface")
 	void SetKitFlutterOverrideForTest(float FlutterAmp, float AirflowX, float AirflowY);
 
@@ -748,6 +753,20 @@ private:
 	void SetBootParameter(FName Name, float Value);
 	UMaterialInstanceDynamic* GetBootMaterial(int32 Design);
 	int32 BootsShown = -1;
+	void UpdateBallCarrier(bool bBallValid, float MatchTime);
+	void SaveHeadLog();
+	void UpdateHeadGlance(int32 i, float Dt, bool bReset, const FVector& RootPosCm, const FQuat& RootRot, bool bBallValid, struct FFM27MotionPolishConfig& OutConfig);
+	void LogHead(int32 i, float MatchTime, float GlanceWeight);
+	FFM27HeadGlance EntityGlances[FM27_MAX_ENTITIES];
+	int32 BallCarrier = INDEX_NONE;		// who has the ball now
+	int32 LastBallCarrier = INDEX_NONE;
+	int32 NumLooking = 0;				// how many look away right now
+	FVector HeadsBallPosCm = FVector::ZeroVector;
+	FVector HeadsBallVelCm = FVector::ZeroVector;	// in match time
+	float HeadsBallTime = 0.0f;
+	int32 BallTeam = INDEX_NONE;		// the last team that had it
+	FString HeadLogText;
+	float HeadTestYawDeg = 0.0f;
 	void UpdateKeeperParts();
 	void CheckKeeperSwitches();
 	void CopySurfaceDataToKeeperPart(int32 EntityIdx);
@@ -1586,6 +1605,8 @@ private:
 	FVector              EntityVelCmPerSec[FM27_MAX_ENTITIES]{};
 	bool                 bHasEntityPrevPos[FM27_MAX_ENTITIES]{};
 	bool                 EntityIsGoalkeeper[FM27_MAX_ENTITIES]{};
+	uint8                EntityKinds[FM27_MAX_ENTITIES]{};		// EFM27EntityKindCode
+	int32                EntityTeams[FM27_MAX_ENTITIES]{};
 	bool                 bHasLastFrameMatchTime = false;
 	float                LastFrameMatchTime = 0.0f;
 	bool                 bLastFrameIsReplay = false;

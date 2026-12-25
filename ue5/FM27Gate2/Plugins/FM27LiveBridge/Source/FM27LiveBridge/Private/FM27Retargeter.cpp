@@ -761,7 +761,40 @@ void FFM27Retargeter::ApplyMotionPolish(
 		InOutState.FilteredLookYawRad = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.FilteredLookYawRad), TargetYawRad, LookAlpha));
 		InOutState.FilteredLookPitchRad = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.FilteredLookPitchRad), TargetPitchRad, LookAlpha));
 
-		if (FMath::Abs(InOutState.FilteredLookYawRad) > 1e-4f || FMath::Abs(InOutState.FilteredLookPitchRad) > 1e-4f)
+		double GlanceYaw = 0.0, GlancePitch = 0.0;		// on top of the look at the ball
+		const FVector ChestFwdNow = Cs[6].GetRotation().RotateVector(ChestForwardLocal).GetSafeNormal2D(UE_SMALL_NUMBER, FVector(0.0, 1.0, 0.0));
+		const auto YawFromChest = [&ChestFwdNow](const FVector& Way)
+		{
+			return FMath::Atan2(ChestFwdNow.X * Way.Y - ChestFwdNow.Y * Way.X, ChestFwdNow.X * Way.X + ChestFwdNow.Y * Way.Y);
+		};
+		const FVector OwnHeadFwd = Cs[9].GetRotation().RotateVector(HeadForwardLocal);
+		if (Config.GlanceWeight > 0.0f && PelvisWorldZ >= 66.0)
+		{
+			// A look somewhere else: the whole way from where FM27's own head points, not just a part of it as for the ball
+			const FVector ChestUpCs = Cs[6].GetRotation().RotateVector(ChestNeckDirLocal[0]);
+			const double ChestLeanDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(ChestUpCs.Z, -1.0, 1.0)));
+			const FVector Way = CompToWorld.InverseTransformVectorNoScale(Config.GlancePointCm - CompToWorld.TransformPosition(Cs[9].GetLocation()));
+			const double MaxYaw = FMath::DegreesToRadians(static_cast<double>(Config.MaxGlanceYawDeg));
+			double WayYaw = YawFromChest(Way);
+			if (WayYaw * Config.GlanceSide < 0.0 && FMath::Abs(WayYaw) > UE_HALF_PI)
+			{
+				WayYaw = Config.GlanceSide * UE_PI;	// it passed behind his back: still over the same shoulder
+			}
+			const double WantedYaw = FMath::Clamp(WayYaw, -MaxYaw, MaxYaw);
+			const double WantedPitch = FMath::Clamp(FMath::Atan2(Way.Z, FMath::Max(Way.Size2D(), 1.0)), FMath::DegreesToRadians(-12.0), FMath::DegreesToRadians(10.0));
+			const double OwnPitch = FMath::Asin(FMath::Clamp(OwnHeadFwd.Z, -1.0, 1.0));
+			const double Weight = static_cast<double>(Config.GlanceWeight) * (1.0 - FMath::Clamp((ChestLeanDeg - 25.0) / 15.0, 0.0, 1.0));
+			GlanceYaw = Weight * (WantedYaw - YawFromChest(OwnHeadFwd) - InOutState.FilteredLookYawRad);
+			GlancePitch = Weight * (FMath::Clamp(WantedPitch - OwnPitch, -0.3, 0.3) - InOutState.FilteredLookPitchRad);
+		}
+		// A look that is cut off (a fall, the ball gone) takes the head back in a quarter of a second
+		const double GlanceAlpha = bTeleportReset ? 1.0 : (1.0 - FMath::Exp(-SafeDt / (GlanceYaw == 0.0 && GlancePitch == 0.0 ? 0.12 : 0.04)));
+		InOutState.GlanceYawRad = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.GlanceYawRad), GlanceYaw, GlanceAlpha));
+		InOutState.GlancePitchRad = static_cast<float>(FMath::Lerp(static_cast<double>(InOutState.GlancePitchRad), GlancePitch, GlanceAlpha));
+		const double LookYawRad = InOutState.FilteredLookYawRad + InOutState.GlanceYawRad;
+		const double LookPitchRad = InOutState.FilteredLookPitchRad + InOutState.GlancePitchRad;
+
+		if (FMath::Abs(LookYawRad) > 1e-4 || FMath::Abs(LookPitchRad) > 1e-4)
 		{
 			const FVector ChestFwdRaw = Cs[6].GetRotation().RotateVector(ChestForwardLocal);
 			FVector LookFwd2D(ChestFwdRaw.X, ChestFwdRaw.Y, 0.0);
@@ -777,14 +810,15 @@ void FFM27Retargeter::ApplyMotionPolish(
 				const int32 BoneIdx = 7 + k; // neck_01, neck_02, head
 				const int32 ParentIdx = MappedBones[BoneIdx].ParentOutIndex;
 				ComputeFK(BoneIdx, BoneIdx);
-				const FQuat QYaw(FVector::UpVector, static_cast<double>(InOutState.FilteredLookYawRad) * NeckWeights[k]);
-				const FQuat QPitch(PitchAxis, static_cast<double>(InOutState.FilteredLookPitchRad) * NeckWeights[k]);
+				const FQuat QYaw(FVector::UpVector, LookYawRad * NeckWeights[k]);
+				const FQuat QPitch(PitchAxis, LookPitchRad * NeckWeights[k]);
 				const FQuat NewCsRot = (QYaw * QPitch * Cs[BoneIdx].GetRotation()).GetNormalized();
 				const FQuat NewLocalRot = (Cs[ParentIdx].GetRotation().Inverse() * NewCsRot).GetNormalized();
 				InOutLocalTransforms[BoneIdx].SetRotation(NewLocalRot);
 			}
 			ComputeFK(7, 9);
 		}
+		InOutState.LastHeadYawDeg = static_cast<float>(FMath::RadiansToDegrees(YawFromChest(Cs[9].GetRotation().RotateVector(HeadForwardLocal))));
 
 		InOutState.LastHeadLookYawDeg = static_cast<float>(FMath::RadiansToDegrees(static_cast<double>(InOutState.FilteredLookYawRad)));
 		InOutState.LastHeadLookPitchDeg = static_cast<float>(FMath::RadiansToDegrees(static_cast<double>(InOutState.FilteredLookPitchRad)));
