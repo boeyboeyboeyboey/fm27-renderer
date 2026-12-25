@@ -253,6 +253,7 @@ void AFM27LiveBridgeActor::PushPlayerSurfaceCustomData(int32 EntityIndex, bool b
 		}
 	}
 	CopySurfaceDataToKeeperPart(EntityIndex);
+	CopySurfaceDataToBoots(EntityIndex);
 }
 
 void AFM27LiveBridgeActor::ResetAllPlayerSurfaceState()

@@ -877,12 +877,9 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			KitMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
 		}
 	}
-	if (IsValid(PlayerBootsMid))
-	{
-		PlayerBootsMid->SetScalarParameterValue(TEXT("Roughness"), BootWetRgh);
-		PlayerBootsMid->SetScalarParameterValue(TEXT("WeatherWetness"), EffectiveWetness);
-		PlayerBootsMid->SetScalarParameterValue(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
-	}
+	SetBootParameter(TEXT("Roughness"), BootWetRgh);
+	SetBootParameter(TEXT("WeatherWetness"), EffectiveWetness);
+	SetBootParameter(TEXT("PitchSurfaceType"), static_cast<float>(EffSurface));
 	LastRainIntensity = RainIntensity;
 	RainOnPlayers = RainIntensity > 0.02f ? EffectiveWetness : 0.0f;
 	LastSkinWetRgh = FMath::Lerp(0.56f, 0.44f, RainOnPlayers); // the sweat film adds the rest; an even gloss looks like plastic
