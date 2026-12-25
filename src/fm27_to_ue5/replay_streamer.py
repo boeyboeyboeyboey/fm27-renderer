@@ -7,8 +7,10 @@ import ctypes
 import mmap
 import os
 from pathlib import Path
+import random
 import sys
 import time
+from types import SimpleNamespace
 from typing import Optional, Tuple
 import numpy as np
 
@@ -406,6 +408,85 @@ def advance_ball(clip, seconds: float, times) -> None:
 CLOCK_ADD_MINUTES = int(os.environ.get("FM27_CLOCK_ADD_MINUTES", "0"))
 
 
+# Recordings made before 18 Dec 2026 hold the playback ball, which is this much behind the drawn one (measured on five clips).
+LEGACY_BALL_DELAY_S = 0.245
+LONGEST_STEP_S = 0.12
+
+
+def recorded_steps(match_times) -> np.ndarray:
+    """Seconds from every data frame to the next one, as recorded. A cut takes as long as an ordinary step, so does the last frame."""
+    steps = np.diff(np.asarray(match_times, dtype=np.float64))
+    good = (steps > 0.0) & (steps < LONGEST_STEP_S)
+    ordinary = float(np.median(steps[good])) if good.any() else 0.05
+    return np.append(np.where(good, steps, ordinary), ordinary)
+
+
+def draw_ball_on_time(clip) -> bool:
+    """Moves the late ball of an old recording forward. Recordings that name their ball source are right already."""
+    if clip.meta.get("BallSource") or clip.meta.get("BallCentre") is True:
+        return False
+    steps = np.diff(np.asarray(clip.match_times, dtype=np.float64))
+    steps = np.where((steps <= 0.0) | (steps >= LONGEST_STEP_S), 0.0, steps)  # nothing is shifted across a cut
+    advance_ball(clip, LEGACY_BALL_DELAY_S, np.concatenate([[0.0], np.cumsum(steps)]))
+    return True
+
+
+class BlendedFrames:
+    """A recording at any moment instead of every 0.05 s. FM27 sends every picture it draws, about 60 a second; the recorder kept 21 of them."""
+
+    def __init__(self, clip) -> None:
+        self.clip = clip
+        steps = recorded_steps(clip.match_times)
+        self.starts = np.concatenate([[0.0], np.cumsum(steps[:-1])])
+        self.length = float(steps.sum())
+        times = np.asarray(clip.match_times, dtype=np.float64)
+        self.cut_after = np.append((np.diff(times) <= 0.0) | (np.diff(times) >= LONGEST_STEP_S), True)
+        self._last = None
+
+    def at(self, seconds: float) -> SimpleNamespace:
+        """A clip of two frames: the one asked for the last time and the moment `seconds` into the play. Give it to build_frame_slot as frame 1."""
+        c = self.clip
+        i = int(np.clip(np.searchsorted(self.starts, seconds, side="right") - 1, 0, len(self.starts) - 1))
+        a = 0.0
+        if not self.cut_after[i]:
+            a = float(np.clip((seconds - self.starts[i]) / (self.starts[i + 1] - self.starts[i]), 0.0, 1.0))
+        j = i + 1 if a > 0.0 else i
+        world = _blend(c.world_transforms[i], c.world_transforms[j], a)
+        world[..., 3:7] = _blend_rotations(c.world_transforms[i][..., 3:7], c.world_transforms[j][..., 3:7], a)
+        bones = _blend(c.bone_transforms[i], c.bone_transforms[j], a)
+        bones[:, 1] = _blend_rotations(c.bone_transforms[i][:, 1], c.bone_transforms[j][:, 1], a)
+        frame = dict(
+            match_times=np.float64(c.match_times[i]) * (1.0 - a) + np.float64(c.match_times[j]) * a,
+            ball_pos=_blend(c.ball_pos[i], c.ball_pos[j], a), ball_rot=_blend_rotations(c.ball_rot[i], c.ball_rot[j], a),
+            world_transforms=world, bone_transforms=bones,
+            **{k: getattr(c, k)[i] for k in ("time_slices", "clock_minutes", "clock_seconds", "home_goals", "away_goals")})
+        last, self._last = self._last or frame, frame
+        return SimpleNamespace(meta=c.meta, active_bone_counts=c.active_bone_counts, **{k: [last[k], frame[k]] if k not in ("world_transforms", "bone_transforms") else _Newest(frame[k]) for k in frame})
+
+
+class _Newest:
+    """Stands for an array of frames of which only the newest is read."""
+
+    def __init__(self, frame: np.ndarray) -> None:
+        self.frame = frame
+
+    def __getitem__(self, key):
+        return self.frame[key[1:]]
+
+
+def _blend(x, y, a: float) -> np.ndarray:
+    return np.asarray(x, dtype=np.float32) * np.float32(1.0 - a) + np.asarray(y, dtype=np.float32) * np.float32(a)
+
+
+def _blend_rotations(x, y, a: float) -> np.ndarray:
+    x = np.asarray(x, dtype=np.float32)
+    y = np.asarray(y, dtype=np.float32)
+    y = np.where(np.sum(x * y, axis=-1, keepdims=True) < 0.0, -y, y)
+    q = x * np.float32(1.0 - a) + y * np.float32(a)
+    n = np.linalg.norm(q, axis=-1, keepdims=True)
+    return np.where(n > 1e-6, q / np.maximum(n, 1e-6), x)
+
+
 def build_frame_slot(
     clip, frame_idx: int, frame_seq: int, match_generation: int = 1, zero_velocity: bool = False
 ) -> FrameSlot:
@@ -559,6 +640,8 @@ def stream_clip(
     hold_frame: int = -1,
     goal_at_s: float = -1.0,
     goal_side: str = "home",
+    game_rate: float = 0.0,
+    game_late: float = 0.0,
 ) -> int:
     clip = read_fm27_clip(
         clip_base.with_suffix(".meta.json"),
@@ -570,7 +653,10 @@ def stream_clip(
             f"error: --hold-frame {hold_frame} is out of range; the clip has {frame_total} frames "
             f"(valid 0..{frame_total - 1}, or -1 to disable)"
         )
-    mm =mmap.mmap(-1, TOTAL_BYTES, tagname=map_name, access=mmap.ACCESS_WRITE)
+    if draw_ball_on_time(clip):
+        print(f"Ball moved forward by {LEGACY_BALL_DELAY_S} s, it is late in this recording")
+    mm = mmap.mmap(-1, TOTAL_BYTES, tagname=map_name, access=mmap.ACCESS_WRITE)
+    ctypes.windll.winmm.timeBeginPeriod(1)  # sleep() is up to 15 ms late without it, and the match would stutter
     try:
         mm[:] = b"\x00" * TOTAL_BYTES
 
@@ -613,7 +699,11 @@ def stream_clip(
         )
         mm[META_OFFSET : META_OFFSET + ctypes.sizeof(MatchMetaBlock)] = bytes(meta)
 
-        interval = 1.0 / max(1.0, fps)
+        # fps is the average: short recorded steps stay short, played evenly the players slow down and speed up.
+        steps = recorded_steps(clip.match_times)
+        intervals = steps / steps.mean() / max(1.0, fps)
+        if hold_frame >= 0:
+            intervals = np.full_like(intervals, 1.0 / max(1.0, fps))
         start = time.perf_counter()
         next_tick = start
         seq = 0
@@ -621,6 +711,11 @@ def stream_clip(
         idx = hold_frame if hold_frame >= 0 else 0
         if hold_frame >= 0:
             print(f"Holding clip frame {hold_frame} of {frame_total} (zero ball velocity, seq still advancing)")
+
+        blended = BlendedFrames(clip) if game_rate > 0.0 and hold_frame < 0 else None
+        played = 0.0
+        if blended:
+            intervals = np.full(frame_total, 1.0 / game_rate)
 
         while True:
             now = time.perf_counter()
@@ -633,9 +728,12 @@ def stream_clip(
             slot_idx = (seq - 1) % RING_SLOT_COUNT
             slot_off = RING_OFFSET + slot_idx * SLOT_BYTES
 
-            slot = build_frame_slot(
-                clip, idx, seq, match_generation=1, zero_velocity=hold_frame >= 0
-            )
+            if blended:
+                slot = build_frame_slot(blended.at(played), 1, seq, match_generation=1)
+            else:
+                slot = build_frame_slot(
+                    clip, idx, seq, match_generation=1, zero_velocity=hold_frame >= 0
+                )
             add_test_goal(slot, now - start, goal_at_s, goal_side)
             raw_slot = bytearray(bytes(slot))
 
@@ -649,7 +747,15 @@ def stream_clip(
             hdr.last_heartbeat_ms = int(time.monotonic() * 1000)
             mm[0 : ctypes.sizeof(GlobalHeader)] = bytes(hdr)
 
+            interval = float(intervals[idx])
             idx, wrapped = next_frame_index(idx, frame_total, hold_frame)
+            if blended:
+                # A game that comes too late for a picture leaves it out and moves on by two.
+                late = max(0, int((time.perf_counter() - next_tick) / interval)) or int(random.random() < game_late)
+                next_tick += late * interval
+                played += (1 + late) * interval
+                wrapped = played >= blended.length
+                played %= blended.length
             if wrapped:
                 completed_loops += 1
 
@@ -659,6 +765,7 @@ def stream_clip(
                 time.sleep(sleep_for)
         return seq
     finally:
+        ctypes.windll.winmm.timeEndPeriod(1)
         try:
             sf_off = GlobalHeader.stream_flags.offset
             mm[sf_off : sf_off + 4] = (0).to_bytes(4, "little")
@@ -692,6 +799,9 @@ def main() -> int:
     )
     parser.add_argument("--map-name", default=DEFAULT_MAP_NAME)
     parser.add_argument("--fps", type=float, default=60.0)
+    parser.add_argument("--game-rate", type=float, default=0.0,
+                        help="Send this many frames a second, blended between the recorded ones, like FM27 does (60). Replaces --fps")
+    parser.add_argument("--game-late", type=float, default=0.0, help="With --game-rate: share of the frames that are left out, as when the graphics card is busy")
     parser.add_argument("--duration", type=float, default=10.0)
     parser.add_argument("--loops", type=int, default=0)
     parser.add_argument(
@@ -787,6 +897,8 @@ def main() -> int:
         hold_frame=args.hold_frame,
         goal_at_s=args.goal_at,
         goal_side=args.goal_side,
+        game_rate=args.game_rate,
+        game_late=args.game_late,
     )
     print(f"Streamed {sent} frames to {args.map_name}")
     return 0
