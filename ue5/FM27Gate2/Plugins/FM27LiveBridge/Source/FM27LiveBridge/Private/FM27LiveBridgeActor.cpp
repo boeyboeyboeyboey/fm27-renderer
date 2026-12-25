@@ -2370,6 +2370,7 @@ void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSl
 		return;
 	}
 
+	FString PlayerCamLabel;
 	const TCHAR* CamLabel = TEXT("Broadcast TV [C]");
 	if (CameraMode == 1)
 	{
@@ -2390,6 +2391,15 @@ void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSl
 	else if (CameraMode == 5)
 	{
 		CamLabel = TEXT("Full Width [C]");
+	}
+	else if (CameraMode == 6)
+	{
+		CamLabel = TEXT("Spidercam [C]");
+	}
+	else if (CameraMode == 7)
+	{
+		PlayerCamLabel = GetFollowedPlayerLabel();
+		CamLabel = *PlayerCamLabel;
 	}
 	const TCHAR* LightLabel = bStadiumIndoorLighting ? TEXT("Indoor") : LightingModeLabel(EffectiveLightingMode);
 	const TCHAR* WeatherLabel = WeatherModeLabel(EffectiveWeatherMode);
@@ -2605,6 +2615,10 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 			{
 				ResetFreeCamera();
 			}
+			break;
+		case EFM27SharedVideoCommand::PreviousPlayer:
+		case EFM27SharedVideoCommand::NextPlayer:
+			FollowOtherPlayer(CmdId == EFM27SharedVideoCommand::NextPlayer ? 1 : -1);
 			break;
 		default:
 			break;
@@ -3186,7 +3200,8 @@ FFM27CameraState AFM27LiveBridgeActor::GetBlendedCamera(const FFM27FrameSlot& Sl
 
 void AFM27LiveBridgeActor::ToggleCameraMode()
 {
-	CameraMode = (CameraMode + 1) % 6;
+	CameraMode = (CameraMode + 1 < GetCameraModeCount()) ? CameraMode + 1 : 0;
+	StartMoreCameras();
 	bUseFM27LiveCamera = (CameraMode == 1);
 	if (CameraMode == 2 && BroadcastCamera)
 	{

@@ -1,5 +1,6 @@
 // Camera shots of our own for moments of a match. After a goal the TV cameras cut to the scorer, to the stadium board and to his
-// celebration, then back. Before the kick-off they show the stadium until the ball is played.
+// celebration, then back. Before the kick-off they show the stadium until the ball is played. The shots of the TV director (misses and set
+// pieces, chosen in _Director) are filmed here too.
 #include "FM27LiveBridgeActor.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -25,10 +26,17 @@ namespace FM27Bridge_Shots
 	constexpr double StandSec = 3.2;
 	constexpr double BoardSec = 2.6;
 	constexpr double OpeningSec = 6.0;
+	constexpr double ReactionShortestSec = 1.2;
+	constexpr double ReactionSec = 3.0;
+	constexpr double TakerShortestSec = 0.7;	// or it would only flash up
+	constexpr double TakerSec = 3.0;
 	constexpr double LastTouchSec = 8.0;	// whoever had the ball longer ago is not taken for the scorer
 
 	constexpr double RunHeightCm = 280.0;	// height of the picture at the player
 	constexpr double StandHeightCm = 200.0;
+	constexpr double ReactionHeightCm = 150.0;	// from the thighs up
+	constexpr double TakerHeightCm = 270.0;		// whole, with the ball on the ground
+	constexpr double ThrowHeightCm = 185.0;		// from the hips up, with the ball over his head
 	constexpr double RunDistanceCm = 850.0;
 	constexpr double StandDistanceCm = 650.0;
 	constexpr double EyeHeightCm = 100.0;		// the stand is behind the players from the hip up, not the grass
@@ -149,13 +157,14 @@ void AFM27LiveBridgeActor::StartMatchShot(EFM27Shot Kind, double NowSec)
 		Kind = S.Screen == INDEX_NONE ? EFM27Shot::Stand : EFM27Shot::Board;
 		S.Kind = Kind;
 	}
-	if (Kind == EFM27Shot::Run || Kind == EFM27Shot::Stand)
+	if (Kind != EFM27Shot::Board && Kind != EFM27Shot::Opening)
 	{
 		ChooseShotSide(Kind == EFM27Shot::Run);
 	}
 	NotifyCameraCut();
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("[Shots] %s"), Kind == EFM27Shot::Run ? TEXT("scorer runs") : Kind == EFM27Shot::Stand ? TEXT("scorer celebrates")
-		: Kind == EFM27Shot::Board ? TEXT("stadium board") : TEXT("stadium before the kick-off"));
+		: Kind == EFM27Shot::Board ? TEXT("stadium board") : Kind == EFM27Shot::Reaction ? TEXT("shooter after a miss")
+		: Kind == EFM27Shot::Taker ? TEXT("taker of a set piece") : TEXT("stadium before the kick-off"));
 }
 
 // Whether somebody stands between the camera and the player. Whoever embraces him does not count.
@@ -171,7 +180,7 @@ void AFM27LiveBridgeActor::ChooseShotSide(bool bRuns)
 {
 	FFM27MatchShot& S = MatchShot;
 	const FVector Front = (bRuns && S.VelCm.Size2D() > 100.0) ? S.VelCm.GetSafeNormal2D() : S.Forward;
-	const double Distance = bRuns ? RunDistanceCm : StandDistanceCm;
+	const double Distance = (bRuns || S.Kind == EFM27Shot::Taker) ? RunDistanceCm : StandDistanceCm;
 	const FVector Later = S.PosCm + (bRuns ? S.VelCm * 3.0 : FVector::ZeroVector);
 	double Best = -1.0e9;
 	for (const double Angle : { 20.0, -20.0, 40.0, -40.0, 60.0, -60.0, 80.0, -80.0, 105.0, -105.0, 140.0, -140.0 })
@@ -209,9 +218,13 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 	{
 		return false;	// the camera is only refreshed, there is no match
 	}
-	const int32 Allowed = CVarFM27MatchShots.GetValueOnGameThread();
-	const bool bMayCut = CamComp && World && World->IsGameWorld() && CameraMode != 2 && Allowed >= (CameraMode == 1 ? 2 : 1)
-		&& (Slot.FrameFlags & EFM27FrameFlags::IsReplay) == 0u;
+	// The free camera and the player camera are never interrupted.
+	const auto MayCut = [&](int32 Allowed)
+	{
+		return CamComp && World && World->IsGameWorld() && CameraMode != 2 && CameraMode != 7 && Allowed >= (CameraMode == 1 ? 2 : 1)
+			&& (Slot.FrameFlags & EFM27FrameFlags::IsReplay) == 0u;
+	};
+	const bool bMayCut = MayCut(CVarFM27MatchShots.GetValueOnGameThread());
 	const double Now = GetDrawnMatchSec();
 
 	if (S.Kind != EFM27Shot::None && S.Generation >= 0 && S.Generation != Slot.MatchGeneration)
@@ -238,22 +251,24 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 			StartMatchShot(EFM27Shot::Opening, Now);
 		}
 	}
+	if (S.Kind != EFM27Shot::None && (Now < S.LastSec - 0.5 || Now > S.LastSec + 0.6))
+	{
+		EndMatchShot();	// the match jumped
+	}
+	const bool bDirectorMayCut = MayCut(GetDirectorLevel());
+	UpdateDirector(Slot, Now, S.Kind == EFM27Shot::None && bDirectorMayCut);
 	if (S.Kind == EFM27Shot::None)
 	{
 		return false;
 	}
-	if (!bMayCut || CameraMode != (S.CameraMode < 0 ? CameraMode : S.CameraMode))
+	const bool bDirected = S.Kind == EFM27Shot::Reaction || S.Kind == EFM27Shot::Taker;
+	if (!(bDirected ? bDirectorMayCut : bMayCut) || CameraMode != (S.CameraMode < 0 ? CameraMode : S.CameraMode))
 	{
 		EndMatchShot();
 		return false;
 	}
 	S.CameraMode = CameraMode;
 	const double Dt = FMath::Clamp(Now - S.LastSec, 0.0, 0.1);
-	if (Now < S.LastSec - 0.5 || Now > S.LastSec + 0.6)
-	{
-		EndMatchShot();	// the match jumped
-		return false;
-	}
 	S.LastSec = Now;
 	const double T = Now - S.StartSec;
 
@@ -319,6 +334,19 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 			EndMatchShot();
 		}
 		break;
+	case EFM27Shot::Reaction:
+		S.AwaySec = FVector::DotProduct(S.Forward, S.Dir) < -0.1 ? S.AwaySec + Dt : 0.0;
+		if (T > ReactionSec || (T > ReactionShortestSec && S.AwaySec > 0.25) || (FMath::Abs(LatestBallPosCm.X) < 5200.0 && HeadsBallVelCm.Size() > 300.0))	// it is played again
+		{
+			EndMatchShot();
+		}
+		break;
+	case EFM27Shot::Taker:
+		if (T > TakerSec || (T > TakerShortestSec && !IsTakerWaiting()))
+		{
+			EndMatchShot();
+		}
+		break;
 	default:
 		break;
 	}
@@ -351,7 +379,7 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 		return true;
 	}
 
-	// The scorer: a camera on the grass that moves along with him
+	// One person: a camera on the grass that moves along with him
 	const bool bRuns = S.Kind == EFM27Shot::Run;
 	bool bBlocked = false;
 	for (int32 i = 0; i < EntityActors.Num() && !S.bFresh; ++i)
@@ -359,7 +387,7 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 		bBlocked = bBlocked || IsInTheWay(i, S.EyeCm, Pos, 35.0);
 	}
 	S.BlockedSec = bBlocked ? S.BlockedSec + Dt : 0.0;
-	if (S.BlockedSec > BlockedSec && S.Recuts < 2 && ShotSec > 1.0 && ShotSec < (bRuns ? RunLongestSec : StandSec) - 1.0)
+	if (S.BlockedSec > BlockedSec && !bDirected && S.Recuts < 2 && ShotSec > 1.0 && ShotSec < (bRuns ? RunLongestSec : StandSec) - 1.0)
 	{
 		const FVector Before = S.Dir;
 		ChooseShotSide(bRuns);
@@ -372,12 +400,12 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 			UE_LOG(LogFM27LiveBridge, Log, TEXT("[Shots] somebody in the way, another side"));
 		}
 	}
-	const FVector2D Wanted2 = KeepOnPitch(FVector2D(Pos.X, Pos.Y) + FVector2D(S.Dir.X, S.Dir.Y) * (bRuns ? RunDistanceCm : StandDistanceCm));
+	const FVector2D Wanted2 = KeepOnPitch(FVector2D(Pos.X, Pos.Y) + FVector2D(S.Dir.X, S.Dir.Y) * ((bRuns || S.Kind == EFM27Shot::Taker) ? RunDistanceCm : StandDistanceCm));
 	const FVector WantedEye(Wanted2, EyeHeightCm);
 	double Extra = 0.0;
 	FVector Middle = Pos;
 	double Weight = 1.0;
-	for (int32 i = 0; i < EntityActors.Num(); ++i)
+	for (int32 i = 0; i < EntityActors.Num() && !bDirected; ++i)
 	{
 		FVector Other, OtherForward;
 		if (i != S.Person && EntityKinds[i] == EFM27EntityKindCode::Player && EntityTeams[i] == EntityTeams[S.Person] && GetDrawnPerson(i, Other, OtherForward))
@@ -389,8 +417,21 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 			Extra += 14.0 * Near;
 		}
 	}
-	const double Height = (bRuns ? RunHeightCm : StandHeightCm) + FMath::Min(Extra, MostExtraHeightCm);
-	const FVector WantedLook(FVector2D(Pos.X, Pos.Y) + FVector2D(Middle.X - Pos.X, Middle.Y - Pos.Y) / Weight, bRuns ? 98.0 : 112.0);
+	double Height = (bRuns ? RunHeightCm : StandHeightCm) + FMath::Min(Extra, MostExtraHeightCm);
+	double LookHeightCm = bRuns ? 98.0 : 112.0;
+	if (S.Kind == EFM27Shot::Reaction)
+	{
+		Height = ReactionHeightCm;
+		LookHeightCm = 125.0;
+	}
+	else if (S.Kind == EFM27Shot::Taker)
+	{
+		const bool bBallUp = LatestBallPosCm.Z > 60.0;
+		Height = bBallUp ? ThrowHeightCm : TakerHeightCm;
+		LookHeightCm = FMath::GetMappedRangeValueClamped(FVector2D(ThrowHeightCm, TakerHeightCm), FVector2D(145.0, 92.0), S.bFresh ? Height : S.HeightCm);
+		Middle += ((bBallUp || !IsTakerWaiting()) ? 0.0 : 0.4) * FVector(LatestBallPosCm.X - Pos.X, LatestBallPosCm.Y - Pos.Y, 0.0);
+	}
+	const FVector WantedLook(FVector2D(Pos.X, Pos.Y) + FVector2D(Middle.X - Pos.X, Middle.Y - Pos.Y) / Weight, LookHeightCm);
 	if (S.bFresh)
 	{
 		S.EyeCm = WantedEye;

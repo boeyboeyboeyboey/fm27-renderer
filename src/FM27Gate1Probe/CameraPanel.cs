@@ -6,22 +6,27 @@ using UnityEngine.UIElements;
 namespace FM27Gate1Probe;
 
 /// <summary>
-/// The camera part of the UE5 drawer: height and zoom for the TV views, and move, look and zoom buttons for the free camera.
+/// The camera part of the UE5 drawer: height and zoom for the TV views, move, look and zoom buttons for the free camera, and the
+/// choice of the player for the player camera.
 /// </summary>
 internal static class CameraPanel
 {
     private const uint FreeCameraMode = 2u;
+    private const uint PlayerCameraMode = 7u;
     private const uint NoView = uint.MaxValue;
     private const float ButtonPx = 26f;
     private const float GapPx = 4f;
 
     private static VisualElement _levelPage;
     private static VisualElement _freePage;
+    private static VisualElement _playerPage;
     private static LevelRow _heightRow;
     private static LevelRow _zoomRow;
     private static HoldButton _resetViewBtn;
     private static HoldButton _speedBtn;
     private static HoldButton _resetFreeBtn;
+    private static HoldButton _previousPlayerBtn;
+    private static HoldButton _nextPlayerBtn;
     private static readonly HoldButton[] _freeButtons = new HoldButton[12]; // in the bit order of FreeCamButtons
     private static bool _mouseDown;
     private static int _mouseUpFrames;
@@ -95,12 +100,21 @@ internal static class CameraPanel
         last.Add(_speedBtn.Element);
         last.Add(_resetFreeBtn.Element);
 
+        _playerPage = NewBox(FlexDirection.Column);
+        VisualElement players = NewRow(_playerPage, ButtonPx);
+        _previousPlayerBtn = new HoldButton("Previous player", 107f, repeats: false);
+        _nextPlayerBtn = new HoldButton("Next player", 107f, repeats: false);
+        players.Add(_previousPlayerBtn.Element);
+        players.Add(_nextPlayerBtn.Element);
+
         _shownSpeed = 0;
         _shownView = NoView;
         SetVisible(_levelPage, false);
         SetVisible(_freePage, false);
+        SetVisible(_playerPage, false);
         drawer.Add(_levelPage);
         drawer.Add(_freePage);
+        drawer.Add(_playerPage);
         Failed = false;
     }
 
@@ -108,28 +122,33 @@ internal static class CameraPanel
     {
         _levelPage = null;
         _freePage = null;
+        _playerPage = null;
         _heightRow = null;
         _zoomRow = null;
         _resetViewBtn = null;
         _speedBtn = null;
         _resetFreeBtn = null;
+        _previousPlayerBtn = null;
+        _nextPlayerBtn = null;
         Array.Clear(_freeButtons, 0, _freeButtons.Length);
     }
 
     /// <summary>Runs every frame while the drawer is open. Returns the free camera buttons that are held down.</summary>
     internal static FreeCamButtons Update(in SharedVideoUiSnapshot snap, VisualElement overlayRoot, ulong nowMs)
     {
-        if (_levelPage == null || _freePage == null)
+        if (_levelPage == null || _freePage == null || _playerPage == null)
             return FreeCamButtons.None;
 
         uint view = snap.Ue5Connected ? snap.ActiveCameraMode : NoView;
         bool levels = CameraSettings.HasLevels(view);
         bool free = view == FreeCameraMode;
+        bool player = view == PlayerCameraMode;
         if (view != _shownView)
         {
             _shownView = view;
             SetVisible(_levelPage, levels);
             SetVisible(_freePage, free);
+            SetVisible(_playerPage, player);
             _heightRow.StopDragging();
             _zoomRow.StopDragging();
         }
@@ -166,6 +185,15 @@ internal static class CameraPanel
             if (_speedBtn.Stepped)
                 CameraSettings.CycleFreeSpeed();
             ShowSpeed(CameraSettings.FreeSpeed);
+        }
+        else if (player)
+        {
+            _previousPlayerBtn.Update(nowMs);
+            _nextPlayerBtn.Update(nowMs);
+            if (_previousPlayerBtn.Stepped)
+                SharedVideoReceiver.SendCommand(SharedVideoCommandId.PreviousPlayer);
+            if (_nextPlayerBtn.Stepped)
+                SharedVideoReceiver.SendCommand(SharedVideoCommandId.NextPlayer);
         }
 
         if (!_mouseDown)

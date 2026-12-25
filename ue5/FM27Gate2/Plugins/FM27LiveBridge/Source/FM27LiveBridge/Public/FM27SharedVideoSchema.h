@@ -18,6 +18,8 @@ namespace EFM27SharedVideoCommand
 	static constexpr uint32 CycleLighting    = 3u;
 	static constexpr uint32 CycleWeather     = 4u;
 	static constexpr uint32 ResetFreeCamera  = 5u;
+	static constexpr uint32 PreviousPlayer   = 6u; // player camera
+	static constexpr uint32 NextPlayer       = 7u;
 }
 
 namespace EFM27SharedVideoUe5Flags

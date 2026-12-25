@@ -98,9 +98,6 @@ namespace FM27Bridge_Camera
 		return FMath::Pow(1.6, (Level - 10) / 10.0);
 	}
 
-	// A TV view cuts to the ball instead of panning when the ball is placed this far away.
-	constexpr double TvCutDistanceCm = 1800.0;
-
 	struct FTvView
 	{
 		FVector PosM = FVector::ZeroVector;
@@ -108,12 +105,6 @@ namespace FM27Bridge_Camera
 		double  TiltDownDeg = 20.0;
 		double  TanHalfV = 0.2;      // half the picture height at 1 m
 	};
-
-	// Tilt that puts something DepressionDeg below the horizon at ScreenUp (0 = bottom edge, 1 = top edge).
-	double TiltForScreenHeight(double DepressionDeg, double ScreenUp, double TanHalfV)
-	{
-		return DepressionDeg + FMath::RadiansToDegrees(FMath::Atan((2.0 * ScreenUp - 1.0) * TanHalfV));
-	}
 
 	// The four TV views copy EA FC's. Position, height, tilt and zoom are measured from the pitch lines in screenshots of
 	// EA FC 24 to 26 (wiki: match-ui.md). In all of them the picture stays low on the pitch when the ball is far away, so
@@ -190,10 +181,23 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 		LastPrecipCamFwd = FreeCamRot.Vector().GetSafeNormal();
 		RestoreHiddenNearSideStadiumComps();
 		UpdateStadiumRoofCutawayMpc(false);
+		if (Slot.FrameSeq != 0ULL)
+		{
+			UpdateDirector(Slot, GetDrawnMatchSec(), false);	// he keeps watching, or the time away would look like a new highlight
+		}
 		return;
 	}
 
 	if (UpdateMatchShot(Slot))
+	{
+		return;
+	}
+	if (CameraMode == 6)
+	{
+		UpdateSpidercam(BallPosCm, DeltaTime);
+		return;
+	}
+	if (CameraMode == 7 && UpdatePlayerCamera(BallPosCm))
 	{
 		return;
 	}
@@ -280,11 +284,9 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	UpdateNearSideStadiumObstruction(CamPos, CamRot, LookPt, EffectiveFocalMm, false);
 }
 
-void AFM27LiveBridgeActor::UpdateTvView(const FVector& BallPosCm, float DeltaTime)
+// Calm around a slow ball, quicker the further the ball gets away, so that a hard pass stays in the picture.
+void AFM27LiveBridgeActor::FollowBall(const FVector& BallPosCm, float DeltaTime, double SoftLagCm)
 {
-	const int32 ViewMode = (CameraMode == 1) ? 0 : CameraMode;
-
-	// Calm around a slow ball, quicker the further the ball gets away, so that a hard pass stays in the picture.
 	const FVector TargetGoal(BallPosCm.X, BallPosCm.Y, 100.0);
 	const double LagCm = FVector::Dist2D(TargetGoal, SmoothTargetCm);
 	if (!bHasSmoothTarget || LagCm > TvCutDistanceCm)
@@ -296,11 +298,16 @@ void AFM27LiveBridgeActor::UpdateTvView(const FVector& BallPosCm, float DeltaTim
 	else
 	{
 		const double SafeDt = FMath::Clamp(static_cast<double>(DeltaTime), 0.001, 0.1);
-		const double SoftLagCm = (ViewMode == 0) ? 750.0 : ((ViewMode == 5) ? 1200.0 : 950.0);
 		const double Rate = 1.8 * (1.0 + FMath::Square(LagCm / SoftLagCm));
 		SmoothTargetCm += (1.0 - FMath::Exp(-Rate * SafeDt)) * (TargetGoal - SmoothTargetCm);
 		SmoothBallHeightCm += (1.0 - FMath::Exp(-5.0 * SafeDt)) * (BallPosCm.Z - SmoothBallHeightCm);
 	}
+}
+
+void AFM27LiveBridgeActor::UpdateTvView(const FVector& BallPosCm, float DeltaTime)
+{
+	const int32 ViewMode = (CameraMode == 1 || CameraMode > 5) ? 0 : CameraMode;
+	FollowBall(BallPosCm, DeltaTime, (ViewMode == 0) ? 750.0 : ((ViewMode == 5) ? 1200.0 : 950.0));
 
 	const FVector BallM = SmoothTargetCm * 0.01;
 	const FTvView View = ComputeTvView(ViewMode, BallM.X, BallM.Y);
