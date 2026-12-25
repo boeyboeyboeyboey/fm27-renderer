@@ -1033,6 +1033,14 @@ void AFM27LiveBridgeActor::UpdateCrowdShaderParams()
 	}
 	const float EffWind = (ManualWindStrengthOverride >= 0.0f) ? ManualWindStrengthOverride : FMath::Clamp(CachedWindStrength, 0.15f, 1.0f);
 
+	// Our edge smoothing cannot see the crowd move (CrowdTime is a parameter, so its velocity is zero), so it is told when it does
+	static IConsoleVariable* CrowdMoves = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FM27.Smoothing.CrowdMoves"));
+	const float Moves = FMath::Clamp((FMath::Max(HomeT.Energy, AwayT.Energy) - 0.45f) / 0.25f, 0.0f, 1.0f);
+	if (CrowdMoves && (CrowdMoves->GetFlags() & ECVF_SetByMask) <= ECVF_SetByCode && !FMath::IsNearlyEqual(CrowdMoves->GetFloat(), Moves, 0.02f))
+	{
+		CrowdMoves->Set(Moves, ECVF_SetByCode);
+	}
+
 	if (IsValid(CrowdSpectatorMid))
 	{
 		CrowdSpectatorMid->SetScalarParameterValue(TEXT("CrowdTime"), CrowdAnimTime);
