@@ -850,6 +850,24 @@ private:
 	float HeadsBallTime = 0.0f;
 	FVector SlowBallVelCm = FVector::ZeroVector;	// the ball's speed a moment ago
 	int32 BallTeam = INDEX_NONE;		// the last team that had it
+	void DrawHeldBall();
+	int32 FindBallHolder(const FVector& Ball, double& OutHeight) const;
+	bool GetDrawnHands(int32 Index, FVector& OutLeft, FVector& OutRight) const;
+	void PutHandsOnBall(int32 Index, double Share);
+	int32 BallHolder = INDEX_NONE;		// who has the ball in his hands
+	int32 CarryingHand = 0;				// 0 = both, 1 = left, 2 = right
+	float InHands = 0.0f;				// 1 = drawn in the hands, 0 = where FM27 reports it
+	double HandReachCm = 0.0;			// how far the carrying hand was in front of the body
+	double HeldBallSec = -1.0e6;		// match time of the last picture
+	double HeldFreshSec = 0.0;
+	double HeldSinceSec = 0.0;
+	double HeldHeightCm = 0.0;			// the fixed height FM27 reports for this hold
+	bool bHeldAtHeight = false;			// it has reported it, before that he is picking the ball up
+	FVector HeldBallPosCm = FVector::ZeroVector;
+	FVector HeldBallLastCm = FVector::ZeroVector;	// FM27's ball in the last picture
+	FVector HeldBallVelCm = FVector::ZeroVector;	// its speed, measured over some pictures
+	FVector HeldSpeedFromCm = FVector::ZeroVector;
+	double HeldSpeedSec = 0.0;
 	FString HeadLogText;
 	float HeadTestYawDeg = 0.0f;
 	void UpdateKeeperParts();

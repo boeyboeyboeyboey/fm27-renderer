@@ -2047,7 +2047,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			PolishCfg,
 			PoseDt,
 			bForceSnap,
-			bBallValidNow,
+			bBallValidNow && static_cast<int32>(i) != BallHolder,	// he does not look at the place FM27 reports for a ball in his hands
 			LatestBallPosCm,
 			UeScale,
 			TargetPoseState,
@@ -3124,6 +3124,7 @@ void AFM27LiveBridgeActor::ApplyInterpolatedPoses(double Alpha)
 		BallActor->SetActorLocationAndRotation(BallLoc, BallRot, false);
 		InterpBallAppliedAlpha = static_cast<float>(A);
 	}
+	DrawHeldBall();
 }
 
 void AFM27LiveBridgeActor::TickPoseInterpolation()
