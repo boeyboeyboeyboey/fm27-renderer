@@ -99,6 +99,15 @@ void UFM27PoseableMeshComponent::ApplyMappedLocalTransforms(
 	}
 }
 
+void UFM27PoseableMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* TickFunction)
+{
+	Super::RefreshBoneTransforms(TickFunction);
+	if (!bRenderPosePaused)
+	{
+		RefreshFollowerComponents();
+	}
+}
+
 void UFM27PoseableMeshComponent::SetRenderPosePaused(bool bPaused)
 {
 	if (bRenderPosePaused != bPaused)
@@ -107,6 +116,7 @@ void UFM27PoseableMeshComponent::SetRenderPosePaused(bool bPaused)
 		if (!bPaused)
 		{
 			MarkRenderDynamicDataDirty();
+			RefreshFollowerComponents();	// they were not told about the poses in between
 		}
 	}
 }

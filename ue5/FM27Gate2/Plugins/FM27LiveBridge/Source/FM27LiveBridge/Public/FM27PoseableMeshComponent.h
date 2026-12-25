@@ -14,6 +14,9 @@ class FM27LIVEBRIDGE_API UFM27PoseableMeshComponent : public UPoseableMeshCompon
 	GENERATED_BODY()
 
 public:
+	/** The engine's own version forgets to tell the meshes that follow this one, such as a goalkeeper's gloves. */
+	virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = nullptr) override;
+
 	/** Reset all BoneSpaceTransforms back to the skeletal mesh reference pose. */
 	void ResetToReferencePose();
 
