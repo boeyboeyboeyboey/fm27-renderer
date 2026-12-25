@@ -793,6 +793,9 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			// lamp costs about 0.55 ms at 2560x1369.
 			const bool bLampShadows = bFloodCastShadows && (!bHalfLampShadows || (LampIdx + LampIdx / 4) % 2 == 0);
 			SLC->SetCastShadows(bLampShadows);
+			// The lamps draw no shadow maps, only the short contact shadows at the feet. The engine left the maps out by itself, but only until the
+			// lamps entered the scene again: after a change of light all of the stadium was drawn into them (2.7 ms). Nothing here counts as cinematic.
+			SLC->bCastShadowsFromCinematicObjectsOnly = bHalfLampShadows;
 			SLC->ShadowResolutionScale = 1.0f;
 			SLC->SetShadowBias(0.08f);
 			SLC->SetShadowSlopeBias(0.16f);

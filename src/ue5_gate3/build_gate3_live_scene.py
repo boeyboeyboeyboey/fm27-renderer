@@ -1934,12 +1934,13 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         140,
         300,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["WorldPos", "Calm", "LiveWearRGB", "Masks"],
+        ["WorldPos", "Calm", "LiveWearRGB", "Masks", "LampShare"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
         h = lerp(h, Calm.y, Calm.x);
         float ao = lerp(0.16, 1.0, pow(h, 0.78)) * (1.0 - 0.20 * LiveWearRGB.b);
-        return lerp(ao, max(ao, 0.85), Masks.y);        // a thick fleck fills the gaps between the blades
+        ao = lerp(ao, max(ao, 0.85), Masks.y);          // a thick fleck fills the gaps between the blades
+        return lerp(ao, 1.0, LampShare);                // the blades do not shade each other from a lamp, stored or not
         """,
         "TurfShellAO",
     )
@@ -1947,6 +1948,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(turf_calm, "", shell_ao, "Calm")
     mel.connect_material_expressions(live_wear["RGB"], "", shell_ao, "LiveWearRGB")
     mel.connect_material_expressions(shell_masks, "", shell_ao, "Masks")
+    mel.connect_material_expressions(make_scalar_param(mat, "StoredLampShare", 0.0, 0, 380), "", shell_ao, "LampShare")
 
     shell_sub = make_custom_node(
         mat,

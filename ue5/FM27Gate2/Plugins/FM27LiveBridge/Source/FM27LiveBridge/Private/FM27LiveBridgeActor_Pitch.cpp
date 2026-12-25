@@ -967,6 +967,7 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	if (bOnePassTurf && IsValid(TurfShellsMid))
 	{
 		TurfShellsMid->SetScalarParameterValue(TEXT("ShellLayers"), bFewLayers ? 8.0f : 16.0f);
+		TurfShellsMid->SetScalarParameterValue(TEXT("StoredLampShare"), StoredLampShareOnGrass);
 	}
 	if (IsValid(FarTurfShellsComp))
 	{
