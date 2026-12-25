@@ -735,6 +735,9 @@ private:
 	bool IsInPicture(const FVector& Where, double RadiusCm, double& OutPixels) const;
 	void PauseOffscreenPoses();
 	void ChoosePlayerLods();
+	/** The set of bodies that r.FM27.PlayerBodies names */
+	void ChoosePlayerBodies();
+	int32 PlayerBodiesShown = 1;
 	void SkipUnseenEffects(bool bKnownView, const FTransform& CamXf, double TanH, double TanV, double TallestPixels);
 	void DrawEverything();
 	bool bSkipSkinGlow = false;
