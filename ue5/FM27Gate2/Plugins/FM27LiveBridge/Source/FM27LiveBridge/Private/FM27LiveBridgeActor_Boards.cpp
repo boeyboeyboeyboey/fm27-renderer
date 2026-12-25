@@ -761,6 +761,7 @@ void AFM27LiveBridgeActor::StartGoalReaction(int32 ScoringSide)
 	CrowdMoodRampSec = CrowdRiseSec;
 	// 53 = big celebration, 57 = conceded (crowd mood ids, MapCrowdMoodToShaderParams)
 	SetCrowdMoods(ScoringSide == 0 ? 53 : 57, ScoringSide == 0 ? 57 : 53);
+	BeginGoalShots(ScoringSide);
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Goal reaction: %s scored, now %d-%d at %d:%02d"),
 		ScoringSide == 0 ? TEXT("home") : TEXT("away"), BoardHomeScore, BoardAwayScore, BoardClockMin, BoardClockSec);
 }
@@ -821,6 +822,7 @@ void AFM27LiveBridgeActor::UpdateMatchScore(
 	else
 	{
 		EndGoalReaction(); // goal ruled out, or the match was skipped forward
+		EndMatchShot();
 	}
 }
 
