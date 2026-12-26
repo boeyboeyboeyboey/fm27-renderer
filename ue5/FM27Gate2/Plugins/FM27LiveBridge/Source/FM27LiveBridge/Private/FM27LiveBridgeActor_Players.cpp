@@ -1020,7 +1020,8 @@ void AFM27LiveBridgeActor::CompleteRealFaceLoad(int32 UniqueId, UglTFRuntimeAsse
 			{
 				RealFaceSkinToneCache.Add(UniqueId, FLinearColor::FromSRGBColor(FColor(Mip.Pixels[2], Mip.Pixels[1], Mip.Pixels[0])));
 			}
-			OutNeckTex = Parser->BuildTexture(Asset, { Mip }, NeckImagesConfig, FglTFRuntimeTextureSampler());
+			// Not as part of the asset: that kept the whole loaded file in memory as long as the picture lived
+			OutNeckTex = Parser->BuildTexture(this, { Mip }, NeckImagesConfig, FglTFRuntimeTextureSampler());
 		}
 	}
 	if (OutNeckTex)
@@ -1113,6 +1114,10 @@ void AFM27LiveBridgeActor::QueueRealFaceLoad(int32 UniqueId, const FString& GlbP
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarFM27HeadsKept(
+	TEXT("r.FM27.HeadsKept"), 45,
+	TEXT("How many players' heads stay in memory. Above that, heads of players who are not on the pitch are let go. 0: keep all, as before."));
+
 void AFM27LiveBridgeActor::PumpRealFaceLoads()
 {
 	const double Now = FPlatformTime::Seconds();
@@ -1150,6 +1155,40 @@ void AFM27LiveBridgeActor::PumpRealFaceLoads()
 		bRealFaceBatchActive = false;
 		UE_LOG(LogTemp, Display, TEXT("[RealFace] async loads done: %d heads in %.2f s, longest frame %.1f ms over %d frames"),
 			RealFaceBatchHeads, Now - RealFaceBatchStartSec, RealFaceBatchLongestFrameMs, RealFaceBatchFrames);
+
+		// Before, every head of every match stayed until UE5 was closed. Unreal frees what is let go with its next clean-up.
+		const int32 HeadsKept = CVarFM27HeadsKept.GetValueOnGameThread();
+		if (HeadsKept > 0 && RealFaceSkeletalMeshCache.Num() > HeadsKept)
+		{
+			TSet<int32> OnPitch;
+			for (const int32 Id : EntityLastUniqueIds)
+			{
+				OnPitch.Add(Id);
+			}
+			for (const int32 Id : EntityMountedRealFaceId)
+			{
+				OnPitch.Add(Id);
+			}
+			TArray<int32> Heads;
+			RealFaceSkeletalMeshCache.GenerateKeyArray(Heads);
+			int32 LetGo = 0;
+			for (const int32 Id : Heads)
+			{
+				if (RealFaceSkeletalMeshCache.Num() <= HeadsKept)
+				{
+					break;
+				}
+				if (!OnPitch.Contains(Id))
+				{
+					RealFaceSkeletalMeshCache.Remove(Id);
+					RealFaceSkinTexCache.Remove(Id);
+					RealFaceHairTexCache.Remove(Id);
+					RealFaceNeckTexCache.Remove(Id);
+					++LetGo;
+				}
+			}
+			UE_LOG(LogTemp, Display, TEXT("[RealFace] %d heads of earlier matches let go, %d kept"), LetGo, RealFaceSkeletalMeshCache.Num());
+		}
 		return;
 	}
 
