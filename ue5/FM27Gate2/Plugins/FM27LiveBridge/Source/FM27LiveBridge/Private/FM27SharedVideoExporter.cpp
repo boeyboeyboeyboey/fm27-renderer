@@ -5,10 +5,14 @@
 
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/Thread.h"
+#include "Misc/ScopeLock.h"
 #include "RenderingThread.h"
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
@@ -33,6 +37,26 @@ static TAutoConsoleVariable<float> CVarFM27SharedVideoIdleFps(
 	5.0f,
 	TEXT("Max FPS when FM27 is alive but between highlights or injection is off and UE5 is unfocused."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarFM27SharedVideoDirect(
+	TEXT("r.FM27.SharedVideoDirect"),
+	1,
+	TEXT("1: every picture goes to FM27 the moment the graphics card has finished it, and none is thrown away. ")
+	TEXT("0: as before, once per drawn picture, and a picture without a free slot is lost (half of them when the card is behind)."),
+	ECVF_RenderThreadSafe);
+
+struct FFM27SharedVideoExporter::FPublisher
+{
+	FCriticalSection SlotLock;
+	std::atomic<bool> bStop{ false };
+	FEventRef PictureQueued{ EEventMode::AutoReset };
+	FEventRef SlotFreed{ EEventMode::AutoReset };
+#if PLATFORM_WINDOWS
+	ID3D12Fence* Fence = nullptr;	// reaches N when picture N is complete in its slot
+	HANDLE FenceReached = nullptr;
+#endif
+	FThread Thread;
+};
 
 namespace
 {
@@ -516,7 +540,7 @@ void FFM27SharedVideoExporter::Start()
 void FFM27SharedVideoExporter::Shutdown()
 {
 #if PLATFORM_WINDOWS
-	if (!bStarted && !MapHandle && !Slots[0].Fence.IsValid())
+	if (!bStarted && !MapHandle && !Slots[0].RHI.IsValid() && !Publisher)
 	{
 		return;
 	}
@@ -547,6 +571,7 @@ void FFM27SharedVideoExporter::Shutdown()
 		ReleaseSharedTextures_RenderThread();
 	}
 
+	StopPublisher();	// it writes into the block that is unmapped next
 	CloseMapping();
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Exporter stopped."));
 #endif
@@ -629,9 +654,155 @@ void FFM27SharedVideoExporter::OnViewportRendered(FViewport* Viewport)
 #endif
 }
 
+bool FFM27SharedVideoExporter::StartPublisher(void* D3D12Device)
+{
+#if PLATFORM_WINDOWS
+	if (Publisher)
+	{
+		return true;
+	}
+	TUniquePtr<FPublisher> New = MakeUnique<FPublisher>();
+	const HRESULT hr = static_cast<ID3D12Device*>(D3D12Device)->CreateFence(NextFrameSeq, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&New->Fence));
+	New->FenceReached = CreateEventW(nullptr, 0, 0, nullptr);
+	if (FAILED(hr) || !New->Fence || !New->FenceReached)
+	{
+		UE_LOG(LogFM27LiveBridge, Error, TEXT("[SharedVideo] No fence for the shared pictures: 0x%08X"), static_cast<uint32>(hr));
+		if (New->Fence)
+		{
+			New->Fence->Release();
+		}
+		if (New->FenceReached)
+		{
+			CloseHandle(New->FenceReached);
+		}
+		return false;
+	}
+	Publisher = MoveTemp(New);
+	Publisher->Thread = FThread(TEXT("FM27SharedVideo"), [this]() { PublishLoop(); }, 0, TPri_AboveNormal);
+	return true;
+#else
+	return false;
+#endif
+}
+
+void FFM27SharedVideoExporter::StopPublisher()
+{
+#if PLATFORM_WINDOWS
+	if (!Publisher)
+	{
+		return;
+	}
+	Publisher->bStop = true;
+	Publisher->PictureQueued->Trigger();
+	SetEvent(Publisher->FenceReached);
+	if (Publisher->Thread.IsJoinable())
+	{
+		Publisher->Thread.Join();
+	}
+	// The card may still have to signal the last pictures. Without an answer the fence is left alone rather than taken away under it.
+	const double GiveUpAtSec = FPlatformTime::Seconds() + 0.5;
+	while (Publisher->Fence->GetCompletedValue() < NextFrameSeq && FPlatformTime::Seconds() < GiveUpAtSec)
+	{
+		FPlatformProcess::Sleep(0.001f);
+	}
+	if (Publisher->Fence->GetCompletedValue() >= NextFrameSeq)
+	{
+		Publisher->Fence->Release();
+	}
+	CloseHandle(Publisher->FenceReached);
+	Publisher.Reset();
+#endif
+}
+
+void FFM27SharedVideoExporter::PublishLoop()
+{
+#if PLATFORM_WINDOWS
+	while (!Publisher->bStop)
+	{
+		uint64 Oldest = 0;
+		{
+			FScopeLock Lock(&Publisher->SlotLock);
+			for (const FExportSlot& Slot : Slots)
+			{
+				if (Slot.bPending && (Oldest == 0 || Slot.PendingFrameSeq < Oldest))
+				{
+					Oldest = Slot.PendingFrameSeq;
+				}
+			}
+		}
+		if (Oldest == 0 || CVarFM27SharedVideoDirect.GetValueOnAnyThread() == 0)
+		{
+			Publisher->PictureQueued->Wait(100);
+			continue;
+		}
+		if (Publisher->Fence->GetCompletedValue() < Oldest)
+		{
+			if (FAILED(Publisher->Fence->SetEventOnCompletion(Oldest, Publisher->FenceReached)))
+			{
+				FPlatformProcess::Sleep(0.001f);
+			}
+			else
+			{
+				WaitForSingleObject(Publisher->FenceReached, 100);
+			}
+			continue;	// look again: it may have been the event of an older wait
+		}
+		PublishFinished();
+	}
+#endif
+}
+
+void FFM27SharedVideoExporter::PublishFinished()
+{
+#if PLATFORM_WINDOWS
+	const uint64 Finished = Publisher->Fence->GetCompletedValue();
+	FScopeLock Lock(&Publisher->SlotLock);
+	bool bFreed = false;
+	for (int32 i = 0; i < NumSlots; ++i)
+	{
+		if (Slots[i].bPending && Slots[i].PendingFrameSeq <= Finished)
+		{
+			if (Slots[i].PendingFrameSeq > PublishedFrameSeq && VideoBlock)
+			{
+				PublishedFrameSeq = Slots[i].PendingFrameSeq;
+				VideoBlock->LatestSlot = static_cast<uint32>(i);
+				FPlatformMisc::MemoryBarrier();
+				VideoBlock->FrameSeq = PublishedFrameSeq;
+				FPlatformMisc::MemoryBarrier();
+			}
+			Slots[i].bPending = false;
+			bFreed = true;
+		}
+	}
+	if (bFreed)
+	{
+		Publisher->SlotFreed->Trigger();
+	}
+#endif
+}
+
+int32 FFM27SharedVideoExporter::FindFreeSlot()
+{
+	FScopeLock Lock(&Publisher->SlotLock);
+	for (int32 Offset = 1; Offset <= NumSlots; ++Offset)
+	{
+		const int32 Candidate = (static_cast<int32>(LastWriteSlot) + Offset) % NumSlots;
+		if (!Slots[Candidate].bPending && static_cast<uint32>(Candidate) != VideoBlock->LatestSlot)
+		{
+			return Candidate;
+		}
+	}
+	return INDEX_NONE;
+}
+
 void FFM27SharedVideoExporter::DiscardPendingSlots_RenderThread()
 {
 #if PLATFORM_WINDOWS
+	if (!Publisher)
+	{
+		return;		// no picture yet
+	}
+	FScopeLock Lock(&Publisher->SlotLock);
 	for (int32 i = 0; i < NumSlots; ++i)
 	{
 		Slots[i].bPending = false;
@@ -643,9 +814,9 @@ void FFM27SharedVideoExporter::DiscardPendingSlots_RenderThread()
 void FFM27SharedVideoExporter::ReleaseSharedTextures_RenderThread()
 {
 #if PLATFORM_WINDOWS
+	DiscardPendingSlots_RenderThread();
 	for (int32 i = 0; i < NumSlots; ++i)
 	{
-		Slots[i].Fence.SafeRelease();
 		Slots[i].RHI.SafeRelease();
 		if (Slots[i].SharedHandle)
 		{
@@ -682,7 +853,7 @@ bool FFM27SharedVideoExporter::CreateSharedTextures_RenderThread(
 		return false;
 	}
 	ID3D12Device* Device = D3D12RHI->RHIGetDevice(0);
-	if (!Device)
+	if (!Device || !StartPublisher(Device))
 	{
 		return false;
 	}
@@ -756,9 +927,6 @@ bool FFM27SharedVideoExporter::CreateSharedTextures_RenderThread(
 		Slots[i].Resource = Res;
 		Slots[i].SharedHandle = SharedHandle;
 		Slots[i].RHI = Wrapped;
-		Slots[i].Fence = RHICreateGPUFence(*FString::Printf(TEXT("FM27SharedVideoFence_%d"), i));
-		Slots[i].bPending = false;
-		Slots[i].PendingFrameSeq = 0;
 	}
 
 	ActiveWidth = Width;
@@ -766,6 +934,7 @@ bool FFM27SharedVideoExporter::CreateSharedTextures_RenderThread(
 	ActiveDxgiFormat = DxgiFormat;
 	++ActiveGeneration;
 	LastWriteSlot = NumSlots - 1;
+	FScopeLock Lock(&Publisher->SlotLock);
 	PublishedFrameSeq = 0;
 
 	if (VideoBlock)
@@ -837,7 +1006,7 @@ void FFM27SharedVideoExporter::ExportViewport_RenderThread(FRHICommandListImmedi
 		return;
 	}
 
-	if (Width != ActiveWidth || Height != ActiveHeight || DxgiFmt != ActiveDxgiFormat || !Slots[0].Fence.IsValid())
+	if (Width != ActiveWidth || Height != ActiveHeight || DxgiFmt != ActiveDxgiFormat || !Slots[0].RHI.IsValid())
 	{
 		if (!CreateSharedTextures_RenderThread(Width, Height, SrcTex->GetDesc().Format, DxgiFmt))
 		{
@@ -845,30 +1014,17 @@ void FFM27SharedVideoExporter::ExportViewport_RenderThread(FRHICommandListImmedi
 		}
 	}
 
-	for (int32 i = 0; i < NumSlots; ++i)
+	PublishFinished();
+	int32 WriteSlot = FindFreeSlot();
+	if (WriteSlot < 0 && CVarFM27SharedVideoDirect.GetValueOnRenderThread() != 0)
 	{
-		if (Slots[i].bPending && Slots[i].Fence.IsValid() && Slots[i].Fence->Poll())
+		// The card is two pictures behind: one slot is on screen in FM27, two wait for the card. Before, this picture was thrown away.
+		// The card has the next one queued already, so it does not run dry while we wait.
+		const double GiveUpAtSec = FPlatformTime::Seconds() + 0.1;
+		while (WriteSlot < 0 && FPlatformTime::Seconds() < GiveUpAtSec)
 		{
-			if (Slots[i].PendingFrameSeq > PublishedFrameSeq)
-			{
-				PublishedFrameSeq = Slots[i].PendingFrameSeq;
-				VideoBlock->LatestSlot = static_cast<uint32>(i);
-				FPlatformMisc::MemoryBarrier();
-				VideoBlock->FrameSeq = PublishedFrameSeq;
-				FPlatformMisc::MemoryBarrier();
-			}
-			Slots[i].bPending = false;
-		}
-	}
-
-	int32 WriteSlot = -1;
-	for (int32 Offset = 1; Offset <= NumSlots; ++Offset)
-	{
-		const int32 Candidate = (static_cast<int32>(LastWriteSlot) + Offset) % NumSlots;
-		if (!Slots[Candidate].bPending && static_cast<uint32>(Candidate) != VideoBlock->LatestSlot)
-		{
-			WriteSlot = Candidate;
-			break;
+			Publisher->SlotFreed->Wait(5);
+			WriteSlot = FindFreeSlot();
 		}
 	}
 	if (WriteSlot < 0)
@@ -889,12 +1045,18 @@ void FFM27SharedVideoExporter::ExportViewport_RenderThread(FRHICommandListImmedi
 	RHICmdList.Transition(FRHITransitionInfo(SrcTex, ERHIAccess::CopySrc, ERHIAccess::Present));
 
 	const uint64 Seq = ++NextFrameSeq;
-	Slots[WriteSlot].Fence->Clear();
-	RHICmdList.WriteGPUFence(Slots[WriteSlot].Fence);
+	RHICmdList.EnqueueLambda([Fence = Publisher->Fence, Seq](FRHICommandListImmediate& ExecutingCmdList)
+	{
+		GetID3D12DynamicRHI()->RHISignalManualFence(ExecutingCmdList, Fence, Seq);
+	});
 	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 
-	Slots[WriteSlot].PendingFrameSeq = Seq;
-	Slots[WriteSlot].bPending = true;
+	{
+		FScopeLock Lock(&Publisher->SlotLock);
+		Slots[WriteSlot].PendingFrameSeq = Seq;
+		Slots[WriteSlot].bPending = true;
+	}
 	LastWriteSlot = static_cast<uint32>(WriteSlot);
+	Publisher->PictureQueued->Trigger();
 #endif
 }

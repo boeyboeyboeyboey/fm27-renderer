@@ -55,6 +55,14 @@ private:
 	bool CreateSharedTextures_RenderThread(uint32 Width, uint32 Height, EPixelFormat UEFormat, uint32 DxgiFormat);
 	void ExportViewport_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureRHIRef SrcTex);
 
+	// Hands every finished picture to FM27 (own thread, own fence)
+	struct FPublisher;
+	bool StartPublisher(void* D3D12Device);
+	void StopPublisher();
+	void PublishLoop();
+	void PublishFinished();
+	int32 FindFreeSlot();
+
 	bool bStarted = false;
 	bool bActivelyExporting = false;
 	bool bWasExporting = false;
@@ -84,14 +92,14 @@ private:
 	struct FExportSlot
 	{
 		FTextureRHIRef RHI;
-		FGPUFenceRHIRef Fence;
 		void* Resource = nullptr; // ID3D12Resource*
 		void* SharedHandle = nullptr; // HANDLE
 		bool bPending = false;
 		uint64 PendingFrameSeq = 0;
 	};
 
-	FExportSlot Slots[NumSlots];
+	TUniquePtr<FPublisher> Publisher;
+	FExportSlot Slots[NumSlots];	// bPending and PendingFrameSeq only with the publisher's lock
 	uint32 ActiveWidth = 0;
 	uint32 ActiveHeight = 0;
 	uint32 ActiveDxgiFormat = 0;
