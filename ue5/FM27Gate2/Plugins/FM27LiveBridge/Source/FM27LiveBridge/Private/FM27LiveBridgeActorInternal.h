@@ -184,6 +184,9 @@ namespace FM27BridgeInternal
 		return false;
 	}
 
+	/** r.FM27.SnowAround, 0 to 1 (FM27LiveBridgeActor_Stadium.cpp) */
+	float SnowAroundSwitch();
+
 	inline int32 CalibrateStadiumMeshMaterials(UStaticMeshComponent* Smc, TSet<UMaterialInstanceDynamic*>* OutCalibratedMids = nullptr)
 	{
 		if (!Smc)

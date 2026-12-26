@@ -321,6 +321,7 @@ void AFM27LiveBridgeActor::ClearStadiumCrowds()
 	SpawnedCrowdFlagCount = 0;
 	SpawnedCrowdBannerCount = 0;
 	bCrowdUsedCSectionMeshes = false;
+	SnowAroundShown = -1.0f;		// the floor under the crowd has no snow
 }
 
 void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)

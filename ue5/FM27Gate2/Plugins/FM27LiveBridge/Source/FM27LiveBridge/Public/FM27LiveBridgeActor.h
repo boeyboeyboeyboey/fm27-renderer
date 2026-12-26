@@ -1927,6 +1927,18 @@ private:
 	float                LastEffectiveWetness = 0.0f;
 	float                LastRainIntensity = 0.0f;
 	float                LastSnowIntensity = 0.0f;
+	float                LastSnowCoverage = 0.0f;
+	float                SnowAroundShown = 0.0f;		// what the stadium's materials have now, below 0 = not known
+	void                 ShowSnowAround();
+	/** Where the crowd sits, one byte per metre around the pitch: no snow on the floor there. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> SnowSeatsTex;
+	/** The many flakes far away and the grey they make, drawn over the picture (r.FM27.SnowVeil). */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SnowVeilMid;
+	FVector              SnowVeilCamLoc = FVector::ZeroVector;
+	double               SnowVeilDriftCm = 0.0;		// how far the camera has moved sideways past them
+	void                 UpdateSnowVeil();
 	float                LastSkinWetRgh = 0.56f;
 	void                 UpdateWeatherParticles(float DeltaTime, const FVector& CamLoc);
 

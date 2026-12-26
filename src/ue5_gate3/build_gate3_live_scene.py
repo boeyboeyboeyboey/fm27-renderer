@@ -45,6 +45,7 @@ MAT_PKG = "/Game/Gate3/Materials"
 LIGHT_PKG = "/Game/Gate3/Lighting"
 TURF_ONE_PASS = "/FM27LiveBridge/M_TurfOnePass"  # in the plugin's own Content folder, see build_turf_one_pass.py
 PITCH_GROUND = "/FM27LiveBridge/M_PitchGround"  # the same, see build_pitch_ground.py
+STADIUM_SNOW = "/FM27LiveBridge/M_StadiumSnow"   # two materials, _Masked and _TwoSided, see build_stadium_snow.py
 TURF_WEAR_PKG = "/FM27LiveBridge"                # T_TurfWearMask and T_TurfDirt, see make_wear_here and import_turf_wear_textures
 IES_FLOODLIGHT_PATH = ROOT / "downloads" / "stage_b_assets" / "IES_StadiumFloodlight.ies"
 EYE_PAINTED_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_EyePainted_D.png"
@@ -666,7 +667,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
         -120,
         -480,
         unreal.CustomMaterialOutputType.CMOT_FLOAT4,
-        ["WorldXY", "G1Col", "WearRGB", "Wetness", "SnowCov", "PitchCond", "SurfType"],
+        ["WorldXY", "G1Col", "WearRGB", "Wetness", "SnowCov", "PitchCond", "SurfType", "SnowAround"],
         """
         float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
         // 3-octave rotated 2D hash fBm noise (organic puddles, zero zebra stripes)
@@ -829,6 +830,11 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
 
         // Under blades this is the bottom of the gaps, without them (gravel, clay, sand) it is the surface the snow lies on.
         {_snow_on_blades_hlsl("turf", "lerp(0.12, 0.34, max(isNonGrass, is4G))", "0.5", "0.0")}
+        float snowFoot = sqrt(length(ddx(WorldXY)) * length(ddy(WorldXY)));
+        [branch] if (SnowCov > 0.002 && Masks.w > 1.2) {{
+            {_snow_lumps_hlsl("WorldXY", "snowFoot", "SnowCov")}
+            turf = lerp(turf, {SNOW_WHITE.format("lumpShade")}, smoothstep(1.2, 2.0, Masks.w));
+        }}
 
         // FIFA chalk / lime lines (organic blade-perturbed on grass, sharp lime powder scuffed by wear on non-grass)
         float2 p = WorldXY;
@@ -969,7 +975,15 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
             rip = (dir1 * ring1 + dir2 * ring2 * 0.8) * Masks.x * saturate(RainRipples) * 0.10;
         }
         float3 puddleNrm = normalize(lerp(baseNrm, float3(0.0, 0.0, 1.0), Masks.x * 0.99) + float3(rip, 0.0));
-        return normalize(lerp(puddleNrm, baseNrm, Masks.y));
+        float3 ownNrm = normalize(lerp(puddleNrm, baseNrm, Masks.y));
+        float2 snowStepX = ddx(WorldXY), snowStepY = ddy(WorldXY);
+        [branch] if (Masks.w > 1.2) {       // deep snow outside the lines, the same lumps as on the floor of the stadium
+            """ + TUFT_NOISE_HLSL + """
+            float snowFoot = sqrt(length(snowStepX) * length(snowStepY));
+            """ + _snow_lumps_hlsl("WorldXY", "snowFoot", "1.0") + """
+            ownNrm = normalize(lerp(ownNrm, float3(-lumpSlope, 1.0), smoothstep(1.2, 2.0, Masks.w)));
+        }
+        return ownNrm;
         """,
         "BroadcastTurfNormal",
     )
@@ -979,6 +993,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
     mel.connect_material_expressions(s_wear, "", turf_masks, "WearRGB")
     mel.connect_material_expressions(p_wet, "", turf_masks, "Wetness")
     mel.connect_material_expressions(p_snow, "", turf_masks, "SnowCov")
+    mel.connect_material_expressions(make_scalar_param(mat, "SnowAround", 1.0, -440, 1120), "", turf_masks, "SnowAround")
     mel.connect_material_expressions(p_cond, "", turf_masks, "PitchCond")
     mel.connect_material_expressions(p_surf, "", turf_masks, "SurfType")
 
@@ -1345,12 +1360,38 @@ def _tufts_hlsl(pos_expr: str = "p") -> str:
     """
 
 
+SNOW_WHITE = "lerp(float3(0.45, 0.49, 0.57), float3(0.70, 0.72, 0.76), {})"     # snow in its own shade and in the light
+
+
+def _snow_lumps_hlsl(pos: str, foot: str, amount: str) -> str:
+    """Nearly closed snow where nobody runs, with holes and soft lumps of 5 cm to 5 m. By place in the world, so our grass and the floor of
+    the stadium carry one and the same snow and the edge between them does not show. pos: cm, foot: cm per pixel (a size that gets smaller
+    than a pixel fades out). Needs tufts. Gives lumpRaw (above 0 = snow, 1 = closed), lumpShade (0 to 1) and lumpSlope."""
+    return f"""
+        float lumpRaw = -9.0, lumpShade = 0.5; float2 lumpSlope = 0.0;
+        {{
+            float2 _lp = float2(({pos}).x * 0.940 + ({pos}).y * 0.343, ({pos}).y * 0.940 - ({pos}).x * 0.343);
+            float _lwide = tufts.at(_lp / float2(520.0, 330.0) + 13.7) * 0.55 + tufts.at(_lp / float2(170.0, 110.0) + 41.3) * 0.45;
+            float _k1 = 1.0 - smoothstep(20.0, 48.0, {foot}), _k2 = 1.0 - smoothstep(6.0, 15.0, {foot}), _k3 = 1.0 - smoothstep(2.0, 5.0, {foot});
+            float2 _q1 = _lp / float2(52.0, 36.0), _q2 = _lp / float2(16.0, 12.0), _q3 = _lp / 5.0;
+            float _n1 = tufts.at(_q1 + 7.1) * _k1, _n2 = tufts.at(_q2 + 23.9) * _k2, _n3 = tufts.at(_q3 + 61.7) * _k3;
+            float _llost = 0.16 * (1.0 - _k1 * _k1) + 0.10 * (1.0 - _k2 * _k2) + 0.05 * (1.0 - _k3 * _k3);
+            lumpRaw = (_lwide * 0.9 + _n1 * 0.55 + _n2 * 0.42 + _n3 * 0.26 + lerp(-0.42, 0.30, saturate({amount}))) / sqrt(0.02 + 0.10 * _llost);
+            lumpShade = saturate(0.50 + _lwide * 0.45 + _n1 * 0.75 + _n2 * 0.75 + _n3 * 0.70);
+            lumpSlope = (float2(tufts.at(_q1 + float2(7.4, 7.1)), tufts.at(_q1 + float2(7.1, 7.4))) * _k1 - _n1) * 0.95
+                      + (float2(tufts.at(_q2 + float2(24.2, 23.9)), tufts.at(_q2 + float2(23.9, 24.2))) * _k2 - _n2) * 1.10;
+        }}
+    """
+
+
 SNOW_FLECKS = ((70.0, 38.0, 0.36, 8.3), (30.0, 17.0, 0.46, 19.7), (13.0, 8.0, 0.52, 33.1), (6.0, 4.0, 0.55, 51.9))
 
 
 def _snow_hlsl(pos_expr: str, foot_expr: str, areas: str = "float3(n1, n2, n3)") -> str:
     """Where snow lies on the pitch: ragged flecks from 6 to 70 cm drawn out by the wind, evenly scattered, fewer where they run most.
-    Needs SnowCov (0 none, 1 as much as heavy snow in FC 27, about a quarter of the pitch), WearRGB and insidePitch.
+    Needs SnowCov (0 none, 1 as much as heavy snow in FC 27, about a quarter of the pitch), SnowAround, WearRGB and insidePitch.
+    Outside the lines nobody runs and the pitch's own snow is swept there: with SnowAround 1 it is nearly closed, like the ground of the
+    stadium behind it (_snow_around_hlsl).
     foot_expr: centimetres per pixel. areas: the three sizes of the puddle noise (0 to 1): more or less gathers there,
     and they bend the flecks. Gives snowRaw (above 0 = snow lies here, 1 = all of it), snowLie (the same as a share, 0 to 1)
     and snowDust (thin white on the tips everywhere). _snow_on_blades_hlsl turns them into white blades.
@@ -1374,7 +1415,14 @@ def _snow_hlsl(pos_expr: str, foot_expr: str, areas: str = "float3(n1, n2, n3)")
             float _sfleck = 0.0, _slost = 0.0;{flecks}
             float _sfall = saturate(SnowCov);
             float _sany = saturate(SnowCov * 10.0);
+            float _soff = length(max(abs({pos_expr}) - float2(5250.0, 3400.0), 0.0));       // 0 inside the lines, so nothing of this runs there
+            float _sout = smoothstep(15.0, 130.0, _soff + (_sfleck + _sarea.y) * 60.0 * saturate(_soff / 60.0)) * saturate(SnowAround);
             snowRaw = (_sfleck + _sdrift * 0.34 - 0.22 * _splay - 0.38 - 0.36 * (1.0 - _sfall) - 1.5 * (1.0 - _sany)) / sqrt(0.045 + 0.23 * _slost);
+            [branch] if (_sout > 0.0) {{
+                {_snow_lumps_hlsl(pos_expr, "_sfoot", "SnowCov")}
+                // Above 1.8 = deep, only here. Steep, because a wide zone of half snowed-in blades stood out as grey patches with a rim
+                snowRaw = lerp(snowRaw, lumpRaw * (lumpRaw > 0.0 ? 7.0 : 1.5), _sout);
+            }}
             snowLie = smoothstep(-1.0, 1.0, snowRaw);
             snowDust = clamp(lerp(0.04, 0.13, _sfall) + _sdrift * 0.30 + _sfleck * 0.28 - 0.08 * _splay, 0.0, 0.75) * _sany;
         }}
@@ -1390,7 +1438,8 @@ def _snow_on_blades_hlsl(col: str, height: str, blade: str, calm: str, masks: st
         if (SnowCov > 0.002) {{
             float _snear = saturate(1.0 - {calm} / 0.90);     // Calm stops at 0.90
             float _sblade = (({height}) - 0.32) * 2.8 + (({blade}) - 0.5) * 1.9;
-            float _slie = smoothstep(-1.0, 1.0, ({masks}.w + _sblade * _snear) / lerp(1.6, 1.0, _snear)) * lerp(0.62, 0.88, _snear);
+            float _sdeep = smoothstep(1.2, 2.0, {masks}.w);     // only outside the lines: the blades are under it
+            float _slie = smoothstep(-1.0, 1.0, ({masks}.w + _sblade * _snear * (1.0 - 0.75 * _sdeep)) / lerp(1.6, 1.0, _snear)) * max(lerp(0.62, 0.88, _snear), 0.94 * _sdeep);
             float _stip = lerp({masks}.z * (0.19 + 0.55 * grazing), saturate({masks}.z * 7.0) * smoothstep(0.15, 0.75, {height}), _snear);
             float _swhite = (1.0 - (1.0 - _slie) * (1.0 - _stip)) * (1.0 - saturate(mudRag * 1.2));
             float _sshade = saturate(0.55 + clamp({masks}.w, -1.0, 1.0) * 0.18 + _sblade * _snear * 0.20);
@@ -1467,7 +1516,7 @@ def _turf_march_hlsl() -> str:
         Fine = 0.5;
         FineA = 0.5;
         Clump = 0.5;
-        if (SurfType > 3.5 && SurfType < 7.5) {{
+        if ((SurfType > 3.5 && SurfType < 7.5) || Masks.w > 1.8) {{      // no blades there, or deep under snow
             return Top;
         }}
         // The 16 heights of SM_TurfShells, then the 8 for distant views (FarTurfLayerZCm in the plugin), then 4 of those.
@@ -1663,7 +1712,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         -120,
         140,
         unreal.CustomMaterialOutputType.CMOT_FLOAT4,
-        ["WorldXY", "WearRGB", "Wetness", "SnowCov", "PitchCond", "SurfType"],
+        ["WorldXY", "WearRGB", "Wetness", "SnowCov", "PitchCond", "SurfType", "SnowAround"],
         """
         float insidePitch = step(-5250.0, WorldXY.x) * step(WorldXY.x, 5250.0) * step(-3400.0, WorldXY.y) * step(WorldXY.y, 3400.0);
         float2 p1 = WorldXY / 680.0;
@@ -1705,6 +1754,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(s_wear, "", shell_masks, "WearRGB")
     mel.connect_material_expressions(p_wet, "", shell_masks, "Wetness")
     mel.connect_material_expressions(p_snow, "", shell_masks, "SnowCov")
+    mel.connect_material_expressions(make_scalar_param(mat, "SnowAround", 1.0, -780, 580), "", shell_masks, "SnowAround")
     mel.connect_material_expressions(p_cond, "", shell_masks, "PitchCond")
     mel.connect_material_expressions(p_surf, "", shell_masks, "SurfType")
 
@@ -1789,7 +1839,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
         float isNonGrass = step(3.5, SurfType) * step(SurfType, 7.5);
         float isHybrid = step(7.5, SurfType);
-        if (isNonGrass > 0.5) {{
+        if (isNonGrass > 0.5 || Masks.w > 1.8) {{
             return 0.0;
         }}
         float2 pW = WorldPos.xy;
@@ -2301,7 +2351,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
         -240,
         20,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt"],
+        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt", "SnowAround"],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float isHybrid = step(7.5, SurfType);
@@ -2398,6 +2448,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
     mel.connect_material_expressions(p_desat, "", clump_col, "TurfDesat")
     mel.connect_material_expressions(p_bright, "", clump_col, "TurfBright")
     mel.connect_material_expressions(p_snow, "", clump_col, "SnowCov")
+    mel.connect_material_expressions(make_scalar_param(mat, "SnowAround", 1.0, -680, 740), "", clump_col, "SnowAround")
     mel.connect_material_expressions(p_cond, "", clump_col, "PitchCond")
     mel.connect_material_expressions(p_surf, "", clump_col, "SurfType")
 
@@ -2639,15 +2690,42 @@ def build_stadium_mpc() -> unreal.MaterialParameterCollection:
     return mpc
 
 
+def _snow_around_hlsl() -> str:
+    """Snow on the ground beside the pitch and on low flat tops there (bench roofs, walls, boards): white and fuller than on the pitch,
+    because nobody runs on it. By place and by which way a face looks, so no stadium part has to be named. Where people sit (Seats, one
+    texel per metre, 0 = nobody) the floor stays bare, and so do roofs and upper tiers: real ones show almost none.
+    Gives the share of snow, its shade (0 to 1) and the slope of its lumps."""
+    return f"""{TUFT_NOISE_HLSL}
+        float3 px = ddx(WorldPos), py = ddy(WorldPos);
+        float4 snow = float4(0.0, 0.0, 0.0, 0.0);
+        [branch] if (Amount > 0.002 && WorldPos.z < Reach.w) {{       // the stands leave here
+            float3 side = cross(px, py);
+            float up = side.z * sign(dot(side, ToCamera)) / max(length(side), 1e-6);     // 1 = level and seen from above
+            float off = length(max(abs(WorldPos.xy) - float2(5250.0, 3400.0), 0.0));      // cm outside the lines
+            float reach = lerp(Reach.x, Reach.y, smoothstep(Reach.z, Reach.z + 40.0, WorldPos.z));
+            float here = smoothstep(0.72, 0.92, up) * (1.0 - smoothstep(reach * 0.85, reach, off)) * (1.0 - smoothstep(Reach.w - 50.0, Reach.w, WorldPos.z));
+            if (here > 0.0) here *= 1.0 - Texture2DSampleLevel(Seats, SeatsSampler, WorldPos.xy / float2(19200.0, 16000.0) + 0.5, 0).r;
+            if (here > 0.0) {{
+                float foot = sqrt(length(px) * length(py));       // cm per pixel
+                {_snow_lumps_hlsl("WorldPos.xy", "foot", "Amount")}
+                snow = float4(smoothstep(-1.0, 1.0, lumpRaw) * here * saturate(Amount * 10.0), lumpShade, lumpSlope);
+            }}
+        }}
+        return snow;
+    """
+
+
 def build_stadium_pbr_material(
     tex: dict[str, unreal.Texture2D],
     mpc: unreal.MaterialParameterCollection,
     two_sided: bool,
+    snow: bool = False,
 ) -> unreal.Material:
-    """Custom glTFRuntime PBR override with triplanar procedural micro-detail and shadow-preserving South roof cutaway."""
+    """Custom glTFRuntime PBR override with triplanar procedural micro-detail and shadow-preserving South roof cutaway.
+    snow: the plugin's own copy, which can also carry snow beside the pitch (build_stadium_snow.py, parameter SnowAround)."""
     mel = unreal.MaterialEditingLibrary
     mat_name = "M_Gate3_StadiumPBR_TwoSidedMasked" if two_sided else "M_Gate3_StadiumPBR_Masked"
-    path = f"{MAT_PKG}/{mat_name}"
+    path = f"{MAT_PKG}/{mat_name}" if not snow else f"{STADIUM_SNOW}_{'TwoSided' if two_sided else 'Masked'}"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
@@ -2844,6 +2922,34 @@ def build_stadium_pbr_material(
     mel.connect_material_expressions(mpc_z, "", cam_mask_node, "CutMinZ")
     mel.connect_material_expressions(mpc_hy, "", cam_mask_node, "HighY")
     mel.connect_material_expressions(mpc_hz, "", cam_mask_node, "HighMinZ")
+
+    if snow:
+        n_cam = mel.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS, 60, -760)
+        snow_node = make_custom_node(mat, 260, -700, unreal.CustomMaterialOutputType.CMOT_FLOAT4,
+                                     ["WorldPos", "ToCamera", "Amount", "Reach", "Seats"], _snow_around_hlsl(), "SnowAround")
+        seats = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObjectParameter, 60, -460)
+        seats.set_editor_property("parameter_name", "SnowSeats")
+        seats.set_editor_property("texture", unreal.load_asset("/Engine/EngineResources/Black"))
+        seats.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        # SnowReach: how far outside the lines snow lies on the ground and on raised things, up to where it is ground, highest place (cm)
+        p_reach = make_vector_param(mat, "SnowReach", (2600.0, 1000.0, 40.0, 350.0), 60, -560)
+        for node, pin, name in ((n_wp, "", "WorldPos"), (n_cam, "", "ToCamera"), (make_scalar_param(mat, "SnowAround", 0.0, 60, -660), "", "Amount"),
+                                (p_reach, "RGBA", "Reach"), (seats, "", "Seats")):
+            mel.connect_material_expressions(node, pin, snow_node, name)
+
+        def under_snow(node, pin: str, kind, code: str, x: int, y: int):
+            over = make_custom_node(mat, x, y, kind, ["Own", "Snow"], code, "UnderSnow")
+            mel.connect_material_expressions(node, pin, over, "Own")
+            mel.connect_material_expressions(snow_node, "", over, "Snow")
+            return over
+
+        one, three = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
+        bc_node = under_snow(bc_node, "", three, f"return lerp(Own, {SNOW_WHITE.format('Snow.y')}, Snow.x);", 560, -420)
+        met_node = under_snow(met_node, "", one, "return Own * (1.0 - Snow.x);", 560, -40)
+        p_spec_fac = under_snow(p_spec_fac, "", one, "return lerp(Own, 0.35, Snow.x);", 560, 40)
+        rgh_node = under_snow(rgh_node, "", one, "return lerp(Own, 0.74, Snow.x);", 560, -180)
+        nrm_node = under_snow(nrm_node, "", three, "return Snow.x > 0.0 ? normalize(float3(lerp(Own.xy, -Snow.zw, Snow.x), max(Own.z, 0.2))) : Own;", 560, 120)
+        em_node = under_snow(em_node, "", three, "return Own * (1.0 - Snow.x);", 560, 320)
 
     mel.connect_material_property(bc_node, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(met_node, "", unreal.MaterialProperty.MP_METALLIC)

@@ -71,7 +71,16 @@
 #endif
 #include "FM27LiveBridgeActorInternal.h"
 
+static TAutoConsoleVariable<float> CVarFM27SnowAround(
+	TEXT("r.FM27.SnowAround"), 1.0f,
+	TEXT("Snow on the ground beside the pitch and on low flat tops there, when it snows: 1 = white, lower = thinner, 0 = bare as before 26 Dec 2026. Can be changed during a match."));
+
 using namespace FM27BridgeInternal;
+
+float FM27BridgeInternal::SnowAroundSwitch()
+{
+	return FMath::Clamp(CVarFM27SnowAround.GetValueOnGameThread(), 0.0f, 1.0f);
+}
 
 namespace FM27Bridge_Stadium
 {
@@ -558,15 +567,24 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	MeshConfig.bReverseTangents = bReverseTangents;
 	MeshConfig.MaterialsConfig.bGeneratesMipMaps = true;
 	MeshConfig.MaterialsConfig.SpecularFactor = 0.5f;
-	if (StadiumPbrMaskedMaterial)
+	// The same two materials that can also carry snow (build_stadium_snow.py), whatever the switch says now: it can change during the match
+	UMaterialInterface* OneSided = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_StadiumSnow_Masked.M_StadiumSnow_Masked"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	UMaterialInterface* TwoSided = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_StadiumSnow_TwoSided.M_StadiumSnow_TwoSided"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	if (!OneSided || !TwoSided)
 	{
-		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::Opaque, StadiumPbrMaskedMaterial);
-		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::Masked, StadiumPbrMaskedMaterial);
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Snow] M_StadiumSnow is missing (build_stadium_snow.py makes it), the ground beside the pitch stays bare"));
+		OneSided = StadiumPbrMaskedMaterial;
+		TwoSided = StadiumPbrTwoSidedMaskedMaterial;
 	}
-	if (StadiumPbrTwoSidedMaskedMaterial)
+	if (OneSided)
 	{
-		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::TwoSided, StadiumPbrTwoSidedMaskedMaterial);
-		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::TwoSidedMasked, StadiumPbrTwoSidedMaskedMaterial);
+		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::Opaque, OneSided);
+		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::Masked, OneSided);
+	}
+	if (TwoSided)
+	{
+		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::TwoSided, TwoSided);
+		MeshConfig.MaterialsConfig.MetallicRoughnessOverrideMap.Add(EglTFRuntimeMaterialType::TwoSidedMasked, TwoSided);
 	}
 
 	FglTFRuntimeScene DefaultScene;
@@ -922,6 +940,77 @@ bool AFM27LiveBridgeActor::ReloadDropInStadium()
 	const bool bLoaded = LoadCustomStadiumForTest(Candidates[ManualStadiumCycleIndex]);
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 	return bLoaded;
+}
+
+void AFM27LiveBridgeActor::ShowSnowAround()
+{
+	const float Wanted = LastSnowCoverage * SnowAroundSwitch();
+	if (!IsValid(CustomStadiumActor) || FMath::IsNearlyEqual(Wanted, SnowAroundShown, 0.002f))
+	{
+		return;
+	}
+	if (SnowAroundShown < 0.0f)
+	{
+		// A new crowd: mark every metre with somebody on it, and a step around them
+		constexpr int32 Wide = 192, High = 160;		// 1 m each, as build_stadium_snow.py reads it
+		TArray64<uint8> Seats;
+		Seats.SetNumZeroed(Wide * High);
+		FTransform At;
+		for (int32 i = 0; IsValid(CrowdSpectatorISM) && i < CrowdSpectatorISM->GetInstanceCount(); ++i)
+		{
+			if (!CrowdSpectatorISM->GetInstanceTransform(i, At, true))
+			{
+				continue;
+			}
+			const double X = At.GetLocation().X / 100.0 + Wide / 2, Y = At.GetLocation().Y / 100.0 + High / 2;
+			for (int32 V = FMath::Max(FMath::FloorToInt32(Y) - 3, 0); V <= FMath::Min(FMath::FloorToInt32(Y) + 3, High - 1); ++V)
+			{
+				for (int32 U = FMath::Max(FMath::FloorToInt32(X) - 3, 0); U <= FMath::Min(FMath::FloorToInt32(X) + 3, Wide - 1); ++U)
+				{
+					const double Away = FMath::Sqrt(FMath::Square(U + 0.5 - X) + FMath::Square(V + 0.5 - Y));
+					uint8& Texel = Seats[V * Wide + U];
+					Texel = FMath::Max(Texel, static_cast<uint8>(255.0 * FMath::Clamp(2.5 - Away, 0.0, 1.0)));
+				}
+			}
+		}
+		SnowSeatsTex = UTexture2D::CreateTransient(Wide, High, PF_G8, NAME_None, Seats);
+		if (SnowSeatsTex)
+		{
+			SnowSeatsTex->SRGB = false;
+			SnowSeatsTex->AddressX = TA_Clamp;
+			SnowSeatsTex->AddressY = TA_Clamp;
+			SnowSeatsTex->NeverStream = true;
+			SnowSeatsTex->Filter = TF_Bilinear;
+			SnowSeatsTex->UpdateResource();
+		}
+	}
+	const bool bNewSeats = SnowAroundShown < 0.0f;
+	SnowAroundShown = Wanted;
+	int32 Changed = 0;
+	CustomStadiumActor->ForEachComponent<UStaticMeshComponent>(false, [&](UStaticMeshComponent* Part)
+	{
+		for (int32 i = 0; i < Part->GetNumMaterials(); ++i)
+		{
+			UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(i));
+			float Now = 0.0f;
+			// Only the materials of build_stadium_snow.py know this name
+			if (!Mid || !Mid->GetScalarParameterValue(TEXT("SnowAround"), Now))
+			{
+				continue;
+			}
+			if (bNewSeats && SnowSeatsTex)
+			{
+				Mid->SetTextureParameterValue(TEXT("SnowSeats"), SnowSeatsTex);
+			}
+			if (Now != Wanted)
+			{
+				Mid->SetScalarParameterValue(TEXT("SnowAround"), Wanted);
+				++Changed;
+			}
+		}
+	});
+	UpdateTurfClumpGrid(GetTurfClumpFocusPos(), true);
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("[Snow] beside the pitch: %.2f on %d materials"), Wanted, Changed);
 }
 
 void AFM27LiveBridgeActor::UpdateStadiumRoofCutawayMpc(bool bAllowCutaway)
