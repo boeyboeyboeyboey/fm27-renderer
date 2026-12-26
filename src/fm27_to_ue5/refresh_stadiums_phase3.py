@@ -36,6 +36,7 @@ try:
         PHASE3_HINT_KEYS,
         analyze_stadium_phase3,
     )
+    from .stadium_lamps import write_lamps
 except ImportError:
     from stadium_pack_checks import (
         PHASE3_DEFAULT_ROOF_CUTAWAY_MIN_Z_CM,
@@ -43,6 +44,7 @@ except ImportError:
         PHASE3_HINT_KEYS,
         analyze_stadium_phase3,
     )
+    from stadium_lamps import write_lamps
 
 
 def discover_stadium_dirs(stadiums_root: Path) -> list[Path]:
@@ -159,6 +161,8 @@ def run_audit(
                 updated_resolved_paths.add(resolved_json)
                 wrote_file = True
                 updated_specs.append(rel_id)
+        if write_hints and not (folder / "lamps.json").exists():
+            write_lamps(folder)     # where the floodlights hang (r.FM27.LampGlow)
 
         records.append({
             "stadium": rel_id,

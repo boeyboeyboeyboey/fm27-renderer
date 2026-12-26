@@ -928,6 +928,9 @@ private:
 	void UpdateTacticLines();
 	TSharedPtr<struct FFM27Drone> Drone;
 	void UpdateDrone();
+	TSharedPtr<struct FFM27LampGlow> LampGlow;
+	void UpdateLampGlow();
+	void ForgetLampGlow();
 	TSharedPtr<struct FFM27Replay> Replay;
 	struct FFM27Replay& GetReplay();
 	bool bReplayOn = false;
