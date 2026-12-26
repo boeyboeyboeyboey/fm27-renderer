@@ -269,6 +269,7 @@ void AFM27LiveBridgeActor::StartReplay()
 	ClearTurfDebris();
 	BreathParticles.Reset();
 	ForgetBreath();
+	ForgetWaterSpray();
 	if (IsValid(BreathVaporISM) && bBreathHadInstances)
 	{
 		BreathVaporISM->ClearInstances();
@@ -352,6 +353,7 @@ void AFM27LiveBridgeActor::TickReplayStands(float LiveDt)
 	const float ReplayDt = GetReplayStep();
 	TurfDebrisParticles.Reset();
 	TurfMistParticles.Reset();
+	ForgetWaterSpray();
 	UpdateWeatherParticles(ReplayDt, LastPrecipCamLoc);
 	if (ReplayDt > 0.0f && R.FrameA != INDEX_NONE)
 	{

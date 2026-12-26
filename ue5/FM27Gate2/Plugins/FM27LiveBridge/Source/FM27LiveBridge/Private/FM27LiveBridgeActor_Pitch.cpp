@@ -1225,7 +1225,8 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 	bool bPreStepForSnapshot,
 	bool bStampScar,
 	int32* InOutDirtyMinY,
-	int32* InOutDirtyMaxY)
+	int32* InOutDirtyMaxY,
+	bool bFromBall)
 {
 	if (!bEnableTurfDebris || Count <= 0)
 	{
@@ -1298,6 +1299,12 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 			UploadLiveWearRows(LocalMinY, LocalMaxY);
 			BindLiveWearTextureToTurfMids();
 		}
+	}
+
+	// Water from a wet pitch. What drips off post and bar keeps its old look
+	if (ResolvedKind == 2 && WorldPosCm.Z <= 15.0 && !bPreStepForSnapshot && SplashWater(WorldPosCm, FVector(Fwd2D.X, Fwd2D.Y, 0.0), Count, SpeedScale, bFromBall))
+	{
+		return;
 	}
 
 	auto PreStepParticle = [this](FFM27DebrisParticle& P, float MinT, float MaxT)

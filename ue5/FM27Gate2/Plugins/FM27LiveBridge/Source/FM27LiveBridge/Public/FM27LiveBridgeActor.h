@@ -1361,6 +1361,10 @@ private:
 	TSharedPtr<struct FFM27Breath> Breath;
 	bool UpdateColdBreath(float DeltaTime);
 	void ForgetBreath();
+	TSharedPtr<struct FFM27Spray> Spray;
+	bool SplashWater(const FVector& AtCm, const FVector& WayCm, int32 Count, float SpeedScale, bool bFromBall);
+	void UpdateWaterSpray(float DeltaTime);
+	void ForgetWaterSpray();
 	void PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut);
 	void ResetAllPlayerSurfaceState();
 
@@ -1453,7 +1457,8 @@ private:
 		bool bPreStepForSnapshot,
 		bool bStampScar,
 		int32* InOutDirtyMinY = nullptr,
-		int32* InOutDirtyMaxY = nullptr);
+		int32* InOutDirtyMaxY = nullptr,
+		bool bFromBall = false);
 	void UpdateTurfDebris(float DeltaTime);
 	void UploadTurfDebrisInstances();
 
