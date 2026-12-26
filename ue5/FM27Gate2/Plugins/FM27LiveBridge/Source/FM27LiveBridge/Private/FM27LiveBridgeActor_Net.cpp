@@ -16,6 +16,7 @@
 #include "FM27LiveBridgeActorInternal.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
+#include "FM27Replay.h"
 
 // ============================================================================
 // Goal nets that move. FM27 sends the ball but nothing about its nets, so ours follow the ball as we draw it (FM27GoalNetSim.cpp), in match
@@ -319,20 +320,20 @@ static void PlaceRod(UStaticMeshComponent* Rod, const FVector& A, const FVector&
 	Rod->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Along).ToQuat(), (A + B) * 0.5, FVector(WidthCm / 100.0, WidthCm / 100.0, Along.Size() / 100.0)));
 }
 
-void AFM27LiveBridgeActor::PlaceGoalCords(int32 Goal)
+void AFM27LiveBridgeActor::PlaceGoalCords(int32 Goal, const FPoint& Left, const FPoint& Right)
 {
 	const double Side = Goal == 0 ? -1.0 : 1.0;
 	for (int32 k = 0; k < 2; ++k)
 	{
-		const FPoint C = GoalNets->Net[Goal].Corner(k == 0);
+		const FPoint& C = k == 0 ? Left : Right;
 		const FVector Top(Side * (GoalLineCm + GoalNets->PoleBehind), Side * (k == 0 ? -PoleAcrossCm : PoleAcrossCm), PoleHighCm - 4.0);
 		PlaceRod(GoalCordComps[Goal * 2 + k], Top, FVector(Side * (GoalLineCm + C.X), Side * C.Y, C.Z), 1.1);
 	}
 }
 
 /** The shape now in the upper half of the texture, that of the last picture in the lower half. bCut: the net was put there, it did not
-	move there. */
-void AFM27LiveBridgeActor::UploadGoalNetShape(int32 Goal, bool bCut)
+	move there. Shape: another one than the net has now, for the replay. */
+void AFM27LiveBridgeActor::UploadGoalNetShape(int32 Goal, bool bCut, const float* Shape)
 {
 	UTexture2D* Tex = GoalNetShapeTex[Goal];
 	if (!IsValid(Tex) || !Tex->GetResource() || !FApp::CanEverRender())
@@ -343,7 +344,14 @@ void AFM27LiveBridgeActor::UploadGoalNetShape(int32 Goal, bool bCut)
 	constexpr int32 NumFloats = 4 * PictureWidth * PictureHeight;
 	TArray<float>& Drawn = GoalNets->Drawn[Goal];
 	float* Pixels = new float[2 * NumFloats];
-	GoalNets->Net[Goal].WriteOffsets(Pixels);
+	if (Shape)
+	{
+		FMemory::Memcpy(Pixels, Shape, NumFloats * sizeof(float));
+	}
+	else
+	{
+		GoalNets->Net[Goal].WriteOffsets(Pixels);
+	}
 	const bool bMoves = !bCut && Drawn.Num() == NumFloats;
 	FMemory::Memcpy(Pixels + NumFloats, bMoves ? Drawn.GetData() : Pixels, NumFloats * sizeof(float));
 	Drawn.SetNumUninitialized(NumFloats);
@@ -403,6 +411,10 @@ void AFM27LiveBridgeActor::CollectLimbs(const FVector& Centre, const FVector2D& 
 /** The match time of the picture. It runs with the ball, so in a slow replay cloth moves slowly and in a stopped match it stands still. */
 double AFM27LiveBridgeActor::GetDrawnMatchTime() const
 {
+	if (bReplayOn)
+	{
+		return Replay->ClothSec;
+	}
 	const bool bBlend = InterpBallAppliedAlpha >= 0.0f && bEnablePoseInterpolation;
 	return FMath::Lerp(static_cast<double>(NetPrevMatchTime), static_cast<double>(NetCurrMatchTime), bBlend ? static_cast<double>(InterpBallAppliedAlpha) : 1.0);
 }
@@ -436,6 +448,11 @@ void AFM27LiveBridgeActor::UpdateGoalNets(float DeltaTime)
 		}
 	}
 
+	if (bReplayOn)
+	{
+		DrawReplayNets();
+		return;
+	}
 	const double MatchTime = GetDrawnMatchTime();
 	const double Dt = MatchTime - G.LastMatchTime;
 	const bool bReset = G.bReset || Dt < -0.02 || Dt > 0.6;
@@ -451,8 +468,6 @@ void AFM27LiveBridgeActor::UpdateGoalNets(float DeltaTime)
 
 	const bool bBall = IsValid(BallActor) && !BallActor->IsHidden() && Reader.IsConnected();
 	const FVector Ball = bBall ? BallActor->GetActorLocation() : FVector::ZeroVector;
-	const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
-	const float Wind = ManualWindStrengthOverride >= 0.0f ? ManualWindStrengthOverride : FMath::Clamp(CachedWindStrength, 0.15f, 1.0f);
 	const double Start = FPlatformTime::Seconds();
 	bool bWorked = false;
 	for (int32 g = 0; g < 2; ++g)
@@ -473,21 +488,118 @@ void AFM27LiveBridgeActor::UpdateGoalNets(float DeltaTime)
 		if (bChanged)
 		{
 			UploadGoalNetShape(g, bReset || bPlacePoles);
-			PlaceGoalCords(g);
+			PlaceGoalCords(g, Net.Corner(true), Net.Corner(false));
 		}
 		else if (G.bDrawnMoves[g])
 		{
 			UploadGoalNetShape(g, true);	// stands still in this picture
 		}
 		// A net at rest sways in the wind, which only the material does. A moving one has enough to do.
-		G.Sway[g] = FMath::FInterpConstantTo(G.Sway[g], Net.IsMoving() ? 0.0f : 1.0f, DeltaTime, Net.IsMoving() ? 5.0f : 0.5f);
-		const float Side = g == 0 ? -1.0f : 1.0f;
-		MovingNetMids[g]->SetVectorParameterValue(TEXT("SwayWind"), FLinearColor(Side * FMath::Cos(WindRad), Side * FMath::Sin(WindRad), 0.0f, G.Sway[g] * Wind * 6.0f));
-		MovingNetMids[g]->SetScalarParameterValue(TEXT("SwayTime"), LedAnimTime);
+		SwayGoalNet(g, Net.IsMoving(), DeltaTime);
 	}
 	if (bWorked)
 	{
 		LogGoalNets((FPlatformTime::Seconds() - Start) * 1000.0, MatchTime, Ball);
+	}
+}
+
+void AFM27LiveBridgeActor::SwayGoalNet(int32 Goal, bool bMoves, float DeltaTime)
+{
+	float& Sway = GoalNets->Sway[Goal];
+	Sway = FMath::FInterpConstantTo(Sway, bMoves ? 0.0f : 1.0f, DeltaTime, bMoves ? 5.0f : 0.5f);
+	const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
+	const float Wind = ManualWindStrengthOverride >= 0.0f ? ManualWindStrengthOverride : FMath::Clamp(CachedWindStrength, 0.15f, 1.0f);
+	const float Side = Goal == 0 ? -1.0f : 1.0f;
+	MovingNetMids[Goal]->SetVectorParameterValue(TEXT("SwayWind"), FLinearColor(Side * FMath::Cos(WindRad), Side * FMath::Sin(WindRad), 0.0f, Sway * Wind * 6.0f));
+	MovingNetMids[Goal]->SetScalarParameterValue(TEXT("SwayTime"), LedAnimTime);
+}
+
+/** The shape of a net in this picture goes on the tape. One that hangs still only once. */
+void AFM27LiveBridgeActor::RecordReplayNet(int32 Goal, double Sec)
+{
+	FFM27Replay& R = *Replay;
+	if (!AreGoalNetsMoving())
+	{
+		return;
+	}
+	const FM27GoalNet::FNet& Net = GoalNets->Net[Goal];
+	const bool bMoves = Net.IsMoving();
+	TFM27Ring<FFM27Replay::FNet>& Tape = R.Nets[Goal];
+	if ((!bMoves && R.bNetRests[Goal]) || (bMoves && Tape.Count > 0 && FMath::Abs(Sec - Tape.Last().Sec) < 0.021))
+	{
+		return;
+	}
+	R.bNetRests[Goal] = !bMoves;
+	constexpr int32 NumFloats = 4 * FM27GoalNet::PictureWidth * FM27GoalNet::PictureHeight;
+	static TArray<float> Shape;
+	Shape.SetNumUninitialized(NumFloats);
+	Net.WriteOffsets(Shape.GetData());
+	FFM27Replay::FNet& New = Tape.Push();
+	New.Sec = Sec;
+	New.bMoves = bMoves;
+	New.Corner[0] = Net.Corner(true);
+	New.Corner[1] = Net.Corner(false);
+	New.Shape.SetNumUninitialized(NumFloats);
+	for (int32 k = 0; k < NumFloats; k += 4)
+	{
+		FPlatformMath::VectorStoreHalf(&New.Shape[k], &Shape[k]);
+	}
+}
+
+/** The nets of the match have waited during the replay */
+void AFM27LiveBridgeActor::RestoreLiveNets()
+{
+	if (GoalNets)
+	{
+		GoalNets->HitContactId = 0;		// a shot at the post that nobody saw
+	}
+	for (int32 g = 0; g < 2 && AreGoalNetsMoving(); ++g)
+	{
+		UploadGoalNetShape(g, true);
+		PlaceGoalCords(g, GoalNets->Net[g].Corner(true), GoalNets->Net[g].Corner(false));
+	}
+}
+
+void AFM27LiveBridgeActor::DrawReplayNets()
+{
+	FFM27Replay& R = *Replay;
+	constexpr int32 NumFloats = 4 * FM27GoalNet::PictureWidth * FM27GoalNet::PictureHeight;
+	static TArray<float> Shape;
+	Shape.SetNumUninitialized(NumFloats);
+	for (int32 g = 0; g < 2; ++g)
+	{
+		const TFM27Ring<FFM27Replay::FNet>& Tape = R.Nets[g];
+		const int32 k = Tape.Find(R.Sec);
+		if (k == INDEX_NONE)
+		{
+			continue;
+		}
+		const FFM27Replay::FNet& A = Tape[k];
+		const FFM27Replay::FNet& B = A.bMoves && k + 1 < Tape.Count && Tape[k + 1].Sec - A.Sec < 0.2 ? Tape[k + 1] : A;
+		const float T = B.Sec > A.Sec ? static_cast<float>(FMath::Clamp((R.Sec - A.Sec) / (B.Sec - A.Sec), 0.0, 1.0)) : 0.0f;
+		if (A.bMoves || R.ShownNet[g] != k)
+		{
+			for (int32 n = 0; n < NumFloats; n += 4)
+			{
+				float From[4];
+				float To[4];
+				FPlatformMath::VectorLoadHalf(From, &A.Shape[n]);
+				FPlatformMath::VectorLoadHalf(To, &B.Shape[n]);
+				for (int32 c = 0; c < 4; ++c)
+				{
+					Shape[n + c] = From[c] + T * (To[c] - From[c]);
+				}
+			}
+			UploadGoalNetShape(g, R.bJump, Shape.GetData());
+			const auto Between = [T](const FPoint& P, const FPoint& Q) { return FPoint{ P.X + T * (Q.X - P.X), P.Y + T * (Q.Y - P.Y), P.Z + T * (Q.Z - P.Z) }; };
+			PlaceGoalCords(g, Between(A.Corner[0], B.Corner[0]), Between(A.Corner[1], B.Corner[1]));
+			R.ShownNet[g] = k;
+		}
+		else if (GoalNets->bDrawnMoves[g])
+		{
+			UploadGoalNetShape(g, true, GoalNets->Drawn[g].GetData());	// stands still in this picture
+		}
+		SwayGoalNet(g, A.bMoves, GetReplayStep());
 	}
 }
 

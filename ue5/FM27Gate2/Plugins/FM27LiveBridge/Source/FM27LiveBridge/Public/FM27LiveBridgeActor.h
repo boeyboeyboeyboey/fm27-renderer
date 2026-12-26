@@ -82,6 +82,26 @@ struct FFM27MatchShot
 	double  AwaySec = 0.0;				// how long he has had his back to the camera
 };
 
+/** What the keys in the UE5 window and the buttons in FM27's panel ask of the replay. */
+enum class EFM27ReplayAction : uint8
+{
+	Toggle,
+	PlayPause,
+	StepBack,			// one match frame
+	StepForward,
+	Slower,
+	Faster,
+	NextCamera,
+	PreviousTarget,
+	NextTarget,
+	HideBar,
+	Photo,
+	NextSetting,
+	PreviousSetting,
+	ResetPhoto,
+	SavePicture
+};
+
 /** One entity pose as passed to the actor and PoseComp by ApplyFrame (post motion polish); used for render-rate interpolation. */
 struct FFM27InterpPose
 {
@@ -756,6 +776,12 @@ public:
 	void DrawGoalGraphic(class UCanvas* Canvas);
 	/** The titles before the kick-off, at half-time and at the end */
 	void DrawMatchTitle(class UCanvas* Canvas);
+	/** The replay of the last half minute: its bar, one key or button, and the keys that are held down */
+	void DrawReplayBar(class UCanvas* Canvas);
+	bool IsReplayOn() const { return bReplayOn; }
+	void ReplayAction(EFM27ReplayAction Action);
+	bool IsPhotoOn() const;
+	void SteerReplay(const FVector& Keys, const FVector2D& MouseDeg, float Wheel, float Wind, float Value, bool bFast);
 	bool ShouldDrawHud() const { return bShowHud && !SharedVideoExporter.IsActivelyExporting(); }
 
 protected:
@@ -794,10 +820,12 @@ private:
 	void HideAllEntities();
 	void StoreInterpSnapshot(int32 EntityIndex, const FVector& RootPosCm, const FQuat& RootRot, float UeScale, const FTransform* LocalTransforms, bool bFemaleRig, bool bTeleport);
 	void ApplyInterpolatedPoses(double Alpha);
+	void BlendPoses(const TArray<FFM27InterpPose>& Prev, const TArray<FFM27InterpPose>& Curr, double Alpha);
 	void TickPoseInterpolation();
 	double GetBlendAlpha() const;
 	void StoreCameraFrame(const FFM27FrameSlot& Slot, bool bCut);
 	FFM27CameraState GetBlendedCamera(const FFM27FrameSlot& Slot) const;
+	static void BlendCameras(const FFM27CameraState& From, const FFM27CameraState& To, float Alpha, FFM27CameraState& Out);
 	bool GetViewHalfSize(double& OutTanH, double& OutTanV, FVector2D& OutPixels) const;
 	/** Whether a ball of this radius may be in the picture, and how many pixels high it would be. True if the view is not known. */
 	bool IsInPicture(const FVector& Where, double RadiusCm, double& OutPixels) const;
@@ -884,6 +912,41 @@ private:
 	double BreakShotWantedSec = -1.0e9;	// real time
 	bool ChooseSweep();
 	void DrawHeldBall();
+	TSharedPtr<struct FFM27Replay> Replay;
+	struct FFM27Replay& GetReplay();
+	bool bReplayOn = false;
+	bool bReplayCamera = false;			// the replay itself moves the camera right now
+	float HoldShown = 0.0f;				// how firmly BallHolder has the ball in this picture
+	bool IsReplayWanted() const;
+	void RecordReplayFrame(const FFM27FrameSlot& Slot, float MatchDt, bool bCut);
+	void RecordReplayPicture();
+	void RecordReplayNet(int32 Goal, double Sec);
+	void ForgetReplay();
+	void StartReplay();
+	void EndReplay();
+	void TickReplay(float RealDt);
+	void SetReplayTime(double Sec);
+	void ShowLivePeople();
+	void DrawReplayWorld();
+	void DrawReplayNets();
+	void ReadStands(struct FFM27Stands& Out) const;
+	void SetStands(const struct FFM27Stands& In);
+	void TickReplayStands(float LiveDt);
+	void RestoreLiveNets();
+	void UpdateReplayCamera(float RealDt);
+	void ChooseReplayTarget(int32 Step);
+	bool GetReplayPerson(int32 Index, FVector& OutPosCm, FVector& OutForward) const;
+	float GetReplayStep() const;
+	FString GetShortName(int32 Person) const;
+	void StartPhoto();
+	void EndPhoto();
+	bool PhotoAction(EFM27ReplayAction Action);
+	void ChangePhotoValue(int32 Steps);
+	double FindFocusCm(FVector& OutPoint) const;
+	void ApplyPhoto(float RealDt);
+	void TakePicture();
+	void DrawPhotoBar(class UCanvas* Canvas);
+	void DrawReplayKeys(class UCanvas* Canvas, double X, double W, double KeysY, double S) const;
 	int32 FindBallHolder(const FVector& Ball, double& OutHeight) const;
 	bool GetDrawnHands(int32 Index, FVector& OutLeft, FVector& OutRight) const;
 	void PutHandsOnBall(int32 Index, double Share);
@@ -934,8 +997,9 @@ private:
 	void UpdateGoalNets(float DeltaTime);
 	void ShakeGoalNet(const FVector& WorldPosCm, const FVector& BallVelCm);
 	void FindGoalFrameHit(const FVector& BallPosCm, double MatchTime);
-	void PlaceGoalCords(int32 Goal);
-	void UploadGoalNetShape(int32 Goal, bool bCut);
+	void PlaceGoalCords(int32 Goal, const FM27GoalNet::FPoint& Left, const FM27GoalNet::FPoint& Right);
+	void UploadGoalNetShape(int32 Goal, bool bCut, const float* Shape = nullptr);
+	void SwayGoalNet(int32 Goal, bool bMoves, float DeltaTime);
 	void CollectLimbs(const FVector& Centre, const FVector2D& HalfSize, TFunctionRef<FM27GoalNet::FPoint(const FVector&)> ToLocal, TArray<FM27GoalNet::FLimb>& Out) const;
 	double GetDrawnMatchTime() const;
 	void LogGoalNets(double Ms, double MatchTime, const FVector& Ball) const;

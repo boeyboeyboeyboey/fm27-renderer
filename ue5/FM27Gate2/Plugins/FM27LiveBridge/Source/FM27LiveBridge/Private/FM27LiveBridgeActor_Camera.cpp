@@ -155,9 +155,9 @@ using namespace FM27Bridge_Camera;
 
 void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, const FVector& BallPosCm, float DeltaTime)
 {
-	if (!BroadcastCamera)
+	if (!BroadcastCamera || (bReplayOn && !bReplayCamera))
 	{
-		return;
+		return;	// during a replay the match goes on unseen
 	}
 
 	UCineCameraComponent* CamComp = BroadcastCamera->GetCineCameraComponent();

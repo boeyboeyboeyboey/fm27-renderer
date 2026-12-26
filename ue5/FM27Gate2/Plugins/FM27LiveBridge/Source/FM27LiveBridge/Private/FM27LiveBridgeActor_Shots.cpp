@@ -76,6 +76,10 @@ double AFM27LiveBridgeActor::GetDrawnMatchSec() const
 // Where a person is in this picture. False if he is not drawn.
 bool AFM27LiveBridgeActor::GetDrawnPerson(int32 Index, FVector& OutPosCm, FVector& OutForward) const
 {
+	if (bReplayOn)
+	{
+		return GetReplayPerson(Index, OutPosCm, OutForward);
+	}
 	if (!EntityInterpCurr.IsValidIndex(Index) || !EntityInterpPrev.IsValidIndex(Index) || !EntityInterpCurr[Index].bValid || !EntityInterpPrev[Index].bValid
 		|| !EntityActors.IsValidIndex(Index) || !IsValid(EntityActors[Index]) || EntityActors[Index]->IsHidden())
 	{
