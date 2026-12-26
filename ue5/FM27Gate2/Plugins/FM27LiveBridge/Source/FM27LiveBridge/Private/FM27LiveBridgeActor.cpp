@@ -202,6 +202,7 @@ static void SetSkinGlow(bool bOn)
 void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SharedVideoExporter.Shutdown();
+	Tactics.Reset();
 	Reader.Disconnect();
 	DrawEverything();
 	FM27SetLampContact(FFM27LampContact());
@@ -2662,6 +2663,9 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 		case EFM27SharedVideoCommand::ReplayHideBar:
 			ReplayAction(EFM27ReplayAction::HideBar);
 			break;
+		case EFM27SharedVideoCommand::TacticLines:
+			CycleTacticLines();
+			break;
 		case EFM27SharedVideoCommand::ReplayPhoto:
 			ReplayAction(EFM27ReplayAction::Photo);
 			break;
@@ -2843,6 +2847,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	}
 	UpdateGoalNets(DeltaTime);
 	UpdateCornerFlags();
+	UpdateTacticLines();
 	RecordReplayPicture();
 	PauseOffscreenPoses();
 	ChoosePlayerLods();

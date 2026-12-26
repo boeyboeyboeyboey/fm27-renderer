@@ -779,6 +779,8 @@ public:
 	/** The replay of the last half minute: its bar, one key or button, and the keys that are held down */
 	void DrawReplayBar(class UCanvas* Canvas);
 	bool IsReplayOn() const { return bReplayOn; }
+	/** Tactical lines on the grass: the next set of them, or none */
+	void CycleTacticLines();
 	void ReplayAction(EFM27ReplayAction Action);
 	bool IsPhotoOn() const;
 	void SteerReplay(const FVector& Keys, const FVector2D& MouseDeg, float Wheel, float Wind, float Value, bool bFast);
@@ -912,6 +914,8 @@ private:
 	double BreakShotWantedSec = -1.0e9;	// real time
 	bool ChooseSweep();
 	void DrawHeldBall();
+	TSharedPtr<struct FFM27Tactics> Tactics;
+	void UpdateTacticLines();
 	TSharedPtr<struct FFM27Replay> Replay;
 	struct FFM27Replay& GetReplay();
 	bool bReplayOn = false;

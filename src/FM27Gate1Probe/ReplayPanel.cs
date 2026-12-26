@@ -13,6 +13,7 @@ internal static class ReplayPanel
 
     private static VisualElement _page;
     private static CameraPanel.HoldButton _openBtn;
+    private static CameraPanel.HoldButton _linesBtn;
     private static CameraPanel.HoldButton _backBtn;
     private static CameraPanel.HoldButton _forwardBtn;
     private static CameraPanel.HoldButton _lessBtn;
@@ -25,6 +26,9 @@ internal static class ReplayPanel
         _openBtn = new CameraPanel.HoldButton("Replay last 30 s", 0f, repeats: false);
         _openBtn.Element.style.marginBottom = new StyleLength(5f);
         drawer.Add(_openBtn.Element);
+        _linesBtn = new CameraPanel.HoldButton("Tactical lines: next", 0f, repeats: false);
+        _linesBtn.Element.style.marginBottom = new StyleLength(5f);
+        drawer.Add(_linesBtn.Element);
 
         _page = CameraPanel.NewBox(FlexDirection.Column);
         VisualElement wind = NewRow();
@@ -66,6 +70,7 @@ internal static class ReplayPanel
     {
         _page = null;
         _openBtn = null;
+        _linesBtn = null;
         _backBtn = null;
         _forwardBtn = null;
         _lessBtn = null;
@@ -89,6 +94,9 @@ internal static class ReplayPanel
             _openBtn.Element.text = replaying ? "End the replay" : "Replay last 30 s";
             CameraPanel.SetVisible(_page, replaying);
         }
+        _linesBtn.Update(nowMs);
+        if (_linesBtn.Stepped)
+            SharedVideoReceiver.SendCommand(SharedVideoCommandId.TacticLines);
         _openBtn.Update(nowMs);
         if (_openBtn.Stepped)
             SharedVideoReceiver.SendCommand(SharedVideoCommandId.Replay);

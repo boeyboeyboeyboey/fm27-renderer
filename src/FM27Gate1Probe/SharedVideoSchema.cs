@@ -65,6 +65,7 @@ internal static class SharedVideoCommandId
     internal const uint ReplayPreviousSetting = 17u;
     internal const uint ReplaySavePicture = 18u;
     internal const uint ReplayResetPhoto = 19u;
+    internal const uint TacticLines = 20u; // the next set of lines on the grass, or none
 }
 
 // Buttons of the free camera that are held down in the panel.
