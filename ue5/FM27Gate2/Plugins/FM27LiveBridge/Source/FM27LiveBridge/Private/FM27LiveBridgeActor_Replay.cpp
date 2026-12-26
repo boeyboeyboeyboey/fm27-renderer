@@ -268,6 +268,7 @@ void AFM27LiveBridgeActor::StartReplay()
 	bReplayOn = true;
 	ClearTurfDebris();
 	BreathParticles.Reset();
+	ForgetBreath();
 	if (IsValid(BreathVaporISM) && bBreathHadInstances)
 	{
 		BreathVaporISM->ClearInstances();
