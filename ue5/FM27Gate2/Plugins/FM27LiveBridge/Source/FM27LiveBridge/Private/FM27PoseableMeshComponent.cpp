@@ -101,7 +101,24 @@ void UFM27PoseableMeshComponent::ApplyMappedLocalTransforms(
 
 void UFM27PoseableMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* TickFunction)
 {
+	const bool bAgain = PoseFrame == GFrameCounter;
+	if (!bAgain)
+	{
+		PoseFrame = GFrameCounter;
+		LastPicturePose = GetComponentSpaceTransforms();
+		if (!bHasValidBoneTransform)
+		{
+			LastPicturePose.Reset();
+		}
+	}
 	Super::RefreshBoneTransforms(TickFunction);
+	// The engine takes the pose before this one for that of the last picture. With several poses for one picture, limbs were blurred
+	// towards a pose nobody saw: towards the match during a replay, and towards the next match frame in the match itself.
+	TArray<FTransform>& Before = GetEditableComponentSpaceTransforms();
+	if (bAgain && LastPicturePose.Num() == Before.Num())
+	{
+		FMemory::Memcpy(Before.GetData(), LastPicturePose.GetData(), Before.Num() * sizeof(FTransform));
+	}
 	if (!bRenderPosePaused)
 	{
 		RefreshFollowerComponents();

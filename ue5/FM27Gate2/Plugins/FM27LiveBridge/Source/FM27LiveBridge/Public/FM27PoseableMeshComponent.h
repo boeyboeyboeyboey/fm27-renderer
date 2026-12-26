@@ -38,4 +38,6 @@ protected:
 private:
 	bool bRenderPosePaused = false;
 	int32 NumHeldPoses = 0;
+	TArray<FTransform> LastPicturePose;	// how the bones were in the last picture
+	uint64 PoseFrame = 0;
 };
