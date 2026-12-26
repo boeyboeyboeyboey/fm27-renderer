@@ -787,6 +787,9 @@ public:
 	bool IsReplayOn() const { return bReplayOn; }
 	/** Tactical lines on the grass: the next set of them, or none */
 	void CycleTacticLines();
+	/** The small picture from high above: follows the ball, whole pitch, or none */
+	void CycleDrone();
+	void DrawDronePicture(class UCanvas* Canvas);
 	void ReplayAction(EFM27ReplayAction Action);
 	bool IsPhotoOn() const;
 	void SteerReplay(const FVector& Keys, const FVector2D& MouseDeg, float Wheel, float Wind, float Value, bool bFast);
@@ -923,6 +926,8 @@ private:
 	void DrawHeldBall();
 	TSharedPtr<struct FFM27Tactics> Tactics;
 	void UpdateTacticLines();
+	TSharedPtr<struct FFM27Drone> Drone;
+	void UpdateDrone();
 	TSharedPtr<struct FFM27Replay> Replay;
 	struct FFM27Replay& GetReplay();
 	bool bReplayOn = false;

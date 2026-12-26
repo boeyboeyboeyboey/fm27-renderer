@@ -33,6 +33,7 @@ namespace EFM27SharedVideoCommand
 	static constexpr uint32 ReplaySavePicture     = 18u;
 	static constexpr uint32 ReplayResetPhoto      = 19u;
 	static constexpr uint32 TacticLines           = 20u; // the next set of lines on the grass, or none
+	static constexpr uint32 DronePicture          = 21u; // the small picture from above: after the ball, whole pitch, none
 }
 
 namespace EFM27SharedVideoUe5Flags

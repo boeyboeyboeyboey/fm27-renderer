@@ -14,6 +14,7 @@ internal static class ReplayPanel
     private static VisualElement _page;
     private static CameraPanel.HoldButton _openBtn;
     private static CameraPanel.HoldButton _linesBtn;
+    private static CameraPanel.HoldButton _droneBtn;
     private static CameraPanel.HoldButton _backBtn;
     private static CameraPanel.HoldButton _forwardBtn;
     private static CameraPanel.HoldButton _lessBtn;
@@ -29,6 +30,9 @@ internal static class ReplayPanel
         _linesBtn = new CameraPanel.HoldButton("Tactical lines: next", 0f, repeats: false);
         _linesBtn.Element.style.marginBottom = new StyleLength(5f);
         drawer.Add(_linesBtn.Element);
+        _droneBtn = new CameraPanel.HoldButton("Drone picture: next", 0f, repeats: false);
+        _droneBtn.Element.style.marginBottom = new StyleLength(5f);
+        drawer.Add(_droneBtn.Element);
 
         _page = CameraPanel.NewBox(FlexDirection.Column);
         VisualElement wind = NewRow();
@@ -71,6 +75,7 @@ internal static class ReplayPanel
         _page = null;
         _openBtn = null;
         _linesBtn = null;
+        _droneBtn = null;
         _backBtn = null;
         _forwardBtn = null;
         _lessBtn = null;
@@ -97,6 +102,9 @@ internal static class ReplayPanel
         _linesBtn.Update(nowMs);
         if (_linesBtn.Stepped)
             SharedVideoReceiver.SendCommand(SharedVideoCommandId.TacticLines);
+        _droneBtn.Update(nowMs);
+        if (_droneBtn.Stepped)
+            SharedVideoReceiver.SendCommand(SharedVideoCommandId.DronePicture);
         _openBtn.Update(nowMs);
         if (_openBtn.Stepped)
             SharedVideoReceiver.SendCommand(SharedVideoCommandId.Replay);
