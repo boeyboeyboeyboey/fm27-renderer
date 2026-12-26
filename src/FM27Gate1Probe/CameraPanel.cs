@@ -13,6 +13,7 @@ internal static class CameraPanel
 {
     private const uint FreeCameraMode = 2u;
     private const uint PlayerCameraMode = 7u;
+    private const uint ManagerViewMode = 8u;
     private const uint NoView = uint.MaxValue;
     private const float ButtonPx = 26f;
     private const float GapPx = 4f;
@@ -27,6 +28,7 @@ internal static class CameraPanel
     private static HoldButton _resetFreeBtn;
     private static HoldButton _previousPlayerBtn;
     private static HoldButton _nextPlayerBtn;
+    private static VisualElement _upDown;
     private static readonly HoldButton[] _freeButtons = new HoldButton[12]; // in the bit order of FreeCamButtons
     private static bool _mouseDown;
     private static int _mouseUpFrames;
@@ -89,6 +91,7 @@ internal static class CameraPanel
         up.Element.style.marginRight = new StyleLength(GapPx);
         AddFreeButton(upDown, FreeCamButtons.Down, "Down", 45f);
         lift.Add(upDown);
+        _upDown = upDown;
         VisualElement zoom = NewBox(FlexDirection.Row);
         AddFreeButton(zoom, FreeCamButtons.ZoomOut, "\u2013", ButtonPx);
         zoom.Add(NewLabel("Zoom", 40f, TextAnchor.MiddleCenter));
@@ -132,6 +135,7 @@ internal static class CameraPanel
         _resetFreeBtn = null;
         _previousPlayerBtn = null;
         _nextPlayerBtn = null;
+        _upDown = null;
         ReplayPanel.Detach();
         Array.Clear(_freeButtons, 0, _freeButtons.Length);
     }
@@ -144,9 +148,10 @@ internal static class CameraPanel
 
         uint view = snap.Ue5Connected ? snap.ActiveCameraMode : NoView;
         bool levels = CameraSettings.HasLevels(view);
-        bool free = view == FreeCameraMode;
+        bool manager = view == ManagerViewMode;
+        bool free = view == FreeCameraMode || manager; // he walks, looks and zooms with the same buttons
         bool replaying = ReplayPanel.IsReplaying(in snap);
-        bool player = view == PlayerCameraMode || replaying; // in the replay: whom the camera goes around
+        bool player = view == PlayerCameraMode || replaying || manager; // in the replay: whom the camera goes around, the manager: which bench
         if (view != _shownView || replaying != _shownReplay)
         {
             _shownView = view;
@@ -154,6 +159,10 @@ internal static class CameraPanel
             SetVisible(_levelPage, levels);
             SetVisible(_freePage, free);
             SetVisible(_playerPage, player);
+            SetVisible(_upDown, !manager); // he stands on the ground and walks at one speed
+            SetVisible(_speedBtn.Element, !manager);
+            _previousPlayerBtn.Element.text = manager ? "Left bench" : "Previous player";
+            _nextPlayerBtn.Element.text = manager ? "Right bench" : "Next player";
             _heightRow.StopDragging();
             _zoomRow.StopDragging();
         }

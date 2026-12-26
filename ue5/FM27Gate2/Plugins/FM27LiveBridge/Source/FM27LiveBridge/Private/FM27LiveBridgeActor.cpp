@@ -2406,6 +2406,10 @@ void AFM27LiveBridgeActor::RefreshHudStatusString(const FFM27FrameSlot* LatestSl
 		PlayerCamLabel = GetFollowedPlayerLabel();
 		CamLabel = *PlayerCamLabel;
 	}
+	else if (CameraMode == 8)
+	{
+		CamLabel = TEXT("Manager's View [C], left and right bench [,] [.]");
+	}
 	const TCHAR* LightLabel = bStadiumIndoorLighting ? TEXT("Indoor") : LightingModeLabel(EffectiveLightingMode);
 	const TCHAR* WeatherLabel = WeatherModeLabel(EffectiveWeatherMode);
 	if (LatestSlot != nullptr)
@@ -2635,6 +2639,10 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 			else if (CameraMode == 2)
 			{
 				ResetFreeCamera();
+			}
+			else if (CameraMode == 8)
+			{
+				ResetManagerView();
 			}
 			break;
 		case EFM27SharedVideoCommand::PreviousPlayer:

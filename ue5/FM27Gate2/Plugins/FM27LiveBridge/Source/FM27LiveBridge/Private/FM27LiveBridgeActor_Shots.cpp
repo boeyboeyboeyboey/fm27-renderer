@@ -257,10 +257,10 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 	{
 		return false;	// the camera is only refreshed, there is no match
 	}
-	// The free camera and the player camera are never interrupted.
+	// The free camera, the player camera and the manager's view are never interrupted.
 	const auto MayCut = [&](int32 Allowed)
 	{
-		return CamComp && World && World->IsGameWorld() && CameraMode != 2 && CameraMode != 7 && Allowed >= (CameraMode == 1 ? 2 : 1)
+		return CamComp && World && World->IsGameWorld() && CameraMode != 2 && CameraMode != 7 && CameraMode != 8 && Allowed >= (CameraMode == 1 ? 2 : 1)
 			&& (Slot.FrameFlags & EFM27FrameFlags::IsReplay) == 0u;
 	};
 	const bool bMayCut = MayCut(CVarFM27MatchShots.GetValueOnGameThread());

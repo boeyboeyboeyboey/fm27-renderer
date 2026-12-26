@@ -201,6 +201,11 @@ void AFM27LiveBridgeActor::UpdateBroadcastCamera(const FFM27FrameSlot& Slot, con
 	{
 		return;
 	}
+	if (CameraMode == 8)
+	{
+		UpdateManagerView(BallPosCm);
+		return;
+	}
 
 	if (CameraMode == 1 && (Slot.FrameFlags & EFM27FrameFlags::CameraValid) != 0u)
 	{
@@ -403,6 +408,14 @@ void AFM27LiveBridgeActor::RefreshCurrentCamera()
 void AFM27LiveBridgeActor::UpdateFreeCameraFromPanel(float DeltaTime)
 {
 	const uint32 Held = CameraControls.FreeCamButtons;
+	if (CameraMode == 8 && Held != 0u)
+	{
+		const double Dt = FMath::Clamp<double>(DeltaTime, 0.001, 0.1);
+		const auto Pressed = [Held, Dt](uint32 Plus, uint32 Minus) { return (((Held & Plus) ? 1.0 : 0.0) - ((Held & Minus) ? 1.0 : 0.0)) * Dt; };
+		SteerManagerView(140.0 * Pressed(EFM27FreeCamButton::Forward, EFM27FreeCamButton::Back), 140.0 * Pressed(EFM27FreeCamButton::Right, EFM27FreeCamButton::Left),
+			70.0 * Pressed(EFM27FreeCamButton::LookRight, EFM27FreeCamButton::LookLeft), 45.0 * Pressed(EFM27FreeCamButton::LookUp, EFM27FreeCamButton::LookDown),
+			0.8 * Pressed(EFM27FreeCamButton::ZoomIn, EFM27FreeCamButton::ZoomOut));
+	}
 	if (CameraMode != 2 || (Held == 0u && FreeCamPanelMove.IsNearlyZero(0.001) && FreeCamPanelLook.IsNearlyZero(0.001)))
 	{
 		FreeCamPanelMove = FVector::ZeroVector;

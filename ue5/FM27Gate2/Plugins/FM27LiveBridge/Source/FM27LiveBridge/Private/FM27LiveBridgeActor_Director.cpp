@@ -1,5 +1,5 @@
 // More cameras for the match. A spidercam that floats behind the attack, over the pitch or a little outside the near touchline, a camera
-// behind one player, and a TV director who shows the taker of a set piece and the shooter after a miss. He does not cut in open play.
+// behind one player, the view of a manager in his technical area, and a TV director who shows the taker of a set piece and the shooter after a miss. He does not cut in open play.
 #include "FM27LiveBridgeActor.h"
 
 #include "CineCameraActor.h"
@@ -40,6 +40,26 @@ struct FFM27MoreCameras
 	double  Yaw = 0.0;
 	double  YawRate = 0.0;
 
+	// Manager's view
+	int32   Bench = 0;					// 0 = the left one, seen from the stand behind him, which is the +X side
+	bool    bManagerFresh = true;
+	double  ManagerSec = -1.0;
+	FVector ManagerEye = FVector::ZeroVector;
+	FVector ManagerBall = FVector::ZeroVector;	// where the ball was in his last picture
+	double  ManagerYaw = 90.0;
+	double  ManagerTurn = 0.0;			// degrees per second
+	double  ManagerPitch = 0.0;
+	FVector2D Glance = FVector2D::ZeroVector;	// looks elsewhere: degrees to the right and up from the ball
+	double  GlanceSec = -1.0;			// when the mouse or a button last asked for it
+	FVector2D Steps = FVector2D::ZeroVector;	// cm along and across, away from where FM27 has him
+	double  Drift = 0.0;
+	double  ManagerZoom = 1.0;
+	double  Aside = 1.0;				// 1 = he looks past an official on the left of him, -1 = on the right
+	double  AsideShare = 0.0;			// eased: only an official who stays is worth a step, a running one is gone at once
+	int32   Official = INDEX_NONE;
+	FVector2D OfficialAt = FVector2D::ZeroVector;
+	double  OfficialCmPerSec = 0.0;
+
 	// Director, on the match clock
 	double  LastSec = -1.0e9;
 	double  JumpSec = -1.0e9;			// a new highlight began
@@ -67,6 +87,21 @@ namespace FM27Bridge_Director
 	constexpr double PersonTiltDeg = 11.0;
 	constexpr double PersonTanHalfV = 0.384;		// 42 degrees
 	constexpr double PersonTurnDegPerSec = 60.0;
+
+	// Manager's view: his eyes, not a camera, so it hardly zooms. FM27 has both managers 2 m behind the near touchline and 6 to 12 m beside the
+	// halfway line, but its plugin does not send where they are.
+	constexpr double ManagerEyeCm = 174.0;
+	constexpr double ManagerPlaceX = 850.0;
+	constexpr double ManagerDriftCm = 260.0;	// walks along with the play that far
+	constexpr double ManagerPlaceY = -3610.0;
+	constexpr double ManagerElbowCm = 120.0;	// steps back from whoever comes closer
+	constexpr double ManagerSeesPastCm = 95.0;	// the assistant referee works a metre in front of him: he steps aside, or sees nothing but a back
+	constexpr double ManagerTurnDegPerSec = 170.0;
+	constexpr double ManagerNearTanHalfV = 0.46;	// 49 degrees with the ball at his feet
+	constexpr double ManagerFarTanHalfV = 0.33;		// 37 degrees with the ball on the other wing. EA FC's touchline camera has 49 (from its picture)
+	constexpr double OfficialStaysCmPerSec = 100.0;
+	constexpr double GlanceKeptSec = 1.5;
+	constexpr double AreaHalfCm = 700.0;			// he stays in his technical area
 
 	// Director
 	constexpr double DeadBallSec = 0.8;
@@ -102,7 +137,7 @@ FFM27MoreCameras& AFM27LiveBridgeActor::GetMoreCameras()
 
 int32 AFM27LiveBridgeActor::GetCameraModeCount() const
 {
-	return CVarFM27MoreCameras.GetValueOnGameThread() != 0 ? 8 : 6;
+	return CVarFM27MoreCameras.GetValueOnGameThread() != 0 ? 9 : 6;
 }
 
 /** The camera key has reached one of the two: from a new place, on whoever has the ball now. */
@@ -116,10 +151,21 @@ void AFM27LiveBridgeActor::StartMoreCameras()
 	{
 		ChooseFollowedPlayer(0);
 	}
+	else if (CameraMode == 8)
+	{
+		GetMoreCameras().bManagerFresh = true;
+	}
 }
 
 void AFM27LiveBridgeActor::FollowOtherPlayer(int32 Step)
 {
+	if (CameraMode == 8 && Step != 0)
+	{
+		FFM27MoreCameras& C = GetMoreCameras();
+		const int32 Bench = Step < 0 ? 0 : 1;
+		C.bManagerFresh |= Bench != C.Bench;
+		C.Bench = Bench;
+	}
 	if (CameraMode == 7 && Step != 0)
 	{
 		ChooseFollowedPlayer(Step);
@@ -337,6 +383,127 @@ bool AFM27LiveBridgeActor::UpdatePlayerCamera(const FVector& BallPosCm)
 		NotifyCameraCut();
 	}
 	return true;
+}
+
+/** The manager takes a few steps (cm) and looks somewhere else for a moment (degrees), then back to the ball. Zoom: 0.1 = a tenth closer. */
+void AFM27LiveBridgeActor::SteerManagerView(double ForwardCm, double RightCm, double RightDeg, double UpDeg, double Zoom)
+{
+	FFM27MoreCameras& C = GetMoreCameras();
+	if (RightDeg != 0.0 || UpDeg != 0.0)
+	{
+		C.Glance.X = FMath::Clamp(C.Glance.X + RightDeg, -110.0, 110.0);
+		C.Glance.Y = FMath::Clamp(C.Glance.Y + UpDeg, -40.0, 50.0);
+		C.GlanceSec = PlaySec;
+	}
+	C.Steps.X = FMath::Clamp(C.Steps.X - RightCm, -AreaHalfCm, AreaHalfCm);		// he looks along +Y, his right is -X
+	C.Steps.Y = FMath::Clamp(C.Steps.Y + ForwardCm, -200.0, 150.0);
+	C.ManagerZoom = FMath::Clamp(C.ManagerZoom * FMath::Exp(Zoom), 0.7, 2.5);
+}
+
+void AFM27LiveBridgeActor::ResetManagerView()
+{
+	FFM27MoreCameras& C = GetMoreCameras();
+	C.Steps = C.Glance = FVector2D::ZeroVector;
+	C.ManagerZoom = 1.0;
+}
+
+/** Through the eyes of a manager in his technical area. He follows the ball with his head. */
+void AFM27LiveBridgeActor::UpdateManagerView(const FVector& BallPosCm)
+{
+	FFM27MoreCameras& C = GetMoreCameras();
+	const double End = C.Bench == 0 ? 1.0 : -1.0;
+	const double Dt = FMath::Clamp(PlaySec - C.ManagerSec, 0.0, 0.1);
+	const bool bFresh = C.bManagerFresh || PlaySec - C.ManagerSec > 0.5 || FVector::Dist2D(BallPosCm, C.ManagerBall) > 1000.0;	// another highlight: a cut
+	const double Drift = ManagerDriftCm * FMath::Clamp(BallPosCm.X / 4000.0, -1.0, 1.0);
+	C.Drift = bFresh ? Drift : C.Drift + (1.0 - FMath::Exp(-0.4 * Dt)) * (Drift - C.Drift);
+	FVector Wanted(End * ManagerPlaceX + C.Drift + C.Steps.X, FMath::Min(ManagerPlaceY + C.Steps.Y, -3450.0), ManagerEyeCm);
+	const FVector2D Sight = FVector2D(BallPosCm.X - Wanted.X, BallPosCm.Y - Wanted.Y).GetSafeNormal();
+	const FVector2D ToRight(-Sight.Y, Sight.X);
+	int32 Official = INDEX_NONE;
+	double Nearest = 450.0;
+	FVector2D OfficialAt = FVector2D::ZeroVector;
+	FVector2D Elbow = FVector2D::ZeroVector;
+	for (int32 i = 0; i < FM27_MAX_ENTITIES; ++i)
+	{
+		FVector At, Forward;
+		if (!GetDrawnPerson(i, At, Forward))
+		{
+			continue;
+		}
+		const FVector2D To(At.X - Wanted.X, At.Y - Wanted.Y);
+		const double Ahead = FVector2D::DotProduct(To, Sight);
+		if (EntityKinds[i] != EFM27EntityKindCode::Player && Ahead > 0.0 && Ahead < Nearest && FMath::Abs(FVector2D::DotProduct(To, ToRight)) < 2.0 * ManagerSeesPastCm)
+		{
+			Nearest = Ahead;
+			Official = i;
+			OfficialAt = FVector2D(At);
+		}
+		Elbow -= To.GetSafeNormal() * FMath::Max(ManagerElbowCm - To.Size(), 0.0);		// nobody runs through his head
+	}
+	// Past an official who stays there. The side is the one that is closer when he begins to stand, and is kept while he does.
+	const bool bSame = Official != INDEX_NONE && Official == C.Official;
+	if (!bSame || bFresh)
+	{
+		C.OfficialCmPerSec = 0.0;
+	}
+	else if (Dt > 1.0e-4)
+	{
+		C.OfficialCmPerSec += (1.0 - FMath::Exp(-6.0 * Dt)) * (FVector2D::Distance(OfficialAt, C.OfficialAt) / Dt - C.OfficialCmPerSec);
+	}
+	C.Official = Official;
+	C.OfficialAt = OfficialAt;
+	const double Beside = FVector2D::DotProduct(OfficialAt - FVector2D(Wanted), ToRight);
+	const bool bStays = Official != INDEX_NONE && C.OfficialCmPerSec < OfficialStaysCmPerSec;
+	if (bStays && (C.AsideShare < 0.05 || bFresh))
+	{
+		C.Aside = Beside > 0.0 ? -1.0 : 1.0;
+	}
+	C.AsideShare = bFresh ? (bStays ? 1.0 : 0.0) : C.AsideShare + (1.0 - FMath::Exp(-3.0 * Dt)) * ((bStays ? 1.0 : 0.0) - C.AsideShare);
+	const double Step = Official != INDEX_NONE ? FMath::Min(FMath::Max(ManagerSeesPastCm + C.Aside * Beside, 0.0), 2.0 * ManagerSeesPastCm) : 0.0;
+	Wanted += FVector(Elbow + ToRight * (C.Aside * C.AsideShare * Step), 0.0);
+	Wanted.Y = FMath::Clamp(Wanted.Y, -3950.0, -3440.0);
+
+	C.ManagerSec = PlaySec;
+	C.ManagerBall = BallPosCm;
+	C.bManagerFresh = false;
+	C.ManagerEye = bFresh ? Wanted : C.ManagerEye + (1.0 - FMath::Exp(-2.2 * Dt)) * (Wanted - C.ManagerEye);
+
+	// Ball a little below the middle: he looks at the play, not at the grass
+	const FVector ToBall = BallPosCm - C.ManagerEye;
+	const double Away = FMath::Max(ToBall.Size2D(), 150.0);
+	double Turn = FMath::FindDeltaAngleDegrees(C.ManagerYaw, FMath::RadiansToDegrees(FMath::Atan2(ToBall.Y, ToBall.X)));
+	if (!bFresh && C.ManagerTurn * Turn < 0.0 && FMath::Abs(Turn) > 160.0)
+	{
+		Turn -= FMath::Sign(Turn) * 360.0;	// goes on turning the way he already turns
+	}
+	const double BallPitch = FMath::RadiansToDegrees(FMath::Atan2(ToBall.Z + 60.0, Away));
+	const double WantedPitch = FMath::Clamp(BallPitch, -32.0, 38.0);
+	if (bFresh)
+	{
+		C.ManagerYaw += Turn;
+		C.ManagerTurn = 0.0;
+		C.ManagerPitch = WantedPitch;
+		C.Glance = FVector2D::ZeroVector;
+	}
+	else
+	{
+		C.ManagerTurn += (1.0 - FMath::Exp(-14.0 * Dt)) * (FMath::Clamp(5.0 * Turn, -ManagerTurnDegPerSec, ManagerTurnDegPerSec) - C.ManagerTurn);
+		C.ManagerYaw = FRotator::NormalizeAxis(C.ManagerYaw + C.ManagerTurn * Dt);
+		C.ManagerPitch += (1.0 - FMath::Exp(-5.0 * Dt)) * (WantedPitch - C.ManagerPitch);
+	}
+	if (PlaySec - C.GlanceSec > GlanceKeptSec)
+	{
+		C.Glance *= FMath::Exp(-3.0 * Dt);
+	}
+
+	const double TanHalfV = FMath::Lerp(ManagerNearTanHalfV, ManagerFarTanHalfV, FMath::SmoothStep(700.0, 5000.0, Away));
+	PlaceShotCamera(C.ManagerEye, FRotator(FMath::Clamp(C.ManagerPitch + C.Glance.Y, -60.0, 60.0), C.ManagerYaw + C.Glance.X, 0.0), TanHalfV / C.ManagerZoom, 0.0);
+	SmoothTargetCm = C.ManagerEye + BroadcastCamera->GetActorForwardVector() * 1400.0;		// the grass blades grow in front of him
+	bHasSmoothTarget = true;
+	if (bFresh)
+	{
+		NotifyCameraCut();
+	}
 }
 
 /** Watches the ball, once per picture on the match clock, and cuts if the match camera has the picture (bMayCut). */
