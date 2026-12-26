@@ -1129,9 +1129,15 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 	if (IsValid(WeatherPrecipISM) && PrecipTransforms.Num() > 0 && (bShowRain || bShowSnow))
 	{
 		const int32 MaxCount = PrecipTransforms.Num();
+		// How much of the rain is drawn by the rain veil (its switch): the streaks here get fewer, finer and shorter by as much
+		float VeilShare = 0.0f;
+		if (bShowRain && RainVeilMid && RainVeilMid->GetScalarParameterValue(TEXT("Amount"), VeilShare))
+		{
+			VeilShare = FMath::Clamp(VeilShare / LastRainIntensity, 0.0f, 1.0f);
+		}
 		const int32 ActiveCount = bShowSnow
 			? FMath::RoundToInt(FMath::Lerp(2800.0f, 4200.0f, LastSnowIntensity))
-			: FMath::RoundToInt(FMath::Lerp(2400.0f, static_cast<float>(MaxCount), LastRainIntensity));
+			: FMath::RoundToInt(FMath::Lerp(1.0f, 0.4f, VeilShare) * FMath::Lerp(2400.0f, static_cast<float>(MaxCount), LastRainIntensity));
 		const FVector FwdSafe = LastPrecipCamFwd.IsNearlyZero() ? FVector(0.0, 0.93, -0.36) : LastPrecipCamFwd;
 		const double HeightBlend = FMath::Clamp((CamLoc.Z - 200.0) / 1800.0, 0.0, 1.0);
 		const double HalfXY = FMath::Lerp(1100.0, 2400.0, HeightBlend);
@@ -1168,7 +1174,8 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 
 			if (bShowRain)
 			{
-				Vel = FVector(WindVec.X * (0.8 + 0.4 * hs), WindVec.Y * (0.8 + 0.4 * hs), -1350.0 - 420.0 * hs);
+				const double Blown = (0.8 + 0.4 * hs) * (1.0 + 1.2 * VeilShare);		// slanted as much as the fine ones
+				Vel = FVector(WindVec.X * Blown, WindVec.Y * Blown, -1350.0 - 420.0 * hs);
 				Pos.X = WrapCoord(hx * SpanXY + Vel.X * WeatherSimTime, MinX, SpanXY);
 				Pos.Y = WrapCoord(hy * SpanXY + Vel.Y * WeatherSimTime, MinY, SpanXY);
 				Pos.Z = WrapCoord(hz * SpanZ + Vel.Z * WeatherSimTime, MinZ, SpanZ);
@@ -1179,8 +1186,10 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 				}
 				const FVector Dir = Vel.GetSafeNormal();
 				Rot = FQuat::FindBetweenNormals(FVector::UpVector, Dir);
-				const float W = 0.95f + 0.50f * hs;
-				const float L = 28.0f + 24.0f * hs;
+				// Beside the fine streaks of the rain veil they looked like long lines, most of all through the long lens high up
+				const float Near = FMath::Min(1.0f, static_cast<float>(FVector::Dist(Pos, CamLoc) / FMath::Lerp(420.0, 3500.0, HeightBlend)));
+				const float W = FMath::Lerp(1.0f, 0.6f * Near, VeilShare) * (0.95f + 0.50f * hs);
+				const float L = FMath::Lerp(1.0f, 0.5f * Near, VeilShare) * (28.0f + 24.0f * hs);
 				Scale = FVector(W, W, L);
 			}
 			else
