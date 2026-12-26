@@ -3031,7 +3031,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D], path: str = "", c
         open_sky.set_editor_property("data_index", 6)
         open_sky.set_editor_property("const_default_value", 0.0)
         wear_inputs = [(make_scalar_param(mat, "Cold", 0.0, -820, 1160), "Cold"), (make_scalar_param(mat, "Warm", 0.0, -820, 1240), "Warm"),
-                       (make_scalar_param(mat, "Wet", 0.0, -820, 1320), "Wet"), (open_sky, "OpenSky")]
+                       (make_scalar_param(mat, "Wet", 0.0, -820, 1320), "Wet"), (make_scalar_param(mat, "Everyday", 1.0, -820, 1400), "Everyday"), (open_sky, "OpenSky")]
         part_node = make_custom_node(mat, -560, 1160, unreal.CustomMaterialOutputType.CMOT_FLOAT4, ["UV"], clothes["parts"], "FanParts")
         mel.connect_material_expressions(n_uv, "", part_node, "UV")
         parts = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -400, 1160)

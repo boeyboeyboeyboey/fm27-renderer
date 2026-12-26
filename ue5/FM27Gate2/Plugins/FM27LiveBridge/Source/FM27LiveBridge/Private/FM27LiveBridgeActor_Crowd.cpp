@@ -74,6 +74,10 @@ static TAutoConsoleVariable<float> CVarFM27SeatShade(
 	TEXT("r.FM27.SeatShade"), 0.12f,
 	TEXT("How much of its own brightness a seat keeps in a full stand, where people cover and shade it. 1 = like an empty one."));
 
+static TAutoConsoleVariable<int32> CVarFM27FansColours(
+	TEXT("r.FM27.FansColours"), 1,
+	TEXT("Plain clothes of the fans: 1 = mostly black, navy and grey with white and light blue spots, as in real stands, 0 = twelve equal colours as before 27 Dec 2026. Can be changed during a match."));
+
 static TAutoConsoleVariable<int32> CVarFM27FansClothes(
 	TEXT("r.FM27.FansClothes"), 1,
 	TEXT("Fans dress for the weather: 1 = coats, hats and scarves in the cold, light shirts when it is warm, 0 = the same clothes all year. Can be changed during a match."));
@@ -1220,6 +1224,7 @@ void AFM27LiveBridgeActor::UpdateCrowdAtmosphere(float DeltaTime)
 		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Cold"), Dress * FMath::Clamp((14.0f - TempC) / 12.0f, 0.0f, 1.0f));
 		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Warm"), Dress * (1.0f - Rain) * FMath::Clamp((TempC - 18.0f) / 8.0f, 0.0f, 1.0f));
 		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Wet"), Dress * Rain);
+		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Everyday"), CVarFM27FansColours.GetValueOnGameThread() != 0 ? 1.0f : 0.0f);
 	}
 	if (IsValid(CrowdFlagMid))
 	{

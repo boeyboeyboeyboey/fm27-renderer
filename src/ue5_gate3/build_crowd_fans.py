@@ -11,7 +11,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_gate3_live_scene as scene
 
-# Cold, Warm and Wet are 0 to 1, all 0 = dressed as ever.
+# Cold, Warm and Wet are 0 to 1, all 0 = dressed as ever. Everyday 1 = plain clothes in the shares below, 0 = the twelve equal ones of before.
 CLOTHES = {
     # What a fan wears, worked out the same way for the shape, the colour and the gloss
     "wear": """
@@ -53,6 +53,18 @@ CLOTHES = {
         deltaCm.xy += wide * float2(cos(turn), -sin(turn));
         """,
     "color": """
+        // Plain clothes as in a real stand: mostly black, navy and grey, and the light spots are white, grey and light blue. With twelve equal
+        // shares, five of them red, brown and yellow, and all the skin the stands were brown: red against blue 1.8 in the sun, in photos 1.2.
+        if (!wearsKit && Everyday > 0.5) {
+            float4 plainPal[13] = { float4(0.018, 0.019, 0.022, 0.20), float4(0.020, 0.033, 0.070, 0.36), float4(0.055, 0.060, 0.068, 0.47), float4(0.050, 0.082, 0.150, 0.59),
+                                    float4(0.045, 0.105, 0.250, 0.68), float4(0.270, 0.280, 0.295, 0.75), float4(0.500, 0.510, 0.520, 0.82), float4(0.200, 0.300, 0.430, 0.88),
+                                    float4(0.110, 0.027, 0.036, 0.91), float4(0.185, 0.038, 0.042, 0.95), float4(0.026, 0.062, 0.042, 0.97), float4(0.068, 0.070, 0.044, 0.985),
+                                    float4(0.180, 0.150, 0.105, 1.0) };
+            float plainPick = frac(PalSeed * 38.9 + SkinSeed * 21.7);      // not coatHash: that one is tied to who wears a club shirt (17.13 = 3 x 5.71)
+            float3 plainCol = plainPal[12].rgb;
+            for (int k = 11; k >= 0; --k) { if (plainPick < plainPal[k].w) { plainCol = plainPal[k].rgb; } }
+            torsoCol = plainCol * shadeVar;
+        }
         // Warm: a good part of the plain clothes are light, and more club shirts come out from under the jackets
         float lightPick = frac(PalSeed * 47.3 + SkinSeed * 3.7);
         if (!wearsKit && lightPick < 0.52 * Warm) {
@@ -94,6 +106,8 @@ CLOTHES = {
             if (scarf) { bareCol = scarfCol; } else if (coat || poncho) { bareCol = torsoCol * 0.9; }
         } else if (Parts.w < -0.35 && (coat || poncho)) {       // arm
             bareCol = Parts.x > 0.75 ? torsoCol : (neckPick > 1.0 - 0.45 * Cold ? float3(0.016, 0.016, 0.019) : skinCol);
+        } else if (Parts.w < -0.35 && Parts.x > 0.75 && Everyday > 0.5 && frac(PalSeed * 61.3 + SkinSeed * 5.9) < (wearsKit ? 0.45 : 0.85) * (1.0 - Warm)) {
+            bareCol = wearsKit ? float3(0.022, 0.026, 0.036) : torsoCol;   // long sleeves below 18 degrees, under a club shirt a dark pullover
         }
         if (hood && v > 0.55 && v <= 0.80 && Parts.w > -0.35 && Parts.w <= 0.35 && Parts.x < 0.35) { bareCol = headCol; }
         if (poncho) {                   // thin foil, what is under it still shows
