@@ -601,11 +601,12 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	TSet<int32> Visited;
 	int32 LoadedMeshes = 0;
 	TSet<UMaterialInstanceDynamic*> CalibratedMids;
+	FFM27StadiumPictures Pictures(*Asset);
 	for (const FglTFRuntimeScene& Sc : Scenes)
 	{
 		for (int32 RootIdx : Sc.RootNodesIndices)
 		{
-			SpawnGltfNodesRecursive(Host, RootComp, Asset, RootIdx, MeshConfig, Visited, LoadedMeshes, &CalibratedMids);
+			SpawnGltfNodesRecursive(Host, RootComp, Asset, RootIdx, MeshConfig, Visited, LoadedMeshes, &CalibratedMids, &Pictures);
 		}
 	}
 	if (LoadedMeshes == 0)
@@ -653,6 +654,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	SyncStadiumAdboardsAndScreens(CustomStadiumActor);
 	RefreshCurrentCamera();
 	UpdateStadiumLightingCaptures();
+	Pictures.Finish(Label);
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s, calibrated mats: %d (%d of seats), crowds: %d"),
 		*Label, *GlbPath, bReverseTangents ? TEXT("yes") : TEXT("no"), CalibratedMats, SeatMids[0].Num() + SeatMids[1].Num(), SpawnedCrowdTotalCount);
 	return true;
