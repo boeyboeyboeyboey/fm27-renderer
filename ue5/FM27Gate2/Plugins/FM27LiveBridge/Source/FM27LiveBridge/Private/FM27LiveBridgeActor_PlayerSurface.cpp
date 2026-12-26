@@ -293,6 +293,7 @@ void AFM27LiveBridgeActor::ResetAllPlayerSurfaceState()
 		PushPlayerSurfaceCustomData(i, true);
 	}
 	BreathParticles.Reset();
+	ForgetBreath();
 	if (IsValid(BreathVaporISM) && bBreathHadInstances)
 	{
 		BreathVaporISM->ClearInstances();
@@ -302,6 +303,16 @@ void AFM27LiveBridgeActor::ResetAllPlayerSurfaceState()
 
 void AFM27LiveBridgeActor::UpdateBreathVapor(float DeltaTime)
 {
+	if (UpdateColdBreath(DeltaTime))
+	{
+		BreathParticles.Reset();
+		if (IsValid(BreathVaporISM) && bBreathHadInstances)
+		{
+			BreathVaporISM->ClearInstances();
+			bBreathHadInstances = false;
+		}
+		return;
+	}
 	const float Dt = FMath::Clamp(DeltaTime, 0.001f, 0.08f);
 	const float TempC = GetEffectiveAmbientTemperatureC();
 	const bool bColdEnough = bEnableColdBreathVapor && (TempC < 5.0f);
@@ -463,6 +474,7 @@ void AFM27LiveBridgeActor::SetAmbientTemperatureForTest(float TempC)
 	else
 	{
 		BreathParticles.Reset();
+		ForgetBreath();
 		if (IsValid(BreathVaporISM) && bBreathHadInstances)
 		{
 			BreathVaporISM->ClearInstances();

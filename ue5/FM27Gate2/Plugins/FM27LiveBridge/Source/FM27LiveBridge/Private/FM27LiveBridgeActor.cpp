@@ -203,6 +203,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SharedVideoExporter.Shutdown();
 	Tactics.Reset();
+	Breath.Reset();
 	Drone.Reset();
 	Reader.Disconnect();
 	DrawEverything();
@@ -1657,6 +1658,7 @@ void AFM27LiveBridgeActor::HideAllEntities()
 		UpdateRealFaceEyes(i, false);
 	}
 	BreathParticles.Reset();
+	ForgetBreath();
 	if (IsValid(BreathVaporISM) && bBreathHadInstances)
 	{
 		BreathVaporISM->ClearInstances();
@@ -2583,7 +2585,6 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	{
 		UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
 		UpdateTurfDebris(DeltaTime);
-		UpdateBreathVapor(DeltaTime);
 		UpdateCrowdAtmosphere(DeltaTime);
 		UpdateReactiveStadiumSystems(DeltaTime);
 	}
@@ -2868,6 +2869,10 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	{
 		// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
 		TickPoseInterpolation();
+		if (bHasLastSlot)
+		{
+			UpdateBreathVapor(DeltaTime);	// after it, so that the breath leaves the mouth that is drawn
+		}
 	}
 	UpdateGoalNets(DeltaTime);
 	UpdateCornerFlags();

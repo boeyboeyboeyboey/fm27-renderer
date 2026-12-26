@@ -1358,6 +1358,9 @@ private:
 
 	void InitializeBreathVapor();
 	void UpdateBreathVapor(float DeltaTime);
+	TSharedPtr<struct FFM27Breath> Breath;
+	bool UpdateColdBreath(float DeltaTime);
+	void ForgetBreath();
 	void PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut);
 	void ResetAllPlayerSurfaceState();
 
