@@ -983,6 +983,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		PushPlayerSurfaceCustomData(i, false);
 	}
 	LastSnowIntensity = SnowIntensity;
+	LastSnowCoverage = SnowCoverage;
 
 	const float ExposureScale = FMath::Pow(2.0f, -AutoExposureBias);
 	const bool bShowSnow = (SnowIntensity > 0.01f);
@@ -1197,7 +1198,8 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 				}
 				Rot = FRotator(hs * 180.0f, hx * 360.0f + WeatherSimTime * 25.0f, hy * 90.0f).Quaternion();
 				// From high up the lens is long: a flake nearer than 18 m looked like a balloon in front of the players.
-				const float S = (4.2f + 3.6f * hs) * FMath::Min(1.0f, static_cast<float>(FVector::Dist(Pos, CamLoc) / FMath::Lerp(420.0, 1800.0, HeightBlend)));
+				// The small ones far away are drawn by the snow veil: beside those the near ones looked like balls
+				const float S = (SnowVeilMid ? 2.4f + 2.2f * hs * hs : 4.2f + 3.6f * hs) * FMath::Min(1.0f, static_cast<float>(FVector::Dist(Pos, CamLoc) / FMath::Lerp(420.0, 1800.0, HeightBlend)));
 				Scale = FVector(S, S, S * 1.15f);
 			}
 			PrecipTransforms[i] = FTransform(Rot, Pos, Scale);

@@ -723,6 +723,10 @@ void AFM27LiveBridgeActor::UpdateTurfClumpGrid(const FVector& FocusPosCm, bool b
 		return;
 	}
 
+	// Outside the lines the blades are under the snow there (ShowSnowAround), only their tips made dark dots in it
+	const bool bSnowedIn = SnowAroundShown > 0.6f;
+	const double MaxX = bSnowedIn ? 5290.0 : 5420.0;
+	const double MaxY = bSnowedIn ? 3440.0 : 3580.0;
 	const int32 BaseCellX = FMath::RoundToInt(SnappedCenter.X / CellStepCm);
 	const int32 BaseCellY = FMath::RoundToInt(SnappedCenter.Y / CellStepCm);
 
@@ -741,7 +745,7 @@ void AFM27LiveBridgeActor::UpdateTurfClumpGrid(const FVector& FocusPosCm, bool b
 	{
 		const int32 Gy = BaseCellY + dy;
 		const double BaseY = static_cast<double>(Gy) * CellStepCm;
-		if (BaseY < -3580.0 || BaseY > 3580.0)
+		if (FMath::Abs(BaseY) > MaxY)
 		{
 			continue;
 		}
@@ -749,7 +753,7 @@ void AFM27LiveBridgeActor::UpdateTurfClumpGrid(const FVector& FocusPosCm, bool b
 		{
 			const int32 Gx = BaseCellX + dx;
 			const double BaseX = static_cast<double>(Gx) * CellStepCm;
-			if (BaseX < -5420.0 || BaseX > 5420.0)
+			if (FMath::Abs(BaseX) > MaxX)
 			{
 				continue;
 			}
@@ -941,6 +945,8 @@ void AFM27LiveBridgeActor::ChooseTurfMaterial()
 void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 {
 	ChooseTurfMaterial();
+	ShowSnowAround();
+	UpdateSnowVeil();
 	// How much water mirrors: 0.255 is real water. Each of our floodlights stands for many that hang apart, so its mirror image is
 	// several times too bright.
 	const float WaterGloss = EffectiveLightingMode == 3 ? CVarFM27WaterGloss.GetValueOnGameThread() : (EffectiveLightingMode == 2 ? 0.15f : 0.255f);
@@ -950,7 +956,12 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 		{
 			Mid->SetScalarParameterValue(TEXT("RainWater"), CVarFM27RainWater.GetValueOnGameThread());
 			Mid->SetScalarParameterValue(TEXT("WaterGloss"), WaterGloss);
+			Mid->SetScalarParameterValue(TEXT("SnowAround"), SnowAroundSwitch());
 		}
+	}
+	if (IsValid(TurfClumpMid))
+	{
+		TurfClumpMid->SetScalarParameterValue(TEXT("SnowAround"), SnowAroundSwitch());
 	}
 	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
 	double TanH = 0.0;
