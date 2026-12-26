@@ -714,6 +714,10 @@ static TAutoConsoleVariable<int32> CVarFM27EvenMotion(
 	TEXT("r.FM27.EvenMotion"), 1,
 	TEXT("1 = draw the match by a steady clock, 0 = as the frames arrive from FM27."));
 
+static TAutoConsoleVariable<int32> CVarFM27BallFxMatchTime(
+	TEXT("r.FM27.BallFxMatchTime"), 1,
+	TEXT("Speed of the ball for clods, spray and hits. 1: by match time, the same at every frame rate. 0: by the time of a drawn picture, right at 60 pictures a second only."));
+
 static TAutoConsoleVariable<int32> CVarFM27MotionLog(
 	TEXT("r.FM27.MotionLog"), 0,
 	TEXT("1 = write to the log which moment of the match every picture shows."));
@@ -1754,6 +1758,11 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	if (bGlobalTimeCut)
 	{
 		bHasPrevBallPos = false;
+		if (CVarFM27BallFxMatchTime.GetValueOnGameThread() != 0)
+		{
+			BallVelCmPerSec = FVector::ZeroVector;
+			LastBallVelZ = 0.0;
+		}
 		ResetGoalNets();
 		ResetCornerFlags();
 	}
@@ -1809,8 +1818,21 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				&& FMath::Abs(LatestBallPosCm.Y) <= 385.0
 				&& LatestBallPosCm.Z <= 255.0;
 			const FVector DeltaBall = LatestBallPosCm - PrevBallPosCm;
-			const double SafeBallDt = FMath::Max(static_cast<double>(DeltaTime), 0.004);
-			BallVelCmPerSec = DeltaBall / SafeBallDt;
+			// The way between two match frames belongs to match time. Divided by the time of a drawn picture the ball was too fast above
+			// 60 pictures a second, too slow below. Without a new match frame the last speed stays.
+			const bool bBallByMatchTime = CVarFM27BallFxMatchTime.GetValueOnGameThread() != 0;
+			const bool bNewBallSpeed = !bBallByMatchTime || !bDuplicateFrameSeq;
+			// A bounce between two match frames mixes falling and rising into one middle speed: the fall and the lowest place are taken
+			// from the last two frames, otherwise every second bounce was missed (LastBallVelZ is then the speed of the frame before last).
+			const double SpeedBeforeZ = BallVelCmPerSec.Z;
+			const double BallFallZ = bBallByMatchTime ? FMath::Min(SpeedBeforeZ, LastBallVelZ) : LastBallVelZ;
+			const double BallLowestZ = bBallByMatchTime ? FMath::Min(LatestBallPosCm.Z, PrevBallPosCm.Z) : LatestBallPosCm.Z;
+			bool bBallJustBounced = false;
+			if (bNewBallSpeed)
+			{
+				const float BallDt = !bBallByMatchTime ? DeltaTime : (!bDuplicateFrameSeq && MatchDt > 0.002f ? MatchDt : PoseDt);
+				BallVelCmPerSec = DeltaBall / FMath::Max(static_cast<double>(BallDt), 0.004);
+			}
 			if (bInsideGoalFrame && !AreGoalNetsMoving() && (DeltaBall.SizeSquared() > 25.0 && (FrameNowSec - NetImpactTimeSec) > 0.25))
 			{
 				FVector PushDir = DeltaBall.GetSafeNormal();
@@ -1840,22 +1862,24 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				}
 			}
 			// Reactive ball-ground bounce impact burst (splash/clods/rubber crumb/dust depending on surface & rain)
-			if (bEnableTurfDebris
-				&& LastBallVelZ < -180.0
-				&& LatestBallPosCm.Z < 22.0
+			if (bNewBallSpeed && bEnableTurfDebris
+				&& BallFallZ < -180.0
+				&& BallLowestZ < 22.0
 				&& BallVelCmPerSec.Z > -40.0
 				&& (FrameNowSec - LastBallImpactDebrisSec) > 0.30)
 			{
 				LastBallImpactDebrisSec = FrameNowSec;
 				const FVector ImpactPos(LatestBallPosCm.X, LatestBallPosCm.Y, 2.0);
 				const FVector HorizDir(BallVelCmPerSec.X, BallVelCmPerSec.Y, 0.0);
-				const float ImpactPower = FMath::Clamp(static_cast<float>(-LastBallVelZ) / 600.0f, 0.55f, 1.35f);
+				const float ImpactPower = FMath::Clamp(static_cast<float>(-BallFallZ) / 600.0f, 0.55f, 1.35f);
 				const int32 BallBurstCount = FMath::Clamp(FMath::RoundToInt(10.0f * ImpactPower), 6, 18);
 				EmitReactiveDebrisBurst(ImpactPos, HorizDir.GetSafeNormal(), 0, BallBurstCount, ImpactPower, false, false);
+				UE_LOG(LogFM27LiveBridge, Verbose, TEXT("[Ball] bounce at (%.0f, %.0f) cm, falling %.0f cm/s, match %.2f s"), ImpactPos.X, ImpactPos.Y, -BallFallZ, Slot.MatchTime);
+				bBallJustBounced = true;
 			}
 			// Kinematic fallback for Phase 3B BallContact pitch-furniture physics (v2 replays before v3 GetBallContacts)
 			const float BallSpd = static_cast<float>(BallVelCmPerSec.Size());
-			if (BallSpd > 380.0f && (FrameNowSec - LastAutoContactSec) > 0.35)
+			if (bNewBallSpeed && BallSpd > 380.0f && (FrameNowSec - LastAutoContactSec) > 0.35)
 			{
 				const double AbsX = FMath::Abs(LatestBallPosCm.X);
 				const double AbsY = FMath::Abs(LatestBallPosCm.Y);
@@ -1928,7 +1952,11 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 					}
 				}
 			}
-			LastBallVelZ = BallVelCmPerSec.Z;
+			if (bNewBallSpeed)
+			{
+				// One fall gives one bounce, also if the next match frame comes late
+				LastBallVelZ = !bBallByMatchTime ? BallVelCmPerSec.Z : (bBallJustBounced ? 0.0 : SpeedBeforeZ);
+			}
 		}
 		if (!bDuplicateFrameSeq)
 		{
