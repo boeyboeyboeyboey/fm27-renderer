@@ -2,18 +2,13 @@
 // FM27's own bar. Drawn on the canvas, so FM27 shows it as part of the picture.
 #include "FM27LiveBridgeActor.h"
 
-#include "CanvasItem.h"
-#include "Engine/Canvas.h"
-#include "Engine/Font.h"
-#include "Engine/Texture2D.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
-#include "Styling/CoreStyle.h"
-#include "UObject/StrongObjectPtr.h"
 
 #include "FM27LiveBridgeActorInternal.h"
 #include "FM27StadiumBoard.h"
+#include "FM27TvGraphic.h"
+
+using namespace FM27TvGraphic;
 
 static TAutoConsoleVariable<int32> CVarFM27GoalGraphic(
 	TEXT("r.FM27.GoalGraphic"), 1,
@@ -29,9 +24,8 @@ struct FFM27GoalGraphic
 	FString Detail;
 	FString Score;
 	FLinearColor Color = FLinearColor::White;
-	TStrongObjectPtr<UTexture2D> Crest;
+	FCrest Crest;
 	TStrongObjectPtr<UFont> Font;
-	FIntPoint CrestSize = FIntPoint::ZeroValue;
 };
 
 namespace FM27Bridge_GoalGraphic
@@ -41,46 +35,7 @@ namespace FM27Bridge_GoalGraphic
 	constexpr double InSec = 0.45;
 	constexpr double OutSec = 0.30;
 
-	// On a picture 1080 high. FM27's own bar begins at 94% of the height.
-	constexpr double BottomPx = 984.0;
-	constexpr double NameHeightPx = 72.0;
-	constexpr double DetailHeightPx = 44.0;
-	constexpr double CrestWidthPx = 100.0;
-	constexpr double PadPx = 26.0;
 	constexpr double LongestNamePx = 720.0;	// longer names are written smaller
-
-	double EaseOut(double T)
-	{
-		T = 1.0 - FMath::Clamp(T, 0.0, 1.0);
-		return 1.0 - T * T * T;
-	}
-
-	FSlateFontInfo Font(const TCHAR* Face, double Px, double Scale)
-	{
-		return FCoreStyle::GetDefaultFontStyle(Face, FMath::Max(6, FMath::RoundToInt32(Px * Scale * 0.75)));	// points at 96 dpi
-	}
-
-	double WidthOf(const FString& Text, const FSlateFontInfo& Info)
-	{
-		return FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Info).X : 0.0;
-	}
-
-	void Box(FCanvas* Canvas, double X, double Y, double W, double H, const FLinearColor& Color)
-	{
-		FCanvasTileItem Tile(FVector2D(X, Y), FVector2D(W, H), Color);
-		Tile.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(Tile);
-	}
-
-	/** Asset: without one the canvas draws no text at all, although it then uses Info */
-	void Write(FCanvas* Canvas, const UFont* Asset, const FString& Text, const FSlateFontInfo& Info, double X, double MiddleY, const FLinearColor& Color)
-	{
-		const FVector2D Size = FSlateApplication::IsInitialized() ? FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Info)) : FVector2D::ZeroVector;
-		FCanvasTextItem Item(FVector2D(X, MiddleY - 0.5 * Size.Y), FText::FromString(Text), Asset, Color);
-		Item.SlateFontInfo = Info;
-		Item.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(Item);
-	}
 }
 using namespace FM27Bridge_GoalGraphic;
 
@@ -94,7 +49,7 @@ FFM27GoalGraphic& AFM27LiveBridgeActor::GetGoalGraphic()
 }
 
 /** Once per match frame: who struck the ball last, from where, and how fast it became. KickCm: how much its speed along the ground changed since the
-    frame before. In free flight that is below 100 in 99 of 100 frames (seven recordings), bounces only show in its height. */
+    frame before. In free flight that is below 100 in 99 of 100 frames (six of seven recordings), bounces only show in its height. */
 void AFM27LiveBridgeActor::WatchShots(int32 Toucher, float MatchTime, double KickCm, const FVector& BallBeforeCm)
 {
 	// From one match frame to the next the speed is too rough, it can come out twice as high. A tenth of a second is steady.
@@ -200,11 +155,13 @@ void AFM27LiveBridgeActor::BeginGoalGraphic(int32 Side)
 		return FText::FromString(Found ? (bCode ? Found->Value : Found->Key) : FString(Fallback)).ToUpper().ToString();
 	};
 	const int32 TeamId = Side == 0 ? BoardHomeTeamId : BoardAwayTeamId;
+	const FString Scorer = G.Name;
 	if (G.Name.IsEmpty())
 	{
 		G.Name = Club(TeamId, false, TEXT("GOAL"));
 	}
 	const FString Minute = FString::Printf(TEXT("%d'"), BoardClockMin + 1);	// no 45+2: how FM27 counts stoppage time is not known
+	NoteGoal(Side, Scorer, Minute);
 	G.Detail = TEXT("GOAL   ") + Minute;
 	if (bStrike)
 	{
@@ -223,28 +180,10 @@ void AFM27LiveBridgeActor::BeginGoalGraphic(int32 Side)
 	}
 	G.Score = FString::Printf(TEXT("%s  %d - %d  %s"), *Club(BoardHomeTeamId, true, TEXT("HOM")), BoardHomeScore, BoardAwayScore, *Club(BoardAwayTeamId, true, TEXT("AWY")));
 
-	G.Color = Side == 0 ? CrowdHomePrimary : CrowdAwayPrimary;
-	G.Color.A = 1.0f;
-	if (G.Color.GetLuminance() < 0.02f)
-	{
-		G.Color = FMath::Lerp(G.Color, FLinearColor::White, 0.06f);		// black and navy would not stand out from the panel
-	}
+	G.Color = Visible(Side == 0 ? CrowdHomePrimary : CrowdAwayPrimary);
 	if (const FFM27ClubCrest* Crest = FindClubCrest(TeamId))
 	{
-		if (Crest->Size.X > 0 && Crest->Size.Y > 0)
-		{
-			G.Crest.Reset(UTexture2D::CreateTransient(Crest->Size.X, Crest->Size.Y, PF_B8G8R8A8));
-			if (UTexture2D* Texture = G.Crest.Get())
-			{
-				FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
-				FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Crest->Pixels.GetData(), Crest->Pixels.Num() * sizeof(FColor));
-				Mip.BulkData.Unlock();
-				Texture->SRGB = true;
-				Texture->NeverStream = true;
-				Texture->UpdateResource();
-				G.CrestSize = Crest->Size;
-			}
-		}
+		G.Crest.Set(Crest->Pixels, Crest->Size);
 	}
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("[Graphic] %s | %s | %s (struck %.2f s before, %d at %.0f cm, %d at %.0f cm)"), *G.Name, *G.Detail, *G.Score,
 		G.StartSec - StrikeSec, StrikeOf[0], StrikeGapCm[0], StrikeOf[1], StrikeGapCm[1]);
@@ -283,17 +222,13 @@ void AFM27LiveBridgeActor::DrawGoalGraphic(UCanvas* Canvas)
 	const float TextAlpha = static_cast<float>(FMath::Clamp((Open - 0.6) / 0.4, 0.0, 1.0));
 
 	const double S = Canvas->ClipY / 1080.0;
-	FSlateFontInfo NameFont = Font(TEXT("BoldCondensed"), 50.0, S);
-	if (const double NameW = WidthOf(G.Name, NameFont); NameW > LongestNamePx * S)
-	{
-		NameFont = Font(TEXT("BoldCondensed"), 50.0 * LongestNamePx * S / NameW, S);
-	}
+	const FSlateFontInfo NameFont = FitFont(TEXT("BoldCondensed"), G.Name, 50.0, LongestNamePx, S);
 	const FSlateFontInfo ScoreFont = Font(TEXT("BoldCondensed"), 40.0, S);
 	const FSlateFontInfo DetailFont = Font(TEXT("Bold"), 27.0, S);
 	const double Pad = PadPx * S;
-	const double CrestW = G.Crest.IsValid() ? CrestWidthPx * S : 0.0;
-	const double ScoreW = WidthOf(G.Score, ScoreFont) + 2.0 * Pad;
-	const double Whole = CrestW + ScoreW + FMath::Max3(WidthOf(G.Name, NameFont) + 2.0 * Pad, WidthOf(G.Detail, DetailFont) + 2.0 * Pad - ScoreW, 300.0 * S);
+	const double CrestW = G.Crest.Texture.IsValid() ? CrestWidthPx * S : 0.0;
+	const double ScoreW = SizeOf(G.Score, ScoreFont).X + 2.0 * Pad;
+	const double Whole = CrestW + ScoreW + FMath::Max3(SizeOf(G.Name, NameFont).X + 2.0 * Pad, SizeOf(G.Detail, DetailFont).X + 2.0 * Pad - ScoreW, 300.0 * S);
 	const double X = 0.5 * (Canvas->ClipX - Whole);
 	const double Bottom = BottomPx * S;
 	const double DetailY = Bottom - DetailHeightPx * S;
@@ -301,22 +236,13 @@ void AFM27LiveBridgeActor::DrawGoalGraphic(UCanvas* Canvas)
 	const double Shown = Whole * Open;		// opens from the left
 
 	FCanvas* C = Canvas->Canvas;
-	const FLinearColor Panel(0.006f, 0.007f, 0.012f, 0.94f);
 	const FLinearColor OnColor = G.Color.GetLuminance() > 0.35f ? FLinearColor(0.01f, 0.01f, 0.015f, TextAlpha) : FLinearColor(1.0f, 1.0f, 1.0f, TextAlpha);
 	const FLinearColor White(1.0f, 1.0f, 1.0f, TextAlpha);
-	Box(C, X, NameY, Shown, NameHeightPx * S, Panel);
+	Box(C, X, NameY, Shown, NameHeightPx * S, PanelColor);
 	Box(C, X + CrestW, DetailY, FMath::Max(Shown - CrestW, 0.0), DetailHeightPx * S, G.Color);
 	if (CrestW > 0.0)
 	{
-		Box(C, X, NameY, FMath::Min(Shown, CrestW), (NameHeightPx + DetailHeightPx) * S, FLinearColor(0.85f, 0.86f, 0.88f, 1.0f));
-		const double Fit = FMath::Min(0.80 * CrestW / G.CrestSize.X, 0.84 * (NameHeightPx + DetailHeightPx) * S / G.CrestSize.Y);
-		const FVector2D Size(G.CrestSize.X * Fit, G.CrestSize.Y * Fit);
-		if (const FTextureResource* Resource = G.Crest->GetResource())
-		{
-			FCanvasTileItem Tile(FVector2D(X + 0.5 * (CrestW - Size.X), NameY + 0.5 * ((NameHeightPx + DetailHeightPx) * S - Size.Y)), Resource, Size, FLinearColor(1.0f, 1.0f, 1.0f, TextAlpha));
-			Tile.BlendMode = SE_BLEND_Translucent;
-			C->DrawItem(Tile);
-		}
+		G.Crest.Draw(C, X, NameY, CrestW, (NameHeightPx + DetailHeightPx) * S, Shown, TextAlpha);
 	}
 	if (TextAlpha > 0.0f)
 	{

@@ -51,7 +51,9 @@ enum class EFM27Shot : uint8
 	Stand,		// the scorer and his team mates
 	Opening,	// the stadium before the kick-off
 	Reaction,	// the shooter after a miss
-	Taker		// the taker of a set piece
+	Taker,		// the taker of a set piece
+	Sweep,		// past the players at the centre before the kick-off
+	Break		// the stadium at half-time and at the end
 };
 
 /** A camera shot of our own. Times are match time in seconds, places in cm. */
@@ -62,6 +64,7 @@ struct FFM27MatchShot
 	int32   Side = 0;					// who scored: 0 home, 1 away
 	int32   Screen = INDEX_NONE;
 	int32   Recuts = 0;
+	bool    bIntro = false;				// the board belongs to the shots before the kick-off
 	int64   Generation = -1;			// the match it belongs to
 	int32   CameraMode = INDEX_NONE;	// the view it interrupts
 	bool    bFresh = true;
@@ -751,6 +754,8 @@ public:
 	/** Read-only access for HUD rendering. */
 	/** The TV graphic after a goal, part of the exported picture */
 	void DrawGoalGraphic(class UCanvas* Canvas);
+	/** The titles before the kick-off, at half-time and at the end */
+	void DrawMatchTitle(class UCanvas* Canvas);
 	bool ShouldDrawHud() const { return bShowHud && !SharedVideoExporter.IsActivelyExporting(); }
 
 protected:
@@ -868,6 +873,16 @@ private:
 	void BeginGoalGraphic(int32 Side);
 	void EndGoalGraphic();
 	void LoadClubNames();
+	TSharedPtr<struct FFM27MatchTitles> MatchTitles;
+	struct FFM27MatchTitles& GetMatchTitles();
+	void NoteGoal(int32 Side, const FString& Name, const FString& Minute);
+	void TakeBackGoals();
+	void WatchMatchPeriod(const FFM27FrameSlot& Slot, int64 Generation, bool bReplay);
+	bool AreMatchTitlesOn() const;
+	void ShowMatchTitle(const FString& Heading, double WaitSec, double LongestSec);
+	void EndMatchTitle();
+	double BreakShotWantedSec = -1.0e9;	// real time
+	bool ChooseSweep();
 	void DrawHeldBall();
 	int32 FindBallHolder(const FVector& Ball, double& OutHeight) const;
 	bool GetDrawnHands(int32 Index, FVector& OutLeft, FVector& OutRight) const;

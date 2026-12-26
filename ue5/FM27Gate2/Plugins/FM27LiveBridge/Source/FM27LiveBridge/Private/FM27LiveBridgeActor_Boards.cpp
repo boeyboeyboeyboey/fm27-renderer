@@ -835,6 +835,7 @@ void AFM27LiveBridgeActor::UpdateMatchScore(
 	else
 	{
 		EndGoalReaction(); // goal ruled out, or the match was skipped forward
+		TakeBackGoals();
 		EndGoalGraphic();
 		EndMatchShot();
 	}

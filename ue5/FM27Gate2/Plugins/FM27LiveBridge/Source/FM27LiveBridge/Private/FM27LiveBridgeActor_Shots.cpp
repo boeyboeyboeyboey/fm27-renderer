@@ -26,6 +26,13 @@ namespace FM27Bridge_Shots
 	constexpr double StandSec = 3.2;
 	constexpr double BoardSec = 2.6;
 	constexpr double OpeningSec = 6.0;
+	constexpr double IntroBoardSec = 2.8;
+	constexpr double IntroShortestSec = 0.8;	// or it would only flash up when the ball is played
+	constexpr double SweepSec = 5.0;
+	constexpr double SweepRadiusCm = 480.0;	// inside the centre circle, only the two who kick off are nearer
+	constexpr double SweepEyeCm = 45.0;
+	constexpr double SweepTurnDeg = 38.0;
+	constexpr double BreakShotSec = 9.0;
 	constexpr double ReactionShortestSec = 1.2;
 	constexpr double ReactionSec = 3.0;
 	constexpr double TakerShortestSec = 0.7;	// or it would only flash up
@@ -153,17 +160,18 @@ void AFM27LiveBridgeActor::StartMatchShot(EFM27Shot Kind, double NowSec)
 				S.Screen = i;
 			}
 		}
-		Kind = S.Screen == INDEX_NONE ? EFM27Shot::Stand : EFM27Shot::Board;
+		Kind = S.Screen != INDEX_NONE ? EFM27Shot::Board : S.bIntro ? EFM27Shot::Sweep : EFM27Shot::Stand;
 		S.Kind = Kind;
 	}
-	if (Kind != EFM27Shot::Board && Kind != EFM27Shot::Opening)
+	if (Kind != EFM27Shot::Board && Kind != EFM27Shot::Opening && Kind != EFM27Shot::Sweep && Kind != EFM27Shot::Break)
 	{
 		ChooseShotSide(Kind == EFM27Shot::Run);
 	}
 	NotifyCameraCut();
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("[Shots] %s"), Kind == EFM27Shot::Run ? TEXT("scorer runs") : Kind == EFM27Shot::Stand ? TEXT("scorer celebrates")
 		: Kind == EFM27Shot::Board ? TEXT("stadium board") : Kind == EFM27Shot::Reaction ? TEXT("shooter after a miss")
-		: Kind == EFM27Shot::Taker ? TEXT("taker of a set piece") : TEXT("stadium before the kick-off"));
+		: Kind == EFM27Shot::Taker ? TEXT("taker of a set piece") : Kind == EFM27Shot::Sweep ? TEXT("players before the kick-off")
+		: Kind == EFM27Shot::Break ? TEXT("stadium in the break") : TEXT("stadium before the kick-off"));
 }
 
 // Whether somebody stands between the camera and the player. Whoever embraces him does not count.
@@ -205,6 +213,34 @@ void AFM27LiveBridgeActor::ChooseShotSide(bool bRuns)
 			S.Dir = Dir;
 		}
 	}
+}
+
+/** An arc around the ball with nobody close to the camera. False if there is none. */
+bool AFM27LiveBridgeActor::ChooseSweep()
+{
+	double Best = 160.0;
+	bool bFound = false;
+	for (int32 Step = 0; Step < 24; ++Step)
+	{
+		const FVector From = FVector::ForwardVector.RotateAngleAxis(15.0 * Step, FVector::UpVector);
+		double Room = 1.0e9;
+		for (int32 i = 0; i < EntityActors.Num(); ++i)
+		{
+			FVector At, Forward;
+			for (int32 Part = 0; GetDrawnPerson(i, At, Forward) && Part <= 4; ++Part)
+			{
+				const FVector Eye = From.RotateAngleAxis(SweepTurnDeg * 0.25 * Part, FVector::UpVector) * SweepRadiusCm;
+				Room = FMath::Min(Room, FMath::PointDistToSegment(FVector(At.X, At.Y, 0.0), Eye, Eye * 0.4));	// nobody between it and the two at the ball either
+			}
+		}
+		if (Room > Best)
+		{
+			Best = Room;
+			MatchShot.Dir = From;
+			bFound = true;
+		}
+	}
+	return bFound;
 }
 
 /** Places the camera for the running shot. False when the match camera has the picture. */
@@ -250,6 +286,19 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 			StartMatchShot(EFM27Shot::Opening, Now);
 		}
 	}
+	if (PlaySec - BreakShotWantedSec < 0.5)
+	{
+		BreakShotWantedSec = -1.0e9;
+		if (bMayCut)
+		{
+			EndMatchShot();
+			S = FFM27MatchShot();
+			S.Generation = Slot.MatchGeneration;
+			S.LastSec = Now;
+			S.LastPlaySec = PlaySec;
+			StartMatchShot(EFM27Shot::Break, Now);
+		}
+	}
 	if (S.Kind != EFM27Shot::None && (Now < S.LastSec - 0.5 || Now > S.LastSec + 0.6))
 	{
 		EndMatchShot();	// the match jumped
@@ -273,10 +322,25 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 
 	if (S.Kind == EFM27Shot::Opening)
 	{
-		if (!bBallOnSpot || T > OpeningSec)
+		if (!bBallOnSpot)
 		{
 			EndMatchShot();
 			return false;
+		}
+		if (T > OpeningSec && !AreMatchTitlesOn())
+		{
+			EndMatchShot();
+			return false;
+		}
+		if (T > OpeningSec)
+		{
+			S.bIntro = true;		// still waiting: the board, then the players
+			StartMatchShot(EFM27Shot::Board, Now);
+			if (S.Kind == EFM27Shot::Sweep && !ChooseSweep())
+			{
+				EndMatchShot();
+			}
+			return S.Kind != EFM27Shot::None && UpdateMatchShot(Slot);
 		}
 		// Above the pitch there is room in every stadium.
 		const double A = Ease(T / OpeningSec);
@@ -286,8 +350,41 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 		return true;
 	}
 
-	FVector Pos, Forward;
-	if (!GetDrawnPerson(S.Person, Pos, Forward))
+	if (S.Kind == EFM27Shot::Break)
+	{
+		// Real time: the match clock may stand still. Back from the pitch up to the stands.
+		const double Real = PlaySec - S.LastPlaySec;
+		if (Real > BreakShotSec)
+		{
+			EndMatchShot();
+			return false;
+		}
+		const double A = Ease(Real / BreakShotSec);
+		const FVector Eye = FMath::Lerp(FVector(3000.0, -2100.0, 900.0), FVector(4300.0, -2800.0, 2200.0), A);
+		const FVector Look = FMath::Lerp(FVector(-600.0, 300.0, 100.0), FVector(-3800.0, 3000.0, 1100.0), A);
+		PlaceShotCamera(Eye, (Look - Eye).Rotation(), 0.42, 0.0);
+		return true;
+	}
+	if (S.bIntro && ((!bBallOnSpot && T > IntroShortestSec) || (S.Kind == EFM27Shot::Board && T > IntroBoardSec) || (S.Kind == EFM27Shot::Sweep && T > SweepSec)))
+	{
+		const bool bNext = bBallOnSpot && S.Kind == EFM27Shot::Board && ChooseSweep();
+		if (!bNext)
+		{
+			EndMatchShot();
+			return false;
+		}
+		StartMatchShot(EFM27Shot::Sweep, Now);
+	}
+	if (S.Kind == EFM27Shot::Sweep)
+	{
+		const double Turn = SweepTurnDeg * (Now - S.StartSec) / SweepSec;
+		const FVector Eye = S.Dir.RotateAngleAxis(Turn, FVector::UpVector) * SweepRadiusCm + FVector(0.0, 0.0, SweepEyeCm);
+		PlaceShotCamera(Eye, (FVector(0.0, 0.0, 84.0) - Eye).Rotation(), 0.21, SweepRadiusCm);
+		return true;
+	}
+
+	FVector Pos = FVector::ZeroVector, Forward = FVector::ForwardVector;
+	if (!S.bIntro && !GetDrawnPerson(S.Person, Pos, Forward))
 	{
 		EndMatchShot();
 		return false;
@@ -322,7 +419,7 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 		}
 		break;
 	case EFM27Shot::Board:
-		if (T > BoardSec)
+		if (T > BoardSec && !S.bIntro)
 		{
 			StartMatchShot(EFM27Shot::Stand, Now);
 		}
@@ -371,9 +468,10 @@ bool AFM27LiveBridgeActor::UpdateMatchShot(const FFM27FrameSlot& Slot)
 		const FVector2D Eye2 = KeepOnPitch(FVector2D(At.X, At.Y) + FVector2D(Normal.X, Normal.Y) * FMath::Clamp(WidthCm * 3.0, 3500.0, 9000.0));
 		const FVector Eye(Eye2, 260.0);
 		const double Away = FMath::Max(FVector::Dist(Eye, At), 100.0);
-		const double TanHalfV = FMath::Clamp(WidthCm / (0.33 * 2.0 * Away) * 9.0 / 16.0, 0.12, 0.5) * (1.0 - 0.02 * ShotSec);
+		const double Share = S.bIntro ? 0.26 : 0.33;		// before the kick-off with the whole stand and the edge of the pitch
+		const double TanHalfV = FMath::Clamp(WidthCm / (Share * 2.0 * Away) * 9.0 / 16.0, 0.12, 0.5) * (1.0 - 0.02 * ShotSec);
 		FRotator Rot = (At - Eye).Rotation();
-		Rot.Pitch -= FMath::RadiansToDegrees(FMath::Atan(0.42 * TanHalfV));
+		Rot.Pitch -= FMath::RadiansToDegrees(FMath::Atan((S.bIntro ? 0.60 : 0.42) * TanHalfV));
 		PlaceShotCamera(Eye, Rot, TanHalfV, 0.0);
 		return true;
 	}
