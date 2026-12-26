@@ -65,6 +65,7 @@
 
 #include "glTFRuntimeAsset.h"
 #include "glTFRuntimeFunctionLibrary.h"
+#include "FM27StadiumPictures.h"
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
@@ -293,7 +294,8 @@ namespace FM27BridgeInternal
 		const FglTFRuntimeStaticMeshConfig& MeshConfig,
 		TSet<int32>& Visited,
 		int32& OutLoadedMeshCount,
-		TSet<UMaterialInstanceDynamic*>* OutCalibratedMids = nullptr)
+		TSet<UMaterialInstanceDynamic*>* OutCalibratedMids = nullptr,
+		FFM27StadiumPictures* Pictures = nullptr)
 	{
 		if (!OwnerActor || !ParentComp || !Asset || Visited.Contains(NodeIndex))
 		{
@@ -335,6 +337,10 @@ namespace FM27BridgeInternal
 				{
 					CalibrateStadiumMeshMaterials(Smc, OutCalibratedMids);
 				}
+				if (Pictures)
+				{
+					Pictures->Release(*Smc);
+				}
 #if WITH_EDITOR
 				for (int32 MatIdx = 0; MatIdx < Smc->GetNumMaterials(); ++MatIdx)
 				{
@@ -360,7 +366,7 @@ namespace FM27BridgeInternal
 
 		for (int32 ChildIdx : Node.ChildrenIndices)
 		{
-			SpawnGltfNodesRecursive(OwnerActor, NodeComp, Asset, ChildIdx, MeshConfig, Visited, OutLoadedMeshCount, OutCalibratedMids);
+			SpawnGltfNodesRecursive(OwnerActor, NodeComp, Asset, ChildIdx, MeshConfig, Visited, OutLoadedMeshCount, OutCalibratedMids, Pictures);
 		}
 	}
 
