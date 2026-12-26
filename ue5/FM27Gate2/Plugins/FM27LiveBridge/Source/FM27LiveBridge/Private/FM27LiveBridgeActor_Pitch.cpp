@@ -947,6 +947,7 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	ChooseTurfMaterial();
 	ShowSnowAround();
 	UpdateSnowVeil();
+	UpdateRainVeil();
 	// How much water mirrors: 0.255 is real water. Each of our floodlights stands for many that hang apart, so its mirror image is
 	// several times too bright.
 	const float WaterGloss = EffectiveLightingMode == 3 ? CVarFM27WaterGloss.GetValueOnGameThread() : (EffectiveLightingMode == 2 ? 0.15f : 0.255f);

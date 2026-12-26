@@ -1944,6 +1944,10 @@ private:
 	FVector              SnowVeilCamLoc = FVector::ZeroVector;
 	double               SnowVeilDriftCm = 0.0;		// how far the camera has moved sideways past them
 	void                 UpdateSnowVeil();
+	/** The field of fine streaks and the grey air when it rains, drawn over the picture (r.FM27.RainVeil). */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RainVeilMid;
+	void                 UpdateRainVeil();
 	float                LastSkinWetRgh = 0.56f;
 	void                 UpdateWeatherParticles(float DeltaTime, const FVector& CamLoc);
 
