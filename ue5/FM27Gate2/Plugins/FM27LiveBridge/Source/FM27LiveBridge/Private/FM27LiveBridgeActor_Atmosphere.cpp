@@ -989,7 +989,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	const bool bShowSnow = (SnowIntensity > 0.01f);
 	const bool bShowRain = (RainIntensity > 0.01f) && !bShowSnow;
 	const bool bShowPrecip = bShowRain || bShowSnow;
-	const bool bShowSpray = bShowRain && (EffectiveWetness >= 0.45f);
+	const bool bShowSpray = bShowRain && (EffectiveWetness >= 0.45f) && !DoDropsReplaceBlobs(GetEffectivePitchSurfaceType(), EffectiveWetness);
 	const float PrecipGain = bShowSnow ? 1.55f : ((Mode == 3) ? 0.72f : ((Mode == 2) ? 0.68f : 0.62f));
 	const float PrecipOp = bShowSnow ? FMath::Lerp(0.86f, 0.98f, SnowIntensity) : FMath::Lerp(0.24f, 0.34f, RainIntensity);
 	const FLinearColor ExposedPrecipTint = PrecipTint * (ExposureScale * PrecipGain);
@@ -1207,7 +1207,11 @@ void AFM27LiveBridgeActor::UpdateWeatherParticles(float DeltaTime, const FVector
 		WeatherPrecipISM->BatchUpdateInstancesTransforms(0, PrecipTransforms, true, true, true);
 	}
 
-	const bool bShowSpray = bShowRain && (LastEffectiveWetness >= 0.45f);
+	const bool bShowSpray = bShowRain && (LastEffectiveWetness >= 0.45f) && !DoDropsReplaceBlobs(GetEffectivePitchSurfaceType(), LastEffectiveWetness);
+	if (IsValid(WeatherSprayISM))
+	{
+		WeatherSprayISM->SetVisibility(bShowSpray, false);		// the switch can change during a match
+	}
 	if (IsValid(WeatherSprayISM) && SprayTransforms.Num() > 0 && bShowSpray)
 	{
 		const int32 MaxSpray = SprayTransforms.Num();

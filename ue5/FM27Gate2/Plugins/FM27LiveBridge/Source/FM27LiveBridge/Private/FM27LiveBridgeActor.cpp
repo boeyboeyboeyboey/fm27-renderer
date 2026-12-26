@@ -204,6 +204,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	SharedVideoExporter.Shutdown();
 	Tactics.Reset();
 	Breath.Reset();
+	Spray.Reset();
 	Drone.Reset();
 	Reader.Disconnect();
 	DrawEverything();
@@ -1663,6 +1664,7 @@ void AFM27LiveBridgeActor::HideAllEntities()
 	}
 	BreathParticles.Reset();
 	ForgetBreath();
+	ForgetWaterSpray();
 	if (IsValid(BreathVaporISM) && bBreathHadInstances)
 	{
 		BreathVaporISM->ClearInstances();
@@ -1873,7 +1875,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 				const FVector HorizDir(BallVelCmPerSec.X, BallVelCmPerSec.Y, 0.0);
 				const float ImpactPower = FMath::Clamp(static_cast<float>(-BallFallZ) / 600.0f, 0.55f, 1.35f);
 				const int32 BallBurstCount = FMath::Clamp(FMath::RoundToInt(10.0f * ImpactPower), 6, 18);
-				EmitReactiveDebrisBurst(ImpactPos, HorizDir.GetSafeNormal(), 0, BallBurstCount, ImpactPower, false, false);
+				EmitReactiveDebrisBurst(ImpactPos, HorizDir.GetSafeNormal(), 0, BallBurstCount, ImpactPower, false, false, nullptr, nullptr, true);
 				UE_LOG(LogFM27LiveBridge, Verbose, TEXT("[Ball] bounce at (%.0f, %.0f) cm, falling %.0f cm/s, match %.2f s"), ImpactPos.X, ImpactPos.Y, -BallFallZ, Slot.MatchTime);
 				bBallJustBounced = true;
 			}
@@ -2613,6 +2615,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	{
 		UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
 		UpdateTurfDebris(DeltaTime);
+		UpdateWaterSpray(DeltaTime);
 		UpdateCrowdAtmosphere(DeltaTime);
 		UpdateReactiveStadiumSystems(DeltaTime);
 	}

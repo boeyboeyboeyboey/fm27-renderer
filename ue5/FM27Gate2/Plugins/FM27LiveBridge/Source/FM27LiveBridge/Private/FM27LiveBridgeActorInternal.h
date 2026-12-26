@@ -390,3 +390,6 @@ inline bool BodyHasHeadSlot(const UFM27PoseableMeshComponent* PoseComp)
 	return FindBodySlotExact(PoseComp, TEXT("Head")) != INDEX_NONE;
 }
 } // namespace FM27BridgeInternal
+
+/** A rolling ball and runners throw up single drops instead of the soft blobs, FM27LiveBridgeActor_Spray.cpp */
+bool DoDropsReplaceBlobs(int32 Surface, float Wetness);
