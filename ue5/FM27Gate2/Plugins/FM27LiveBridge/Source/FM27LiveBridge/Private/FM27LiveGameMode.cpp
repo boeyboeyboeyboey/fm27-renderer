@@ -5,6 +5,15 @@
 #include "EngineUtils.h"
 #include "InputCoreTypes.h"
 
+static AFM27LiveBridgeActor* FindBridge(UWorld* World)
+{
+	for (TActorIterator<AFM27LiveBridgeActor> It(World); It; ++It)
+	{
+		return *It;
+	}
+	return nullptr;
+}
+
 AFM27LiveGameMode::AFM27LiveGameMode()
 {
 	HUDClass = AFM27LiveHUD::StaticClass();
@@ -22,13 +31,12 @@ void AFM27LiveHUD::DrawHUD()
 		return;
 	}
 
-	AFM27LiveBridgeActor* Bridge = nullptr;
-	for (TActorIterator<AFM27LiveBridgeActor> It(World); It; ++It)
+	AFM27LiveBridgeActor* Bridge = FindBridge(World);
+	if (Bridge && Bridge->IsReplayOn())
 	{
-		Bridge = *It;
-		break;
+		Bridge->DrawReplayBar(Canvas);
+		return;
 	}
-
 	if (Bridge)
 	{
 		Bridge->DrawGoalGraphic(Canvas);
@@ -53,6 +61,11 @@ void AFM27LiveHUD::DrawHUD()
 void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+
+	if (SteerReplay())
+	{
+		return;	// the keys mean something else there
+	}
 
 	const bool bToggleCam = WasInputKeyJustPressed(EKeys::C);
 	const bool bToggleOfficials = WasInputKeyJustPressed(EKeys::O);
@@ -156,4 +169,56 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 			break;
 		}
 	}
+}
+
+/** The keys of the replay. False if there is none and the match has the keys. */
+bool AFM27LivePlayerController::SteerReplay()
+{
+	AFM27LiveBridgeActor* Bridge = GetWorld() ? FindBridge(GetWorld()) : nullptr;
+	if (!Bridge)
+	{
+		return false;
+	}
+	const bool bWasOn = Bridge->IsReplayOn();
+	if (WasInputKeyJustPressed(EKeys::I))
+	{
+		Bridge->ReplayAction(EFM27ReplayAction::Toggle);
+		return true;
+	}
+	if (!bWasOn)
+	{
+		return false;
+	}
+	static const TPair<FKey, EFM27ReplayAction> Taps[] = { { EKeys::SpaceBar, EFM27ReplayAction::PlayPause }, { EKeys::C, EFM27ReplayAction::NextCamera }, { EKeys::Comma, EFM27ReplayAction::PreviousTarget },
+		{ EKeys::Period, EFM27ReplayAction::NextTarget }, { EKeys::H, EFM27ReplayAction::HideBar }, { EKeys::F, EFM27ReplayAction::Photo },
+		{ EKeys::Enter, EFM27ReplayAction::SavePicture }, { EKeys::BackSpace, EFM27ReplayAction::ResetPhoto } };
+	static const TPair<FKey, EFM27ReplayAction> ReplayTaps[] = { { EKeys::Down, EFM27ReplayAction::Slower }, { EKeys::Up, EFM27ReplayAction::Faster } };
+	static const TPair<FKey, EFM27ReplayAction> PhotoTaps[] = { { EKeys::Left, EFM27ReplayAction::PreviousSetting }, { EKeys::Right, EFM27ReplayAction::NextSetting } };
+	const bool bPhoto = Bridge->IsPhotoOn();
+	for (const TPair<FKey, EFM27ReplayAction>& Tap : Taps)
+	{
+		if (WasInputKeyJustPressed(Tap.Key))
+		{
+			Bridge->ReplayAction(Tap.Value);
+		}
+	}
+	for (const TPair<FKey, EFM27ReplayAction>& Tap : bPhoto ? PhotoTaps : ReplayTaps)
+	{
+		if (WasInputKeyJustPressed(Tap.Key))
+		{
+			Bridge->ReplayAction(Tap.Value);
+		}
+	}
+	const auto Axis = [this](const FKey& Plus, const FKey& Minus) { return (IsInputKeyDown(Plus) ? 1.0f : 0.0f) - (IsInputKeyDown(Minus) ? 1.0f : 0.0f); };
+	const auto Turned = [this](const FKey& Plus, const FKey& Minus) { return (WasInputKeyJustPressed(Plus) ? 1.0f : 0.0f) - (WasInputKeyJustPressed(Minus) ? 1.0f : 0.0f); };
+	float MouseDx = 0.0f;
+	float MouseDy = 0.0f;
+	if (IsInputKeyDown(EKeys::RightMouseButton))
+	{
+		GetInputMouseDelta(MouseDx, MouseDy);
+	}
+	Bridge->SteerReplay(FVector(Axis(EKeys::W, EKeys::S), Axis(EKeys::D, EKeys::A), Axis(EKeys::E, EKeys::Q)), FVector2D(MouseDx, MouseDy) * 2.2,
+		Turned(EKeys::MouseScrollUp, EKeys::MouseScrollDown) + Turned(EKeys::Equals, EKeys::Hyphen), bPhoto ? 0.0f : Axis(EKeys::Right, EKeys::Left), bPhoto ? Axis(EKeys::Up, EKeys::Down) : 0.0f,
+		IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
+	return true;
 }

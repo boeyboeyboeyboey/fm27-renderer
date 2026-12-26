@@ -1591,6 +1591,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 
 void AFM27LiveBridgeActor::HideAllEntities()
 {
+	ForgetReplay();
 	if (bHasLastSlot)
 	{
 		ResetGoalNets();
@@ -1710,6 +1711,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 			ClearTurfDebris();
 			ResetGoalNets();
 			ResetCornerFlags();
+			ForgetReplay();
 		}
 		LastWearMatchGeneration = Meta.MatchGeneration;
 		ReseedEffectRngs(static_cast<int32>(Meta.MatchGeneration));
@@ -2352,6 +2354,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 	}
 	if (!bDuplicateFrameSeq)
 	{
+		RecordReplayFrame(Slot, MatchDt, bGlobalTimeCut);
 		// Interpolation alpha is measured from here: the per-entity work above can take a visible fraction of a data interval
 		InterpCurrFrameArrivalSec = FPlatformTime::Seconds();
 		bHasInterpArrival = true;
@@ -2554,11 +2557,18 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	{
 		UpdateTurfClumpGrid(GetTurfClumpFocusPos(), false);
 	}
-	UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
-	UpdateTurfDebris(DeltaTime);
-	UpdateBreathVapor(DeltaTime);
-	UpdateCrowdAtmosphere(DeltaTime);
-	UpdateReactiveStadiumSystems(DeltaTime);
+	if (bReplayOn)
+	{
+		TickReplayStands(DeltaTime);
+	}
+	else
+	{
+		UpdateWeatherParticles(DeltaTime, LastPrecipCamLoc);
+		UpdateTurfDebris(DeltaTime);
+		UpdateBreathVapor(DeltaTime);
+		UpdateCrowdAtmosphere(DeltaTime);
+		UpdateReactiveStadiumSystems(DeltaTime);
+	}
 
 	if (NetImpactPower > 0.0f)
 	{
@@ -2591,6 +2601,11 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 		{
 		case EFM27SharedVideoCommand::CycleCameraMode:
 			bAppliedInitialExportCameraMode = true;
+			if (bReplayOn)
+			{
+				ReplayAction(EFM27ReplayAction::NextCamera);
+				break;
+			}
 			ToggleCameraMode();
 			if (CameraMode == 2 && !CameraControls.bAvailable)
 			{
@@ -2612,7 +2627,11 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 			UE_LOG(LogFM27LiveBridge, Log, TEXT("[SharedVideo] Command CycleWeather -> WeatherPreset=%d"), WeatherPreset);
 			break;
 		case EFM27SharedVideoCommand::ResetFreeCamera:
-			if (CameraMode == 2)
+			if (bReplayOn)
+			{
+				ReplayAction(EFM27ReplayAction::ResetPhoto);
+			}
+			else if (CameraMode == 2)
 			{
 				ResetFreeCamera();
 			}
@@ -2620,6 +2639,43 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 		case EFM27SharedVideoCommand::PreviousPlayer:
 		case EFM27SharedVideoCommand::NextPlayer:
 			FollowOtherPlayer(CmdId == EFM27SharedVideoCommand::NextPlayer ? 1 : -1);
+			ReplayAction(CmdId == EFM27SharedVideoCommand::NextPlayer ? EFM27ReplayAction::NextTarget : EFM27ReplayAction::PreviousTarget);
+			break;
+		case EFM27SharedVideoCommand::Replay:
+			ReplayAction(EFM27ReplayAction::Toggle);
+			break;
+		case EFM27SharedVideoCommand::ReplayPlayPause:
+			ReplayAction(EFM27ReplayAction::PlayPause);
+			break;
+		case EFM27SharedVideoCommand::ReplayStepBack:
+			ReplayAction(EFM27ReplayAction::StepBack);
+			break;
+		case EFM27SharedVideoCommand::ReplayStepForward:
+			ReplayAction(EFM27ReplayAction::StepForward);
+			break;
+		case EFM27SharedVideoCommand::ReplaySlower:
+			ReplayAction(EFM27ReplayAction::Slower);
+			break;
+		case EFM27SharedVideoCommand::ReplayFaster:
+			ReplayAction(EFM27ReplayAction::Faster);
+			break;
+		case EFM27SharedVideoCommand::ReplayHideBar:
+			ReplayAction(EFM27ReplayAction::HideBar);
+			break;
+		case EFM27SharedVideoCommand::ReplayPhoto:
+			ReplayAction(EFM27ReplayAction::Photo);
+			break;
+		case EFM27SharedVideoCommand::ReplayNextSetting:
+			ReplayAction(EFM27ReplayAction::NextSetting);
+			break;
+		case EFM27SharedVideoCommand::ReplayPreviousSetting:
+			ReplayAction(EFM27ReplayAction::PreviousSetting);
+			break;
+		case EFM27SharedVideoCommand::ReplaySavePicture:
+			ReplayAction(EFM27ReplayAction::SavePicture);
+			break;
+		case EFM27SharedVideoCommand::ReplayResetPhoto:
+			ReplayAction(EFM27ReplayAction::ResetPhoto);
 			break;
 		default:
 			break;
@@ -2641,6 +2697,10 @@ void AFM27LiveBridgeActor::PublishSharedVideoCameraState()
 	if (SharedVideoExporter.IsIdling())
 	{
 		StatusFlags |= EFM27SharedVideoUe5Flags::Idling;
+	}
+	if (bReplayOn)
+	{
+		StatusFlags |= EFM27SharedVideoUe5Flags::Replaying;
 	}
 
 	const uint8 LightPresetByte = static_cast<uint8>(FMath::Clamp(LightingPreset, 0, 255));
@@ -2713,7 +2773,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	}
 
 	const bool bNowExporting = SharedVideoExporter.IsActivelyExporting();
-	if (bNowExporting && !bAppliedInitialExportCameraMode)
+	if (bNowExporting && !bAppliedInitialExportCameraMode && !bReplayOn)
 	{
 		bAppliedInitialExportCameraMode = true;
 		CameraMode = 1;
@@ -2722,7 +2782,14 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	CameraControls = SharedVideoExporter.ReadCameraControls();
 	ProcessSharedVideoCommands();
 	UpdateStoredLightIfDue();
-	UpdateFreeCameraFromPanel(DeltaTime);
+	if (bReplayOn)
+	{
+		ShowLivePeople();
+	}
+	else
+	{
+		UpdateFreeCameraFromPanel(DeltaTime);
+	}
 
 	bIsInsideActorTick = true;
 	PumpRealFaceLoads();
@@ -2765,10 +2832,18 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	bIsInsideActorTick = false;
 	UpdateStoredLightIfDue();
 
-	// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
-	TickPoseInterpolation();
+	if (bReplayOn)
+	{
+		TickReplay(DeltaTime);
+	}
+	else
+	{
+		// Render-rate post-pass: blend the two latest data-frame snapshots (runs after any ApplyFrame above)
+		TickPoseInterpolation();
+	}
 	UpdateGoalNets(DeltaTime);
 	UpdateCornerFlags();
+	RecordReplayPicture();
 	PauseOffscreenPoses();
 	ChoosePlayerLods();
 	UpdateTurfShellLayers();
@@ -3036,22 +3111,23 @@ void AFM27LiveBridgeActor::StoreInterpSnapshot(
 	}
 }
 
-void AFM27LiveBridgeActor::ApplyInterpolatedPoses(double Alpha)
+static FQuat SlerpShortest(const FQuat& Q0, const FQuat& Q1, double T)
+{
+	const FQuat Q1Near = ((Q0 | Q1) < 0.0) ? FQuat(-Q1.X, -Q1.Y, -Q1.Z, -Q1.W) : Q1;
+	return FQuat::Slerp(Q0, Q1Near, T).GetNormalized();
+}
+
+/** Everybody between two poses, for the match and for its replay */
+void AFM27LiveBridgeActor::BlendPoses(const TArray<FFM27InterpPose>& Prev, const TArray<FFM27InterpPose>& Curr, double Alpha)
 {
 	const double A = FMath::Clamp(Alpha, 0.0, 1.0);
-	auto SlerpShortest = [](const FQuat& Q0, const FQuat& Q1, double T) -> FQuat
-	{
-		const FQuat Q1Near = ((Q0 | Q1) < 0.0) ? FQuat(-Q1.X, -Q1.Y, -Q1.Z, -Q1.W) : Q1;
-		return FQuat::Slerp(Q0, Q1Near, T).GetNormalized();
-	};
-
-	if (EntityInterpCurr.Num() == static_cast<int32>(FM27_MAX_ENTITIES) && EntityInterpPrev.Num() == static_cast<int32>(FM27_MAX_ENTITIES))
+	if (Curr.Num() == static_cast<int32>(FM27_MAX_ENTITIES) && Prev.Num() == static_cast<int32>(FM27_MAX_ENTITIES))
 	{
 		FTransform Blend[FM27_MANNY_BODY_BONE_COUNT];
 		for (int32 i = 0; i < static_cast<int32>(FM27_MAX_ENTITIES); ++i)
 		{
-			const FFM27InterpPose& P = EntityInterpPrev[i];
-			const FFM27InterpPose& C = EntityInterpCurr[i];
+			const FFM27InterpPose& P = Prev[i];
+			const FFM27InterpPose& C = Curr[i];
 			if (!P.bValid || !C.bValid || !EntityActors.IsValidIndex(i) || !EntityPoseComps.IsValidIndex(i))
 			{
 				continue;
@@ -3116,7 +3192,12 @@ void AFM27LiveBridgeActor::ApplyInterpolatedPoses(double Alpha)
 			EntityInterpAppliedAlpha[i] = static_cast<float>(A);
 		}
 	}
+}
 
+void AFM27LiveBridgeActor::ApplyInterpolatedPoses(double Alpha)
+{
+	const double A = FMath::Clamp(Alpha, 0.0, 1.0);
+	BlendPoses(EntityInterpPrev, EntityInterpCurr, A);
 	if (IsValid(BallActor) && !BallActor->IsHidden() && bInterpBallHasPrev && bInterpBallHasCurr
 		&& !(A >= 1.0 && InterpBallAppliedAlpha >= 1.0f))
 	{
@@ -3175,33 +3256,41 @@ void AFM27LiveBridgeActor::StoreCameraFrame(const FFM27FrameSlot& Slot, bool bCu
 	bInterpHasCamera = true;
 }
 
+void AFM27LiveBridgeActor::BlendCameras(const FFM27CameraState& From, const FFM27CameraState& To, float Alpha, FFM27CameraState& Out)
+{
+	float Dot = 0.0f;
+	for (int32 k = 0; k < 4; ++k)
+	{
+		Dot += From.Rot[k] * To.Rot[k];
+	}
+	for (int32 k = 0; k < 3; ++k)
+	{
+		Out.Pos[k] = FMath::Lerp(From.Pos[k], To.Pos[k], Alpha);
+	}
+	for (int32 k = 0; k < 4; ++k)
+	{
+		Out.Rot[k] = FMath::Lerp(Dot < 0.0f ? -From.Rot[k] : From.Rot[k], To.Rot[k], Alpha);
+	}
+	Out.VertFovDeg = FMath::Lerp(From.VertFovDeg, To.VertFovDeg, Alpha);
+}
+
 // FM27's own camera at the moment the picture shows, so that it moves along with the players.
 FFM27CameraState AFM27LiveBridgeActor::GetBlendedCamera(const FFM27FrameSlot& Slot) const
 {
 	FFM27CameraState Camera = Slot.Camera;
 	if (Reader.IsEvenMotion() && bInterpHasCamera && Slot.FrameSeq == LastAppliedFrameSeq)
 	{
-		const float Alpha = static_cast<float>(GetBlendAlpha());
-		float Dot = 0.0f;
-		for (int32 k = 0; k < 4; ++k)
-		{
-			Dot += InterpPrevCamera.Rot[k] * InterpCurrCamera.Rot[k];
-		}
-		for (int32 k = 0; k < 3; ++k)
-		{
-			Camera.Pos[k] = FMath::Lerp(InterpPrevCamera.Pos[k], InterpCurrCamera.Pos[k], Alpha);
-		}
-		for (int32 k = 0; k < 4; ++k)
-		{
-			Camera.Rot[k] = FMath::Lerp(Dot < 0.0f ? -InterpPrevCamera.Rot[k] : InterpPrevCamera.Rot[k], InterpCurrCamera.Rot[k], Alpha);
-		}
-		Camera.VertFovDeg = FMath::Lerp(InterpPrevCamera.VertFovDeg, InterpCurrCamera.VertFovDeg, Alpha);
+		BlendCameras(InterpPrevCamera, InterpCurrCamera, static_cast<float>(GetBlendAlpha()), Camera);
 	}
 	return Camera;
 }
 
 void AFM27LiveBridgeActor::ToggleCameraMode()
 {
+	if (bReplayOn)
+	{
+		return;	// it has its own cameras
+	}
 	CameraMode = (CameraMode + 1 < GetCameraModeCount()) ? CameraMode + 1 : 0;
 	StartMoreCameras();
 	bUseFM27LiveCamera = (CameraMode == 1);

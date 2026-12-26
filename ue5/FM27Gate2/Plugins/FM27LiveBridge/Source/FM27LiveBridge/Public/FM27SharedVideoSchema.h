@@ -20,6 +20,18 @@ namespace EFM27SharedVideoCommand
 	static constexpr uint32 ResetFreeCamera  = 5u;
 	static constexpr uint32 PreviousPlayer   = 6u; // player camera
 	static constexpr uint32 NextPlayer       = 7u;
+	static constexpr uint32 Replay            = 8u; // starts and ends the replay of the last half minute
+	static constexpr uint32 ReplayPlayPause   = 9u;
+	static constexpr uint32 ReplayStepBack    = 10u;
+	static constexpr uint32 ReplayStepForward = 11u;
+	static constexpr uint32 ReplaySlower      = 12u;
+	static constexpr uint32 ReplayFaster      = 13u;
+	static constexpr uint32 ReplayHideBar     = 14u;
+	static constexpr uint32 ReplayPhoto           = 15u; // photo mode on and off
+	static constexpr uint32 ReplayNextSetting     = 16u;
+	static constexpr uint32 ReplayPreviousSetting = 17u;
+	static constexpr uint32 ReplaySavePicture     = 18u;
+	static constexpr uint32 ReplayResetPhoto      = 19u;
 }
 
 namespace EFM27SharedVideoUe5Flags
@@ -27,6 +39,7 @@ namespace EFM27SharedVideoUe5Flags
 	static constexpr uint32 OfficialsOn = 1u << 0;
 	static constexpr uint32 Exporting   = 1u << 1;
 	static constexpr uint32 Idling      = 1u << 2;
+	static constexpr uint32 Replaying   = 1u << 3; // the picture shows the past, FM27's names over the players do not fit
 }
 
 // Buttons of the free camera that are held down in FM27's panel.
@@ -44,6 +57,10 @@ namespace EFM27FreeCamButton
 	static constexpr uint32 LookRight = 1u << 9;
 	static constexpr uint32 ZoomIn    = 1u << 10;
 	static constexpr uint32 ZoomOut   = 1u << 11;
+	static constexpr uint32 WindBack    = 1u << 12; // replay
+	static constexpr uint32 WindForward = 1u << 13;
+	static constexpr uint32 ValueUp     = 1u << 14; // photo mode
+	static constexpr uint32 ValueDown   = 1u << 15;
 }
 
 static constexpr int32 FM27CameraViewCount = 6;

@@ -32,6 +32,7 @@ internal static class CameraPanel
     private static int _mouseUpFrames;
     private static int _shownSpeed;
     private static uint _shownView;
+    private static bool _shownReplay;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
@@ -115,6 +116,7 @@ internal static class CameraPanel
         drawer.Add(_levelPage);
         drawer.Add(_freePage);
         drawer.Add(_playerPage);
+        ReplayPanel.Build(drawer);
         Failed = false;
     }
 
@@ -130,6 +132,7 @@ internal static class CameraPanel
         _resetFreeBtn = null;
         _previousPlayerBtn = null;
         _nextPlayerBtn = null;
+        ReplayPanel.Detach();
         Array.Clear(_freeButtons, 0, _freeButtons.Length);
     }
 
@@ -142,10 +145,12 @@ internal static class CameraPanel
         uint view = snap.Ue5Connected ? snap.ActiveCameraMode : NoView;
         bool levels = CameraSettings.HasLevels(view);
         bool free = view == FreeCameraMode;
-        bool player = view == PlayerCameraMode;
-        if (view != _shownView)
+        bool replaying = ReplayPanel.IsReplaying(in snap);
+        bool player = view == PlayerCameraMode || replaying; // in the replay: whom the camera goes around
+        if (view != _shownView || replaying != _shownReplay)
         {
             _shownView = view;
+            _shownReplay = replaying;
             SetVisible(_levelPage, levels);
             SetVisible(_freePage, free);
             SetVisible(_playerPage, player);
@@ -186,7 +191,7 @@ internal static class CameraPanel
                 CameraSettings.CycleFreeSpeed();
             ShowSpeed(CameraSettings.FreeSpeed);
         }
-        else if (player)
+        if (player)
         {
             _previousPlayerBtn.Update(nowMs);
             _nextPlayerBtn.Update(nowMs);
@@ -195,6 +200,8 @@ internal static class CameraPanel
             if (_nextPlayerBtn.Stepped)
                 SharedVideoReceiver.SendCommand(SharedVideoCommandId.NextPlayer);
         }
+
+        held |= ReplayPanel.Update(in snap, nowMs);
 
         if (!_mouseDown)
             CameraSettings.SaveIfChanged();
@@ -266,7 +273,7 @@ internal static class CameraPanel
         return button;
     }
 
-    private static VisualElement NewBox(FlexDirection direction)
+    internal static VisualElement NewBox(FlexDirection direction)
     {
         var box = new VisualElement();
         box.pickingMode = PickingMode.Ignore;
@@ -274,7 +281,7 @@ internal static class CameraPanel
         return box;
     }
 
-    private static VisualElement NewRow(VisualElement parent, float height)
+    internal static VisualElement NewRow(VisualElement parent, float height)
     {
         VisualElement row = NewBox(FlexDirection.Row);
         row.style.height = new StyleLength(height);
@@ -305,7 +312,7 @@ internal static class CameraPanel
         element.style.top = new StyleLength(top);
     }
 
-    private static void SetVisible(VisualElement element, bool visible)
+    internal static void SetVisible(VisualElement element, bool visible)
     {
         element.style.display = new StyleEnum<DisplayStyle>(visible ? DisplayStyle.Flex : DisplayStyle.None);
     }
@@ -314,7 +321,7 @@ internal static class CameraPanel
     /// A button that acts from the moment it is pressed. UI Toolkit only reports finished clicks, so the pressed state is read
     /// every frame, and a click shorter than a frame is taken from the click event.
     /// </summary>
-    private sealed class HoldButton
+    internal sealed class HoldButton
     {
         private const ulong FirstRepeatMs = 400UL;
         private const ulong RepeatMs = 90UL;

@@ -131,6 +131,7 @@ void AFM27LiveBridgeActor::PutHandsOnBall(int32 Index, double Share)
 /** Once per picture, after everybody has his pose and the ball lies where FM27 reports it */
 void AFM27LiveBridgeActor::DrawHeldBall()
 {
+	HoldShown = 0.0f;
 	const double Now = GetDrawnMatchTime();
 	const double Step = Now - HeldBallSec;
 	HeldBallSec = Now;
@@ -247,7 +248,8 @@ void AFM27LiveBridgeActor::DrawHeldBall()
 		BallActor->SetActorLocation(FMath::Lerp(Ball, HeldBallPosCm, static_cast<double>(Share)), false);
 		if (BallHolder != INDEX_NONE)
 		{
-			PutHandsOnBall(BallHolder, static_cast<double>(Share) * BothHands);
+			HoldShown = static_cast<float>(static_cast<double>(Share) * BothHands);
+			PutHandsOnBall(BallHolder, HoldShown);
 		}
 	}
 	else if (InterpBallAppliedAlpha >= 1.0f)

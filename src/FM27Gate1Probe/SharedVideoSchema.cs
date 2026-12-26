@@ -53,6 +53,18 @@ internal static class SharedVideoCommandId
     internal const uint ResetFreeCamera = 5u;
     internal const uint PreviousPlayer = 6u; // player camera
     internal const uint NextPlayer = 7u;
+    internal const uint Replay = 8u; // starts and ends the replay of the last half minute
+    internal const uint ReplayPlayPause = 9u;
+    internal const uint ReplayStepBack = 10u;
+    internal const uint ReplayStepForward = 11u;
+    internal const uint ReplaySlower = 12u;
+    internal const uint ReplayFaster = 13u;
+    internal const uint ReplayHideBar = 14u;
+    internal const uint ReplayPhoto = 15u; // photo mode on and off
+    internal const uint ReplayNextSetting = 16u;
+    internal const uint ReplayPreviousSetting = 17u;
+    internal const uint ReplaySavePicture = 18u;
+    internal const uint ReplayResetPhoto = 19u;
 }
 
 // Buttons of the free camera that are held down in the panel.
@@ -72,6 +84,10 @@ internal enum FreeCamButtons : ushort
     LookRight = 1 << 9,
     ZoomIn = 1 << 10,
     ZoomOut = 1 << 11,
+    WindBack = 1 << 12, // replay
+    WindForward = 1 << 13,
+    ValueUp = 1 << 14, // photo mode
+    ValueDown = 1 << 15,
 }
 
 internal static class SharedVideoUe5Flags
@@ -79,6 +95,7 @@ internal static class SharedVideoUe5Flags
     internal const uint OfficialsOn = 1u << 0;
     internal const uint Exporting = 1u << 1;
     internal const uint Idling = 1u << 2;
+    internal const uint Replaying = 1u << 3;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 1)]

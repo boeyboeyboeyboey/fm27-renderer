@@ -22,6 +22,9 @@ class FM27LIVEBRIDGE_API AFM27LivePlayerController : public APlayerController
 
 public:
 	virtual void PlayerTick(float DeltaTime) override;
+
+private:
+	bool SteerReplay();
 };
 
 UCLASS()
