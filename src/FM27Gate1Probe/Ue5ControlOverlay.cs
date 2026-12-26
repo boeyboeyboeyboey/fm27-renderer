@@ -855,6 +855,7 @@ internal static class Ue5ControlOverlay
         5u => "Full Width",
         6u => "Spidercam",
         7u => "Player Camera",
+        8u => "Manager's View",
         _ => $"Mode {mode}"
     };
 
@@ -868,6 +869,7 @@ internal static class Ue5ControlOverlay
         5u => "Full Width",
         6u => "Spidercam",
         7u => "Player Cam",
+        8u => "Manager",
         _ => $"Cam {mode}"
     };
 

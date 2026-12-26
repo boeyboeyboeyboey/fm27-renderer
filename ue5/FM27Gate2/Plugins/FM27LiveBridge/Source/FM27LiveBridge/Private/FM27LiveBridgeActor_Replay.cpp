@@ -699,8 +699,8 @@ void AFM27LiveBridgeActor::UpdateReplayCamera(float RealDt)
 		{
 			bHasSmoothTarget = false;
 		}
-		// The free camera and the player camera are what the other two are for
-		CameraMode = R.LiveCameraMode == 2 || R.LiveCameraMode == 7 ? 0 : R.LiveCameraMode;
+		// The free camera and the player camera are what the other two are for, and the manager's place is not on the tape
+		CameraMode = R.LiveCameraMode == 2 || R.LiveCameraMode == 7 || R.LiveCameraMode == 8 ? 0 : R.LiveCameraMode;
 		const FFM27Replay::FFrame& A = R.Frames[R.FrameA];
 		const FFM27Replay::FFrame& B = R.Frames[R.FrameB];
 		R.Slot->Camera = A.Camera;

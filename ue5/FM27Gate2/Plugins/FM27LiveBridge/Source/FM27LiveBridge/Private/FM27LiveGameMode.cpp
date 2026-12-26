@@ -161,6 +161,14 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 					UpAxis * 1200.0f * ClampedDt,
 					-FwdAxis * 1400.0f * ClampedDt);
 			}
+			else if (CamMode == 8 && bResetCam)
+			{
+				It->ResetManagerView();
+			}
+			else if (CamMode == 8 && bHasCamAction)
+			{
+				It->SteerManagerView(140.0 * FwdAxis * ClampedDt, 140.0 * RightAxis * ClampedDt, MouseDx * 2.2, MouseDy * 2.2, 0.04 * ScrollDelta);
+			}
 			else if (CamMode == 2 && bHasCamAction)
 			{
 				It->ApplyFreeCameraInput(

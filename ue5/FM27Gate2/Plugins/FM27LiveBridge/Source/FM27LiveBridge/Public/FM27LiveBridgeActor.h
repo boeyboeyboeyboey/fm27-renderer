@@ -435,6 +435,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "FM27|Camera")
 	int32 GetCameraMode() const { return CameraMode; }
+	/** Manager's view: a few steps, a look aside for a moment, zoom */
+	void SteerManagerView(double ForwardCm, double RightCm, double RightDeg, double UpDeg, double Zoom);
+	void ResetManagerView();
 
 	/** Player camera: the next player (1) or the one before (-1). */
 	void FollowOtherPlayer(int32 Step);
@@ -876,6 +879,7 @@ private:
 	void UpdateSpidercam(const FVector& BallPosCm, float DeltaTime);
 	void ChooseFollowedPlayer(int32 Step);
 	bool UpdatePlayerCamera(const FVector& BallPosCm);
+	void UpdateManagerView(const FVector& BallPosCm);
 	FString GetFollowedPlayerLabel() const;
 	void UpdateDirector(const FFM27FrameSlot& Slot, double NowSec, bool bMayCut);
 	bool StartDirectedShot(EFM27Shot Kind, int32 Person, double NowSec);
@@ -1909,7 +1913,7 @@ private:
 
 	int32   EffectiveLightingMode = 1; // 1=Daylight, 2=Golden, 3=Night
 	int32   EffectiveWeatherMode = 1;  // 1=Clear, 2=Overcast, 3=Rain, 4=HeavyRain, 5=Snow
-	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly, 3=Tele Broadcast, 4=End to End, 5=Full Width, 6=Spidercam, 7=Player Cam
+	int32   CameraMode = 0;            // 0=Broadcast TV, 1=FM27 Live, 2=Free-Fly, 3=Tele Broadcast, 4=End to End, 5=Full Width, 6=Spidercam, 7=Player Cam, 8=Manager's View
 	bool    bPrevUseTvGantryCamera = true;
 	float   BroadcastFocalMm = 62.0f; // R5b: was 50; gantry near players 5-6% -> 8-11% of frame height
 	float   BroadcastHeightOffsetCm = 0.0f;
