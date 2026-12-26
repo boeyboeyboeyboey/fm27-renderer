@@ -5,7 +5,7 @@
     python bake_stadium.py 728 day1,day2 night1    calculate; kinds in one group must share the sun's direction
 
 A kind is day, evening or night plus the weather number, with an l in front if the file also holds the direct light of the lamps
-that throw no shadows. Its sun, lamps and sky are in kinds/, written by the plugin. When the
+that throw no shadows, and an r before that at the four grounds whose low roof the lamps shine through. Its sun, lamps and sky are in kinds/, written by the plugin. When the
 light in FM27LiveBridgeActor_Atmosphere.cpp changes, delete Saved/StoredLight and write kinds/ anew (r.FM27.StoredLight 2, with r.FM27.StoredLamps 1 and 0).
 Needs the MSVC compiler of the UE AutoSDK once, to build the program.
 """

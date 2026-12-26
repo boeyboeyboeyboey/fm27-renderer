@@ -52,11 +52,17 @@ static float StoredLampShare(const FString& Kind, const ULightComponent* Lamp)
 		? 0.0f : 1.0f / FMath::Max(Spot->IndirectLightingIntensity, 0.01f);
 }
 
-/** The kind of light as in the file names: with an l in front if the file also holds the direct light of lamps that are not drawn. */
-static FString StoredLightFileKind(const FString& Kind, const TArray<TObjectPtr<ASpotLight>>& Lamps)
+/** The kind of light as in the file names: with an l in front if the file also holds the direct light of lamps that are not drawn, and
+ *  an r before that if the floodlights shine through a low roof. */
+static FString StoredLightFileKind(const FString& Kind, const TArray<TObjectPtr<ASpotLight>>& Lamps, bool bLampsThroughRoof)
 {
 	const bool bAny = Lamps.ContainsByPredicate([&Kind](const ASpotLight* Lamp) { return IsValid(Lamp) && StoredLampShare(Kind, Lamp->GetLightComponent()) > 0.0f; });
-	return bAny ? TEXT("l") + Kind : Kind;
+	const bool bThroughRoof = bLampsThroughRoof && Lamps.ContainsByPredicate([](const ASpotLight* Lamp)		// the far lamps of clear days and evenings are the same everywhere
+	{
+		const USpotLightComponent* Spot = IsValid(Lamp) ? Cast<USpotLightComponent>(Lamp->GetLightComponent()) : nullptr;
+		return Spot && Spot->Intensity > 0.0f && Spot->bUseInverseSquaredFalloff;
+	});
+	return FString(bThroughRoof ? TEXT("r") : TEXT("")) + (bAny ? TEXT("l") : TEXT("")) + Kind;
 }
 
 void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
@@ -101,7 +107,7 @@ static FString StoredLightFolder()
 void AFM27LiveBridgeActor::CalculateStoredLight()
 {
 	const FString Folder = StoredLightFolder(), Program = FPaths::Combine(Folder, TEXT("bake.exe"));
-	const FString Stadium = FPaths::Combine(ActiveStadiumDir, TEXT("stadium.glb")), FileKind = StoredLightFileKind(StoredLightKind, FloodLightActors);
+	const FString Stadium = FPaths::Combine(ActiveStadiumDir, TEXT("stadium.glb")), FileKind = StoredLightFileKind(StoredLightKind, FloodLightActors, bLampsThroughRoof);
 	const FString Wanted = FString::Printf(TEXT("%s_%s"), *ActiveStadiumLabel, *FileKind);
 	if (ActiveStadiumDir.IsEmpty() || StoredLightKind.IsEmpty() || StoredLightTried.Contains(Wanted) || StoredLightCalculating.Contains(Wanted))
 	{
@@ -212,7 +218,7 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	bStoredLightDue = false;
 	StoredLightSetting = CVarFM27StoredLight.GetValueOnGameThread();
 	const FString Folder = StoredLightFolder();
-	const FString FileKind = StoredLightFileKind(StoredLightKind, FloodLightActors);
+	const FString FileKind = StoredLightFileKind(StoredLightKind, FloodLightActors, bLampsThroughRoof);
 	const FString Path = FPaths::Combine(Folder, FString::Printf(TEXT("%s_%s.bin"), *ActiveStadiumLabel, *FileKind));
 	const FVector ToSun = (Sun->Intensity > 0.0f) ? -Sun->GetDirection() : FVector::ZeroVector;
 	if (StoredLightSetting == 2 && !StoredLightKind.IsEmpty())
@@ -379,7 +385,7 @@ FString AFM27LiveBridgeActor::DescribeStoredLightLamps() const
 	const FLinearColor SunLux = Sun->GetColoredLightBrightness()
 		* ((SkyAtmosphereComp && Sun->IsUsedAsAtmosphereSunLight()) ? FAtmosphereSetup(*SkyAtmosphereComp).GetTransmittanceAtGroundLevel(ToSun) : FLinearColor::White);
 	FString Text = FString::Printf(TEXT("%.5f %.5f %.5f %.1f %.1f %.1f %d %.1f\n"), ToSun.X, ToSun.Y, ToSun.Z, SunLux.R, SunLux.G, SunLux.B, Sun->CastShadows ? 1 : 0, StandLampLux);
-	const bool bShares = StoredLightFileKind(StoredLightKind, FloodLightActors) != StoredLightKind;
+	const bool bShares = StoredLightFileKind(StoredLightKind, FloodLightActors, bLampsThroughRoof) != StoredLightKind;
 	auto AddLamp = [this, &Text, bShares](const ALight* Actor)
 	{
 		const UPointLightComponent* Lamp = IsValid(Actor) ? Cast<UPointLightComponent>(Actor->GetLightComponent()) : nullptr;
@@ -393,7 +399,7 @@ FString AFM27LiveBridgeActor::DescribeStoredLightLamps() const
 		const FVector At = Lamp->GetComponentLocation(), Aim = Lamp->GetForwardVector();
 		Text += FString::Printf(TEXT("%.0f %.0f %.0f %.5f %.5f %.5f %.0f %.5f %.5f %.1f %.1f %.1f %d %.3f %d %d%s\n"), At.X, At.Y, At.Z, Aim.X, Aim.Y, Aim.Z, Lamp->AttenuationRadius,
 			Spot ? FMath::Cos(FMath::DegreesToRadians(Spot->InnerConeAngle)) : -2.0f, Spot ? FMath::Cos(FMath::DegreesToRadians(Spot->OuterConeAngle)) : -3.0f,
-			Power.R, Power.G, Power.B, Lamp->bUseInverseSquaredFalloff ? 1 : 0, Lamp->LightFalloffExponent, Lamp->bUseInverseSquaredFalloff && Spot ? 1 : 0, Lamp->IESTexture ? 1 : 0,
+			Power.R, Power.G, Power.B, Lamp->bUseInverseSquaredFalloff ? 1 : 0, Lamp->LightFalloffExponent, Lamp->bUseInverseSquaredFalloff && Spot && !bLampsThroughRoof ? 1 : 0, Lamp->IESTexture ? 1 : 0,
 			bShares ? *FString::Printf(TEXT(" %.4f"), StoredLampShare(StoredLightKind, Lamp)) : TEXT(""));
 	};
 	for (const ASpotLight* Lamp : FloodLightActors)

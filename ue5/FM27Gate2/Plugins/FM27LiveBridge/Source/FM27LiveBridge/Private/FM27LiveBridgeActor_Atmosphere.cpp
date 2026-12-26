@@ -98,6 +98,10 @@ static void ApplyLampContact(ULightComponent* Lamp)
 
 void AFM27LiveBridgeActor::UpdateLampContact()
 {
+	if (bLampsThroughRoof != WantsLampsThroughRoof())
+	{
+		SetLightingPreset(LightingPreset);	// r.FM27.LowRoofLamps was changed: sets the same light again
+	}
 	const int32 How = CVarFM27LampContact.GetValueOnGameThread();
 	FFM27LampContact What;
 	for (const ASpotLight* Actor : FloodLightActors)
@@ -156,6 +160,18 @@ static TAutoConsoleVariable<int32> CVarFM27LampShadows(
 	4,
 	TEXT("Nights, rain and clouded evenings: how many of the eight floodlights cast shadows, 4 or 8. With ray tracing always 8."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarFM27LowRoofLamps(
+	TEXT("r.FM27.LowRoofLamps"),
+	1,
+	TEXT("Grounds whose roof hangs below the floodlights (107207, 70096158, 1046, 630): 1 = the floodlights shine through the roof and are drawn as at all other grounds. ")
+	TEXT("0 = the roof shades the pitch, with a black strip across it. Can be changed during a match. Changes nothing with ray tracing or r.FM27.LampShadows 8."),
+	ECVF_Default);
+
+bool AFM27LiveBridgeActor::WantsLampsThroughRoof() const
+{
+	return bStadiumLowRoof && CVarFM27LowRoofLamps.GetValueOnGameThread() != 0 && CVarFM27LampShadows.GetValueOnGameThread() < 8 && !IsRayTracingEnabled();
+}
 
 void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float TimeOfDay,
@@ -793,7 +809,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	}
 	// The presets give the strength of one of four lamps. Dry nights get less light in all: the grass was brighter than on TV.
 	const bool bEveningClear = Mode == 2 && WMode == 1 && !IsRayTracingEnabled();
-	const bool bRoofNeedsAllLamps = bStadiumRoofBlocksLamps && !IsRayTracingEnabled();
+	bLampsThroughRoof = WantsLampsThroughRoof();
+	const bool bRoofNeedsAllLamps = bStadiumRoofBlocksLamps && !bLampsThroughRoof && !IsRayTracingEnabled();
 	const bool bCheapDayLamps = (bDayClear || bEveningClear) && !bRoofNeedsAllLamps && CVarFM27DayFloodlights.GetValueOnGameThread() == 0;
 	const bool bHalfLampShadows = CVarFM27LampShadows.GetValueOnGameThread() < 8 && !bRoofNeedsAllLamps && !IsRayTracingEnabled();
 	const float LampIntensityCd = FloodIntensityCd * 4.0f / FMath::Max(FloodLightActors.Num(), 1) * ((Mode == 3 && (WMode <= 2 || WMode == 5)) ? 0.72f : 1.0f);
@@ -1025,10 +1042,10 @@ void AFM27LiveBridgeActor::SetLightingPreset(int32 PresetIndex)
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 }
 
-void AFM27LiveBridgeActor::SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting, bool bRoofBlocksLamps)
+void AFM27LiveBridgeActor::SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting, bool bRoofBlocksLamps, bool bLowRoof)
 {
 	if (FMath::IsNearlyEqual(PitchDayShade, StadiumPitchDayShade)
-		&& bRoofClosed == bStadiumRoofClosed && bIndoorLighting == bStadiumIndoorLighting && bRoofBlocksLamps == bStadiumRoofBlocksLamps)
+		&& bRoofClosed == bStadiumRoofClosed && bIndoorLighting == bStadiumIndoorLighting && bRoofBlocksLamps == bStadiumRoofBlocksLamps && bLowRoof == bStadiumLowRoof)
 	{
 		return;
 	}
@@ -1036,6 +1053,7 @@ void AFM27LiveBridgeActor::SetStadiumLightingFacts(float PitchDayShade, bool bRo
 	bStadiumRoofClosed = bRoofClosed;
 	bStadiumIndoorLighting = bIndoorLighting;
 	bStadiumRoofBlocksLamps = bRoofBlocksLamps;
+	bStadiumLowRoof = bLowRoof;
 	// The stadium loads after the match lighting is applied, so the lighting has to be set again.
 	ApplyLightingAndWeather(
 		CachedTimeOfDay,
