@@ -32,6 +32,10 @@ void AFM27LiveHUD::DrawHUD()
 	}
 
 	AFM27LiveBridgeActor* Bridge = FindBridge(World);
+	if (Bridge)
+	{
+		Bridge->DrawDronePicture(Canvas);
+	}
 	if (Bridge && Bridge->IsReplayOn())
 	{
 		Bridge->DrawReplayBar(Canvas);
@@ -67,6 +71,13 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 		if (AFM27LiveBridgeActor* Bridge = GetWorld() ? FindBridge(GetWorld()) : nullptr)
 		{
 			Bridge->CycleTacticLines();
+		}
+	}
+	if (WasInputKeyJustPressed(EKeys::U))
+	{
+		if (AFM27LiveBridgeActor* Bridge = GetWorld() ? FindBridge(GetWorld()) : nullptr)
+		{
+			Bridge->CycleDrone();
 		}
 	}
 	if (SteerReplay())

@@ -203,6 +203,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SharedVideoExporter.Shutdown();
 	Tactics.Reset();
+	Drone.Reset();
 	Reader.Disconnect();
 	DrawEverything();
 	FM27SetLampContact(FFM27LampContact());
@@ -2674,6 +2675,9 @@ void AFM27LiveBridgeActor::ProcessSharedVideoCommands()
 		case EFM27SharedVideoCommand::TacticLines:
 			CycleTacticLines();
 			break;
+		case EFM27SharedVideoCommand::DronePicture:
+			CycleDrone();
+			break;
 		case EFM27SharedVideoCommand::ReplayPhoto:
 			ReplayAction(EFM27ReplayAction::Photo);
 			break;
@@ -2856,6 +2860,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	UpdateGoalNets(DeltaTime);
 	UpdateCornerFlags();
 	UpdateTacticLines();
+	UpdateDrone();
 	RecordReplayPicture();
 	PauseOffscreenPoses();
 	ChoosePlayerLods();
@@ -3013,7 +3018,7 @@ void AFM27LiveBridgeActor::PauseOffscreenPoses()
 	double TanH = 1.0;
 	double TanV = 1.0;
 	FVector2D Pixels;
-	const bool bCanPause = GetViewHalfSize(TanH, TanV, Pixels);
+	const bool bCanPause = !Drone.IsValid() && GetViewHalfSize(TanH, TanV, Pixels);	// the drone sees them all
 	const FTransform CamXf = bCanPause ? BroadcastCamera->GetCineCameraComponent()->GetComponentTransform() : FTransform::Identity;
 	for (int32 i = 0; i < EntityPoseComps.Num(); ++i)
 	{
