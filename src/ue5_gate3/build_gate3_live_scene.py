@@ -2976,10 +2976,12 @@ def build_stadium_pbr_material(
     return mat
 
 
-def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
-    """GPU-instanced 3D VAT spectator material (6 clips x 16 frames, 69-mood driven, kit/casual mix, early departures)."""
+def build_crowd_vat_material(tex: dict[str, unreal.Texture2D], path: str = "", clothes: dict | None = None) -> unreal.Material:
+    """GPU-instanced 3D VAT spectator material (6 clips x 16 frames, 69-mood driven, kit/casual mix, early departures).
+    clothes: the shader text with which the fans dress for the weather, CLOTHES of build_crowd_fans.py. The match shows that material, so
+    run build_crowd_fans.py after every change here."""
     mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_CrowdVAT"
+    path = path or f"{MAT_PKG}/M_Gate3_CrowdVAT"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
@@ -3022,6 +3024,20 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     p_a_pri = make_vector_param(mat, "AwayPrimaryColor", (0.08, 0.28, 0.72, 1.0), -820, 880)
     p_a_sec = make_vector_param(mat, "AwaySecondaryColor", (0.96, 0.88, 0.18, 1.0), -820, 1020)
 
+    wear_inputs = []
+    parts = None
+    if clothes:
+        open_sky = mel.create_material_expression(mat, unreal.MaterialExpressionPerInstanceCustomData, -1100, 540)
+        open_sky.set_editor_property("data_index", 6)
+        open_sky.set_editor_property("const_default_value", 0.0)
+        wear_inputs = [(make_scalar_param(mat, "Cold", 0.0, -820, 1160), "Cold"), (make_scalar_param(mat, "Warm", 0.0, -820, 1240), "Warm"),
+                       (make_scalar_param(mat, "Wet", 0.0, -820, 1320), "Wet"), (open_sky, "OpenSky")]
+        part_node = make_custom_node(mat, -560, 1160, unreal.CustomMaterialOutputType.CMOT_FLOAT4, ["UV"], clothes["parts"], "FanParts")
+        mel.connect_material_expressions(n_uv, "", part_node, "UV")
+        parts = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -400, 1160)
+        if not mel.connect_material_expressions(part_node, "", parts, ""):
+            raise RuntimeError("no input on VertexInterpolator")
+
     vat_select_hlsl = """
         bool isAway = (TeamInt < 0.0);
         float intensity = abs(TeamInt);
@@ -3045,7 +3061,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
         mat, -320, -260, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
         ["VatPosTex", "UV", "PhaseOff", "AnimSpd", "PalSeed", "DepRank", "TeamInt",
          "CrowdTime", "HomeClipA", "HomeClipB", "HomeStandProb", "HomeEnergy",
-         "AwayClipA", "AwayClipB", "AwayStandProb", "AwayEnergy", "HomeAtt", "AwayAtt"],
+         "AwayClipA", "AwayClipB", "AwayStandProb", "AwayEnergy", "HomeAtt", "AwayAtt"] + (["SkinSeed"] + [n for _, n in wear_inputs] if clothes else []),
         vat_select_hlsl + """
         if (DepRank > attFrac) {
             return float3(0.0, 0.0, -35000.0);
@@ -3054,6 +3070,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
         float3 d1 = Texture2DSampleLevel(VatPosTex, VatPosTexSampler, float2(UV.x, row1), 0).rgb;
         float3 deltaCm = (lerp(d0, d1, fracF) * 2.0 - 1.0) * 135.0;
         deltaCm.y = -deltaCm.y; // UE5 OBJ importer negates Y
+        """ + (clothes["wear"] + clothes["shape"] if clothes else "") + """
         return deltaCm;
         """,
         "CrowdVatLocalWPO",
@@ -3066,8 +3083,9 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
         (p_a_ca, "AwayClipA"), (p_a_cb, "AwayClipB"), (p_a_st, "AwayStandProb"),
         (p_a_en, "AwayEnergy"), (p_h_att, "HomeAtt"), (p_a_att, "AwayAtt"),
     ]
-    for src, pin in wpo_inputs:
-        mel.connect_material_expressions(src, "", wpo_local, pin)
+    for src, pin in wpo_inputs + ([(cds[3], "SkinSeed")] + wear_inputs if clothes else []):
+        if not mel.connect_material_expressions(src, "", wpo_local, pin):
+            raise RuntimeError(f"no input {pin}")
 
     xform_wpo = mel.create_material_expression(mat, unreal.MaterialExpressionTransform, 40, -260)
     xform_wpo.set_editor_property("transform_source_type", unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL)
@@ -3099,7 +3117,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     bc_node = make_custom_node(
         mat, -320, 460, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
         ["UV", "PalSeed", "SkinSeed", "TeamInt", "HomeKitPct", "AwayKitPct",
-         "HomePri", "HomeSec", "AwayPri", "AwaySec"],
+         "HomePri", "HomeSec", "AwayPri", "AwaySec"] + ([n for _, n in wear_inputs] + ["Parts"] if clothes else []),
         """
         bool isAway = (TeamInt < 0.0);
         float3 pri = isAway ? AwayPri : HomePri;
@@ -3156,6 +3174,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
 
         float3 legCol = lerp(float3(0.022, 0.025, 0.032), float3(0.060, 0.070, 0.088), frac(PalSeed * 3.77));
 
+        """ + (clothes["wear"] + clothes["color"] if clothes else """
         float3 col = legCol;
         if (v > 0.80) {
             col = hairCol;
@@ -3164,6 +3183,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
         } else if (v > 0.25) {
             col = torsoCol;
         }
+        """) + """
         float rowAO = lerp(0.32, 0.78, saturate(v * 1.35));
         return saturate(col * rowAO);
         """,
@@ -3179,14 +3199,20 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materia
     mel.connect_material_expressions(p_h_sec, "RGB", bc_node, "HomeSec")
     mel.connect_material_expressions(p_a_pri, "RGB", bc_node, "AwayPri")
     mel.connect_material_expressions(p_a_sec, "RGB", bc_node, "AwaySec")
+    for src, pin in wear_inputs + ([(parts, "Parts")] if clothes else []):
+        if not mel.connect_material_expressions(src, "", bc_node, pin):
+            raise RuntimeError(f"no input {pin}")
 
     rgh_node = make_custom_node(
         mat, -120, 460, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["UV"],
-        "return (UV.y > 0.58 && UV.y <= 0.76) ? 0.62 : 0.86;",
+        ["UV"] + (["PalSeed", "SkinSeed"] + [n for _, n in wear_inputs] if clothes else []),
+        (clothes["wear"] + "if (poncho && UV.y > 0.25) { return 0.42; }\n" if clothes else "") + "return (UV.y > 0.58 && UV.y <= 0.76) ? 0.62 : 0.86;",
         "CrowdVatRoughness",
     )
     mel.connect_material_expressions(n_uv, "", rgh_node, "UV")
+    for src, pin in ([(cds[2], "PalSeed"), (cds[3], "SkinSeed")] + wear_inputs if clothes else []):
+        if not mel.connect_material_expressions(src, "", rgh_node, pin):
+            raise RuntimeError(f"no input {pin}")
 
     mel.connect_material_property(bc_node, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rgh_node, "", unreal.MaterialProperty.MP_ROUGHNESS)

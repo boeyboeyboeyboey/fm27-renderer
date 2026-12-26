@@ -1037,6 +1037,15 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		CrowdSpectatorBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_CrowdVAT.M_Gate3_CrowdVAT"));
 	}
+	// The same material with clothes for the weather (build_crowd_fans.py), whatever the switch says now: it can change during the match
+	if (UMaterialInterface* Own = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_CrowdFans.M_CrowdFans"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+	{
+		CrowdSpectatorBaseMaterial = Own;
+	}
+	else
+	{
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Crowd] M_CrowdFans is missing (build_crowd_fans.py makes it), the fans wear the same all year"));
+	}
 	if (!CrowdFlagMeshAsset)
 	{
 		CrowdFlagMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Meshes/SM_CrowdFlag.SM_CrowdFlag"));

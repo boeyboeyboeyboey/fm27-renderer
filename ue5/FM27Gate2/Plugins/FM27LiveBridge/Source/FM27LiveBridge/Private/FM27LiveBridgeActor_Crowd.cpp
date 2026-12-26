@@ -74,6 +74,10 @@ static TAutoConsoleVariable<float> CVarFM27SeatShade(
 	TEXT("r.FM27.SeatShade"), 0.12f,
 	TEXT("How much of its own brightness a seat keeps in a full stand, where people cover and shade it. 1 = like an empty one."));
 
+static TAutoConsoleVariable<int32> CVarFM27FansClothes(
+	TEXT("r.FM27.FansClothes"), 1,
+	TEXT("Fans dress for the weather: 1 = coats, hats and scarves in the cold, light shirts when it is warm, 0 = the same clothes all year. Can be changed during a match."));
+
 using namespace FM27BridgeInternal;
 
 namespace FM27Bridge_Crowd
@@ -194,6 +198,55 @@ namespace FM27Bridge_Crowd
 		return { 1.0f, 0.0f, 0.20f, 0.45f };
 	}
 
+	constexpr int32 FanData = 7;		// numbers of its own per fan: phase, speed, clothes, skin, when he leaves, team, open sky
+
+	/** The highest surface over every square metre of the ground: what lies well below it stays dry in the rain */
+	struct FRoofMap
+	{
+		static constexpr int32 HalfX = 152, HalfY = 132;		// metres, the bowl RebuildStadiumCrowds looks at
+		TArray<float> Top;
+
+		FRoofMap() { Top.Init(-1.0f, 4 * HalfX * HalfY); }
+
+		void Add(const FVector& A, const FVector& B, const FVector& C)
+		{
+			const double Area = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+			if (FMath::Max3(A.Z, B.Z, C.Z) < 250.0 || FMath::Abs(Area) < 1.0)
+			{
+				return;		// too low for a roof, or upright
+			}
+			const int32 X0 = FMath::Max(FMath::CeilToInt32(FMath::Min3(A.X, B.X, C.X) / 100.0 - 0.5), -HalfX), X1 = FMath::Min(FMath::FloorToInt32(FMath::Max3(A.X, B.X, C.X) / 100.0 - 0.5), HalfX - 1);
+			const int32 Y0 = FMath::Max(FMath::CeilToInt32(FMath::Min3(A.Y, B.Y, C.Y) / 100.0 - 0.5), -HalfY), Y1 = FMath::Min(FMath::FloorToInt32(FMath::Max3(A.Y, B.Y, C.Y) / 100.0 - 0.5), HalfY - 1);
+			for (int32 Y = Y0; Y <= Y1; ++Y)
+			{
+				for (int32 X = X0; X <= X1; ++X)
+				{
+					const double Px = (X + 0.5) * 100.0, Py = (Y + 0.5) * 100.0;
+					const double U = ((Px - A.X) * (C.Y - A.Y) - (C.X - A.X) * (Py - A.Y)) / Area;
+					const double V = ((B.X - A.X) * (Py - A.Y) - (Px - A.X) * (B.Y - A.Y)) / Area;
+					if (U >= 0.0 && V >= 0.0 && U + V <= 1.0)
+					{
+						float& Cell = Top[(Y + HalfY) * 2 * HalfX + X + HalfX];
+						Cell = FMath::Max(Cell, static_cast<float>(A.Z + U * (B.Z - A.Z) + V * (C.Z - A.Z)));
+					}
+				}
+			}
+		}
+
+		/** 0 = dry, 1 = in the rain. Rain comes in at a slant, so the front rows under a roof's edge get some of it. */
+		float OpenAt(const FVector& Seat, const FVector2D& ToPitch) const
+		{
+			float Open = 0.0f;
+			for (int32 Step = 0; Step < 4; ++Step)
+			{
+				const int32 X = FMath::FloorToInt32((Seat.X + ToPitch.X * 200.0 * Step) / 100.0), Y = FMath::FloorToInt32((Seat.Y + ToPitch.Y * 200.0 * Step) / 100.0);
+				const bool bInside = X >= -HalfX && X < HalfX && Y >= -HalfY && Y < HalfY;
+				Open += (!bInside || Top[(Y + HalfY) * 2 * HalfX + X + HalfX] < Seat.Z + 250.0) ? 0.25f : 0.0f;
+			}
+			return Open;
+		}
+	};
+
 	int64 PackCrowdCellKey(int32 A, int32 B, int32 C)
 	{
 		const uint64 UA = static_cast<uint64>(static_cast<uint32>(A + 32768) & 0x1FFFFFu);
@@ -252,7 +305,7 @@ void AFM27LiveBridgeActor::InitializeCrowdComponents()
 
 	if (!IsValid(CrowdSpectatorISM) && CrowdSpectatorMeshAsset && CrowdSpectatorBaseMaterial)
 	{
-		CrowdSpectatorISM = CreateCrowdISM(TEXT("CrowdSpectator_ISM"), CrowdSpectatorMeshAsset, CrowdSpectatorBaseMaterial, 6, CrowdSpectatorMid, true);
+		CrowdSpectatorISM = CreateCrowdISM(TEXT("CrowdSpectator_ISM"), CrowdSpectatorMeshAsset, CrowdSpectatorBaseMaterial, FanData, CrowdSpectatorMid, true);
 	}
 	if (!IsValid(CrowdFlagISM) && CrowdFlagMeshAsset && CrowdFlagBaseMaterial)
 	{
@@ -348,6 +401,8 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 	};
 	TArray<FSeatSourceMesh> PriorityCSections;
 	TArray<FSeatSourceMesh> FallbackStandMeshes;
+	FRoofMap Roof;
+	double RoofSec = 0.0;
 
 	for (AActor* A : Actors)
 	{
@@ -368,6 +423,33 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 			if (!Mesh || !Mesh->GetRenderData() || Mesh->GetRenderData()->LODResources.Num() == 0)
 			{
 				continue;
+			}
+
+			if (Mesh->bAllowCPUAccess || GIsEditor)
+			{
+				const double Start = FPlatformTime::Seconds();
+				const FStaticMeshLODResources& LOD = Mesh->GetRenderData()->LODResources[0];
+				const FPositionVertexBuffer& Points = LOD.VertexBuffers.PositionVertexBuffer;
+				const FBox Box = Smc->Bounds.GetBox();
+				if (Points.GetNumVertices() > 2 && (Points.GetAllowCPUAccess() || GIsEditor) && Box.Max.Z > 250.0)
+				{
+					const FTransform ToWorld = Smc->GetComponentTransform();
+					TArray<FVector> World;
+					World.SetNumUninitialized(Points.GetNumVertices());
+					for (int32 i = 0; i < World.Num(); ++i)
+					{
+						World[i] = ToWorld.TransformPosition(FVector(Points.VertexPosition(i)));
+					}
+					const FIndexArrayView Corners = LOD.IndexBuffer.GetArrayView();
+					for (int32 i = 0; i + 2 < Corners.Num(); i += 3)
+					{
+						if (World.IsValidIndex(Corners[i]) && World.IsValidIndex(Corners[i + 1]) && World.IsValidIndex(Corners[i + 2]))
+						{
+							Roof.Add(World[Corners[i]], World[Corners[i + 1]], World[Corners[i + 2]]);
+						}
+					}
+				}
+				RoofSec += FPlatformTime::Seconds() - Start;
 			}
 
 			FString TagName = (Smc->ComponentTags.Num() > 0) ? Smc->ComponentTags[0].ToString() : TargetActorLabel;
@@ -627,9 +709,10 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 	const int32 TargetSeats = FMath::Clamp(FMath::RoundToInt(static_cast<float>(TotalAreaM2 / 0.43)), 1200, 60000);
 
 	TArray<FTransform> SeatTransforms;
-	TArray<float> SeatCustomData; // 6 floats per instance
+	TArray<float> SeatCustomData; // FanData floats per instance
 	SeatTransforms.Reserve(TargetSeats);
-	SeatCustomData.Reserve(TargetSeats * 6);
+	SeatCustomData.Reserve(TargetSeats * FanData);
+	double OpenSeats = 0.0;
 
 	TSet<int64> OccupiedCells;
 	OccupiedCells.Reserve(TargetSeats * 2);
@@ -737,6 +820,8 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 		SeatCustomData.Add(Rng.FRand());                         // CD[3]: SkinHairSeed
 		SeatCustomData.Add(RawDepartureScore);                   // CD[4]: Raw score -> replaced by [0..1] quantile rank below
 		SeatCustomData.Add(TeamIntEncoded);                      // CD[5]: Team & Intensity
+		SeatCustomData.Add(Roof.OpenAt(SeatPos, Look2D));        // CD[6]: open sky, for ponchos in the rain
+		OpenSeats += SeatCustomData.Last();
 
 		if (bIsAway)
 		{
@@ -775,7 +860,7 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 		AwayIndices.Reserve(SpawnedCrowdAwayCount);
 		for (int32 i = 0; i < SpawnedCrowdTotalCount; ++i)
 		{
-			if (SeatCustomData[i * 6 + 5] < 0.0f)
+			if (SeatCustomData[i * FanData + 5] < 0.0f)
 			{
 				AwayIndices.Add(i);
 			}
@@ -788,22 +873,22 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 		{
 			Group.Sort([&SeatCustomData](int32 A, int32 B)
 			{
-				return SeatCustomData[A * 6 + 4] < SeatCustomData[B * 6 + 4];
+				return SeatCustomData[A * FanData + 4] < SeatCustomData[B * FanData + 4];
 			});
 			const float InvN = 1.0f / static_cast<float>(FMath::Max(Group.Num(), 1));
 			for (int32 r = 0; r < Group.Num(); ++r)
 			{
-				SeatCustomData[Group[r] * 6 + 4] = (static_cast<float>(r) + 0.5f) * InvN;
+				SeatCustomData[Group[r] * FanData + 4] = (static_cast<float>(r) + 0.5f) * InvN;
 			}
 		};
 		AssignQuantileRanks(HomeIndices);
 		AssignQuantileRanks(AwayIndices);
 
-		CrowdSpectatorISM->SetNumCustomDataFloats(6);
+		CrowdSpectatorISM->SetNumCustomDataFloats(FanData);
 		CrowdSpectatorISM->AddInstances(SeatTransforms, false, true);
 		for (int32 i = 0; i < SpawnedCrowdTotalCount; ++i)
 		{
-			CrowdSpectatorISM->SetCustomData(i, TArrayView<const float>(&SeatCustomData[i * 6], 6), (i == SpawnedCrowdTotalCount - 1));
+			CrowdSpectatorISM->SetCustomData(i, TArrayView<const float>(&SeatCustomData[i * FanData], FanData), (i == SpawnedCrowdTotalCount - 1));
 		}
 		CrowdSpectatorISM->SetVisibility(true, false);
 		CrowdSpectatorISM->MarkRenderStateDirty();
@@ -888,10 +973,11 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 	RebuildCrowdTendencyProps();
 	UpdateCrowdShaderParams();
 
-	UE_LOG(LogFM27LiveBridge, Log, TEXT("RebuildStadiumCrowds(%s): area=%.1f m2, spawned=%d (home=%d, away=%d), C-sections=%s, flags=%d, banners=%d, flares=%d"),
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("RebuildStadiumCrowds(%s): area=%.1f m2, spawned=%d (home=%d, away=%d), C-sections=%s, flags=%d, banners=%d, flares=%d, open sky %.0f%% (%.0f ms)"),
 		*ActiveStadiumLabel, TotalAreaM2, SpawnedCrowdTotalCount, SpawnedCrowdHomeCount, SpawnedCrowdAwayCount,
 		bCrowdUsedCSectionMeshes ? TEXT("yes") : TEXT("fallback"),
-		CachedFlagAnchorPos.Num(), CachedBannerAnchorXforms.Num(), CachedFlareAnchorPos.Num());
+		CachedFlagAnchorPos.Num(), CachedBannerAnchorXforms.Num(), CachedFlareAnchorPos.Num(),
+		100.0 * OpenSeats / FMath::Max(SpawnedCrowdTotalCount, 1), 1000.0 * RoofSec);
 }
 
 void AFM27LiveBridgeActor::RebuildCrowdTendencyProps()
@@ -1127,6 +1213,13 @@ void AFM27LiveBridgeActor::UpdateCrowdAtmosphere(float DeltaTime)
 	if (IsValid(CrowdSpectatorMid))
 	{
 		CrowdSpectatorMid->SetScalarParameterValue(TEXT("CrowdTime"), CrowdAnimTime);
+		// What the fans wear, for M_CrowdFans. From 14 to 18 degrees they look as ever.
+		const float Dress = CVarFM27FansClothes.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
+		const float TempC = GetEffectiveAmbientTemperatureC();
+		const float Rain = LastSnowIntensity <= 0.01f ? FMath::Clamp(LastRainIntensity * 1.4f, 0.0f, 1.0f) : 0.0f;
+		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Cold"), Dress * FMath::Clamp((14.0f - TempC) / 12.0f, 0.0f, 1.0f));
+		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Warm"), Dress * (1.0f - Rain) * FMath::Clamp((TempC - 18.0f) / 8.0f, 0.0f, 1.0f));
+		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Wet"), Dress * Rain);
 	}
 	if (IsValid(CrowdFlagMid))
 	{
