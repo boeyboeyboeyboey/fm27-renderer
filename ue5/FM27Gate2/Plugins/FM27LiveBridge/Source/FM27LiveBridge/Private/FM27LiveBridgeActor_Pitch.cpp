@@ -1302,6 +1302,13 @@ void AFM27LiveBridgeActor::EmitReactiveDebrisBurst(
 		}
 	}
 
+	// Earth, grass and rubber crumbs. A bad pitch gives clods in the rain too, together with the water
+	const bool bBitsDone = WorldPosCm.Z <= 15.0 && !bPreStepForSnapshot && ResolvedKind != 4
+		&& ThrowTurfBits(WorldPosCm, FVector(Fwd2D.X, Fwd2D.Y, 0.0), ResolvedKind, Count, SpeedScale, bFromBall);
+	if (bBitsDone && ResolvedKind != 2)
+	{
+		return;
+	}
 	// Water from a wet pitch. What drips off post and bar keeps its old look
 	if (ResolvedKind == 2 && WorldPosCm.Z <= 15.0 && !bPreStepForSnapshot && SplashWater(WorldPosCm, FVector(Fwd2D.X, Fwd2D.Y, 0.0), Count, SpeedScale, bFromBall))
 	{

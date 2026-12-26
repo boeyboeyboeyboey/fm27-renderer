@@ -1,5 +1,5 @@
-// Water thrown up by ball and boots on a wet pitch. One hit is one to three cards that stand on the grass and face the camera. The material draws
-// the drops on them, each on its own flight, so a hit costs a few cards and still shows hundreds of drops.
+// Water, earth, grass and rubber crumbs thrown up by ball and boots. One hit is one to three cards that stand on the grass and face the camera.
+// The material draws the drops or clods on them, each on its own flight, so a hit costs a few cards and still shows hundreds of drops.
 #include "FM27LiveBridgeActor.h"
 
 #include "CineCameraActor.h"
@@ -16,12 +16,25 @@ static TAutoConsoleVariable<int32> CVarFM27WaterDrops(
 	TEXT("r.FM27.WaterDrops"), 1,
 	TEXT("Water thrown up by ball and boots: 1 = single drops that fly out and fall back, 0 = the soft white puffs of before."));
 
+static TAutoConsoleVariable<int32> CVarFM27TurfBits(
+	TEXT("r.FM27.TurfBits"), 1,
+	TEXT("Earth, grass and rubber crumbs thrown up by boots, slides and the ball: 1 = clods, blades and crumbs that fall back, 0 = the specks and soft puffs of before."));
+
 static bool bSprayMaterialMissing = false;
+static bool bBitsMaterialMissing = false;
 
 static bool AreWaterDropsOn()
 {
 	return CVarFM27WaterDrops.GetValueOnGameThread() != 0 && !bSprayMaterialMissing;
 }
+
+/** What the material and the code have to agree on: build_water_spray.py and build_turf_bits.py */
+struct FFM27SprayKind
+{
+	const TCHAR* Material;
+	double Wide, High;		// cm of a card at power 1
+	float LastsSec;
+};
 
 /** Kept outside the actor, whose size is limited */
 struct FFM27Spray
@@ -30,8 +43,10 @@ struct FFM27Spray
 	{
 		FVector At;
 		FVector Way;		// where the water goes, longer = more to one side
-		float Sec, Seed, Power, Amount, Side, Length;	// Length: cm of the way on which the water was thrown up, 0 = one place
+		float Sec, Seed, Power, Amount, Side, Length;	// Length: cm of the way on which it was thrown up, 0 = one place
+		float What;			// only for earth: 0 pieces of a good pitch, 1 clods of a muddy one, 2 rubber crumbs, 3 a step on a good pitch, 4 snow
 	};
+	FFM27SprayKind Kind;
 	TStrongObjectPtr<UInstancedStaticMeshComponent> Cards;
 	TArray<FHit> Hits;
 	TArray<FTransform> Where;
@@ -41,7 +56,7 @@ struct FFM27Spray
 	bool bVisible = true;
 
 	/** Power sets how fast the drops fly (their height grows with its square), Amount how many there are */
-	void Add(const FVector& AtCm, const FVector& Way, float Power, float Amount, float Length, int32 NumCards, int32 MostCards)
+	void Add(const FVector& AtCm, const FVector& Way, float Power, float Amount, float Length, int32 NumCards, int32 MostCards, float What = 0.0f)
 	{
 		if (Hits.Num() + NumCards > MostCards)
 		{
@@ -57,6 +72,7 @@ struct FFM27Spray
 			H.Power = Power * Rng.FRandRange(0.88f, 1.10f);
 			H.Amount = Amount;
 			H.Length = Length;
+			H.What = What;
 			H.Side = (i - 0.5f * (NumCards - 1)) * 9.0f;	// one behind the other
 		}
 	}
@@ -65,10 +81,9 @@ struct FFM27Spray
 namespace FM27Bridge_Spray
 {
 	constexpr int32 MostCards = 128;
-	constexpr int32 NumData = 6;		// seed, seconds since the hit, how far it leans across the card, power, amount, length across the card
-	constexpr float LastsSec = 0.60f;	// the same as in build_water_spray.py
-	constexpr double CardWide = 260.0;	// cm at power 1, the same as in build_water_spray.py
-	constexpr double CardHigh = 75.0;
+	constexpr int32 NumData = 7;		// seed, seconds since the hit, how far it leans across the card, power, amount, length across the card, what
+	const FFM27SprayKind WaterKind{ TEXT("/FM27LiveBridge/M_WaterSpray.M_WaterSpray"), 260.0, 75.0, 0.60f };
+	const FFM27SprayKind EarthKind{ TEXT("/FM27LiveBridge/M_TurfBits.M_TurfBits"), 340.0, 130.0, 0.95f };
 
 	/** Damp grass gives less than standing water */
 	float GetWaterOnGrass(float Wetness)
@@ -87,26 +102,33 @@ bool DoDropsReplaceBlobs(int32 Surface, float Wetness)
 
 void AFM27LiveBridgeActor::ForgetWaterSpray()
 {
-	if (Spray.IsValid())
+	for (const TSharedPtr<FFM27Spray>& One : { Spray, TurfBits })
 	{
-		Spray->Hits.Reset();
-		Spray->bVisible = false;
-		if (Spray->Cards.IsValid())
+		if (One.IsValid())
 		{
-			Spray->Cards->SetVisibility(false);
+			One->Hits.Reset();
+			One->bVisible = false;
+			if (One->Cards.IsValid())
+			{
+				One->Cards->SetVisibility(false);
+			}
 		}
 	}
 }
 
 /** The cards, made when they are first needed. Null if the material is missing */
-static TSharedPtr<FFM27Spray> MakeSpray(AActor* Owner)
+static TSharedPtr<FFM27Spray> MakeSpray(AActor* Owner, const FFM27SprayKind& Kind, bool& bMissing)
 {
+	if (bMissing)
+	{
+		return nullptr;
+	}
 	UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
-	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_WaterSpray.M_WaterSpray"));
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, Kind.Material);
 	if (!Plane || !Material)
 	{
-		UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Spray] M_WaterSpray is missing (build_water_spray.py makes it), water keeps its old look"));
-		bSprayMaterialMissing = true;		// looked for once only, the switch counts as off from now on
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Spray] %s is missing (build_water_spray.py and build_turf_bits.py make them), it keeps its old look"), Kind.Material);
+		bMissing = true;		// looked for once only, the switch counts as off from now on
 		return nullptr;
 	}
 	UInstancedStaticMeshComponent* New = NewObject<UInstancedStaticMeshComponent>(Owner, NAME_None, RF_Transient);
@@ -127,6 +149,7 @@ static TSharedPtr<FFM27Spray> MakeSpray(AActor* Owner)
 	None.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector), MostCards);
 	New->AddInstances(None, false, true);
 	TSharedPtr<FFM27Spray> Made = MakeShared<FFM27Spray>();
+	Made->Kind = Kind;
 	Made->Cards.Reset(New);
 	return Made;
 }
@@ -138,7 +161,7 @@ bool AFM27LiveBridgeActor::SplashWater(const FVector& AtCm, const FVector& WayCm
 	{
 		return false;
 	}
-	if (!Spray.IsValid() && !(Spray = MakeSpray(this)).IsValid())
+	if (!Spray.IsValid() && !(Spray = MakeSpray(this, WaterKind, bSprayMaterialMissing)).IsValid())
 	{
 		return false;
 	}
@@ -164,22 +187,114 @@ bool AFM27LiveBridgeActor::SplashWater(const FVector& AtCm, const FVector& WayCm
 	return true;
 }
 
+/** Lets them fly on and puts the cards in front of the camera */
+static void StepSpray(FFM27Spray& S, const FVector& Eye, float DeltaTime)
+{
+	const float Dt = FMath::Clamp(DeltaTime, 0.0f, 0.05f);
+	for (int32 i = S.Hits.Num() - 1; i >= 0; --i)
+	{
+		S.Hits[i].Sec += Dt;
+		if (S.Hits[i].Sec >= S.Kind.LastsSec)
+		{
+			S.Hits.RemoveAt(i, 1, EAllowShrinking::No);
+		}
+	}
+	S.WarmSec -= Dt;
+	const bool bAny = S.Hits.Num() > 0 || S.WarmSec > 0.0f;
+	if (bAny != S.bVisible)
+	{
+		S.bVisible = bAny;
+		S.Cards->SetVisibility(bAny);
+	}
+	if (!bAny)
+	{
+		return;
+	}
+	S.Where.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector), MostCards);
+	for (int32 i = 0; i < S.Hits.Num(); ++i)
+	{
+		const FFM27Spray::FHit& H = S.Hits[i];
+		const FVector ToEye = (Eye - H.At).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		// Upright, and leaning back a little when the camera looks down from above. The foot of the card stays on the grass.
+		const FVector Up = (FVector::UpVector - 0.6 * ToEye.Z * ToEye).GetSafeNormal();
+		const FVector Across = (Up ^ ToEye).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+		const FVector Face = (Across ^ Up).GetSafeNormal();
+		const FVector Middle = H.At + 0.5 * S.Kind.High * H.Power * Up + H.Side * Face;
+		const double Length = H.Length * FMath::Abs(H.Way.GetSafeNormal() | Across);
+		S.Where[i] = FTransform(FRotationMatrix::MakeFromXY(Up, Across).ToQuat(), Middle, FVector(S.Kind.High * H.Power / 100.0, (S.Kind.Wide * H.Power + Length) / 100.0, 1.0));
+		const float Data[NumData] = { H.Seed, H.Sec, static_cast<float>(H.Way | Across), H.Power, H.Amount, static_cast<float>(Length), H.What };
+		S.Cards->SetCustomData(i, MakeArrayView(Data, NumData), false);
+	}
+	S.Cards->BatchUpdateInstancesTransforms(0, S.Where, true, true, true);
+}
+
+/** Earth, grass and rubber crumbs. Kind as in EmitReactiveDebrisBurst: 1 grass, 2 wet, 3 artificial. False if the specks of before are wanted.
+	A good pitch gives a few blades and crumbs, a bad one clods up to the size of a fist (Grimsby v Wolves, FA Cup 2026). */
+bool AFM27LiveBridgeActor::ThrowTurfBits(const FVector& AtCm, const FVector& WayCm, int32 Kind, int32 Count, float SpeedScale, bool bFromBall)
+{
+	if (CVarFM27TurfBits.GetValueOnGameThread() == 0 || (!TurfBits.IsValid() && !(TurfBits = MakeSpray(this, EarthKind, bBitsMaterialMissing)).IsValid()))
+	{
+		return false;
+	}
+	const float Bad = 1.0f - FMath::Clamp(GetEffectivePitchConditionRating() / 200.0f, 0.0f, 1.0f);		// 0.05 without a rating from the game, 0.6 for "Ok"
+	const int32 Surface = GetEffectivePitchSurfaceType();
+	const bool bSnow = LastSnowCoverage > 0.4f, bRubber = !bSnow && (Kind == 3 || Surface == 2 || Surface == 3);		// 3G and 4G
+	const bool bMud = !bSnow && !bRubber && Bad > 0.62f, bSlide = !bFromBall && Count > 6;		// "Poor" and worse
+	if (Kind == 2 && (!AreWaterDropsOn() || (!bMud && !bSnow)))
+	{
+		return true;		// only water, or the puffs of before if they are wanted
+	}
+	// A step kicks a little back. Rubber stands up behind the boot as a narrow column
+	float Power = bRubber ? 0.75f : 0.70f, Amount = bRubber ? 0.8f : 0.70f + 0.15f * Bad, Along = bRubber ? -0.25f : -0.5f, Length = 0.0f;
+	if (bFromBall)
+	{
+		Power = FMath::Lerp(0.55f, 0.95f, FMath::Clamp((SpeedScale - 0.55f) / 0.80f, 0.0f, 1.0f));
+		Along = bRubber ? 0.2f : 0.5f;
+	}
+	else if (bSlide)		// every 0.14 s
+	{
+		Power = FMath::Clamp(0.85f * SpeedScale, 0.80f, 1.25f);
+		Amount = bRubber ? 1.0f : (bMud ? 0.55f + 0.45f * Bad : 1.0f);
+		Along = 1.0f;
+		Length = 53.0f * SpeedScale;
+	}
+	TurfBits->Add(AtCm, Along * FVector(WayCm.X, WayCm.Y, 0.0).GetSafeNormal(), Power, Amount, Length, bSlide ? 2 : 1, MostCards,
+		bSnow ? 4.0f : (bRubber ? 2.0f : (bMud ? 1.0f : (bSlide ? 0.0f : 3.0f))));
+	return true;
+}
+
+/** Takes the cards away when a switch is turned off */
+static void DropSpray(TSharedPtr<FFM27Spray>& One)
+{
+	if (One.IsValid() && One->Cards.IsValid())
+	{
+		One->Cards->DestroyComponent();
+	}
+	One.Reset();
+}
+
 void AFM27LiveBridgeActor::UpdateWaterSpray(float DeltaTime)
 {
-	if (!AreWaterDropsOn() || !IsValid(BroadcastCamera))
+	const bool bCamera = IsValid(BroadcastCamera);
+	const FVector Eye = bCamera ? BroadcastCamera->GetCineCameraComponent()->GetComponentLocation() : FVector::ZeroVector;
+	if (!bCamera || CVarFM27TurfBits.GetValueOnGameThread() == 0)
 	{
-		if (Spray.IsValid() && Spray->Cards.IsValid())
-		{
-			Spray->Cards->DestroyComponent();
-		}
-		Spray.Reset();
+		DropSpray(TurfBits);
+	}
+	else if (TurfBits.IsValid() || (bEnableTurfDebris && (TurfBits = MakeSpray(this, EarthKind, bBitsMaterialMissing)).IsValid()))
+	{
+		StepSpray(*TurfBits, Eye, DeltaTime);
+	}
+	if (!bCamera || !AreWaterDropsOn())
+	{
+		DropSpray(Spray);
 		return;
 	}
 	// Made before the first hit: Unreal prepares a material when it is first drawn, and the first splash would be missing
 	const bool bWet = bEnableTurfDebris && DoDropsReplaceBlobs(GetEffectivePitchSurfaceType(), LastEffectiveWetness);
 	if (bWet && !Spray.IsValid())
 	{
-		Spray = MakeSpray(this);
+		Spray = MakeSpray(this, WaterKind, bSprayMaterialMissing);
 	}
 	if (!Spray.IsValid())
 	{
@@ -203,41 +318,5 @@ void AFM27LiveBridgeActor::UpdateWaterSpray(float DeltaTime)
 			S.TrailSec = 0.0f;
 		}
 	}
-	const float Dt = FMath::Clamp(DeltaTime, 0.0f, 0.05f);
-	for (int32 i = S.Hits.Num() - 1; i >= 0; --i)
-	{
-		S.Hits[i].Sec += Dt;
-		if (S.Hits[i].Sec >= LastsSec)
-		{
-			S.Hits.RemoveAt(i, 1, EAllowShrinking::No);
-		}
-	}
-	S.WarmSec -= Dt;
-	const bool bAny = S.Hits.Num() > 0 || S.WarmSec > 0.0f;
-	if (bAny != S.bVisible)
-	{
-		S.bVisible = bAny;
-		S.Cards->SetVisibility(bAny);
-	}
-	if (!bAny)
-	{
-		return;
-	}
-	const FVector Eye = BroadcastCamera->GetCineCameraComponent()->GetComponentLocation();
-	S.Where.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector), MostCards);
-	for (int32 i = 0; i < S.Hits.Num(); ++i)
-	{
-		const FFM27Spray::FHit& H = S.Hits[i];
-		const FVector ToEye = (Eye - H.At).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-		// Upright, and leaning back a little when the camera looks down from above. The foot of the card stays on the grass.
-		const FVector Up = (FVector::UpVector - 0.6 * ToEye.Z * ToEye).GetSafeNormal();
-		const FVector Across = (Up ^ ToEye).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
-		const FVector Face = (Across ^ Up).GetSafeNormal();
-		const FVector Middle = H.At + 0.5 * CardHigh * H.Power * Up + H.Side * Face;
-		const double Length = H.Length * FMath::Abs(H.Way.GetSafeNormal() | Across);
-		S.Where[i] = FTransform(FRotationMatrix::MakeFromXY(Up, Across).ToQuat(), Middle, FVector(CardHigh * H.Power / 100.0, (CardWide * H.Power + Length) / 100.0, 1.0));
-		const float Data[NumData] = { H.Seed, H.Sec, static_cast<float>(H.Way | Across), H.Power, H.Amount, static_cast<float>(Length) };
-		S.Cards->SetCustomData(i, MakeArrayView(Data, NumData), false);
-	}
-	S.Cards->BatchUpdateInstancesTransforms(0, S.Where, true, true, true);
+	StepSpray(S, Eye, DeltaTime);
 }

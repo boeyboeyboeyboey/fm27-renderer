@@ -1363,6 +1363,8 @@ private:
 	void ForgetBreath();
 	TSharedPtr<struct FFM27Spray> Spray;
 	bool SplashWater(const FVector& AtCm, const FVector& WayCm, int32 Count, float SpeedScale, bool bFromBall);
+	TSharedPtr<struct FFM27Spray> TurfBits;
+	bool ThrowTurfBits(const FVector& AtCm, const FVector& WayCm, int32 Kind, int32 Count, float SpeedScale, bool bFromBall);
 	void UpdateWaterSpray(float DeltaTime);
 	void ForgetWaterSpray();
 	void PushPlayerSurfaceCustomData(int32 EntityIndex, bool bTeleportCut);
