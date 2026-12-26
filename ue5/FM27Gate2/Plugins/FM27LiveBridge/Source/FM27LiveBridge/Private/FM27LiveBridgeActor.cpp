@@ -652,6 +652,18 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		{
 			if (UMaterialInterface* BasePitchMat = Smc->GetMaterial(0))
 			{
+				// The map names the ground of build_gate3_live_scene.py. The plugin's own copy (build_pitch_ground.py) has the water of r.FM27.RainWater.
+				if (BasePitchMat->GetFName() == FName(TEXT("M_Gate3_BroadcastTurf")))
+				{
+					if (UMaterialInterface* Own = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_PitchGround.M_PitchGround"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+					{
+						BasePitchMat = Own;
+					}
+					else
+					{
+						UE_LOG(LogTemp, Warning, TEXT("[Turf] M_PitchGround is missing (build_pitch_ground.py makes it), rain water stays a mirror"));
+					}
+				}
 				PitchSurfaceMid = UMaterialInstanceDynamic::Create(BasePitchMat, this);
 				if (PitchSurfaceMid)
 				{

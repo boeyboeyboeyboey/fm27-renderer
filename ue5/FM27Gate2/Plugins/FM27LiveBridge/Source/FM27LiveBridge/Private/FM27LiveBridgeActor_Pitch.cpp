@@ -85,6 +85,14 @@ static TAutoConsoleVariable<int32> CVarFM27QuickTurf(
 	TEXT("r.FM27.QuickTurf"), 1,
 	TEXT("1 = look for the grass blades at half as many heights and work out where they end, 0 = at every height. Only with r.FM27.OnePassTurf 1."));
 
+static TAutoConsoleVariable<float> CVarFM27RainWater(
+	TEXT("r.FM27.RainWater"), 1.0f,
+	TEXT("Water on the pitch in rain: 1 = waves and drops break up what it reflects, higher = rougher water, 0 = a still mirror as before 26 Dec 2026. Can be changed during a match."));
+
+static TAutoConsoleVariable<float> CVarFM27WaterGloss(
+	TEXT("r.FM27.WaterGloss"), 0.08f,
+	TEXT("How much the water on the pitch mirrors at night, 0.255 = like real water. Only with r.FM27.RainWater above 0."));
+
 void AFM27LiveBridgeActor::InitializeLiveWearTexture()
 {
 	if (!LiveWearTex)
@@ -933,6 +941,17 @@ void AFM27LiveBridgeActor::ChooseTurfMaterial()
 void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 {
 	ChooseTurfMaterial();
+	// How much water mirrors: 0.255 is real water. Each of our floodlights stands for many that hang apart, so its mirror image is
+	// several times too bright.
+	const float WaterGloss = EffectiveLightingMode == 3 ? CVarFM27WaterGloss.GetValueOnGameThread() : (EffectiveLightingMode == 2 ? 0.15f : 0.255f);
+	for (UMaterialInstanceDynamic* Mid : { PitchSurfaceMid.Get(), TurfShellsMid.Get() })
+	{
+		if (IsValid(Mid))
+		{
+			Mid->SetScalarParameterValue(TEXT("RainWater"), CVarFM27RainWater.GetValueOnGameThread());
+			Mid->SetScalarParameterValue(TEXT("WaterGloss"), WaterGloss);
+		}
+	}
 	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
 	double TanH = 0.0;
 	double TanV = 0.0;
