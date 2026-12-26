@@ -62,6 +62,13 @@ void AFM27LivePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 
+	if (WasInputKeyJustPressed(EKeys::T))
+	{
+		if (AFM27LiveBridgeActor* Bridge = GetWorld() ? FindBridge(GetWorld()) : nullptr)
+		{
+			Bridge->CycleTacticLines();
+		}
+	}
 	if (SteerReplay())
 	{
 		return;	// the keys mean something else there
