@@ -205,6 +205,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Tactics.Reset();
 	Breath.Reset();
 	Spray.Reset();
+	TurfBits.Reset();
 	Drone.Reset();
 	Reader.Disconnect();
 	DrawEverything();
