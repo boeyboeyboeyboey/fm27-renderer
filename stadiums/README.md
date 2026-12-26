@@ -51,7 +51,15 @@ Run from the project root with UnityPy installed in `downloads/.unitypy/`.
 python src/fm27_to_ue5/refresh_stadiums_phase3.py --only 687597 --write-hints
 ```
 
-The second command measures the roof, shade and daylight settings and needs the system Python with NumPy. The batch converter below does both steps itself.
+The second command measures the roof, shade and daylight settings, finds the floodlights and needs the system Python with NumPy. The batch converter below does both steps itself, except for the floodlights.
+
+Floodlights shine only at grounds with a `lamps.json`. After a batch conversion, or to search again, run:
+
+```powershell
+$env:PYTHONPATH = 'src'; python -m fm27_to_ue5.stadium_lamps <StadiumId>
+```
+
+It finds lamps by their shape, so look at a new ground at night once. Materials that only look like lamps go into `NOT_LAMPS` in `src/fm27_to_ue5/stadium_lamps.py`.
 
 The command reads the selected archive member. It centers the stands on the bundled field and keeps the UE pitch and goals. The converter sets `reverse_tangents` for OFI Crete so Unreal lights its authored normal maps in the correct direction. Team ID `687597` comes from `BepInEx/plugins/StadiumInjection/team_mappings.txt:420` in the pack.
 

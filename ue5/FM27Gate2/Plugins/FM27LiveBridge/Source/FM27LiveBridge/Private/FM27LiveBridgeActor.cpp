@@ -207,6 +207,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Spray.Reset();
 	TurfBits.Reset();
 	Drone.Reset();
+	LampGlow.Reset();
 	Reader.Disconnect();
 	DrawEverything();
 	FM27SetLampContact(FFM27LampContact());
@@ -2919,6 +2920,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	UpdateCornerFlags();
 	UpdateTacticLines();
 	UpdateDrone();
+	UpdateLampGlow();
 	RecordReplayPicture();
 	PauseOffscreenPoses();
 	ChoosePlayerLods();
