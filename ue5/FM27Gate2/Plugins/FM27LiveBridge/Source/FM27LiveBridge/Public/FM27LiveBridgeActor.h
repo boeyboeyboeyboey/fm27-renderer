@@ -528,6 +528,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
 	void SetCrowdAttendance(float InHomeAttendance01, float InAwayAttendance01);
 
+	/** Seats with people on them get little light, and white ones would shine through between the fans. Follows the attendance, home and away stands apart. */
+	void ShadeOccupiedSeats();
+
 	UFUNCTION(BlueprintCallable, Category = "FM27|Crowd")
 	void SetCrowdTendencyFlags(int32 FlagsMask);
 
@@ -1792,6 +1795,10 @@ private:
 	float LastComputedSunAzimuthDeg = 180.0f;
 	FRotator LastComputedSunRot = FRotator(-46.0, 32.0, 0.0);
 	float LastAutoExposureBias = -13.6f;
+	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> SeatMids[2];	// of the loaded stadium: home and away stands, with their own colours
+	TArray<FLinearColor> SeatColors[2];
+	float SeatShadeShown[2] = { 1.0f, 1.0f };
+	void ForgetSeats();
 
 	void InitializeReactiveStadiumSystems();
 	void DestroyReactiveStadiumSystems();

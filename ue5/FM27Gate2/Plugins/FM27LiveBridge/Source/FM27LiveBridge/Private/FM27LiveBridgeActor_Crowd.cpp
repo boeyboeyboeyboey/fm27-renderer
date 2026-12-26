@@ -70,6 +70,10 @@
 #endif
 #include "FM27LiveBridgeActorInternal.h"
 
+static TAutoConsoleVariable<float> CVarFM27SeatShade(
+	TEXT("r.FM27.SeatShade"), 0.12f,
+	TEXT("How much of its own brightness a seat keeps in a full stand, where people cover and shade it. 1 = like an empty one."));
+
 using namespace FM27BridgeInternal;
 
 namespace FM27Bridge_Crowd
@@ -432,6 +436,44 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 
 	bCrowdUsedCSectionMeshes = (PriorityCSections.Num() > 0);
 	const TArray<FSeatSourceMesh>& Sources = bCrowdUsedCSectionMeshes ? PriorityCSections : FallbackStandMeshes;
+
+	// The seats these people sit on, for ShadeOccupiedSeats. Both teams' stands often share one material, so the away stands get a copy.
+	// Benches and dugouts are not among these meshes, except where a ground has no marked stands: the packs name those nodes "center".
+	TMap<UMaterialInstanceDynamic*, UMaterialInstanceDynamic*> AwayCopies;
+	for (const FSeatSourceMesh& Src : Sources)
+	{
+		const TArray<FStaticMaterial>& Slots = Src.Smc->GetStaticMesh()->GetStaticMaterials();
+		for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+		{
+			const FString SlotName = Slots[Slot].MaterialSlotName.ToString();
+			UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Src.Smc->GetMaterial(Slot));
+			if (!Mid || !SlotName.Contains(TEXT("seat")) || SlotName.Contains(TEXT("underseat")) || (!Src.bIsCSection && Src.Name.StartsWith(TEXT("center"))))
+			{
+				continue;
+			}
+			const int32 Known = SeatMids[0].IndexOfByKey(Mid);
+			FLinearColor Color = FLinearColor::White;
+			Mid->GetVectorParameterValue(TEXT("baseColorFactor"), Color);
+			if (Src.bIsAway && !SeatMids[1].Contains(Mid))
+			{
+				UMaterialInstanceDynamic*& Copy = AwayCopies.FindOrAdd(Mid);
+				if (!Copy)
+				{
+					Copy = UMaterialInstanceDynamic::Create(Mid->Parent, Src.Smc);
+					Copy->K2_CopyMaterialInstanceParameters(Mid);
+					SeatMids[1].Add(Copy);
+					SeatColors[1].Add(Known == INDEX_NONE ? Color : SeatColors[0][Known]);
+				}
+				Src.Smc->SetMaterial(Slot, Copy);
+			}
+			else if (!Src.bIsAway && Known == INDEX_NONE)
+			{
+				SeatMids[0].Add(Mid);
+				SeatColors[0].Add(Color);
+			}
+		}
+	}
+	SeatShadeShown[0] = SeatShadeShown[1] = -1.0f;		// whoever is new gets it too
 
 	struct FSeatTri
 	{
@@ -1074,6 +1116,7 @@ void AFM27LiveBridgeActor::UpdateCrowdShaderParams()
 
 void AFM27LiveBridgeActor::UpdateCrowdAtmosphere(float DeltaTime)
 {
+	ShadeOccupiedSeats();
 	const float Dt = FMath::Clamp(DeltaTime, 0.001f, 0.08f);
 	CrowdAnimTime += Dt;
 	if (CrowdAnimTime > 3600.0f)
@@ -1260,6 +1303,39 @@ void AFM27LiveBridgeActor::SetCrowdMoods(int32 InHomeMood, int32 InAwayMood)
 	HomeCrowdMood = FMath::Clamp(InHomeMood, 0, 68);
 	AwayCrowdMood = FMath::Clamp(InAwayMood, 0, 68);
 	UpdateCrowdShaderParams();
+}
+
+void AFM27LiveBridgeActor::ForgetSeats()
+{
+	for (int32 Team = 0; Team < 2; ++Team)
+	{
+		SeatMids[Team].Reset();
+		SeatColors[Team].Reset();
+		SeatShadeShown[Team] = 1.0f;
+	}
+}
+
+void AFM27LiveBridgeActor::ShadeOccupiedSeats()
+{
+	for (int32 Team = 0; Team < 2; ++Team)
+	{
+		// Up to half full the free seats set the look of a stand, from about 95% on nobody sees one
+		const float Full = bEnable3DCrowds && SpawnedCrowdTotalCount > 0 ? (Team == 0 ? HomeTargetAttendance : AwayTargetAttendance) : 0.0f;
+		const float Shade = FMath::Lerp(1.0f, FMath::Clamp(CVarFM27SeatShade.GetValueOnGameThread(), 0.0f, 1.0f), FMath::Clamp((Full - 0.5f) / 0.45f, 0.0f, 1.0f));
+		if (FMath::IsNearlyEqual(Shade, SeatShadeShown[Team], 0.002f))
+		{
+			continue;
+		}
+		SeatShadeShown[Team] = Shade;
+		for (int32 i = 0; i < SeatMids[Team].Num(); ++i)
+		{
+			if (UMaterialInstanceDynamic* Mid = SeatMids[Team][i].Get())
+			{
+				const FLinearColor& Own = SeatColors[Team][i];
+				Mid->SetVectorParameterValue(TEXT("baseColorFactor"), FLinearColor(Own.R * Shade, Own.G * Shade, Own.B * Shade, Own.A));
+			}
+		}
+	}
 }
 
 void AFM27LiveBridgeActor::SetCrowdAttendance(float InHomeAttendance01, float InAwayAttendance01)
