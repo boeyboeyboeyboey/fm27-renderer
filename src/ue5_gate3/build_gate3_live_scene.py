@@ -44,6 +44,7 @@ TEX_PKG = "/Game/Gate3/Textures"
 MAT_PKG = "/Game/Gate3/Materials"
 LIGHT_PKG = "/Game/Gate3/Lighting"
 TURF_ONE_PASS = "/FM27LiveBridge/M_TurfOnePass"  # in the plugin's own Content folder, see build_turf_one_pass.py
+PITCH_GROUND = "/FM27LiveBridge/M_PitchGround"  # the same, see build_pitch_ground.py
 TURF_WEAR_PKG = "/FM27LiveBridge"                # T_TurfWearMask and T_TurfDirt, see make_wear_here and import_turf_wear_textures
 IES_FLOODLIGHT_PATH = ROOT / "downloads" / "stage_b_assets" / "IES_StadiumFloodlight.ies"
 EYE_PAINTED_PNG_PATH = ROOT / "downloads" / "stage_b_assets" / "T_FM27_EyePainted_D.png"
@@ -477,9 +478,60 @@ def _wear_fbm_hlsl(pos_expr: str = "WorldXY") -> str:
     """
 
 
-def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
+def _rain_water_hlsl() -> str:
+    """Water in the rain: short waves and the rings of the drops. RainWater is their strength (1 = normal, 0 = the still mirror before).
+    waterSlope: the part a pixel can show. waterLost: the rest, as the variance of the slope, for the roughness, so that a lamp in the
+    water becomes a soft sheen from far away instead of flickering."""
+    waves = ((0.92, 0.39, 26.0, 0.050), (-0.57, 0.82, 19.0, 0.055), (0.21, -0.98, 13.0, 0.060), (-0.88, -0.47, 9.0, 0.060),
+             (0.64, 0.77, 6.0, 0.055), (0.98, -0.19, 4.2, 0.050))       # direction, length in cm, slope
+    drops = ((17.0, 2.3), (23.0, 1.9), (31.0, 1.6))                      # one drop per square of this many cm, times per second
+    return f"""
+        float2 waterSlope = float2(0.0, 0.0);
+        float waterLost = 0.0;
+        float waterFoot = max(length(ddx(WorldXY)), length(ddy(WorldXY)));       // cm per pixel, along its longer side
+        if (RainWater > 0.0 && Masks.x > 0.02) {{
+            static const float4 WAVES[6] = {{ {", ".join("float4(%s)" % ", ".join(f"{v:.3f}" for v in w) for w in waves)} }};
+            static const float2 DROPS[3] = {{ {", ".join("float2(%.1f, %.1f)" % d for d in drops)} }};
+            float rain = saturate(RainRipples);
+            float chop = RainWater * lerp(0.25, 1.0, rain);      // after the rain only the wind moves it
+            for (int i = 0; i < 6; ++i) {{
+                float2 dir = WAVES[i].xy;
+                float k = 6.2832 / WAVES[i].z;
+                float speed = sqrt(981.0 / k + 73.0 * k);        // of water waves of this length, cm per second
+                // Bent across its way and stronger here than there, otherwise open water shows a zigzag pattern.
+                float across = dot(WorldXY, float2(-dir.y, dir.x)) * k;
+                float along = dot(WorldXY, dir) * k;
+                float bend = 2.6 * sin(across * 0.31 + along * 0.13 + i * 2.1 + TimeSec * 0.9) + 1.7 * sin(across * 0.73 - along * 0.21 + i * 4.3 - TimeSec * 1.7);
+                float amp = WAVES[i].w * chop * (0.95 + 0.75 * sin(across * 0.17 - along * 0.27 + i * 1.3 + TimeSec * 0.6));
+                float keep = saturate(1.5 - 3.0 * waterFoot / WAVES[i].z);
+                waterSlope += dir * (amp * keep * cos(along - k * speed * TimeSec + bend));
+                waterLost += 0.5 * amp * amp * (1.0 - keep * keep);
+            }}
+            float keepRing = saturate(1.5 - 3.0 * waterFoot / 2.9);
+            if (rain > 0.01 && keepRing > 0.0) {{
+                for (int j = 0; j < 3; ++j) {{
+                    float2 g = WorldXY / DROPS[j].x + j * 7.31;
+                    float2 id = floor(g);
+                    float h = frac(sin(dot(id, float2(127.1, 311.7)) + j * 17.0) * 43758.5453);
+                    float t = TimeSec * DROPS[j].y + h * 9.0;
+                    float n = fmod(floor(t), 64.0);
+                    t = frac(t);
+                    float2 where = frac(sin(float2(dot(id, float2(269.5, 183.3)), dot(id, float2(419.2, 371.9))) + n * 2.39) * 19532.417);
+                    float2 d = (frac(g) - 0.5 - (where - 0.5) * 0.36) * DROPS[j].x;
+                    float r = length(d);
+                    float x = r - t * DROPS[j].x * 0.27;
+                    float ring = sin(x * 2.2) * exp(-0.35 * x * x) * (1.0 - t) * step(where.x, 0.2 + 0.7 * rain);
+                    waterSlope += d / max(r, 0.05) * (ring * 0.42 * RainWater * keepRing);
+                }}
+            }}
+            waterLost += 0.0035 * rain * RainWater * RainWater * (1.0 - keepRing * keepRing);
+        }}
+        """
+
+
+def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = f"{MAT_PKG}/M_Gate3_BroadcastTurf") -> unreal.Material:
+    """The ground under the blades and the water on it. The plugin draws its own copy of it (build_pitch_ground.py)."""
     mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_BroadcastTurf"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
@@ -580,6 +632,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     p_cond = make_scalar_param(mat, "PitchCondition", 0.95, -240, 920)
     p_surf = make_scalar_param(mat, "PitchSurfaceType", 1.0, -240, 1020)
     p_tuft = make_scalar_param(mat, "TuftAmount", TUFT_AMOUNT, -240, 1120)
+    p_water = make_scalar_param(mat, "RainWater", 1.0, -240, 1220)
 
     n_time = mel.create_material_expression(mat, unreal.MaterialExpressionTime, -1400, 520)
 
@@ -604,9 +657,9 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         "SurfType",
     ]
     col_inputs = hlsl_inputs + ["WearA", "SurfAggRGB", "SurfAggA", "TurfDesat", "TurfBright", "SnowCov", "Masks", "LiveWearA", "BladeNoise",
-                                "TuftAmount", "Dirt", "TurfDrift"]
-    rgh_inputs = hlsl_inputs + ["SurfAggA", "Masks", "LiveWearA", "Dirt"]
-    nrm_inputs = hlsl_inputs + ["SurfAggNrm", "Masks", "TimeSec", "RainRipples", "LiveWearA"]
+                                "TuftAmount", "Dirt", "TurfDrift", "RainWater"]
+    rgh_inputs = hlsl_inputs + ["SurfAggA", "Masks", "LiveWearA", "Dirt", "TimeSec", "RainRipples", "RainWater"]
+    nrm_inputs = hlsl_inputs + ["SurfAggNrm", "Masks", "TimeSec", "RainRipples", "LiveWearA", "RainWater"]
 
     turf_masks = make_custom_node(
         mat,
@@ -770,6 +823,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         // Wet darkening (non-grass darkens noticeably more when damp, puddles stay reflective instead of black tar)
         float wetDark = lerp(0.22, 0.44, isNonGrass);
         turf *= (1.0 - wetDark * saturate(Wetness) - 0.06 * Masks.x - 0.22 * mudRag * saturate(Wetness));
+        turf = lerp(turf, float3(0.032, 0.037, 0.016), 0.80 * Masks.x * saturate(RainWater) * (1.0 - isNonGrass) * (1.0 - mudRag));      // soaked ground, in the shade of the blades around it. Mud keeps its colour
         float turfLum = dot(turf, float3(0.299, 0.587, 0.114));
         turf = lerp(turf, float3(turfLum, turfLum, turfLum), saturate(TurfDesat) * (1.0 - isNonGrass * 0.65)) * TurfBright;
 
@@ -857,6 +911,11 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         wetRgh = lerp(wetRgh, 0.34, mudWetPatch * 0.92);
         // Freshly torn soil is crumbly. With the sheen of old mud it was paler in rain than when dry.
         wetRgh = lerp(wetRgh, 0.80, {LIVE_BARE} * saturate(Wetness) * 0.8);
+        {_rain_water_hlsl()}
+        if (RainWater > 0.0) {{
+            // Roughness 0.06 for the water between the waves. Beckmann's m squared is the variance of the slope.
+            wetRgh = lerp(wetRgh, max(wetRgh, pow(0.000013 + waterLost, 0.25)), Masks.x);
+        }}
         return lerp(wetRgh, 0.72, Masks.y * 0.85);
         """,
         "BroadcastTurfRoughness",
@@ -885,7 +944,10 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
 
         // Animated expanding raindrop ripples inside puddles (independent per-cell radial directions, flat water mirror)
         float2 rip = float2(0.0, 0.0);
-        if (RainRipples > 0.01 && Masks.x > 0.02) {
+        """ + _rain_water_hlsl() + """
+        if (RainWater > 0.0) {
+            rip = waterSlope * Masks.x;
+        } else if (RainRipples > 0.01 && Masks.x > 0.02) {
             float2 g1 = WorldXY / 44.0;
             float2 c1 = floor(g1);
             float h1 = frac(sin(dot(c1, float2(12.9898, 78.233))) * 43758.5453);
@@ -970,12 +1032,17 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
         80,
         540,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["Wetness", "Masks", "WearRGB", "PitchCond", "SurfType", "LiveWearA"],
+        ["Wetness", "Masks", "WearRGB", "PitchCond", "SurfType", "LiveWearA", "RainWater", "WaterGloss"],
         f"""
         float effSev = (1.0 - saturate(PitchCond)) * lerp(1.0, 0.34, step(7.5, SurfType));
         float baldThresh = {BALD_THRESH};
         float soil = saturate(max(smoothstep(baldThresh - 0.26, baldThresh + 0.30, WearRGB.r), {LIVE_BARE})) * (1.0 - step(1.5, SurfType) * step(SurfType, 7.5));
         float wetSpec = lerp(0.24, 0.92, saturate(Wetness) * 0.22 + Masks.x * 0.78 * (1.0 - soil));      // muddy water mirrors far less than clear water
+        if (RainWater > 0.0) {{
+            // Water reflects 2 % when seen from above, that is WaterGloss 0.255. 0.92 was nearly four times as much. Under floodlights the
+            // plugin sends less: each of our lamps stands for many that hang apart, so in a mirror it is several times too bright.
+            wetSpec = lerp(lerp(0.24, 0.92, saturate(Wetness) * 0.22), WaterGloss, Masks.x * (1.0 - soil));
+        }}
         wetSpec *= 1.0 - 0.6 * {LIVE_BARE} * saturate(Wetness);
         return lerp(wetSpec, 0.38, Masks.y);
         """,
@@ -987,6 +1054,11 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D]) -> unreal.Ma
     mel.connect_material_expressions(live_wear["A"], "", turf_spec, "LiveWearA")
     mel.connect_material_expressions(p_wet, "", turf_spec, "Wetness")
     mel.connect_material_expressions(turf_masks, "", turf_spec, "Masks")
+    mel.connect_material_expressions(make_scalar_param(mat, "WaterGloss", 0.255, -240, 1320), "", turf_spec, "WaterGloss")
+    for node in (turf_col, turf_rgh, turf_nrm, turf_spec):
+        mel.connect_material_expressions(p_water, "", node, "RainWater")
+    mel.connect_material_expressions(n_time, "", turf_rgh, "TimeSec")
+    mel.connect_material_expressions(p_ripples, "", turf_rgh, "RainRipples")
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 80, 460)
     c_met.set_editor_property("r", 0.0)
@@ -1440,9 +1512,12 @@ def _turf_march_hlsl() -> str:
         float synthMat = saturate(WearRGB.r * (1.0 - saturate(PitchCond)) * 0.55 * pitchWearEnv + LiveWearA * 0.35) * saturate(is3G + is4G);
         float thin = yellowThin * 0.20 + synthMat * 0.22;
         float puddleSub = smoothstep(0.18, 0.86, Masks.x);
-        float waterH = puddleSub > 0.02 ? puddleSub * 0.64 : -1.0;
-        float full = (1.0 - 0.42 * LiveWearRGB.b) * (puddleSub > 0.02 ? 1.0 - 0.50 * smoothstep(0.25, 0.95, puddleSub) : 1.0);
+        float shallow = saturate(RainWater);        // the longer blades stand out of the water, before they were all under it
+        float waterH = puddleSub > 0.02 ? puddleSub * lerp(0.64, lerp(0.42, 0.48, distMix), shallow) : -1.0;
+        float full = (1.0 - 0.42 * LiveWearRGB.b) * (puddleSub > 0.02 ? 1.0 - lerp(0.50 * smoothstep(0.25, 0.95, puddleSub), 0.14 * smoothstep(0.10, 0.50, puddleSub), shallow) : 1.0);
         float outside = length(max(abs(Mid) - float2(5250.0, 3400.0), 0.0));
+        // Whole tufts stand out of the water. Single blades alone average out at a few metres, then none reached above it.
+        float tufts = (1.0 - distMix) * shallow * smoothstep(0.15, 0.55, puddleSub);
 
         // Below zero: look at half as many heights, then work out which one of the full set the blade reaches.
         // Not in puddles, where the water hides every height below its own.
@@ -1463,6 +1538,7 @@ def _turf_march_hlsl() -> str:
             float4 fine = Texture2DSampleGrad(Noise, NoiseSampler, blade / 44.0, dx / 44.0, dy / 44.0);
             float3 clump = Texture2DSampleGrad(Noise, NoiseSampler, (Mid + wander + mul(pull, blade - Mid)) / 105.0, dxClump / 105.0, dyClump / 105.0).rgb;
             float bladeField = lerp(fine.r, lerp(clump.g, max(clump.g, fine.r * 0.90), 0.42), distMix);
+            bladeField = lerp(bladeField, clump.g * 0.55 + fine.r * 0.60, tufts);
             bladeField = lerp(bladeField, saturate(bladeField * 0.55 + 0.48), is4G);
             bladeField *= lerp(1.0, 0.88, is3G * smoothstep(0.60, 0.05, h));
             float breakNoise = wearFbm * 0.62 + (fine.r - 0.5) * 0.24 + (clump.g - 0.5) * 0.18;
@@ -1642,7 +1718,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             -120,
             unreal.CustomMaterialOutputType.CMOT_FLOAT3,
             ["Top", "CamPosWS", "Mid", "Noise", "Pattern", "LiveWearRGB", "LiveWearA", "WearRGB", "TimeSec", "Wind", "Masks", "PitchCond",
-             "SurfType", "Layers"],
+             "SurfType", "Layers", "RainWater"],
             _turf_march_hlsl(),
             "TurfMarch",
         )
@@ -1656,7 +1732,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         for node, output, name in ((wpos, "", "Top"), (cam_pos, "", "CamPosWS"), (mask_xy, "", "Mid"), (noise, "", "Noise"), (p_pat, "", "Pattern"),
                                    (live_wear["RGB"], "", "LiveWearRGB"), (live_wear["A"], "", "LiveWearA"), (s_wear, "", "WearRGB"), (n_time, "", "TimeSec"),
                                    (p_wind, "", "Wind"), (shell_masks, "", "Masks"), (p_cond, "", "PitchCond"), (p_surf, "", "SurfType"),
-                                   (make_scalar_param(mat, "ShellLayers", 16.0, -560, 740), "", "Layers")):
+                                   (make_scalar_param(mat, "ShellLayers", 16.0, -560, 740), "", "Layers"),
+                                   (make_scalar_param(mat, "RainWater", 1.0, -560, 820), "", "RainWater")):
             if not mel.connect_material_expressions(node, output, march, name):
                 raise RuntimeError(f"TurfMarch input {name} was not connected")
         blade_fine, blade_fine_a, blade_clump = (march, "Fine"), (march, "FineA"), (march, "Clump")
@@ -1706,7 +1783,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             140,
             160,
             unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-            ["WorldPos", "CamPosWS", "BladeFine", "BladeClump", "WearRGB", "LiveWearRGB", "LiveWearA", "Masks", "PitchCond", "SurfType"],
+            ["WorldPos", "CamPosWS", "BladeFine", "BladeClump", "WearRGB", "LiveWearRGB", "LiveWearA", "Masks", "PitchCond", "SurfType", "RainWater"],
             f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float is4G = step(2.5, SurfType) * step(SurfType, 3.5);
@@ -1723,7 +1800,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float distMix = smoothstep(1600.0, 5200.0, camDist);
         float fineH = BladeFine.r;
         float clumpH = lerp(BladeClump.g, max(BladeClump.g, BladeFine.r * 0.90), 0.42);
-        float bladeField = lerp(fineH, clumpH, distMix);
+        float tufts = (1.0 - distMix) * saturate(RainWater) * smoothstep(0.15, 0.55, smoothstep(0.18, 0.86, Masks.x));      // in water, see _turf_march_hlsl
+        float bladeField = lerp(lerp(fineH, clumpH, distMix), BladeClump.g * 0.55 + BladeFine.r * 0.60, tufts);
         // 4G short carpet is dense and uniform; 3G has slightly open lower gaps revealing black rubber crumb
         bladeField = lerp(bladeField, saturate(bladeField * 0.55 + 0.48), is4G);
         bladeField *= lerp(1.0, 0.88, is3G * smoothstep(0.60, 0.05, h));
@@ -1751,11 +1829,12 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float puddle = Masks.x;
         float puddleSub = smoothstep(0.18, 0.86, puddle);
         if (puddleSub > 0.02) {{
-            float waterH = puddleSub * 0.64;
+            float shallow = saturate(RainWater);
+            float waterH = puddleSub * lerp(0.64, lerp(0.42, 0.48, distMix), shallow);
             if (h < waterH) {{
                 return 0.0;
             }}
-            maxH *= (1.0 - 0.50 * smoothstep(0.25, 0.95, puddleSub));
+            maxH *= 1.0 - lerp(0.50 * smoothstep(0.25, 0.95, puddleSub), 0.14 * smoothstep(0.10, 0.50, puddleSub), shallow);
         }}
 
         float density = bladeField * maxH + distMix * (1.0 - h) * (1.0 - mudWear * 0.92) * (1.0 - puddleSub) * 0.14;
@@ -1773,6 +1852,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         mel.connect_material_expressions(shell_masks, "", shell_opacity, "Masks")
         mel.connect_material_expressions(p_cond, "", shell_opacity, "PitchCond")
         mel.connect_material_expressions(p_surf, "", shell_opacity, "SurfType")
+        mel.connect_material_expressions(make_scalar_param(mat, "RainWater", 1.0, -560, 820), "", shell_opacity, "RainWater")
         blade_fine, blade_fine_a, blade_clump = (s_blade_fine, "RGB"), (s_blade_fine, "A"), (s_blade_clump, "RGB")
         shell_opacity = (shell_opacity, "")
 
@@ -1809,6 +1889,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             "Dirt",
             "TurfDrift",
             "Calm",
+            "RainWater",
         ],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
@@ -1899,6 +1980,10 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float paintHold = smoothstep(0.16, 0.42, h) * (1.0 - smoothstep(0.15, 0.72, scuff) * 0.88) * saturate(0.62 + 0.55 * BladeFine.r) * saturate(0.80 + 0.45 * wearFbm);
         float3 lineCol = lerp(float3(0.50, 0.52, 0.48), float3(0.94, 0.43, 0.08), snowLines);
         paintHold = lerp(paintHold, 0.95, snowLines * (1.0 - saturate(mudRag * 1.2)));
+        // Soaked blades: darker from above, pale at a low angle, where the water between them mirrors the sky.
+        float soaked = smoothstep(0.08, 0.60, Masks.x) * saturate(RainWater);
+        float lowAngle = pow(1.0 - saturate(abs(CamVecWS.z)), 3.0);
+        bladeCol = lerp(bladeCol * (1.0 - 0.24 * soaked), float3(0.125, 0.165, 0.110), soaked * lowAngle * 0.45 * saturate(3.0 * fineB - 0.7));
         return lerp(bladeCol, lineCol, rawLine * paintHold);
         """,
         "TurfShellColor",
@@ -1925,6 +2010,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(p_cond, "", shell_col, "PitchCond")
     mel.connect_material_expressions(p_surf, "", shell_col, "SurfType")
     mel.connect_material_expressions(p_tuft, "", shell_col, "TuftAmount")
+    mel.connect_material_expressions(make_scalar_param(mat, "RainWater", 1.0, -300, 120), "", shell_col, "RainWater")
     mel.connect_material_expressions(s_dirt, "", shell_col, "Dirt")
 
     shell_col = add_grass_warmth(mat, shell_col, 360, -240)
@@ -1934,13 +2020,17 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         140,
         20,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["WorldPos", "Calm", "Wetness", "Masks", "BladeFine"],
+        ["WorldPos", "Calm", "Wetness", "Masks", "BladeFine", "RainWater"],
         """
         float h = saturate((WorldPos.z - 0.10) / 2.10);
         h = lerp(h, Calm.y, Calm.x);
         float dryRgh = lerp(0.92, 0.76, h) + (BladeFine.b - 0.5) * 0.06;
         // Keep wet grass blades fibrous (~0.42) so floodlights don't turn whole stripes into white plastic glare
         float wetRgh = lerp(dryRgh, 0.42, saturate(Wetness) * 0.78);
+        // A film of water on the blades that stand in it: a soft sheen over the puddle, not only glints between them. Not the same on
+        // every blade, otherwise it looks like mist from close up.
+        float film = smoothstep(0.15, 0.80, Masks.x) * saturate(RainWater) * saturate(3.0 * BladeFine.b - 0.9);
+        wetRgh = lerp(wetRgh, 0.38, film);
         return clamp(lerp(wetRgh, 0.72, max(Masks.y, Masks.z)), 0.34, 0.94);
         """,
         "TurfShellRoughness",
@@ -1950,6 +2040,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(p_wet, "", shell_rgh, "Wetness")
     mel.connect_material_expressions(shell_masks, "", shell_rgh, "Masks")
     mel.connect_material_expressions(*blade_fine, shell_rgh, "BladeFine")
+    mel.connect_material_expressions(make_scalar_param(mat, "RainWater", 1.0, -100, 140), "", shell_rgh, "RainWater")
 
     shell_ao = make_custom_node(
         mat,
