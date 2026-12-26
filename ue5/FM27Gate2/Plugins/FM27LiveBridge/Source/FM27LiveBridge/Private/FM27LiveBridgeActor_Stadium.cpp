@@ -605,6 +605,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	DestroyCustomStadium();
 	CustomStadiumActor = Host;
 	const int32 CalibratedMats = CalibratedMids.Num();
+	ForgetSeats();
 	LastCalibratedStadiumMaterialCount = CalibratedMats;
 	SetActorTreeHidden(DefaultStadiumRoot, bHideDefaultStadium);
 	bHideDefaultPitchActive = bHideDefaultPitch;
@@ -634,14 +635,15 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	SyncStadiumAdboardsAndScreens(CustomStadiumActor);
 	RefreshCurrentCamera();
 	UpdateStadiumLightingCaptures();
-	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s, calibrated mats: %d, crowds: %d"),
-		*Label, *GlbPath, bReverseTangents ? TEXT("yes") : TEXT("no"), CalibratedMats, SpawnedCrowdTotalCount);
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded drop-in stadium GLB '%s' (%s), reverse tangents: %s, calibrated mats: %d (%d of seats), crowds: %d"),
+		*Label, *GlbPath, bReverseTangents ? TEXT("yes") : TEXT("no"), CalibratedMats, SeatMids[0].Num() + SeatMids[1].Num(), SpawnedCrowdTotalCount);
 	return true;
 }
 
 void AFM27LiveBridgeActor::RestoreDefaultStadium()
 {
 	DestroyCustomStadium();
+	ForgetSeats();
 	LastCalibratedStadiumMaterialCount = 0;
 	bHideDefaultPitchActive = false;
 	RoofCutawayYCm = -3350.0f;
