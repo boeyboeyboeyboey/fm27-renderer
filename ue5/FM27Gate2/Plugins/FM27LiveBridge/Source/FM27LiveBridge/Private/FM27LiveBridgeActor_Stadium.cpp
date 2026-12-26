@@ -767,14 +767,17 @@ bool AFM27LiveBridgeActor::LoadCustomStadiumForTest(const FString& ConfigOrGlbDi
 		bReverseTangents, BroadcastCameraOffsetCm, NativePitchHalfExtentsCm, Label);
 	if (bLoaded)
 	{
-		// These grounds keep all eight floodlights with shadows. In the pack (386, 23 Dec 2026) the roof takes more than 5% of
+		// Here all eight floodlights throw shadows, unless they shine through the roof (see below). In the pack (386, 23 Dec 2026) the roof takes more than 5% of
 		// the floodlights off the pitch at the three below and one closed one. Under the closed roof of 776297 four shadowed
 		// lamps came out 6 to 9% brighter than eight.
 		static const TCHAR* const RoofBelowLamps[] = { TEXT("70096158"), TEXT("1046"), TEXT("630") };
 		const bool bRoofBlocksLamps = bRoofClosed || Algo::AnyOf(RoofBelowLamps, [&Label](const TCHAR* Id) { return Label == Id; });
+		// At these three and 107207 the roof took light off the pitch, at all but 1046 with a black shadow across it. In reality the lamps hang below such a roof,
+		// so ours shine through it, as at all other grounds.
+		const bool bLowRoof = Label == TEXT("107207") || (bRoofBlocksLamps && !bRoofClosed);
 		SetStadiumLightingFacts(
 			FMath::IsFinite(PitchDayShade) ? FMath::Clamp(static_cast<float>(PitchDayShade), 0.0f, 1.0f) : 0.0f,
-			bRoofClosed, bIndoorLighting, bRoofBlocksLamps);
+			bRoofClosed, bIndoorLighting, bRoofBlocksLamps, bLowRoof);
 	}
 	RefreshHudStatusString((bHasLastSlot && LastAppliedSlot.IsValid()) ? LastAppliedSlot.Get() : nullptr);
 	return bLoaded;

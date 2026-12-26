@@ -187,9 +187,12 @@ int main(int ac,char**av){ T0=std::chrono::steady_clock::now(); if(ac<6){printf(
                 float s=4*PI/rays;for(int j=0;j<9;j++){float w=Y[r*9+j]*s;for(int k=0;k<K;k++){o[k].c[0][j]+=L[k].x*w;o[k].c[1][j]+=L[k].y*w;o[k].c[2][j]+=L[k].z*w;}}}
             for(const Lamp&l:Lamps)if(l.soft){V d;float r,s=reach(l,p,d,r),y[9];if(s*l.most<.01f||trace(p,d,r-60,nullptr,true,true))continue;sh(d,y);for(int j=0;j<9;j++)for(int k=0;k<K;k++){V a=l.power[k]*(s*y[j]);o[k].c[0][j]+=a.x;o[k].c[1][j]+=a.y;o[k].c[2][j]+=a.z;}}
             // Lamps that throw no shadows in the game: their direct light comes from here, so they need not be drawn. 0.6 is only for light that bounces.
+            // Closer than 10 m a lamp gets no brighter. Hardly anything but roof steel is that close: without this limit the numbers ran over beside a lamp, and steel
+            // around it turned black, or glared like a neon tube.
+            static const float Closest2=1000.f*1000.f;
             // Nine numbers are too few for a lamp: level ground would get up to 8% too little from a low one. The seventh makes up for it.
             Turf t;t.i=onGrass[i]&&std::fabs(p.x)<5900&&std::fabs(p.y)<4050?i:-1;for(int k=0;k<K&&t.i>=0;k++)t.other[k]=level(o[k]);
-            for(const Lamp&l:Lamps)if(l.given>0){V d;float r,s=reach(l,p,d,r)*(l.square?1/.6f:1),y[9];if(s*l.given<.01f)continue;sh(d,y);if(d.z>0)y[6]+=std::min(1.f,d.z*10)*(d.z-(.25f+.5f*d.z+.15625f*(3*d.z*d.z-1)))/.49542f;for(int j=0;j<9;j++)for(int k=0;k<K;k++){V a=l.shown[k]*(s*y[j]);o[k].c[0][j]+=a.x;o[k].c[1][j]+=a.y;o[k].c[2][j]+=a.z;}}
+            for(const Lamp&l:Lamps)if(l.given>0){V d;float r,s=reach(l,p,d,r),y[9];if(l.square)s*=std::min(1.f,r*r/Closest2)/.6f;if(s*l.given<.01f)continue;sh(d,y);if(d.z>0)y[6]+=std::min(1.f,d.z*10)*(d.z-(.25f+.5f*d.z+.15625f*(3*d.z*d.z-1)))/.49542f;for(int j=0;j<9;j++)for(int k=0;k<K;k++){V a=l.shown[k]*(s*y[j]);o[k].c[0][j]+=a.x;o[k].c[1][j]+=a.y;o[k].c[2][j]+=a.z;}}
             if(t.i>=0){for(int k=0;k<K;k++)t.all[k]=level(o[k]);
                 #pragma omp critical
                 turf.push_back(t);}

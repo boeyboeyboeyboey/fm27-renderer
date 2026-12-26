@@ -1672,9 +1672,13 @@ private:
 	bool bStadiumRoofClosed = false;
 	/** stadium.json indoor_lighting: no useful daylight either, so the floodlit look is used at any hour. */
 	bool bStadiumIndoorLighting = false;
-	/** Closed roofs and roofs that hang below the floodlights: every lamp keeps its shadow, or the pitch gets too bright. */
+	/** Closed roofs and roofs that hang below the floodlights: every lamp keeps its shadow, or the pitch gets too bright, unless bLampsThroughRoof. */
 	bool bStadiumRoofBlocksLamps = false;
-	void SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting, bool bRoofBlocksLamps = false);
+	/** The floodlights hang above or inside this ground's low roof, and whether they now shine through it (r.FM27.LowRoofLamps). */
+	bool bStadiumLowRoof = false;
+	bool bLampsThroughRoof = false;
+	bool WantsLampsThroughRoof() const;
+	void SetStadiumLightingFacts(float PitchDayShade, bool bRoofClosed, bool bIndoorLighting, bool bRoofBlocksLamps = false, bool bLowRoof = false);
 	/** Sky and bounce light per place, worked out beforehand (FM27LiveBridgeActor_StoredLight.cpp). */
 	TSharedPtr<class FPrecomputedVolumetricLightmap> StoredLight;
 	UPROPERTY(Transient)
