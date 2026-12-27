@@ -25,6 +25,10 @@ static TAutoConsoleVariable<float> CVarFM27RoofNight(
 	TEXT("r.FM27.RoofNight"), 0.85f,
 	TEXT("How much darker the underside of the roof is under floodlights: 0.85 = nearly black, as in match photos, 0 = light grey, as before 27 Dec 2026. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27MattWalls(
+	TEXT("r.FM27.MattWalls"), 1,
+	TEXT("No white dots where floodlights shine on walls and low roofs: 1 = on, 0 = as before 27 Dec 2026. For tests: 2 = only walls without a real roughness picture become matt, 3 = only fewer bumps on glossy parts. Can be changed during a match."));
+
 using namespace FM27BridgeInternal;
 
 /** Kept outside the actor, whose size is limited */
@@ -38,6 +42,8 @@ struct FFM27LampGlow
 	TWeakObjectPtr<AActor> RoofOf;		// the ground whose roof was set, and to what: the same ground loaded again is a new actor
 	float RoofShown = 0.0f;
 	float RoofSides = 1.0e6f;			// from this height up walls and steel get darker too
+	TWeakObjectPtr<AActor> WallsOf;		// the same for the shine of the walls
+	int32 WallsShown = 0;
 };
 
 namespace FM27Bridge_LampGlow
@@ -94,6 +100,34 @@ namespace FM27Bridge_LampGlow
 			}
 		});
 	}
+
+	/** Takes the dots out of the lamps' mirror image, see calm_walls in build_stadium_snow.py */
+	void CalmWalls(FFM27LampGlow& G, AActor* Stadium, int32 Wanted)
+	{
+		if (G.WallsOf != Stadium)
+		{
+			G.WallsOf = Stadium;
+			G.WallsShown = 0;		// what a new material starts with
+		}
+		if (!IsValid(Stadium) || Wanted == G.WallsShown)
+		{
+			return;
+		}
+		G.WallsShown = Wanted;
+		Stadium->ForEachComponent<UStaticMeshComponent>(false, [Wanted](UStaticMeshComponent* Part)
+		{
+			for (int32 i = 0; i < Part->GetNumMaterials(); ++i)
+			{
+				UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Part->GetMaterial(i));
+				float Now = 0.0f;
+				if (Mid && Mid->GetScalarParameterValue(TEXT("WallsFlat"), Now))
+				{
+					Mid->SetScalarParameterValue(TEXT("WallsFlat"), Wanted == 1 || Wanted == 2 ? 1.0f : 0.0f);
+					Mid->SetScalarParameterValue(TEXT("WallsCalm"), Wanted == 1 || Wanted == 3 ? 1.0f : 0.0f);
+				}
+			}
+		});
+	}
 }
 using namespace FM27Bridge_LampGlow;
 
@@ -140,6 +174,7 @@ void AFM27LiveBridgeActor::UpdateLampGlow()
 	// A hall has house lights that reach its roof, and at dusk the sky still does
 	const float RoofNight = FMath::Clamp(CVarFM27RoofNight.GetValueOnGameThread(), 0.0f, 1.0f);
 	DarkenRoof(G, CustomStadiumActor, bStadiumIndoorLighting || EffectiveLightingMode == 1 ? 0.0f : EffectiveLightingMode == 2 ? 0.6f * RoofNight : RoofNight);
+	CalmWalls(G, CustomStadiumActor, FMath::Clamp(CVarFM27MattWalls.GetValueOnGameThread(), 0, 3));
 
 	const float Wanted = FMath::Clamp(CVarFM27LampGlow.GetValueOnGameThread(), 0.0f, 2.0f);
 	const bool bOn = EffectiveLightingMode != 1 || EffectiveWeatherMode != 1 || bStadiumIndoorLighting;		// off on a clear day in the open only
