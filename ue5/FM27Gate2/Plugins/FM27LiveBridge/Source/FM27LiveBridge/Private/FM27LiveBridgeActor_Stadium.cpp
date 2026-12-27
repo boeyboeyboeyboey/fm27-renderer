@@ -602,6 +602,7 @@ bool AFM27LiveBridgeActor::LoadGlbStadiumFromSpec(
 	int32 LoadedMeshes = 0;
 	TSet<UMaterialInstanceDynamic*> CalibratedMids;
 	FFM27StadiumPictures Pictures(*Asset);
+	MeshConfig.MaterialsConfig.bLoadMipMaps = Pictures.Prepares();
 	for (const FglTFRuntimeScene& Sc : Scenes)
 	{
 		for (int32 RootIdx : Sc.RootNodesIndices)
