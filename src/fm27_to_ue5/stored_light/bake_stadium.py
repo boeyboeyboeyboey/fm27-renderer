@@ -76,7 +76,7 @@ def list_parts(stadium: str) -> int:
     (DATA / "Parts").mkdir(parents=True, exist_ok=True)
     target, content = DATA / "Parts" / f"{stadium}.parts", struct.pack("<QI", size, len(parts)) + b"".join(parts)
     if target.exists() and target.read_bytes() != content:
-        for old in DATA.glob(f"{stadium}_*.bin"):       # calculated for another version of the stadium
+        for old in [*DATA.glob(f"{stadium}_*.bin"), *DATA.glob(f"{stadium}_*.rough")]:       # calculated for another version of the stadium
             old.unlink()
     target.write_bytes(content)
     return len(parts)

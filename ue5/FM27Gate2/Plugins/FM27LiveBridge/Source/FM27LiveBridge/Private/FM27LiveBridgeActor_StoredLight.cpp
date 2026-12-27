@@ -41,6 +41,12 @@ static TAutoConsoleVariable<int32> CVarFM27StoredLamps(
 	TEXT("1 = lamps that throw no shadows are not drawn, their light on pitch, players and stands comes from the stored light too, 0 = all lamps are drawn."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarFM27QuickLight(
+	TEXT("r.FM27.QuickLight"),
+	1,
+	TEXT("At a ground without stored light: 1 = a rough one is calculated first and shown until the full one is there, 0 = the same sky light everywhere until then."),
+	ECVF_Default);
+
 /** Share of a lamp's stored power that is its direct light: none for lamps with shadows, none in rain, because the wet pitch mirrors
  *  the lamps, and on clear days and evenings only for the four far lamps (r.FM27.DayFloodlights 0). */
 static float StoredLampShare(const FString& Kind, const ULightComponent* Lamp)
@@ -65,6 +71,17 @@ static FString StoredLightFileKind(const FString& Kind, const TArray<TObjectPtr<
 	return FString(bThroughRoof ? TEXT("r") : TEXT("")) + (bAny ? TEXT("l") : TEXT("")) + Kind;
 }
 
+static FString StoredLightFolder()
+{
+	// ProjectSavedDir() is in the user profile with -game.
+	return FM27BridgeInternal::FindDataFolder(TEXT("Saved/StoredLight"), TEXT("Saved/StoredLight"));
+}
+
+static FString RoughStoredLight(const FString& Stadium, const FString& FileKind)
+{
+	return FPaths::Combine(StoredLightFolder(), FString::Printf(TEXT("%s_%s.rough"), *Stadium, *FileKind));
+}
+
 void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
 {
 	const double Now = FPlatformTime::Seconds();
@@ -75,17 +92,24 @@ void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
 		{
 			FPlatformProcess::CloseProc(StoredLightCalculation);
 			StoredLightCalculating.Reset();
-			if (!StoredLight || bStoredLightWithoutLamps)
+			if (!StoredLight || bStoredLightWithoutLamps || bStoredLightRough)
 			{
 				StoredLightPath.Reset();	// a file for another sun may have been replaced
 				bStoredLightDue = true;
 			}
 		}
+		else if (!StoredLight && CVarFM27QuickLight.GetValueOnGameThread() != 0
+			&& FPaths::FileExists(RoughStoredLight(ActiveStadiumLabel, StoredLightFileKind(StoredLightKind, FloodLightActors, bLampsThroughRoof))))
+		{
+			bStoredLightDue = true;
+		}
 	}
-	static int32 LampSetting = 1;
-	if (bStoredLightDue || CVarFM27StoredLight.GetValueOnGameThread() != StoredLightSetting || CVarFM27StoredLamps.GetValueOnGameThread() != LampSetting)
+	static int32 LampSetting = 1, QuickSetting = 1;
+	if (bStoredLightDue || CVarFM27StoredLight.GetValueOnGameThread() != StoredLightSetting || CVarFM27StoredLamps.GetValueOnGameThread() != LampSetting
+		|| CVarFM27QuickLight.GetValueOnGameThread() != QuickSetting)
 	{
 		LampSetting = CVarFM27StoredLamps.GetValueOnGameThread();
+		QuickSetting = CVarFM27QuickLight.GetValueOnGameThread();
 		UpdateStoredLight();
 	}
 	// Not at once: light and weather may change a few times in a row, and a stadium has just been loaded.
@@ -94,12 +118,6 @@ void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
 		StoredLightMissingSince = 0.0;
 		CalculateStoredLight();
 	}
-}
-
-static FString StoredLightFolder()
-{
-	// ProjectSavedDir() is in the user profile with -game.
-	return FM27BridgeInternal::FindDataFolder(TEXT("Saved/StoredLight"), TEXT("Saved/StoredLight"));
 }
 
 /** Lets a separate program (src/fm27_to_ue5/stored_light/bake.cpp) work out the light that is missing here, beside the match and only
@@ -161,10 +179,17 @@ void AFM27LiveBridgeActor::CalculateStoredLight()
 	}
 	WriteStoredLightCrowd(FPaths::Combine(Folder, ActiveStadiumLabel + TEXT(".crowd")));
 	const int32 Threads = FMath::Clamp(FPlatformMisc::NumberOfCoresIncludingHyperthreads() / 3, 2, 4);
-	const FString Arguments = FString::Printf(TEXT("\"%s\" \"%s\" \"%s\" %d %s"), *Folder, *ActiveStadiumLabel, *FPaths::ConvertRelativePathToFull(Stadium), Threads, *Kinds);
+	// First a rough one of the light that is wanted now, unless there is already something to look at.
+	const bool bRoughFirst = CVarFM27QuickLight.GetValueOnGameThread() != 0 && !StoredLight;
+	const FString Rough = bRoughFirst ? FString::Printf(TEXT("quick:%s%s "), Kinds.StartsWith(TEXT("own:")) ? TEXT("own:") : TEXT(""), *FileKind) : FString();
+	if (bRoughFirst && IFileManager::Get().Delete(*RoughStoredLight(ActiveStadiumLabel, FileKind), false, false, true))
+	{
+		StoredLightPath.Reset();	// one that is there and not shown did not fit, the new one has the same name
+	}
+	const FString Arguments = FString::Printf(TEXT("\"%s\" \"%s\" \"%s\" %d %s%s"), *Folder, *ActiveStadiumLabel, *FPaths::ConvertRelativePathToFull(Stadium), Threads, *Rough, *Kinds);
 	StoredLightCalculation = FPlatformProcess::CreateProc(*Program, *Arguments, true, true, true, nullptr, -2, nullptr, nullptr);
 	StoredLightLookedAt = FPlatformTime::Seconds();
-	UE_LOG(LogFM27LiveBridge, Log, TEXT("Stored light: calculating %s for '%s'%s"), *Kinds, *ActiveStadiumLabel, StoredLightCalculation.IsValid() ? TEXT("") : TEXT(", but the program did not start"));
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("Stored light: calculating %s%s for '%s'%s"), *Rough, *Kinds, *ActiveStadiumLabel, StoredLightCalculation.IsValid() ? TEXT("") : TEXT(", but the program did not start"));
 }
 
 void AFM27LiveBridgeActor::StopStoredLightCalculation()
@@ -240,6 +265,13 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 		bStoredLightWithoutLamps = FPaths::FileExists(Without);
 		Wanted = bStoredLightWithoutLamps ? Without : Wanted;
 	}
+	bStoredLightRough = false;
+	if (Wanted.IsEmpty() && StoredLightSetting == 1 && !StoredLightKind.IsEmpty() && CVarFM27QuickLight.GetValueOnGameThread() != 0)
+	{
+		const FString Rough = RoughStoredLight(ActiveStadiumLabel, FileKind);
+		bStoredLightRough = FPaths::FileExists(Rough);
+		Wanted = bStoredLightRough ? Rough : Wanted;
+	}
 	StoredLightMissingSince = 0.0;
 	if (StoredLightSetting != 1)
 	{
@@ -247,7 +279,7 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	}
 	if (Wanted == StoredLightPath && SameSun(StoredLightToSun))
 	{
-		if ((!StoredLight || bStoredLightWithoutLamps) && StoredLightSetting == 1)
+		if ((!StoredLight || bStoredLightWithoutLamps || bStoredLightRough) && StoredLightSetting == 1)
 		{
 			StoredLightMissingSince = FPlatformTime::Seconds();
 		}
@@ -301,11 +333,14 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 			StoredLight = MakeShared<FPrecomputedVolumetricLightmap>();
 			StoredLight->AddToScene(World->Scene, StoredLightRegistry, &Data, true);
 			StoredLightToSun = FVector(Head.ToSun);
-			StoredLightTried.Remove(FPaths::GetBaseFilename(Wanted));	// may be calculated again if the file goes or the sun moves
+			if (!bStoredLightRough)
+			{
+				StoredLightTried.Remove(FPaths::GetBaseFilename(Wanted));	// may be calculated again if the file goes or the sun moves
+			}
 			IFileManager::Get().SetTimeStamp(*Wanted, FDateTime::UtcNow());	// the calculator removes what was not used for longest
 		}
 	}
-	if ((!bLoaded || bStoredLightWithoutLamps) && StoredLightSetting == 1)
+	if ((!bLoaded || bStoredLightWithoutLamps || bStoredLightRough) && StoredLightSetting == 1)
 	{
 		StoredLightMissingSince = FPlatformTime::Seconds();
 	}
