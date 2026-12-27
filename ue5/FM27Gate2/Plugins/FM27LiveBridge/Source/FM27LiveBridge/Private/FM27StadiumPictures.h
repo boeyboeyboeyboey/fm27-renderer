@@ -15,6 +15,9 @@ public:
 	FFM27StadiumPictures(const FFM27StadiumPictures&) = delete;
 	FFM27StadiumPictures& operator=(const FFM27StadiumPictures&) = delete;
 
+	/** The loader has to ask for the smaller copies too (bLoadMipMaps), or it never gets to the pictures prepared here. */
+	bool Prepares() const { return bPrepares; }
+
 	/** After each piece of the ground: lets go of the copies of its pictures in main memory. */
 	void Release(const UStaticMeshComponent& Smc);
 
@@ -23,6 +26,8 @@ public:
 
 private:
 	int32 Mode = 0;
+	bool bPrepares = false;
+	double Started = 0.0;
 	int64 ReleasedBytes = 0;
 	int64 QueuedBytes = 0;
 };
