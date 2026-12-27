@@ -1702,6 +1702,7 @@ private:
 	float StoredLampShareOnGrass = 0.0f;
 	/** The file with the light of the lamps does not exist yet, the one loaded does not have it. */
 	bool bStoredLightWithoutLamps = false;
+	bool bStoredLightRough = false;	// only until the full one is calculated, like the one above
 	int32 StoredLightSetting = 0;
 	/** Set by every change of light or stadium; the file is loaded once, after all changes of a frame. */
 	bool bStoredLightDue = false;

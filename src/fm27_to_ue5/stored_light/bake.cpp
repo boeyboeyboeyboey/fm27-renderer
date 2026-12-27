@@ -1,6 +1,8 @@
 // Stored light for one stadium: the sky, sun and lamp light that bounced at least once and the lamps of the stands, per place and direction, packed for UE5's
 // volumetric lightmap. Works out several kinds of light (weathers) at once: the rays are the same, only the brightness differs.
 //   bake <folder> <stadium> <stadium.glb> <threads> <kind,kind,...> [<kind,kind,...> ...]
+// A group quick:<kind> comes out in a fraction of the time, from fewer rays, as <stadium>_<kind>.rough. It goes when the .bin is there.
+// Until it is done twice the threads work, somebody is waiting for it.
 // Reads <folder>/Parts/<stadium>.parts, <stadium>.crowd and Kinds/<kind>.light and .sky, writes <stadium>_<kind>.bin. The kinds of
 // one group must share the sun's direction. own:<kind> stands for Kinds/<stadium>_<kind>: lamps of this stadium only.
 // Built and set up by bake_stadium.py, started by FM27LiveBridgeActor_StoredLight.cpp.
@@ -46,7 +48,7 @@ static bool trace(V o,V d,float tmax,Hit*h,bool any,bool solid=false){ V inv{1/(
         else{ float a=box(N[n.first]),b=box(N[n.first+1]); int x=n.first,y=n.first+1; if(a>b){std::swap(a,b);std::swap(x,y);} if(a>1e29f){if(!sp)break;c=st[--sp];}else{if(b<1e29f)st[sp++]=y;c=x;} } }
     if(hit<0)return false; if(h){h->t=t;h->tri=hit;} return true; }
 static void sh(V d,float*y){ y[0]=.282095f;y[1]=-.488603f*d.y;y[2]=.488603f*d.z;y[3]=-.488603f*d.x;y[4]=1.092548f*d.x*d.y;y[5]=-1.092548f*d.y*d.z;y[6]=.315392f*(3*d.z*d.z-1);y[7]=-1.092548f*d.x*d.z;y[8]=.546274f*(d.x*d.x-d.y*d.y); }
-static const float PI=3.14159265f; static const int MAXK=5;
+static const float PI=3.14159265f; static const int MAXK=5, QuickRays=36, QuickBounce=16;
 struct Kind{std::string name;bool snow;V toSun,sun;int shadow;float stands;std::vector<V> sky;std::vector<V> rayFar,rayNear;}; static std::vector<Kind> Kinds; static int K;
 struct Lamp{V at,aim;float radius,cosIn,cosOut;int square;float fade;int shadow,ies;V power[MAXK];float most;bool soft;V shown[MAXK];float given;/* the part that is not lit live */}; static std::vector<Lamp> Lamps;
 static float beam(float c){ static const float K[19]={1,.995f,.985f,.97f,.95f,.925f,.895f,.86f,.815f,.76f,.695f,.615f,.52f,.41f,.28f,.14f,.04f,.005f,0}; float a=std::acos(std::min(1.f,std::max(-1.f,c)))*57.29578f/5; if(a>=18)return 0; int i=(int)a; return K[i]+(K[i+1]-K[i])*(a-i); }
@@ -106,10 +108,10 @@ static void shrink(const std::string&file){ HANDLE h=CreateFileA(file.c_str(),GE
     if(HMODULE m=LoadLibraryA("wofutil.dll"))if(auto set=(HRESULT(WINAPI*)(HANDLE,ULONG,PVOID,ULONG))GetProcAddress(m,"WofSetFileDataLocation")){ULONG how[2]={3,0};set(h,2,how,sizeof how);} CloseHandle(h); }
 // The oldest files go when all together take more than 10 GB. The plugin renews a file's date when it uses it.
 static void tidy(const std::string&keep){ namespace fs=std::filesystem; struct F{fs::file_time_type at;fs::path p;uint64_t size;}; std::vector<F> all;uint64_t sum=0; std::error_code e;
-    for(auto&d:fs::directory_iterator(Folder,e)){if(d.path().extension()==".tmp")fs::remove(d.path(),e);/* of a run that was stopped */if(d.path().extension()==".bin"){DWORD hi=0,lo=GetCompressedFileSizeW(d.path().c_str(),&hi);uint64_t s=(uint64_t)hi<<32|lo;all.push_back({d.last_write_time(e),d.path(),s});sum+=s;}}
+    for(auto&d:fs::directory_iterator(Folder,e)){if(d.path().extension()==".tmp")fs::remove(d.path(),e);/* of a run that was stopped */if(d.path().extension()==".bin"||d.path().extension()==".rough"){DWORD hi=0,lo=GetCompressedFileSizeW(d.path().c_str(),&hi);uint64_t s=(uint64_t)hi<<32|lo;all.push_back({d.last_write_time(e),d.path(),s});sum+=s;}}
     std::sort(all.begin(),all.end(),[](const F&a,const F&b){return a.at<b.at;}); for(const F&f:all){if(sum<=10ull<<30)break;if(f.p.filename().string().rfind(keep+"_",0)==0)continue;if(fs::remove(f.p,e)){sum-=f.size;say("removed %s to make room",f.p.filename().string().c_str());}} }
 int main(int ac,char**av){ T0=std::chrono::steady_clock::now(); if(ac<6){printf("bake <folder> <stadium> <stadium.glb> <threads> <kind,kind,...> ...\n");return 1;}
-    Folder=av[1]; const std::string id=av[2]; const int rays=144; omp_set_num_threads(std::max(1,atoi(av[4]))); SetPriorityClass(GetCurrentProcess(),IDLE_PRIORITY_CLASS);
+    Folder=av[1]; const std::string id=av[2]; const int threads=std::max(1,atoi(av[4])); omp_set_num_threads(!strncmp(av[5],"quick:",6)?std::max(threads,std::min(threads*2,omp_get_num_procs()*2/3)):threads); SetPriorityClass(GetCurrentProcess(),IDLE_PRIORITY_CLASS);
     std::vector<V> v,c; 
     { // the stadium's triangles, straight from the file the game loads
         FILE*f=fopen((Folder+"/Parts/"+id+".parts").c_str(),"rb"); uint64_t size=0;uint32_t count=0; if(!f)return fail("no list of parts for",id); bool ok=fread(&size,8,1,f)==1&&fread(&count,4,1,f)==1&&count<1000000; std::vector<Part> parts(ok?count:0); ok=ok&&fread(parts.data(),sizeof(Part),count,f)==count; fclose(f); if(!ok)return fail("bad list of parts for",id);
@@ -172,16 +174,20 @@ int main(int ac,char**av){ T0=std::chrono::steady_clock::now(); if(ac<6){printf(
         if(w>0){for(int k=0;k<a.n;k++)a.w[k]/=w;seenBy[i]=best*.5f;
             #pragma omp critical
             fix.push_back(a);} } }
-    HD=dirs(64); auto D=dirs(rays); std::vector<float> Y(rays*9);for(int i=0;i<rays;i++)sh(D[i],&Y[i*9]); const float Half=1/16.f;      // half floats end at 65,504
+    say("places looked at from the pitch and the stands"); const float Half=1/16.f;      // half floats end at 65,504
     LampHave.resize((size_t)n*2);Have.resize((size_t)n*2);
     int bad=0; for(int group=5;group<ac;group++){
-        Kinds.clear();Lamps.clear(); for(const char*s=av[group];*s;){const char*e=strchr(s,',');if(!e)e=s+strlen(s);if(e>s){Kind k;k.name.assign(s,e);k.snow=k.name.back()=='5';Kinds.push_back(k);}s=*e?e+1:e;} K=(int)Kinds.size(); if(!K||K>MAXK)return fail("wrong number of kinds in",av[group]);
+        // quick: the same light in a fraction of the time, to look at until the full one is there. From fewer directions, and off the grass only at every second
+        // place each way. The ones between take the light of those next to them, but only of what they can see, or the sky above a roof would shine through it.
+        const char*list=av[group]; const bool quick=!strncmp(list,"quick:",6); if(quick)list+=6; if(!quick)omp_set_num_threads(threads); const int rays=quick?QuickRays:144; HD=dirs(quick?QuickBounce:64); auto D=dirs(rays); std::vector<float> Y(rays*9);for(int i=0;i<rays;i++)sh(D[i],&Y[i*9]);
+        Kinds.clear();Lamps.clear(); for(const char*s=list;*s;){const char*e=strchr(s,',');if(!e)e=s+strlen(s);if(e>s){Kind k;k.name.assign(s,e);k.snow=k.name.back()=='5';Kinds.push_back(k);}s=*e?e+1:e;} K=(int)Kinds.size(); if(!K||K>MAXK)return fail("wrong number of kinds in",av[group]);
         for(int k=0;k<K;k++){if(!readKind(Kinds[k],Lamps,k,id))return fail("cannot read the kind",Kinds[k].name);if(memcmp(&Kinds[k].toSun,&Kinds[0].toSun,sizeof(V)))return fail("another sun in",Kinds[k].name);Kinds[k].rayFar.resize(rays);for(int r=0;r<rays;r++)Kinds[k].rayFar[r]=sky(Kinds[k],D[r]);Kinds[k].rayNear.resize(HD.size());for(size_t r=0;r<HD.size();r++)Kinds[k].rayNear[r]=sky(Kinds[k],HD[r]);}
         standLamps();
         std::fill(LampHave.begin(),LampHave.end(),0);std::fill(Have.begin(),Have.end(),0);LampCache.assign((size_t)n*2*K,0);Cache.assign((size_t)n*2*K,0); std::vector<uint16_t> light((size_t)total*K*27);
+        auto between=[&](int i){int q=pts[i];return !onGrass[i]&&((q%FX|q/FX%FY|q/FX/FY)&1);};
         struct Turf{int i;V all[MAXK],other[MAXK];}; std::vector<Turf> turf; auto upward=[](const Vox&v,int c){return std::max(0.f,.88623f*v.c[c][0]+1.02333f*v.c[c][2]+.49542f*v.c[c][6]);}; auto level=[&](const Vox&v){return V{upward(v,0),upward(v,1),upward(v,2)};};      // light on level ground
         #pragma omp parallel for schedule(dynamic,256)
-        for(int i=0;i<total;i++){ Vox o[MAXK];memset(o,0,sizeof(Vox)*K);V p=pos[i];
+        for(int i=0;i<total;i++){ if(quick&&i<nf&&between(i))continue; Vox o[MAXK];memset(o,0,sizeof(Vox)*K);V p=pos[i];
             auto in=[](float a,float b){float t=std::min(1.f,std::max(0.f,(b+500-std::fabs(a))/500));return t*t*(3-2*t);}; float grass=onGrass[i]?1+(GrassSky-1)*in(p.x,5400)*in(p.y,3550):1;
             for(int r=0;r<rays;r++){Hit h;V L[MAXK];if(!trace(p,D[r],1e6f,&h,false))for(int k=0;k<K;k++)L[k]=Kinds[k].rayFar[r]*grass;else{V m=Nrm[h.tri],a[MAXK],b[MAXK];int side=dot(m,D[r])>0;if(side)m=m*-1.f;direct(p+D[r]*h.t,m,h.tri,side,h.t,a);indirect(h.tri,side,m,b);for(int k=0;k<K;k++)L[k]=colour(h.tri,Kinds[k])*(a[k]+b[k])*(1/PI);}
                 float s=4*PI/rays;for(int j=0;j<9;j++){float w=Y[r*9+j]*s;for(int k=0;k<K;k++){o[k].c[0][j]+=L[k].x*w;o[k].c[1][j]+=L[k].y*w;o[k].c[2][j]+=L[k].z*w;}}}
@@ -199,6 +205,12 @@ int main(int ac,char**av){ T0=std::chrono::steady_clock::now(); if(ac<6){printf(
             for(int k=0;k<K;k++)for(int j=0;j<27;j++)light[((size_t)i*K+k)*27+j]=half(o[k].c[0][j]*Half); }
         LampCache=std::vector<uint32_t>();Cache=std::vector<uint32_t>(); say("light gathered for %s",av[group]);
         for(int k=0;k<K;k++){ std::vector<Vox> vox(total),old; for(int i=0;i<total;i++)for(int j=0;j<27;j++)vox[i].c[0][j]=full(light[((size_t)i*K+k)*27+j])/Half;
+            if(quick)for(int axis=0;axis<3;axis++){      // along x, then y, then z: the two next to a place along the last axis on which it was left out are known by then
+            #pragma omp parallel for schedule(dynamic,4096)
+            for(int i=0;i<nf;i++){ if(!between(i))continue; int q=pts[i],x=q%FX,y=q/FX%FY,z=q/FX/FY; if((z&1?2:y&1?1:0)!=axis)continue; Vox a;memset(&a,0,sizeof a);float w=0; const bool open=link[i]>>(axis*2)&3;
+                for(int c=0;c<2;c++){int d=1-2*c,g=idx[((size_t)(z+(axis==2)*d)*FY+y+(axis==1)*d)*FX+x+(axis==0)*d];if(g<0||onGrass[g]||(open&&!(link[i]>>(axis*2+c)&1)))continue;/* the grass sees more sky, see GrassSky */
+                    float b=open?1:seenBy[g]+.05f;w+=b;for(int j=0;j<27;j++)a.c[0][j]+=vox[g].c[0][j]*b;}
+                if(w>0)for(int j=0;j<27;j++)vox[i].c[0][j]=a.c[0][j]/w; } }
             for(int round=0;round<3;round++){ old=vox;
             #pragma omp parallel for schedule(dynamic,4096)
             for(int i=0;i<nf;i++){ if(!link[i])continue; int q=pts[i],x=q%FX,y=q/FX%FY,z=q/FX/FY; Vox a=old[i];float w=1; for(int d=0;d<6;d++)if(link[i]>>d&1){int g=idx[((size_t)(z+(d==4)-(d==5))*FY+y+(d==2)-(d==3))*FX+x+(d==0)-(d==1)];w+=1;for(int j=0;j<27;j++)a.c[0][j]+=old[g].c[0][j];} for(int j=0;j<27;j++)vox[i].c[0][j]=a.c[0][j]/w; } }
@@ -218,9 +230,9 @@ int main(int ac,char**av){ T0=std::chrono::steady_clock::now(); if(ac<6){printf(
         for(int c=0;c<3;c++)for(int j=0;j<8;j++){float a=o.c[c][0]>1e-6f?o.c[c][j+1]/o.c[c][0]/den[j]:0;co[c*2+j/4][q*4+j%4]=(uint8_t)std::min(255.f,std::max(0.f,(a*.5f+.5f)*255+.5f));} };
     int b=0; for(int z=0;z<CZ;z++)for(int y=0;y<CY;y++)for(int x=0;x<CX;x++,b++){ for(int k=0;k<125;k++)put(b,k,vox[nf+((z*4+k/25)*GY+y*4+k/5%5)*GX+x*4+k%5]); for(int s=0;s<64;s++){size_t q=((size_t)(z*4+s/16)*IY+y*4+s/4%4)*IX+x*4+s%4;uint8_t e[4]={(uint8_t)(b%bx),(uint8_t)(b/bx%by),(uint8_t)(b/bx/by),4};memcpy(&ind[q*4],e,4);} }
     for(int g:fine){int x=g%IX*4,y=g/IX%IY*4,z=g/IX/IY*4;for(int k=0;k<125;k++)put(b,k,vox[idx[((z+k/25)*FY+y+k/5%5)*FX+x+k%5]]);uint8_t e[4]={(uint8_t)(b%bx),(uint8_t)(b/bx%by),(uint8_t)(b/bx/by),1};memcpy(&ind[g*4],e,4);b++;}
-            const std::string to=Folder+"/"+id+"_"+Kinds[k].name+".bin",tmp=to+".tmp"; FILE*f=fopen(tmp.c_str(),"wb"); if(!f)return fail("cannot write",tmp);
+            const std::string name=Folder+"/"+id+"_"+Kinds[k].name,to=name+(quick?".rough":".bin"),tmp=to+".tmp"; FILE*f=fopen(tmp.c_str(),"wb"); if(!f)return fail("cannot write",tmp);
             int32_t hd[8]={0x344D4C46,IX,IY,IZ,DX,DY,DZ,bricks}; float bd[6]={O.x,O.y,O.z,O.x+CX*1600.f,O.y+CY*1600.f,O.z+CZ*1600.f}; fwrite(hd,4,8,f);fwrite(bd,4,6,f);V ts=Kinds[k].sun.x>0?Kinds[k].toSun:V{0,0,0};fwrite(&ts,4,3,f);fwrite(ind.data(),1,ind.size(),f);fwrite(amb.data(),4,cells,f);for(auto&k:co)fwrite(k.data(),1,k.size(),f);fwrite(bent.data(),1,bent.size(),f);fwrite(dl.data(),1,dl.size(),f);
             if(share>0){fwrite(&share,4,1,f);say("%.2f of the light on the pitch from lamps",share);}
-            bool ok=!ferror(f); ok=!fclose(f)&&ok; if(ok)shrink(tmp); if(!ok||!MoveFileExA(tmp.c_str(),to.c_str(),MOVEFILE_REPLACE_EXISTING)){DeleteFileA(tmp.c_str());bad=fail("cannot write",to);continue;}
-            say("done: %s, %d bricks, %.1f MB",Kinds[k].name.c_str(),bricks,(cells*33+ind.size())/1048576.); } }
+            bool ok=!ferror(f); ok=!fclose(f)&&ok; if(ok&&!quick)shrink(tmp); if(!ok||!MoveFileExA(tmp.c_str(),to.c_str(),MOVEFILE_REPLACE_EXISTING)){DeleteFileA(tmp.c_str());bad=fail("cannot write",to);continue;} if(!quick)DeleteFileA((name+".rough").c_str());
+            say("done: %s%s, %d bricks, %.1f MB",quick?"rough ":"",Kinds[k].name.c_str(),bricks,(cells*33+ind.size())/1048576.); } }
     tidy(id); say("finished"); return bad; }
