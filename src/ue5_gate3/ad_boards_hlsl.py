@@ -49,7 +49,9 @@ LIGHTS = PLACE + f"""
         float round_ = 1.9 * (1.0 - smoothstep(0.26, 0.46, length(dot_)));          // about as bright on average as without dots
         float joint = 1.0 - 0.75 * step(frac(along_ / 96.0), 0.006);
         sponsor *= {LEVEL} * lerp(1.0, round_ * joint, near_);
-        float px = 1.0;                             // the events below multiply with it
+        // The code below multiplies with it: events and the place where the ball hits keep the dots and the brightness they always had
+        float px = 0.86 + 0.14 * sin(UV.x * 260.0 * 3.14159) * sin(UV.y * 42.0 * 3.14159);
+        if (EventMode < 0.5) {{ px = lerp(1.0, px, HitAge < 2.0 ? saturate(exp(-distance(WorldPos, HitPos) * 0.0085) * (1.0 - HitAge / 2.0) * 1.35) : 0.0); }}
 """
 
 # In place of the banner that crept along. AdBoards 0 brings it back.
@@ -64,7 +66,7 @@ NORMAL = """
         }
         else
         {
-""" + LIGHTS.replace("float3 sponsor =", "sponsor =").replace("float px = 1.0;", "px = 1.0; ") + """
+""" + LIGHTS.replace("float3 sponsor =", "sponsor =").replace("float px =", "px =") + """
         }
 """
 

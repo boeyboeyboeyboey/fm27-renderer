@@ -21,6 +21,11 @@ if banner is None:
     raise RuntimeError("T_Adboard_Banner is missing, run build_gate3_live_scene.py first")
 
 
+for name in ("M_AdBoards", "M_AdPrinted"):        # fresh ones: clearing the graph of an old one leaves nodes behind
+    if unreal.EditorAssetLibrary.does_asset_exist(f"{PKG}/{name}") and not unreal.EditorAssetLibrary.delete_asset(f"{PKG}/{name}"):
+        raise RuntimeError(f"{name} could not be deleted")
+
+
 def inputs(mat) -> list[tuple]:
     """Pins the new pictures need: (node, pin)"""
     ads_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -860, 1180)

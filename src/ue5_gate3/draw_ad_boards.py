@@ -88,7 +88,7 @@ def rows() -> list[tuple[str, Image.Image]]:
     r = Row("#15171a", 2048)                                       # cars: one long line on nearly black
     r.poly([(80, 64), (112, 28), (144, 64), (112, 100)], "#c9ced6")
     r.poly([(96, 64), (112, 46), (128, 64), (112, 82)], "#15171a")
-    r.text(180, "KESTRANO", "Medium", 74, "#e6e9ee", gap=16)
+    r.text(180, "KESTRANO", "Medium", 84, "#e6e9ee", gap=16)
     r.text(1000, "Made for the long way home.", "Light", 66, "#9aa1ab")
     add("kestrano", r)
 
@@ -135,7 +135,7 @@ def rows() -> list[tuple[str, Image.Image]]:
     r = Row("#1d2b1f", 1024)                                       # brewery: dark green and gold
     r.poly([(70, 30), (150, 30), (150, 70), (110, 104), (70, 70)], "#d9a441")
     r.text(92, "C", "Black", 48, "#1d2b1f", y=60)
-    r.text(190, "COBBLEWICK", "Bold", 74, "#d9a441", gap=6)
+    r.text(190, "COBBLEWICK", "Bold", 82, "#d9a441", gap=2)
     r.text(800, "ALES", "Light", 74, "#f0e2c0", gap=6)
     add("cobblewick", r)
     return out

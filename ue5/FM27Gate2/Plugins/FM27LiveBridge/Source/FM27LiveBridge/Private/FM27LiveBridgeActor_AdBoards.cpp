@@ -33,6 +33,13 @@ namespace FM27AdBoards	// named: the build puts several files together
 
 	bool IsBright(const FLinearColor& C) { return C.GetLuminance() > 0.30f; }
 
+	/** Ground of the club's second message: its second colour, or dark or white if that is too close to the first */
+	FLinearColor SecondGround(const FLinearColor& First, const FLinearColor& Second)
+	{
+		const bool bAlike = FMath::Max3(FMath::Abs(First.R - Second.R), FMath::Abs(First.G - Second.G), FMath::Abs(First.B - Second.B)) < 0.15f;
+		return !bAlike ? Second : IsBright(First) ? FLinearColor(0.012f, 0.013f, 0.016f) : FLinearColor(0.85f, 0.86f, 0.87f);
+	}
+
 	/** A crest made smaller in one go, without the holes that thin lines get when only every fourth pixel is read */
 	void Shrink(const FFM27ClubCrest& From, int32 Longest, TArray<FColor>& Out, FIntPoint& OutSize)
 	{
@@ -99,12 +106,8 @@ bool AFM27LiveBridgeActor::DrawAdClubPicture()
 		Crest.Set(Small, Size);
 		FlushRenderingCommands();		// the crest has to be on the card before it is drawn
 	}
-	FLinearColor First = CrowdHomePrimary, Second = CrowdHomeSecondary;
+	FLinearColor First = CrowdHomePrimary, Second = SecondGround(CrowdHomePrimary, CrowdHomeSecondary);
 	First.A = Second.A = 1.0f;
-	if (FMath::Max3(FMath::Abs(First.R - Second.R), FMath::Abs(First.G - Second.G), FMath::Abs(First.B - Second.B)) < 0.15f)
-	{
-		Second = IsBright(First) ? FLinearColor(0.012f, 0.013f, 0.016f) : FLinearColor(0.85f, 0.86f, 0.87f);
-	}
 	const double CrestW = Crest.Texture.IsValid() ? Crest.Size.X + 34.0 : 0.0;
 	const FSlateFontInfo Font = FM27TvGraphic::FitFont(TEXT("Black"), Name, 86.0, Width - CrestW - 160.0, 1.0);
 	const double Long = CrestW + FM27TvGraphic::SizeOf(Name, Font).X;
@@ -167,6 +170,7 @@ void AFM27LiveBridgeActor::UpdateAdBoards()
 			UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Boards] %s is missing (build_ad_boards.py makes it), the boards stay as they were"), *Wanted.ToString());
 		}
 	}
+	bPrintedAdBoards = bPrintedAdBoards && LedPerimeterMid->Parent && LedPerimeterMid->Parent->GetFName() == Wanted;		// without its material the boards still shine
 	const uint32 Key = FMath::Max(1u, HashCombine(HashCombine(GetTypeHash(BoardHomeTeamId), GetTypeHash(CrowdHomePrimary)), GetTypeHash(CrowdHomeSecondary)));
 	if (Key != AdClubKey)
 	{
@@ -205,15 +209,16 @@ bool AFM27LiveBridgeActor::GetAdLight(FLinearColor& OutColor, float& OutBoost) c
 	}
 	static const FLinearColor Mean[Advertisers] = {		// draw_ad_boards.py prints them
 		FLinearColor(0.112f, 0.132f, 0.182f), FLinearColor(0.745f, 0.774f, 0.751f), FLinearColor(0.783f, 0.181f, 0.119f), FLinearColor(0.173f, 0.092f, 0.275f),
-		FLinearColor(0.045f, 0.048f, 0.052f), FLinearColor(0.814f, 0.694f, 0.485f), FLinearColor(0.791f, 0.799f, 0.799f), FLinearColor(0.688f, 0.377f, 0.005f),
-		FLinearColor(0.052f, 0.118f, 0.137f), FLinearColor(0.647f, 0.731f, 0.797f), FLinearColor(0.111f, 0.210f, 0.501f), FLinearColor(0.104f, 0.075f, 0.026f) };
+		FLinearColor(0.052f, 0.055f, 0.060f), FLinearColor(0.814f, 0.694f, 0.485f), FLinearColor(0.791f, 0.799f, 0.799f), FLinearColor(0.688f, 0.377f, 0.005f),
+		FLinearColor(0.052f, 0.118f, 0.137f), FLinearColor(0.647f, 0.731f, 0.797f), FLinearColor(0.111f, 0.210f, 0.501f), FLinearColor(0.118f, 0.082f, 0.026f) };
 	const uint32 N = static_cast<uint32>(LedAnimTime / HoldSec) + static_cast<uint32>(FMath::Max(0, BoardHomeTeamId) % Advertisers);
 	const uint32 Plan = N % 5;
-	const FLinearColor Is = Plan == 0 && bAdClubKnown ? CrowdHomePrimary : Plan == 3 ? FLinearColor(0.25f, 0.25f, 0.25f) : Mean[N * 5 % Advertisers];
+	const FLinearColor Club = N / 5 % 2 == 0 ? CrowdHomePrimary : SecondGround(CrowdHomePrimary, CrowdHomeSecondary);
+	const FLinearColor Is = Plan == 0 && bAdClubKnown ? Club : Plan == 3 ? FLinearColor(0.25f, 0.25f, 0.25f) : Mean[N * 5 % Advertisers];
 	const float Bright = FMath::Max(0.02f, Is.GetLuminance());
 	const float Most = FMath::Max3(Is.R, Is.G, Is.B);
 	OutColor = Most > 0.01f ? Is * (1.0f / Most) : FLinearColor::White;
 	OutColor.A = 1.0f;
-	OutBoost = FMath::Clamp(Bright / 0.30f, 0.1f, 1.6f);
+	OutBoost = 0.12f * FMath::Clamp(Bright / 0.30f, 0.1f, 1.6f);		// at 1.0 five pools of light lie on the grass at night, match photos show none
 	return true;
 }
