@@ -77,6 +77,10 @@ static TAutoConsoleVariable<float> CVarFM27GrassLowSun(
 	TEXT("r.FM27.GrassLowSun"), 1.0f,
 	TEXT("Grass in pictures towards a low sun: 1 = green, as in match photos, 0 = like straw, as before 28 Dec 2026. Can be changed during a match."));
 
+static TAutoConsoleVariable<float> CVarFM27WetGrass(
+	TEXT("r.FM27.WetGrass"), 1.0f,
+	TEXT("Grass in rain: 1 = darker and olive with clear stripes, as in match photos, 0 = pale and shiny, as before 28 Dec 2026. Can be changed during a match."));
+
 static TAutoConsoleVariable<int32> CVarFM27FarTurf(
 	TEXT("r.FM27.FarTurf"), 1,
 	TEXT("1 = draw the grass with 8 blade layers instead of 16 in distant views, 0 = always 16."));
@@ -974,12 +978,17 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	const FVector ToSun = bSunOnGrass ? -KeyLightActor->GetActorForwardVector() : FVector::UpVector;
 	const float SunDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(ToSun.Z, -1.0, 1.0))));
 	const float SunGrass = bSunOnGrass ? FMath::Clamp(CVarFM27GrassLowSun.GetValueOnGameThread(), 0.0f, 1.0f) * (1.0f - FMath::SmoothStep(28.0f, 42.0f, SunDeg)) : 0.0f;
+	// Soaked grass is darker than dry grass, see wet_grass.py. How wet it is comes from the weather (WetnessStrength). By day the grass in rain was
+	// already a fifth darker against the lines than under dry clouds and needs half of it, at night it was brighter than on a dry night.
+	const float WetGrass = bOnePassTurf ? FMath::Clamp(CVarFM27WetGrass.GetValueOnGameThread(), 0.0f, 1.0f)
+		* (EffectiveLightingMode == 3 ? 1.0f : (EffectiveLightingMode == 2 ? 0.8f : 0.5f)) : 0.0f;
 	for (UMaterialInstanceDynamic* Mid : { TurfShellsMid.Get(), TurfClumpMid.Get() })
 	{
 		if (IsValid(Mid))
 		{
 			Mid->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(static_cast<float>(ToSun.X), static_cast<float>(ToSun.Y), static_cast<float>(ToSun.Z), 0.0f));
 			Mid->SetScalarParameterValue(TEXT("SunGrass"), SunGrass);
+			Mid->SetScalarParameterValue(TEXT("WetGrass"), WetGrass);
 		}
 	}
 	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
