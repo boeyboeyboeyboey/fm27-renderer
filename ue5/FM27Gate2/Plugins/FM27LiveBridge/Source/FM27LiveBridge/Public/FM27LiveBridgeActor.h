@@ -1010,6 +1010,7 @@ private:
 		uint8 PrecipType = 0,
 		float PrecipIntensity = 0.0f);
 	void UpdateStadiumLightingCaptures();
+	void RefreshSkyAndReflections();
 	int32 CalibrateLoadedStadiumMaterials(UStaticMeshComponent* Smc) const;
 	void ApplyGoalNetAppearance();
 	void UpdateGoalNetImpactMaterial(const FVector& PosCm, const FVector& DirCm, float PhaseRad, float StrengthCm);
@@ -1775,6 +1776,7 @@ private:
 	int32 StoredLightSetting = 0;
 	/** Set by every change of light or stadium; the file is loaded once, after all changes of a frame. */
 	bool bStoredLightDue = false;
+	int32 SkyCaptureAgainIn = 0;	// frames until the sky is captured once more, see UpdateStadiumLightingCaptures
 	void UpdateStoredLight();
 	/** The calculation of what is missing here: the running program, what it works on (<stadium>_<kind>), what was tried already. */
 	FProcHandle StoredLightCalculation;

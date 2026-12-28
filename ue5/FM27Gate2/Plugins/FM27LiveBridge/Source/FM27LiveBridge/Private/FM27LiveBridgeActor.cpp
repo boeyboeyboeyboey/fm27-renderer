@@ -2874,6 +2874,11 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 		UpdateFreeCameraFromPanel(DeltaTime);
 	}
 
+	if (SkyCaptureAgainIn > 0 && --SkyCaptureAgainIn == 0)
+	{
+		RefreshSkyAndReflections();
+	}
+
 	bIsInsideActorTick = true;
 	PumpRealFaceLoads();
 	bIsInsideActorTick = false;

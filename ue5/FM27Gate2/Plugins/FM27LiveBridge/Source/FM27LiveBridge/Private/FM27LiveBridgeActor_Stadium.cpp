@@ -397,6 +397,16 @@ void AFM27LiveBridgeActor::UpdateStadiumLightingCaptures()
 	{
 		World->SendAllEndOfFrameUpdates();
 	}
+	RefreshSkyAndReflections();
+	bStoredLightDue = true;
+	// A capture in the frame of the change still shows the sky from before: in the packaged program a rainy night after a match by day got blue
+	// shadows. Three frames later it is right (measured, the reason inside the engine was not found). Without ticks the count never runs out.
+	SkyCaptureAgainIn = 3;
+}
+
+void AFM27LiveBridgeActor::RefreshSkyAndReflections()
+{
+	UWorld* World = GetWorld();
 	if (SkyLightActor)
 	{
 		if (USkyLightComponent* SLC = SkyLightActor->GetLightComponent())
@@ -408,7 +418,6 @@ void AFM27LiveBridgeActor::UpdateStadiumLightingCaptures()
 	{
 		USkyLightComponent::UpdateSkyCaptureContents(World);
 	}
-	bStoredLightDue = true;
 	if (PitchReflectionCaptureActor)
 	{
 		if (UReflectionCaptureComponent* CapComp = PitchReflectionCaptureActor->GetCaptureComponent())
