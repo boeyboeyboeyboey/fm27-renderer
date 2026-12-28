@@ -932,6 +932,10 @@ private:
 	TSharedPtr<struct FFM27LampGlow> LampGlow;
 	void UpdateLampGlow();
 	void ForgetLampGlow();
+	/** A low sun in the lens (r.FM27.SunFlare), see FM27LiveBridgeActor_SunFlare.cpp */
+	TSharedPtr<struct FFM27SunFlare> SunFlare;
+	void UpdateSunFlare();
+	void ForgetSunFlare();
 	TSharedPtr<struct FFM27Replay> Replay;
 	struct FFM27Replay& GetReplay();
 	bool bReplayOn = false;
