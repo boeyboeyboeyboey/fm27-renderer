@@ -714,8 +714,8 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 }
 
 static TAutoConsoleVariable<int32> CVarFM27PlayerBodies(
-	TEXT("r.FM27.PlayerBodies"), 2,
-	TEXT("2 = the shirt lies on the shorts when a leg is raised, 1 = shorts with two separate legs only, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
+	TEXT("r.FM27.PlayerBodies"), 3,
+	TEXT("3 = the shorts are narrower under the shirt and don't come through it, 2 = the shirt lies on the shorts when a leg is raised, 1 = shorts with two separate legs only, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
 
 static TAutoConsoleVariable<int32> CVarFM27EvenMotion(
 	TEXT("r.FM27.EvenMotion"), 1,
@@ -755,7 +755,7 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	{
 		return;
 	}
-	const TPair<const TCHAR*, int32> Folders[] = { { TEXT("/FM27LiveBridge/Players4/"), 2 }, { TEXT("/FM27LiveBridge/Players3/"), 1 }, { TEXT("/FM27LiveBridge/Players2/"), 1 }, { TEXT("/FM27LiveBridge/Players/"), 0 } };
+	const TPair<const TCHAR*, int32> Folders[] = { { TEXT("/FM27LiveBridge/Players5/"), 3 }, { TEXT("/FM27LiveBridge/Players4/"), 2 }, { TEXT("/FM27LiveBridge/Players3/"), 1 }, { TEXT("/FM27LiveBridge/Players2/"), 1 }, { TEXT("/FM27LiveBridge/Players/"), 0 } };
 	for (const TPair<const TCHAR*, int32>& Folder : Folders)
 	{
 		const FString Copy = Folder.Key + Name;
@@ -781,21 +781,24 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	}
 }
 
-/** Tells the kits which layout of the picture to use. Only the bodies in Players3 and Players4 and the sleeves in Keepers2 have the one that goes around the
+/** Tells the kits which layout of the picture to use. Only the bodies in Players3 to Players5 and the sleeves in Keepers2 have the one that goes around the
  *  shirt. All players share the kit materials, so one part without it keeps everybody on the old layout. */
 void AFM27LiveBridgeActor::UpdateKitPrint()
 {
 	const auto HasIt = [](const USkeletalMesh* Body)
 	{
 		const FString Package = Body ? Body->GetOutermost()->GetName() : FString();
-		return !Body || Package.StartsWith(TEXT("/FM27LiveBridge/Players3/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players4/"));
+		return !Body || Package.StartsWith(TEXT("/FM27LiveBridge/Players3/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players4/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players5/"));
 	};
 	bool bBodiesHaveIt = PlayerMeshAsset && HasIt(PlayerMeshAsset) && HasIt(FemalePlayerMeshAsset);
+	const auto HasRoom = [](const USkeletalMesh* Body) { return !Body || Body->GetOutermost()->GetName().StartsWith(TEXT("/FM27LiveBridge/Players5/")); };
+	bool bRoomUnderShirt = PlayerMeshAsset && HasRoom(PlayerMeshAsset) && HasRoom(FemalePlayerMeshAsset);
 	for (const TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
 	{
 		for (const USkeletalMesh* Body : *Bodies)
 		{
 			bBodiesHaveIt &= HasIt(Body);
+			bRoomUnderShirt &= HasRoom(Body);
 		}
 	}
 	for (int32 i = 0; i < 10 && bBodiesHaveIt; ++i)
@@ -815,6 +818,7 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 				Kit->SetScalarParameterValue(TEXT("PrintLayout"), bBodiesHaveIt ? KitPrintShown : 0.0f);
 				Kit->SetScalarParameterValue(TEXT("ShadeAmount"), KitShadeShown);
 				Kit->SetScalarParameterValue(TEXT("SockFolds"), SockFoldsShown);
+				Kit->SetScalarParameterValue(TEXT("FrontDrop"), bRoomUnderShirt ? 2.75f : 5.5f);      // cm that the front of the shirt sinks when somebody bends
 			}
 		}
 	}
