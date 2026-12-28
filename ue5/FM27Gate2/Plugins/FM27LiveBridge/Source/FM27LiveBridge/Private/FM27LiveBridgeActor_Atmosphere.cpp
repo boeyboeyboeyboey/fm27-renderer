@@ -85,6 +85,12 @@ static TAutoConsoleVariable<int32> CVarFM27LampContact(
 	TEXT("The floodlights' short shadows at the feet. 2 = our own pass, only around players, ball and goal posts. ")
 	TEXT("1 = the engine's, for every pixel of the picture and lamp by lamp. 0 = none. Can be changed during a match. Changes nothing under roofs where every lamp has real shadows."));
 
+static TAutoConsoleVariable<float> CVarFM27GreyClouds(
+	TEXT("r.FM27.GreyClouds"),
+	1.0f,
+	TEXT("Clouded afternoons: 1 = the camera is white-balanced for the light under clouds, concrete and roofs are grey. 0 = as before 28 Dec 2026, with a pink cast. Values between mix the two. Can be changed during a match."),
+	ECVF_Default);
+
 static constexpr float LampContactLength = 0.06f;
 // In our own pass twice the number gives shadows of the same length and shape. Found by comparing pictures from the TV camera and close up, cause not known.
 static constexpr float OwnLampContactLength = 0.12f;
@@ -101,6 +107,12 @@ void AFM27LiveBridgeActor::UpdateLampContact()
 	if (bLampsThroughRoof != WantsLampsThroughRoof())
 	{
 		SetLightingPreset(LightingPreset);	// r.FM27.LowRoofLamps was changed: sets the same light again
+	}
+	static float GreyClouds = CVarFM27GreyClouds.GetValueOnGameThread();
+	if (GreyClouds != CVarFM27GreyClouds.GetValueOnGameThread())
+	{
+		GreyClouds = CVarFM27GreyClouds.GetValueOnGameThread();
+		SetLightingPreset(LightingPreset);
 	}
 	const int32 How = CVarFM27LampContact.GetValueOnGameThread();
 	FFM27LampContact What;
@@ -438,6 +450,13 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			VolExtinction = (Mode == 3) ? 0.25f : 0.12f;
 			FloodVolScatter = (Mode == 3) ? 1.4f : 0.0f;
 			ColorGainVal = FLinearColor(1.0f, 0.985f, 0.985f, 1.0f);
+			if (Mode == 1)
+			{
+				// The light under our clouds has 15% more red than green, and the neutral sky does not make up for it as the blue one
+				// does in rain. Concrete came out at 1.12, in match photos it is 1.00. The brightness stays.
+				const FLinearColor Balanced(0.945f, 1.000f, 0.984f, 1.0f);
+				ColorGainVal += (Balanced - ColorGainVal) * FMath::Clamp(CVarFM27GreyClouds.GetValueOnGameThread(), 0.0f, 1.5f);
+			}
 		}
 		ColorContrastVal = 1.06f;
 		ColorSaturationVal = (Mode == 2) ? 1.00f : 1.06f;

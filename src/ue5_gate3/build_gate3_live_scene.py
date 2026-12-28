@@ -5771,9 +5771,9 @@ LED_BANNER = """\
 
 
 def build_led_perimeter_material(tex: dict[str, unreal.Texture2D], led_path: str = f"{MAT_PKG}/M_Gate3_LEDPerimeter",
-                                 picture: str = LED_BANNER, more=lambda mat: []) -> unreal.Material:
+                                 picture: str = LED_BANNER, more=lambda mat: [], light: str = "Intensity") -> unreal.Material:
     """Phase 3B: Match-Reactive Animated Emissive LED Perimeter Ribbon + AdHoarding BallContact Glitch.
-    picture: HLSL between events, more: its extra pins. The plugin draws its own M_AdBoards with both (build_ad_boards.py)."""
+    picture: HLSL between events, more: its extra pins, light: what the colours are multiplied with. The plugin draws its own M_AdBoards with both (build_ad_boards.py)."""
     mel = unreal.MaterialEditingLibrary
     m_led = ensure_clean_asset(led_path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(m_led)
@@ -5859,7 +5859,7 @@ def build_led_perimeter_material(tex: dict[str, unreal.Texture2D], led_path: str
         }
 
         return max(col * px * Intensity, 0.0);
-        """.replace(LED_BANNER, picture),
+        """.replace(LED_BANNER, picture).replace("px * Intensity", f"px * {light}"),
         "LEDPerimeterEmissive",
     )
     for src, pin in [

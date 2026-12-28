@@ -38,10 +38,13 @@ def inputs(mat) -> list[tuple]:
 
 
 def lights(mat) -> list[tuple]:
-    return inputs(mat) + [(scene.make_scalar_param(mat, "AdBoards", 1.0, -860, 1500), "AdBoards")]
+    tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -860, 1660)      # takes back the camera's white balance under clouds
+    tint.set_editor_property("parameter_name", "LedTint")
+    tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    return inputs(mat) + [(scene.make_scalar_param(mat, "AdBoards", 1.0, -860, 1500), "AdBoards"), (tint, "LedTint")]
 
 
-scene.build_led_perimeter_material({"adboard_col": banner}, f"{PKG}/M_AdBoards", hlsl.NORMAL, lights)
+scene.build_led_perimeter_material({"adboard_col": banner}, f"{PKG}/M_AdBoards", hlsl.NORMAL, lights, "Intensity * LedTint.rgb")
 
 mat = scene.ensure_clean_asset(f"{PKG}/M_AdPrinted", unreal.Material, unreal.MaterialFactoryNew())
 scene.reset_material_graph(mat)
