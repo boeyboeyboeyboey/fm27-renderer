@@ -399,3 +399,6 @@ inline bool BodyHasHeadSlot(const UFM27PoseableMeshComponent* PoseComp)
 
 /** A rolling ball and runners throw up single drops instead of the soft blobs, FM27LiveBridgeActor_Spray.cpp */
 bool DoDropsReplaceBlobs(int32 Surface, float Wetness);
+
+/** Light of the sun on level ground right below it, in lux, reddened by the air as in the picture, FM27LiveBridgeActor_StoredLight.cpp */
+FLinearColor FM27KeyLightOnGround(const class UDirectionalLightComponent& Sun, const class USkyAtmosphereComponent* Air);

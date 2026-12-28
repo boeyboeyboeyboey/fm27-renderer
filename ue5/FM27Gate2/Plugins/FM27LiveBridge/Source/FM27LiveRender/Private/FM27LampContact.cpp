@@ -52,37 +52,36 @@ namespace
 	IMPLEMENT_GLOBAL_SHADER(FFM27LampContactCS, "/Plugin/FM27LiveBridge/FM27LampContact.usf", "MainCS", SF_Compute);
 
 	FFM27LampContact Now;	// render thread
+}
 
-	/** The part of the picture a box can lie in, in pixels from its corner. Everything if the box reaches behind the camera. */
-	FIntRect PartOfPicture(const FBox& Box, const FMatrix& WorldToClip, const FIntPoint& Size)
+FIntRect FM27PartOfPicture(const FBox& Box, const FMatrix& WorldToClip, const FIntPoint& Size)
+{
+	FVector2D Low(1.0, 1.0), High(-1.0, -1.0);
+	int32 Behind = 0;
+	for (int32 k = 0; k < 8; ++k)
 	{
-		FVector2D Low(1.0, 1.0), High(-1.0, -1.0);
-		int32 Behind = 0;
-		for (int32 k = 0; k < 8; ++k)
+		const FVector4 P = WorldToClip.TransformPosition(FVector((k & 1) ? Box.Max.X : Box.Min.X, (k & 2) ? Box.Max.Y : Box.Min.Y, (k & 4) ? Box.Max.Z : Box.Min.Z));
+		if (P.W < 1.0)
 		{
-			const FVector4 P = WorldToClip.TransformPosition(FVector((k & 1) ? Box.Max.X : Box.Min.X, (k & 2) ? Box.Max.Y : Box.Min.Y, (k & 4) ? Box.Max.Z : Box.Min.Z));
-			if (P.W < 1.0)
-			{
-				++Behind;
-				continue;
-			}
-			const FVector2D At(P.X / P.W, P.Y / P.W);
-			Low = FVector2D::Min(Low, At);
-			High = FVector2D::Max(High, At);
+			++Behind;
+			continue;
 		}
-		if (Behind == 8)
-		{
-			return FIntRect();
-		}
-		if (Behind > 0)
-		{
-			return FIntRect(FIntPoint::ZeroValue, Size);
-		}
-		FIntRect Part(FMath::FloorToInt32((Low.X * 0.5 + 0.5) * Size.X), FMath::FloorToInt32((0.5 - High.Y * 0.5) * Size.Y),
-			FMath::CeilToInt32((High.X * 0.5 + 0.5) * Size.X), FMath::CeilToInt32((0.5 - Low.Y * 0.5) * Size.Y));
-		Part.Clip(FIntRect(FIntPoint::ZeroValue, Size));
-		return Part.Width() > 0 && Part.Height() > 0 ? Part : FIntRect();		// a box beside the picture leaves an empty part outside it
+		const FVector2D At(P.X / P.W, P.Y / P.W);
+		Low = FVector2D::Min(Low, At);
+		High = FVector2D::Max(High, At);
 	}
+	if (Behind == 8)
+	{
+		return FIntRect();
+	}
+	if (Behind > 0)
+	{
+		return FIntRect(FIntPoint::ZeroValue, Size);
+	}
+	FIntRect Part(FMath::FloorToInt32((Low.X * 0.5 + 0.5) * Size.X), FMath::FloorToInt32((0.5 - High.Y * 0.5) * Size.Y),
+		FMath::CeilToInt32((High.X * 0.5 + 0.5) * Size.X), FMath::CeilToInt32((0.5 - Low.Y * 0.5) * Size.Y));
+	Part.Clip(FIntRect(FIntPoint::ZeroValue, Size));
+	return Part.Width() > 0 && Part.Height() > 0 ? Part : FIntRect();		// a box beside the picture leaves an empty part outside it
 }
 
 void FM27SetLampContact(FFM27LampContact&& What)
@@ -95,7 +94,8 @@ void FM27SetLampContact(FFM27LampContact&& What)
 
 void FFM27SmoothingExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs)
 {
-	if (Now.Lamps.IsEmpty() || Now.Around.IsEmpty() || !View.bIsGameView || View.bIsSceneCapture || !View.Family->EngineShowFlags.ContactShadows || !Inputs.SceneTextures)
+	FM27ShadeChange = nullptr;		// the one of the last picture is gone
+	if (!View.bIsGameView || View.bIsSceneCapture || !Inputs.SceneTextures)
 	{
 		return;
 	}
@@ -110,6 +110,11 @@ void FFM27SmoothingExtension::PrePostProcessPass_RenderThread(FRDGBuilder& Graph
 	{
 		return;		// pixels would not be where they are worked out to be
 	}
+	FM27ShadeChange = FM27DrawPlayerShade(GraphBuilder, View, Inputs, Color);
+	if (Now.Lamps.IsEmpty() || Now.Around.IsEmpty() || !View.Family->EngineShowFlags.ContactShadows)
+	{
+		return;
+	}
 	const FIntRect ViewRect = View.UnscaledViewRect;
 	const FIntPoint Size = ViewRect.Size();
 	const FIntPoint Grid = FIntPoint::DivideAndRoundUp(Size, TileSize);
@@ -117,7 +122,7 @@ void FFM27SmoothingExtension::PrePostProcessPass_RenderThread(FRDGBuilder& Graph
 	TBitArray<> Marked(false, Grid.X * Grid.Y);
 	auto Mark = [&](const FBox& Box)
 	{
-		const FIntRect Part = PartOfPicture(Box, WorldToClip, Size);
+		const FIntRect Part = FM27PartOfPicture(Box, WorldToClip, Size);
 		for (int32 Y = Part.Min.Y / TileSize; Y * TileSize < Part.Max.Y; ++Y)
 		{
 			for (int32 X = Part.Min.X / TileSize; X * TileSize < Part.Max.X; ++X)

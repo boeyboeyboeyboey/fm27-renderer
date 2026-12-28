@@ -1,5 +1,6 @@
 #include "FM27LiveBridgeActor.h"
 #include "FM27LampContact.h"
+#include "FM27PlayerShade.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
 #include "FM27FaceMeshComponent.h"
@@ -289,6 +290,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AFM27LiveBridgeActor::DestroySpawnedPlayers()
 {
+	FM27SetPlayerShade(FFM27PlayerShade());
 	for (AActor* Act : EntityActors)
 	{
 		if (IsValid(Act))
@@ -2938,6 +2940,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	ChoosePlayerLods();
 	UpdateTurfShellLayers();
 	UpdateLampContact();
+	UpdatePlayerShade();
 	FlushDeferredBallEvents();
 	PublishSharedVideoCameraState();
 }

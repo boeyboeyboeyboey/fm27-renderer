@@ -412,13 +412,18 @@ void AFM27LiveBridgeActor::ShowStandLamps()
 	}
 }
 
+/** Light of the sun on level ground right below it, in lux, reddened by the air as in the picture */
+FLinearColor FM27KeyLightOnGround(const UDirectionalLightComponent& Sun, const USkyAtmosphereComponent* Air)
+{
+	return Sun.GetColoredLightBrightness() * ((Air && Sun.IsUsedAsAtmosphereSunLight()) ? FAtmosphereSetup(*Air).GetTransmittanceAtGroundLevel(-Sun.GetDirection()) : FLinearColor::White);
+}
+
 /** Sun (and the strength of the stand lamps) and lamps as they are now, one line each, for the calculation. */
 FString AFM27LiveBridgeActor::DescribeStoredLightLamps() const
 {
 	const UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(KeyLightActor->GetLightComponent());
 	const FVector ToSun = -Sun->GetDirection();
-	const FLinearColor SunLux = Sun->GetColoredLightBrightness()
-		* ((SkyAtmosphereComp && Sun->IsUsedAsAtmosphereSunLight()) ? FAtmosphereSetup(*SkyAtmosphereComp).GetTransmittanceAtGroundLevel(ToSun) : FLinearColor::White);
+	const FLinearColor SunLux = FM27KeyLightOnGround(*Sun, SkyAtmosphereComp);
 	FString Text = FString::Printf(TEXT("%.5f %.5f %.5f %.1f %.1f %.1f %d %.1f\n"), ToSun.X, ToSun.Y, ToSun.Z, SunLux.R, SunLux.G, SunLux.B, Sun->CastShadows ? 1 : 0, StandLampLux);
 	const bool bShares = StoredLightFileKind(StoredLightKind, FloodLightActors, bLampsThroughRoof) != StoredLightKind;
 	auto AddLamp = [this, &Text, bShares](const ALight* Actor)

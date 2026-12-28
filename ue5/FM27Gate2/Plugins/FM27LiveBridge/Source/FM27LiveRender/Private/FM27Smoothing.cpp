@@ -34,6 +34,8 @@ static TAutoConsoleVariable<float> CVarCalm(TEXT("r.FM27.Smoothing.Calm"), 1.0f,
 static TAutoConsoleVariable<float> CVarCrowdMoves(TEXT("r.FM27.Smoothing.CrowdMoves"), 0.0f, TEXT("Set by the plugin: 0 = the crowd sits, 1 = it jumps. Its movement is not in the velocities."), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarStreak(TEXT("r.FM27.Smoothing.Streak"), 5.5f, TEXT("Lower = what is gone disappears sooner, rails and nets jitter more."), ECVF_RenderThreadSafe);
 
+FRDGTextureRef FM27ShadeChange = nullptr;
+
 namespace
 {
 	const TCHAR* SmoothingName = TEXT("FM27Smoothing");
@@ -71,6 +73,8 @@ namespace
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneVelocity)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PastColor)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PastState)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadeChange)
+			SHADER_PARAMETER(uint32, bShadeChange)
 			SHADER_PARAMETER_SAMPLER(SamplerState, Bilinear)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutColor)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutState)
@@ -142,6 +146,8 @@ namespace
 			P->SceneVelocity = Inputs.SceneVelocity.Texture;
 			P->PastColor = bPast ? GraphBuilder.RegisterExternalTexture(Past->Color) : Black;
 			P->PastState = bPast ? GraphBuilder.RegisterExternalTexture(Past->State) : Black;
+			P->ShadeChange = FM27ShadeChange ? FM27ShadeChange : Black;
+			P->bShadeChange = FM27ShadeChange ? 1 : 0;
 			P->Bilinear = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
 			P->OutColor = GraphBuilder.CreateUAV(Color);
 			P->OutState = GraphBuilder.CreateUAV(State);
