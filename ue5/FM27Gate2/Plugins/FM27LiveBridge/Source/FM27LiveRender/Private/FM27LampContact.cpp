@@ -56,28 +56,45 @@ namespace
 
 FIntRect FM27PartOfPicture(const FBox& Box, const FMatrix& WorldToClip, const FIntPoint& Size)
 {
+	constexpr double Nearest = 1.0;		// cm in front of the camera
 	FVector2D Low(1.0, 1.0), High(-1.0, -1.0);
-	int32 Behind = 0;
-	for (int32 k = 0; k < 8; ++k)
+	bool bAny = false;
+	auto Add = [&](const FVector4& P)
 	{
-		const FVector4 P = WorldToClip.TransformPosition(FVector((k & 1) ? Box.Max.X : Box.Min.X, (k & 2) ? Box.Max.Y : Box.Min.Y, (k & 4) ? Box.Max.Z : Box.Min.Z));
-		if (P.W < 1.0)
-		{
-			++Behind;
-			continue;
-		}
 		const FVector2D At(P.X / P.W, P.Y / P.W);
 		Low = FVector2D::Min(Low, At);
 		High = FVector2D::Max(High, At);
+		bAny = true;
+	};
+	FVector4 Corners[8];
+	for (int32 k = 0; k < 8; ++k)
+	{
+		Corners[k] = WorldToClip.TransformPosition(FVector((k & 1) ? Box.Max.X : Box.Min.X, (k & 2) ? Box.Max.Y : Box.Min.Y, (k & 4) ? Box.Max.Z : Box.Min.Z));
+		if (Corners[k].W >= Nearest)
+		{
+			Add(Corners[k]);
+		}
 	}
-	if (Behind == 8)
+	// A box that reaches behind the camera is cut off right in front of it
+	for (int32 k = 0; k < 8; ++k)
+	{
+		for (int32 Side = 1; Side < 8; Side *= 2)
+		{
+			const FVector4 &A = Corners[k], &B = Corners[k | Side];
+			if ((k & Side) == 0 && (A.W < Nearest) != (B.W < Nearest))
+			{
+				FVector4 P = A + (B - A) * ((Nearest - A.W) / (B.W - A.W));
+				P.W = Nearest;
+				Add(P);
+			}
+		}
+	}
+	if (!bAny)
 	{
 		return FIntRect();
 	}
-	if (Behind > 0)
-	{
-		return FIntRect(FIntPoint::ZeroValue, Size);
-	}
+	Low = FVector2D::Max(Low, FVector2D(-2.0, -2.0));		// far beside the picture, before it goes into whole numbers
+	High = FVector2D::Min(High, FVector2D(2.0, 2.0));
 	FIntRect Part(FMath::FloorToInt32((Low.X * 0.5 + 0.5) * Size.X), FMath::FloorToInt32((0.5 - High.Y * 0.5) * Size.Y),
 		FMath::CeilToInt32((High.X * 0.5 + 0.5) * Size.X), FMath::CeilToInt32((0.5 - Low.Y * 0.5) * Size.Y));
 	Part.Clip(FIntRect(FIntPoint::ZeroValue, Size));
@@ -94,7 +111,7 @@ void FM27SetLampContact(FFM27LampContact&& What)
 
 void FFM27SmoothingExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs)
 {
-	FM27ShadeChange = nullptr;		// the one of the last picture is gone
+	FM27ShadeNow = nullptr;		// the one of the last picture is gone
 	if (!View.bIsGameView || View.bIsSceneCapture || !Inputs.SceneTextures)
 	{
 		return;
@@ -110,7 +127,7 @@ void FFM27SmoothingExtension::PrePostProcessPass_RenderThread(FRDGBuilder& Graph
 	{
 		return;		// pixels would not be where they are worked out to be
 	}
-	FM27ShadeChange = FM27DrawPlayerShade(GraphBuilder, View, Inputs, Color);
+	FM27ShadeNow = FM27DrawPlayerShade(GraphBuilder, View, Inputs, Color);
 	if (Now.Lamps.IsEmpty() || Now.Around.IsEmpty() || !View.Family->EngineShowFlags.ContactShadows)
 	{
 		return;

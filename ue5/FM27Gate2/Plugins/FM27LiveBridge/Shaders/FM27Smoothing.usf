@@ -30,8 +30,10 @@ Texture2D<float> SceneDepth;
 Texture2D SceneVelocity;
 Texture2D PastColor;	// alpha: see Run below
 Texture2D PastState;
-Texture2D<float> ShadeChange;	// FM27PlayerShade.usf: light left under the players now against a picture ago
-uint bShadeChange;
+Texture2D<float2> ShadeNow;		// LightTaken in FM27PlayerShade.usf
+Texture2D<float2> ShadePast;	// the same a picture ago
+uint bShadeNow;
+uint bShadePast;
 SamplerState Bilinear;
 RWTexture2D<float4> OutColor;
 RWTexture2D<float4> OutState;
@@ -173,7 +175,12 @@ void MainCS(uint2 Group : SV_GroupID, uint2 InGroup : SV_GroupThreadID, uint Ind
 		State.y *= Kept * Loose;
 
 		// The soft shade under a player changes too gently to be noticed below and would drag a tail. How it has changed is known, so the past gets it
-		const float Shade = bShadeChange != 0 ? ShadeChange.Load(int3(InputMin + int2(P), 0)) : 1.0;
+		float Shade = 1.0;
+		if (bShadeNow != 0)
+		{
+			const float2 Took = ShadeNow.Load(int3(P, 0));
+			Shade = Took.y > 0.0 ? (1.0 - Took.y * Took.x) / max(1.0 - Took.y * (bShadePast != 0 ? ShadePast.SampleLevel(Bilinear, PastUV, 0).x : 0.0), 0.05) : 1.0;
+		}
 		const float WasBright = State.x / max(1.0 - State.x, 0.001) * Shade;
 		State.x = WasBright / (1.0 + WasBright);
 		const float4 Read = ReadPast(PastUV);

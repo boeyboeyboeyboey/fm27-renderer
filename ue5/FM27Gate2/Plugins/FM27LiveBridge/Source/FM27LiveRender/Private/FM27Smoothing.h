@@ -4,14 +4,14 @@
 #include "RenderGraphFwd.h"
 #include "SceneViewExtension.h"
 
-/** The part of the picture a box can lie in, in pixels from its corner. Everything if the box reaches behind the camera. */
+/** The part of the picture a box can lie in, in pixels from its corner. */
 FIntRect FM27PartOfPicture(const FBox& Box, const FMatrix& WorldToClip, const FIntPoint& Size);
 
-/** The soft shade of players on the pitch, in FM27PlayerShade.cpp. Without a colour nothing is drawn. Gives back how the light of each pixel has changed since the last picture, or nothing. */
+/** The soft shade of players on the pitch, in FM27PlayerShade.cpp. Without a colour nothing is drawn. Gives back how much light it took from each pixel of the view, or nothing. */
 FRDGTextureRef FM27DrawPlayerShade(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs, FRDGTextureRef Color);
 
 /** What the pass above gave back for the picture that is being drawn. Render thread, set anew before every use. */
-extern FRDGTextureRef FM27ShadeChange;
+extern FRDGTextureRef FM27ShadeNow;
 
 /** Puts our own edge smoothing (FM27Smoothing.usf) in the place of the engine's, for game views at 100% resolution, and draws the soft shade of players and the lamps' contact shadows. */
 class FFM27SmoothingExtension : public FSceneViewExtensionBase

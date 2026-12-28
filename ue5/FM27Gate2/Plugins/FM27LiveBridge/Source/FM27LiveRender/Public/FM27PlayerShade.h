@@ -16,7 +16,9 @@ struct FFM27PlayerShade
 	struct FThing
 	{
 		FVector2D Middle = FVector2D::ZeroVector;
-		int32 First = 0, Bars = 0;
+		int32 First = 0, Bars = 0;		// 15 bars at most
+		/** cm on the pitch from the middle, beyond it hardly any light is missing */
+		float Reach = 100.0f;
 	};
 	TArray<FThing> Things;
 	TArray<FBar> Bars;

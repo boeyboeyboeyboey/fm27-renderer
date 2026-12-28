@@ -86,7 +86,9 @@ void AFM27LiveBridgeActor::UpdatePlayerShade() const
 				continue;
 			}
 			FFM27PlayerShade::FThing& Thing = What.Things.AddDefaulted_GetRef();
-			Thing.Middle = FVector2D((At[FootL] + At[FootR] + At[Hips] * 2.0) * 0.25);
+			const FBox Whole(At, BoneCount);		// all of the body: a goalkeeper stretched out on the grass keeps the shade under his hands
+			Thing.Middle = FVector2D(Whole.GetCenter());
+			Thing.Reach = static_cast<float>(FVector2D(Whole.GetExtent()).Size() + 100.0);
 			Thing.First = What.Bars.Num();
 			Thing.Bars = UE_ARRAY_COUNT(Limbs) + 2;
 			for (const FLimb& Limb : Limbs)
@@ -107,10 +109,11 @@ void AFM27LiveBridgeActor::UpdatePlayerShade() const
 				Bar.Alone = BootAlone;
 			}
 		}
-		auto AddBar = [&What](const FVector& From, const FVector& To, float Radius)
+		auto AddBar = [&What](const FVector& From, const FVector& To, float Radius, float Reach)
 		{
 			FFM27PlayerShade::FThing& Thing = What.Things.AddDefaulted_GetRef();
 			Thing.Middle = FVector2D(From);
+			Thing.Reach = Reach;
 			Thing.First = What.Bars.Num();
 			Thing.Bars = 1;
 			FFM27PlayerShade::FBar& Bar = What.Bars.AddDefaulted_GetRef();
@@ -120,13 +123,13 @@ void AFM27LiveBridgeActor::UpdatePlayerShade() const
 		};
 		if (IsValid(BallActor) && !BallActor->IsHidden() && BallActor->GetActorLocation().Z < 150.0)
 		{
-			AddBar(BallActor->GetActorLocation(), BallActor->GetActorLocation(), 11.0f);
+			AddBar(BallActor->GetActorLocation(), BallActor->GetActorLocation(), 11.0f, 60.0f + static_cast<float>(FMath::Max(BallActor->GetActorLocation().Z, 0.0)));
 		}
 		for (const double Side : { -1.0, 1.0 })
 		{
 			for (const double Post : { -372.0, 372.0 })
 			{
-				AddBar(FVector(Side * 5250.0, Post, 0.0), FVector(Side * 5250.0, Post, 244.0), 6.0f);
+				AddBar(FVector(Side * 5250.0, Post, 0.0), FVector(Side * 5250.0, Post, 244.0), 6.0f, 100.0f);
 			}
 		}
 	}
