@@ -311,6 +311,13 @@ void AFM27LiveBridgeActor::InitializeCrowdComponents()
 	{
 		CrowdSpectatorISM = CreateCrowdISM(TEXT("CrowdSpectator_ISM"), CrowdSpectatorMeshAsset, CrowdSpectatorBaseMaterial, FanData, CrowdSpectatorMid, true);
 	}
+	if (CrowdPeopleISMs.IsEmpty() && LoadCrowdPeople())
+	{
+		for (int32 i = 0; i < CrowdPeopleMeshes.Num(); ++i)		// one material for all
+		{
+			CrowdPeopleISMs.Add(CreateCrowdISM(*FString::Printf(TEXT("CrowdPeople_ISM_%d"), i), CrowdPeopleMeshes[i], i == 0 ? CrowdPeopleBaseMaterial.Get() : CrowdPeopleMid.Get(), FanData, CrowdPeopleMid, i == 0));
+		}
+	}
 	if (!IsValid(CrowdFlagISM) && CrowdFlagMeshAsset && CrowdFlagBaseMaterial)
 	{
 		CrowdFlagISM = CreateCrowdISM(TEXT("CrowdFlag_ISM"), CrowdFlagMeshAsset, CrowdFlagBaseMaterial, 4, CrowdFlagMid, true);
@@ -348,6 +355,7 @@ void AFM27LiveBridgeActor::ClearStadiumCrowds()
 		}
 	};
 	ClearOne(CrowdSpectatorISM);
+	ClearCrowdPeople();
 	ClearOne(CrowdFlagISM);
 	ClearOne(CrowdGiantBannerISM);
 	ClearOne(CrowdConfettiISM);
@@ -896,6 +904,7 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 		}
 		CrowdSpectatorISM->SetVisibility(true, false);
 		CrowdSpectatorISM->MarkRenderStateDirty();
+		FillCrowdPeople(SeatTransforms, SeatCustomData, FanData);
 	}
 
 	// Select well-spaced Flag, GiantBanner, and Flare anchors
@@ -1226,6 +1235,7 @@ void AFM27LiveBridgeActor::UpdateCrowdAtmosphere(float DeltaTime)
 		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Wet"), Dress * Rain);
 		CrowdSpectatorMid->SetScalarParameterValue(TEXT("Everyday"), CVarFM27FansColours.GetValueOnGameThread() != 0 ? 1.0f : 0.0f);
 	}
+	UpdateCrowdPeople();
 	if (IsValid(CrowdFlagMid))
 	{
 		CrowdFlagMid->SetScalarParameterValue(TEXT("CrowdTime"), CrowdAnimTime);

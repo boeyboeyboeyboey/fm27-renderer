@@ -2980,6 +2980,66 @@ def build_stadium_pbr_material(
     return mat
 
 
+# Skin, hair, club colours and plain clothes of a fan, from his two random numbers. Also used by build_crowd_people.py
+CROWD_COLOURS_HLSL = """
+        bool isAway = (TeamInt < 0.0);
+        float3 pri = isAway ? AwayPri : HomePri;
+        float3 sec = isAway ? AwaySec : HomeSec;
+        float kitPct = isAway ? AwayKitPct : HomeKitPct;
+        float v = UV.y;
+
+        float3 skinPal[6] = {
+            float3(0.58, 0.37, 0.27),
+            float3(0.46, 0.28, 0.19),
+            float3(0.35, 0.21, 0.14),
+            float3(0.24, 0.14, 0.09),
+            float3(0.14, 0.08, 0.05),
+            float3(0.52, 0.33, 0.24)
+        };
+        int si = clamp((int)floor(SkinSeed * 6.0), 0, 5);
+        float3 skinCol = skinPal[si];
+
+        float hairHash = frac(SkinSeed * 9.37 + PalSeed * 3.11);
+        float3 hairPal[6] = {
+            float3(0.025, 0.022, 0.020),
+            float3(0.065, 0.042, 0.026),
+            float3(0.130, 0.075, 0.038),
+            float3(0.320, 0.240, 0.130),
+            float3(0.280, 0.280, 0.290),
+            float3(0.040, 0.032, 0.028)
+        };
+        int hi = clamp((int)floor(hairHash * 6.0), 0, 5);
+        float3 hairCol = (hairHash > 0.90) ? skinCol * 0.92 : hairPal[hi];
+
+        float coatHash = frac(PalSeed * 17.13);
+        float3 casualPal[12] = {
+            float3(0.018, 0.020, 0.024), // black / charcoal
+            float3(0.024, 0.038, 0.072), // dark navy
+            float3(0.055, 0.062, 0.070), // slate grey
+            float3(0.042, 0.068, 0.115), // dark denim
+            float3(0.115, 0.028, 0.036), // muted burgundy
+            float3(0.026, 0.062, 0.042), // dark forest green
+            float3(0.068, 0.072, 0.044), // muted olive
+            float3(0.092, 0.062, 0.042), // warm brown
+            float3(0.185, 0.038, 0.042), // muted red
+            float3(0.035, 0.085, 0.195), // royal blue
+            float3(0.175, 0.125, 0.036), // muted ochre
+            float3(0.165, 0.170, 0.180)  // light grey
+        };
+        int ci = clamp((int)floor(coatHash * 12.0), 0, 11);
+        float priLum = dot(pri, float3(0.2126, 0.7152, 0.0722));
+        float effKitPct = kitPct * lerp(0.75, 0.38, smoothstep(0.55, 0.85, priLum));
+        bool wearsKit = (frac(PalSeed * 5.71) < effKitPct);
+        float kitVar = frac(PalSeed * 23.41);
+        float3 kitCol = ((kitVar > (priLum > 0.55 ? 0.65 : 0.82)) ? sec : pri) * 0.54;
+        float shadeVar = 0.68 + 0.50 * frac(PalSeed * 11.29);
+        float3 torsoCol = (wearsKit ? kitCol : casualPal[ci]) * shadeVar;
+
+        float3 legCol = lerp(float3(0.022, 0.025, 0.032), float3(0.060, 0.070, 0.088), frac(PalSeed * 3.77));
+
+        """
+
+
 def build_crowd_vat_material(tex: dict[str, unreal.Texture2D], path: str = "", clothes: dict | None = None) -> unreal.Material:
     """GPU-instanced 3D VAT spectator material (6 clips x 16 frames, 69-mood driven, kit/casual mix, early departures).
     clothes: the shader text with which the fans dress for the weather, CLOTHES of build_crowd_fans.py. The match shows that material, so
@@ -3122,63 +3182,7 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D], path: str = "", c
         mat, -320, 460, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
         ["UV", "PalSeed", "SkinSeed", "TeamInt", "HomeKitPct", "AwayKitPct",
          "HomePri", "HomeSec", "AwayPri", "AwaySec"] + ([n for _, n in wear_inputs] + ["Parts"] if clothes else []),
-        """
-        bool isAway = (TeamInt < 0.0);
-        float3 pri = isAway ? AwayPri : HomePri;
-        float3 sec = isAway ? AwaySec : HomeSec;
-        float kitPct = isAway ? AwayKitPct : HomeKitPct;
-        float v = UV.y;
-
-        float3 skinPal[6] = {
-            float3(0.58, 0.37, 0.27),
-            float3(0.46, 0.28, 0.19),
-            float3(0.35, 0.21, 0.14),
-            float3(0.24, 0.14, 0.09),
-            float3(0.14, 0.08, 0.05),
-            float3(0.52, 0.33, 0.24)
-        };
-        int si = clamp((int)floor(SkinSeed * 6.0), 0, 5);
-        float3 skinCol = skinPal[si];
-
-        float hairHash = frac(SkinSeed * 9.37 + PalSeed * 3.11);
-        float3 hairPal[6] = {
-            float3(0.025, 0.022, 0.020),
-            float3(0.065, 0.042, 0.026),
-            float3(0.130, 0.075, 0.038),
-            float3(0.320, 0.240, 0.130),
-            float3(0.280, 0.280, 0.290),
-            float3(0.040, 0.032, 0.028)
-        };
-        int hi = clamp((int)floor(hairHash * 6.0), 0, 5);
-        float3 hairCol = (hairHash > 0.90) ? skinCol * 0.92 : hairPal[hi];
-
-        float coatHash = frac(PalSeed * 17.13);
-        float3 casualPal[12] = {
-            float3(0.018, 0.020, 0.024), // black / charcoal
-            float3(0.024, 0.038, 0.072), // dark navy
-            float3(0.055, 0.062, 0.070), // slate grey
-            float3(0.042, 0.068, 0.115), // dark denim
-            float3(0.115, 0.028, 0.036), // muted burgundy
-            float3(0.026, 0.062, 0.042), // dark forest green
-            float3(0.068, 0.072, 0.044), // muted olive
-            float3(0.092, 0.062, 0.042), // warm brown
-            float3(0.185, 0.038, 0.042), // muted red
-            float3(0.035, 0.085, 0.195), // royal blue
-            float3(0.175, 0.125, 0.036), // muted ochre
-            float3(0.165, 0.170, 0.180)  // light grey
-        };
-        int ci = clamp((int)floor(coatHash * 12.0), 0, 11);
-        float priLum = dot(pri, float3(0.2126, 0.7152, 0.0722));
-        float effKitPct = kitPct * lerp(0.75, 0.38, smoothstep(0.55, 0.85, priLum));
-        bool wearsKit = (frac(PalSeed * 5.71) < effKitPct);
-        float kitVar = frac(PalSeed * 23.41);
-        float3 kitCol = ((kitVar > (priLum > 0.55 ? 0.65 : 0.82)) ? sec : pri) * 0.54;
-        float shadeVar = 0.68 + 0.50 * frac(PalSeed * 11.29);
-        float3 torsoCol = (wearsKit ? kitCol : casualPal[ci]) * shadeVar;
-
-        float3 legCol = lerp(float3(0.022, 0.025, 0.032), float3(0.060, 0.070, 0.088), frac(PalSeed * 3.77));
-
-        """ + (clothes["wear"] + clothes["color"] if clothes else """
+        CROWD_COLOURS_HLSL + (clothes["wear"] + clothes["color"] if clothes else """
         float3 col = legCol;
         if (v > 0.80) {
             col = hairCol;

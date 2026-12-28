@@ -56,6 +56,8 @@ ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Players4/
 ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Keepers/
 ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Keepers2/
 ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Boots/
+# Fans with human shapes: CC0 parts of the MakeHuman community, build_crowd_people.py makes them on every PC
+ue5/FM27Gate2/Plugins/FM27LiveBridge/Content/Crowd/
 
 # Python bytecode caches
 __pycache__/
