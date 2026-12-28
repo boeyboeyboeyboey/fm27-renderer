@@ -9,6 +9,7 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grass_against_sun
 import kit_print
 
 ROOT = Path(r"E:\Projects\fm27-renderer")
@@ -49,6 +50,7 @@ MAT_PKG = "/Game/Gate3/Materials"
 LIGHT_PKG = "/Game/Gate3/Lighting"
 TURF_ONE_PASS = "/FM27LiveBridge/M_TurfOnePass"  # in the plugin's own Content folder, see build_turf_one_pass.py
 PITCH_GROUND = "/FM27LiveBridge/M_PitchGround"  # the same, see build_pitch_ground.py
+TURF_TUFTS = "/FM27LiveBridge/M_TurfTufts"  # the same, see build_turf_tufts.py
 STADIUM_SNOW = "/FM27LiveBridge/M_StadiumSnow"   # two materials, _Masked and _TwoSided, see build_stadium_snow.py
 TURF_WEAR_PKG = "/FM27LiveBridge"                # T_TurfWearMask and T_TurfDirt, see make_wear_here and import_turf_wear_textures
 IES_FLOODLIGHT_PATH = ROOT / "downloads" / "stage_b_assets" / "IES_StadiumFloodlight.ies"
@@ -2164,8 +2166,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 120)
     c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 200)
-    c_spec.set_editor_property("r", 0.20)
+    c_spec, shell_sub = grass_against_sun.apply(globals(), mat, cam_vec_ws, shell_sub, 0.20, grass_against_sun.THROUGH, 360, 500)
 
     if one_pass:
         # Python has no name for the pixel depth offset of a material, but this node has a pin for it.
@@ -2195,10 +2196,9 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
 
 
 
-def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
-    """Real 3D instanced grass blade clumps with VS WPO mowing/player-bend/wind/distance-fade."""
+def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{MAT_PKG}/M_Gate3_TurfClump3D") -> unreal.Material:
+    """Real 3D instanced grass blade clumps with VS WPO mowing/player-bend/wind/distance-fade. The plugin draws its own copy (build_turf_tufts.py)."""
     mel = unreal.MaterialEditingLibrary
-    path = f"{MAT_PKG}/M_Gate3_TurfClump3D"
     mat = ensure_clean_asset(path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(mat)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
@@ -2515,8 +2515,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D]) -> unreal.Materi
 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 60, 220)
     c_met.set_editor_property("r", 0.0)
-    c_spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 60, 300)
-    c_spec.set_editor_property("r", 0.22)
+    c_spec, clump_sub = grass_against_sun.apply(globals(), mat, cam_vec_ws, clump_sub, 0.22, grass_against_sun.THROUGH_TUFTS, 60, 500)
 
     mel.connect_material_property(clump_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(clump_nrm, "", unreal.MaterialProperty.MP_NORMAL)
