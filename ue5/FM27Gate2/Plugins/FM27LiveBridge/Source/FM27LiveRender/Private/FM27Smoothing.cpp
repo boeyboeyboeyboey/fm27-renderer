@@ -34,6 +34,8 @@ static TAutoConsoleVariable<float> CVarCalm(TEXT("r.FM27.Smoothing.Calm"), 1.0f,
 static TAutoConsoleVariable<float> CVarCrowdMoves(TEXT("r.FM27.Smoothing.CrowdMoves"), 0.0f, TEXT("Set by the plugin: 0 = the crowd sits, 1 = it jumps. Its movement is not in the velocities."), ECVF_RenderThreadSafe);
 static TAutoConsoleVariable<float> CVarStreak(TEXT("r.FM27.Smoothing.Streak"), 5.5f, TEXT("Lower = what is gone disappears sooner, rails and nets jitter more."), ECVF_RenderThreadSafe);
 
+FRDGTextureRef FM27ShadeNow = nullptr;
+
 namespace
 {
 	const TCHAR* SmoothingName = TEXT("FM27Smoothing");
@@ -71,6 +73,10 @@ namespace
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneVelocity)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PastColor)
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, PastState)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, ShadeNow)
+			SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, ShadePast)
+			SHADER_PARAMETER(uint32, bShadeNow)
+			SHADER_PARAMETER(uint32, bShadePast)
 			SHADER_PARAMETER_SAMPLER(SamplerState, Bilinear)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutColor)
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutState)
@@ -88,7 +94,7 @@ namespace
 	class FPast final : public UE::Renderer::Private::ITemporalUpscaler::IHistory, public FRefCountedObject
 	{
 	public:
-		TRefCountPtr<IPooledRenderTarget> Color, State;
+		TRefCountPtr<IPooledRenderTarget> Color, State, Shade;	// the last one only if somebody took light from the grass
 		FIntPoint Size = FIntPoint::ZeroValue;
 		float PreExposure = 1.0f;
 
@@ -142,6 +148,10 @@ namespace
 			P->SceneVelocity = Inputs.SceneVelocity.Texture;
 			P->PastColor = bPast ? GraphBuilder.RegisterExternalTexture(Past->Color) : Black;
 			P->PastState = bPast ? GraphBuilder.RegisterExternalTexture(Past->State) : Black;
+			P->ShadeNow = FM27ShadeNow ? FM27ShadeNow : Black;
+			P->bShadeNow = FM27ShadeNow ? 1 : 0;
+			P->bShadePast = bPast && Past->Shade ? 1 : 0;
+			P->ShadePast = P->bShadePast ? GraphBuilder.RegisterExternalTexture(Past->Shade) : Black;
 			P->Bilinear = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
 			P->OutColor = GraphBuilder.CreateUAV(Color);
 			P->OutState = GraphBuilder.CreateUAV(State);
@@ -160,6 +170,10 @@ namespace
 			Next->PreExposure = Inputs.PreExposure;
 			GraphBuilder.QueueTextureExtraction(Color, &Next->Color);
 			GraphBuilder.QueueTextureExtraction(State, &Next->State);
+			if (FM27ShadeNow)
+			{
+				GraphBuilder.QueueTextureExtraction(FM27ShadeNow, &Next->Shade);
+			}
 
 			FOutputs Outputs;
 			Outputs.FullRes = FScreenPassTexture(Picture, Inputs.OutputViewRect);

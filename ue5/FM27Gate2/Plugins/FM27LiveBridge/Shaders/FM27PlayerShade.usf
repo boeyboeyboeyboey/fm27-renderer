@@ -1,0 +1,185 @@
+// The soft shade of players, ball and goal posts on the pitch, for FM27PlayerShade.cpp. Sky light, bounced light and the lamps that are not drawn
+// reach the grass from the stored light, which knows nothing of who stands there: under clouds and in the shade of a stand nobody darkened the
+// grass. Here every limb is a round bar. How much of the light above the grass it hides has a closed form, and from which side how much light
+// comes is read from the same stored light. Compared with ray casting on recorded poses: within 0.02 of the light on average from 0.2 m on.
+// Skin that lies on the grass keeps its own colour here, see FM27LampContact.usf
+#define ALLOW_SSS_MATERIAL_OVERRIDE 0
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
+#include "/Engine/Private/SHCommon.ush"
+#include "/Engine/Private/VolumetricLightmapShared.ush"
+
+StructuredBuffer<float4> Things;		// middle on the pitch from the camera's origin (x, y), first bar * 16 + number of bars, how far its shade reaches
+StructuredBuffer<float4> Bars;			// two for each: one end from the camera's origin and the radius, the other end and how much of it no other bar hides
+float Strength;
+float3 CameraOrigin;					// world place of the camera's origin
+float3 CloudLux;						// a light without shadows that stands for bright clouds
+float3 ToCloud;
+uint2 ViewMin;
+uint2 ViewMax;
+StructuredBuffer<uint> Tiles;			// three for each tile of TILE_SIZE pixels: its place, x in the lower half, and a bit for each of the 64 things that can reach it
+RWTexture2D<float4> SceneColor;
+RWTexture2D<float2> LightTaken;			// from the corner of the view, for the edge smoothing, which corrects its past with it, or the shade would drag a tail. x: share taken on level grass, y: how
+									// much of the pixel's light that is a share of. Apart, because y jumps from picture to picture where legs, tufts and grass meet
+
+// cm above the ground. The grass ends at 2.2, single tufts close to the camera reach higher. Boots, skin and the ball keep their light from 3.5 on.
+#define TUFTS_TOP float2(3.5, 7.0)
+#define GROUND_TOP float2(2.5, 3.5)
+
+#define GRASS_HEIGHT 1.5				// where the share is worked out
+#define GRID_CM 6.0
+groupshared float Share[TILE_SIZE * TILE_SIZE];
+
+static FThreeBandSHVector Stored;		// brightness of the stored light in nine numbers
+static float WholeLight;				// what level grass gets of it
+
+/** Light from one side, 1 = as if all of it came evenly from everywhere */
+float LightFrom(float3 Toward)
+{
+	return max(DotSH3(Stored, SHBasisFunction3(Toward)), 0.0) * PI / WholeLight;
+}
+
+/** Share of the light on level ground that one bar hides. Its ends as seen from the place. */
+float Hidden(float3 A, float3 B, float Radius)
+{
+	const float3 Bar = B - A;
+	const float Length = length(Bar);
+	const float3 Along = Bar / max(Length, 0.001);
+	const float3 Nearer = dot(A, A) < dot(B, B) ? A : B;
+	const float NearSq = max(dot(Nearer, Nearer), Radius * Radius);
+	const float3 ToNearer = Nearer * rsqrt(max(dot(Nearer, Nearer), 0.0001));
+	const float Ball = Radius * Radius / NearSq * max(ToNearer.z, 0.0) * LightFrom(ToNearer);
+	if (Length < Radius)
+	{
+		return Ball;
+	}
+	// A narrow band, seen from the place under the angles a to b from its foot point
+	const float Sa = dot(A, Along), Sb = dot(B, Along);
+	const float3 Foot = A - Sa * Along;
+	const float FootLength = length(Foot);
+	const float3 ToFoot = Foot / max(FootLength, 0.001);
+	const float H = max(FootLength, Radius);
+	const float2 InvLength = rsqrt(float2(Sa * Sa, Sb * Sb) + H * H);
+	const float2 Sine = float2(Sa, Sb) * InvLength, Cosine = H * InvLength;
+	const float Angle = atan2(H * (Sb - Sa), H * H + Sa * Sb);
+	const float Band = 2.0 * Radius / (PI * H) * (ToFoot.z * 0.5 * (Angle + Sine.y * Cosine.y - Sine.x * Cosine.x) + Along.z * 0.5 * (Sine.y * Sine.y - Sine.x * Sine.x));
+	const float3 Middle = ToFoot * (Sine.y - Sine.x) - Along * (Cosine.y - Cosine.x);
+	return max(Band, 0.0) * LightFrom(Middle * rsqrt(max(dot(Middle, Middle), 0.000001))) + Ball * abs(dot(ToNearer, Along));
+}
+
+/** Share of the light that the things of a tile hide */
+float Taken(uint2 Reached, float3 Place)
+{
+	float Left = 1.0;
+	for (uint Half = 0; Half < 2; ++Half)
+	{
+		uint Bits = Reached[Half];
+		while (Bits != 0)
+		{
+			const float4 Thing = Things[Half * 32 + firstbitlow(Bits)];
+			Bits &= Bits - 1;
+			const float2 Away = Thing.xy - Place.xy;
+			const float AwaySq = dot(Away, Away);
+			if (AwaySq >= Thing.w * Thing.w)
+			{
+				continue;
+			}
+			const float Fade = 1.0 - smoothstep(0.65 * Thing.w, Thing.w, sqrt(AwaySq));
+			const uint Which = (uint)Thing.z, First = Which >> 4, Last = First + (Which & 15);
+			for (uint k = First; k < Last; ++k)
+			{
+				const float4 A = Bars[2 * k], B = Bars[2 * k + 1];
+				Left *= 1.0 - min(Hidden(A.xyz - Place, B.xyz - Place, A.w) * B.w * Fade, 0.95);
+			}
+		}
+	}
+	return 1.0 - Left;
+}
+
+/** Where the grass lies under a place of the picture. False above the horizon. */
+bool FindGround(float2 InPicture, out float3 Place)
+{
+	const float3 Eye = View.TranslatedWorldCameraOrigin;
+	const float3 Ray = SvPositionToTranslatedWorld(float4(ViewMin + InPicture, 0.01, 1.0)) - Eye;
+	const float Down = Eye.z + CameraOrigin.z - GRASS_HEIGHT;
+	Place = Eye + Ray * (Down / max(-Ray.z, 0.0001));
+	return Down > 0.0 && -Ray.z > 0.0001;
+}
+
+/**
+ * One tile. The share is worked out on level grass, in steps of 1, 2 or 4 pixels, whatever comes closest to GRID_CM there, and read between them:
+ * it has no detail finer than that, and it cost three times as much for every pixel.
+ */
+[numthreads(8, 8, 1)]
+void MainCS(uint3 Group : SV_GroupID, uint Index : SV_GroupIndex)
+{
+	const uint Tile = Tiles[3 * Group.x];
+	const uint2 Reached = uint2(Tiles[3 * Group.x + 1], Tiles[3 * Group.x + 2]);
+	const uint2 Corner = uint2(Tile & 0xffff, Tile >> 16) * TILE_SIZE;		// from the corner of the view
+	const float2 InMiddle = Corner + 0.5 * TILE_SIZE;
+	float3 Middle, Right, Below;
+	const bool bGround = FindGround(InMiddle, Middle);
+	uint2 Pace = 1;
+	if (FindGround(InMiddle + float2(1, 0), Right) && FindGround(InMiddle + float2(0, 1), Below) && bGround)
+	{
+		Pace = 1u << (uint2)clamp(round(log2(GRID_CM / max(float2(distance(Right, Middle), distance(Below, Middle)), 0.001))), 0.0, 2.0);
+	}
+	const uint2 Count = select(Pace == 1, uint2(TILE_SIZE, TILE_SIZE), TILE_SIZE / Pace + 1);
+
+	// The stored light changes over metres, one place is enough for the tile
+	const float2 Someone = Things[Reached.x != 0 ? firstbitlow(Reached.x) : 32 + firstbitlow(Reached.y)].xy;
+	const float2 InStadium = bGround ? Middle.xy + CameraOrigin.xy : 1e6;
+	const float3 LightPlace = float3(all(abs(InStadium) < 10000.0) ? InStadium : Someone + CameraOrigin.xy, GRASS_HEIGHT);		// close to the horizon a tile's middle lies far away
+	const FThreeBandSHVectorRGB Light = GetVolumetricLightmapSH3(ComputeVolumetricLightmapBrickTextureUVs(LightPlace));
+	Stored.V0 = Light.R.V0 * 0.2126 + Light.G.V0 * 0.7152 + Light.B.V0 * 0.0722;
+	Stored.V1 = Light.R.V1 * 0.2126 + Light.G.V1 * 0.7152 + Light.B.V1 * 0.0722;
+	Stored.V2 = Light.R.V2 * 0.2126 + Light.G.V2 * 0.7152 + Light.B.V2 * 0.0722;
+	WholeLight = DotSH3(Stored, CalcDiffuseTransferSH3(float3(0.0, 0.0, 1.0), 1.0));
+	const bool bLit = WholeLight > 0.0001;		// no stored light, or none here
+	for (uint Cell = Index; Cell < Count.x * Count.y; Cell += 64)
+	{
+		float3 Place;
+		const bool bHere = FindGround(Corner + uint2(Cell % Count.x, Cell / Count.x) * Pace + 0.5, Place);
+		Share[Cell] = bHere && bLit ? Taken(Reached, Place) : 0.0;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint One = Index; One < TILE_SIZE * TILE_SIZE; One += 64)
+	{
+		const uint2 InTile = uint2(One % TILE_SIZE, One / TILE_SIZE), Pixel = ViewMin + Corner + InTile;
+		const uint2 A = InTile / Pace, B = min(A + 1, Count - 1);
+		const float2 Between = float2(InTile % Pace) / Pace;
+		const float Now = lerp(lerp(Share[A.y * Count.x + A.x], Share[A.y * Count.x + B.x], Between.x), lerp(Share[B.y * Count.x + A.x], Share[B.y * Count.x + B.x], Between.x), Between.y);
+		if (Now < 0.002 || any(Pixel >= ViewMax))
+		{
+			continue;
+		}
+		const float Took = saturate(Now * Strength);
+		LightTaken[Corner + InTile] = float2(Took, 0.0);
+		const float2 UV = (Pixel + 0.5) * View.BufferSizeAndInvSize.zw;
+		const float DeviceZ = LookupDeviceZ(UV);
+		const float Height = SvPositionToTranslatedWorld(float4(Pixel + 0.5, DeviceZ, 1.0)).z + CameraOrigin.z;
+		if (DeviceZ <= 0.0 || abs(Height) >= TUFTS_TOP.y)
+		{
+			continue;
+		}
+
+		// The part of the picture that is soft light: the stored one as the engine works it out in BasePassPixelShader.usf, and that of the clouds. It comes from
+		// all over the sky, so the same share of it is hidden. Sun and drawn lamps have shadows of their own.
+		const FGBufferData Surface = GetGBufferData(UV);
+		if (Surface.ShadingModelID == SHADINGMODELID_UNLIT)
+		{
+			continue;
+		}
+		const float2 Top = Surface.ShadingModelID == SHADINGMODELID_SUBSURFACE ? TUFTS_TOP : GROUND_TOP;		// only grass is made of that
+		const float Low = 1.0 - smoothstep(Top.x, Top.y, abs(Height));
+		const float3 Colour = Surface.DiffuseColor + (Surface.ShadingModelID == SHADINGMODELID_SUBSURFACE ? ExtractSubsurfaceColor(Surface) : 0.0);
+		const float3 Soft = Colour * (Surface.GBufferAO * max(DotSH3(Light, CalcDiffuseTransferSH3(Surface.WorldNormal, 1.0)), 0.0) + CloudLux * saturate(dot(Surface.WorldNormal, ToCloud))) / PI;
+		const float4 Was = SceneColor[Pixel];
+		// All colours by the same share: a body also hides the sky that the grass mirrors. Without that the darkest places turned violet.
+		const float SoftPart = Low * saturate(Luminance(Soft) * View.PreExposure / max(Luminance(Was.rgb), 0.00001));
+		SceneColor[Pixel] = float4(Was.rgb * (1.0 - SoftPart * Took), Was.a);
+		LightTaken[Corner + InTile] = float2(Took, SoftPart);
+	}
+}
