@@ -5,6 +5,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "StaticMeshResources.h"
@@ -29,6 +30,12 @@ bool AFM27LiveBridgeActor::LoadCrowdPeople()
 {
 	if (CrowdPeopleMeshes.IsEmpty())
 	{
+		// Their material also moves those who hold a flag. Without these pictures Unreal could not draw any of them
+		if (!LoadObject<UTexture2D>(nullptr, TEXT("/FM27LiveBridge/Crowd/T_CrowdHolders_Moves.T_CrowdHolders_Moves"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Crowd] the flag holders' movements are missing (build_crowd_flags.py makes them), the stands show plain figures"));
+			return false;
+		}
 		CrowdPeopleBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_CrowdPeople.M_CrowdPeople"), nullptr, LOAD_Quiet | LOAD_NoWarn);
 		for (int32 i = 0; i < FM27CrowdPeople::Num; ++i)
 		{
@@ -162,4 +169,5 @@ void AFM27LiveBridgeActor::UpdateCrowdPeople()
 			People->SetVisibility(bPeople, false);
 		}
 	}
+	UpdateSupporterFlags(bPeople);
 }

@@ -356,6 +356,7 @@ void AFM27LiveBridgeActor::ClearStadiumCrowds()
 	};
 	ClearOne(CrowdSpectatorISM);
 	ClearCrowdPeople();
+	ClearSupporterFlags();
 	ClearOne(CrowdFlagISM);
 	ClearOne(CrowdGiantBannerISM);
 	ClearOne(CrowdConfettiISM);
@@ -896,6 +897,7 @@ void AFM27LiveBridgeActor::RebuildStadiumCrowds(AActor* TargetStadiumActor)
 		AssignQuantileRanks(HomeIndices);
 		AssignQuantileRanks(AwayIndices);
 
+		PlaceSupporterFlags(SeatTransforms, SeatCustomData, FanData);		// marks the fans who hold one
 		CrowdSpectatorISM->SetNumCustomDataFloats(FanData);
 		CrowdSpectatorISM->AddInstances(SeatTransforms, false, true);
 		for (int32 i = 0; i < SpawnedCrowdTotalCount; ++i)
