@@ -1651,6 +1651,19 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> CrowdSpectatorMid;
+	/** Six dressed people in the same seats (r.FM27.FanShapes), FM27LiveBridgeActor_CrowdPeople.cpp */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> CrowdPeopleISMs;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMesh>> CrowdPeopleMeshes;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> CrowdPeopleBaseMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CrowdPeopleMid;
+	bool                 LoadCrowdPeople();
+	void                 FillCrowdPeople(const TArray<FTransform>& Seats, const TArray<float>& Data, int32 NumData);
+	void                 ClearCrowdPeople();
+	void                 UpdateCrowdPeople();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlagISM;

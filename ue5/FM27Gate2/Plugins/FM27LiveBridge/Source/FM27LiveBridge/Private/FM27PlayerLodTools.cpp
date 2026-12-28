@@ -2,6 +2,7 @@
 #include "FM27LiveBridgeModule.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "SkeletalMeshAttributes.h"
 
 int32 UFM27PlayerLodTools::TuckShortsUnderShirt(USkeletalMesh* Body)
@@ -113,4 +114,21 @@ int32 UFM27PlayerLodTools::TuckShortsUnderShirt(USkeletalMesh* Body)
 		*Body->GetName(), Boxes.Num(), HemZ[NumSectors * 3 / 4], HemZ[NumSectors / 4], NumMoved, Shorts.Num());
 #endif
 	return NumMoved;
+}
+
+void UFM27PlayerLodTools::KeepOwnVersions(UStaticMesh* Mesh)
+{
+#if WITH_EDITOR
+	for (int32 Version = 0; Mesh && Version < Mesh->GetNumSourceModels(); ++Version)
+	{
+		FMeshReductionSettings& Reduction = Mesh->GetSourceModel(Version).ReductionSettings;
+		Reduction.PercentTriangles = 1.0f;
+		Reduction.PercentVertices = 1.0f;
+		Reduction.BaseLODModel = Version;
+	}
+	if (Mesh)
+	{
+		Mesh->Build(true);
+	}
+#endif
 }

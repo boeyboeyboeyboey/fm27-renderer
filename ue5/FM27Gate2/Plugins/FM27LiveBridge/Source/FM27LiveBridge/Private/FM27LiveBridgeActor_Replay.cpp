@@ -365,6 +365,10 @@ void AFM27LiveBridgeActor::TickReplayStands(float LiveDt)
 		UpdateCrowdShaderParams();
 		SetStands(Live);
 	}
+	else
+	{
+		UpdateCrowdPeople();		// the picture stands still: no motion blur on the fans' hands
+	}
 	if (ActiveBoardEventMode != 0)
 	{
 		ActiveBoardEventTimer += LiveDt;
