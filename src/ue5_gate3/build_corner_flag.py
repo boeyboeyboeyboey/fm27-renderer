@@ -16,7 +16,8 @@ def build_flag() -> None:
     """The mesh is a flag upright with its cloth flat. FlagShape, which the plugin draws, has one pixel per point: in the first row how far
     the point is from there, in the second the same for the picture before, in the third the direction it faces. UV0 runs over the cloth
     from the pole and from the top. On the pole it is -1 and how far up the sleeve of the cloth, below 0 on the bare pole. UV1 is the pixel
-    of the point. ClothColor is the home club's."""
+    of the point. ClothColor is the home club's. The assistant referees' flags use the same material: SecondColor's alpha is the number of
+    fields along each side of the cloth, 0 = one plain colour."""
     mat = new_material("M_CornerFlag")
     mat.set_editor_property("two_sided", True)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)  # the sun shines through thin cloth
@@ -51,11 +52,23 @@ def build_flag() -> None:
     cloth_color = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -700, -60)
     cloth_color.set_editor_property("parameter_name", "ClothColor")
     cloth_color.set_editor_property("default_value", unreal.LinearColor(0.62, 0.03, 0.03, 1.0))
-    color = custom(mat, -300, -200, "FLOAT4", {"UV": (uv(mat, 0, -700, -200), ""), "Cloth": (cloth_color, "")}, """
+    second_color = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -700, 40)
+    second_color.set_editor_property("parameter_name", "SecondColor")
+    second_color.set_editor_property("default_value", unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
+    pole_color = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -700, 140)
+    pole_color.set_editor_property("parameter_name", "PoleColor")
+    pole_color.set_editor_property("default_value", unreal.LinearColor(0.92, 0.92, 0.90, 1.0))
+    color = custom(mat, -300, -200, "FLOAT4", {"UV": (uv(mat, 0, -700, -200), ""), "Cloth": (cloth_color, ""), "Second": (second_color, "RGBA"), "Pole": (pole_color, "")}, """
         bool onPole = UV.x < -0.01;
-        if (onPole && UV.y < 0.0) return float4(0.92, 0.92, 0.90, 0.0);
+        if (onPole && UV.y < 0.0) return float4(Pole.rgb, 0.0);
         float edge = onPole ? UV.y * 0.9 : min(min(UV.y, 1.0 - UV.y) * 0.9, 1.0 - UV.x);
-        return float4(Cloth.rgb * lerp(0.72, 1.0, smoothstep(0.018, 0.030, edge)), 1.0);
+        float3 cloth = Cloth.rgb;
+        if (Second.a > 0.5) {
+            // on the sleeve UV.y runs from below, on the cloth from the top
+            float2 field = floor(saturate(onPole ? float2(0.0, 1.0 - UV.y) : UV) * Second.a * 0.9999);
+            if (frac((field.x + field.y) * 0.5) > 0.25) cloth = Second.rgb;
+        }
+        return float4(cloth * lerp(0.72, 1.0, smoothstep(0.018, 0.030, edge)), 1.0);
     """, "CornerFlagColor")
     base = custom(mat, -60, -240, "FLOAT3", {"C": (color, "")}, "return C.rgb;", "CornerFlagBase")
     through = custom(mat, -60, -120, "FLOAT3", {"C": (color, "")}, "return C.rgb * C.a * 0.55;", "CornerFlagThrough")

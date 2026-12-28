@@ -12,7 +12,7 @@
 #include "StaticMeshAttributes.h"
 #include "TextureResource.h"
 
-#include "FM27CornerFlagSim.h"
+#include "FM27ClothFlag.h"
 #include "FM27LiveBridgeModule.h"
 
 // ============================================================================
@@ -58,7 +58,7 @@ void AFM27LiveBridgeActor::FFM27CornerFlagsDelete::operator()(FFM27CornerFlags* 
 
 /** The flag upright with its cloth flat. UV0 runs over the cloth. On the pole it is -1 and how far up the sleeve of the cloth the point is,
  *  below 0 on the bare pole. UV1 is the pixel of the point in the shape. */
-static UStaticMesh* BuildCornerFlagMesh(UObject* Outer)
+UStaticMesh* FM27ClothFlag::BuildMesh(UObject* Outer, const FFlag::FSize& Size, const FVector& Around)
 {
 	using namespace FM27CornerFlag;
 	FMeshDescription Desc;
@@ -72,7 +72,7 @@ static UStaticMesh* BuildCornerFlagMesh(UObject* Outer)
 	TVertexInstanceAttributesRef<FVector2f> UVs = Attr.GetVertexInstanceUVs();
 	UVs.SetNumChannels(2);
 	TArray<FVertexInstanceID> Points;
-	const float SleeveFromCm = FFlag::RestOfMesh(NumPoints - 1).Z;
+	const float SleeveFromCm = Size.Pole - SleeveCm - Size.ClothHigh;
 	for (int32 i = 0; i < NumPoints; ++i)
 	{
 		const FPoint P = FFlag::RestOfMesh(i);
@@ -84,7 +84,7 @@ static UStaticMesh* BuildCornerFlagMesh(UObject* Outer)
 		Tangents[V] = FVector3f::XAxisVector;
 		BinormalSigns[V] = 1.0f;
 		const int32 Cloth = i - NumPolePoints;
-		UVs.Set(V, 0, Cloth < 0 ? FVector2f(-1.0f, (P.Z - SleeveFromCm) / ClothHighCm)
+		UVs.Set(V, 0, Cloth < 0 ? FVector2f(-1.0f, (Size.Pole * (i / PoleSides) / (PoleRings - 1) - SleeveFromCm) / Size.ClothHigh)
 			: FVector2f(static_cast<float>(Cloth % ClothCols) / (ClothCols - 1), static_cast<float>(Cloth / ClothCols) / (ClothRows - 1)));
 		UVs.Set(V, 1, FVector2f(i + 0.5f, 0.5f));
 	}
@@ -125,12 +125,22 @@ static UStaticMesh* BuildCornerFlagMesh(UObject* Outer)
 	{
 		return nullptr;
 	}
-	// The material moves the points. A pole that is out can lie a few metres away, to any side.
-	const FVector Around(620.0, 620.0, 150.0);
+	// The material moves the points
 	Mesh->SetPositiveBoundsExtension(Around);
 	Mesh->SetNegativeBoundsExtension(Around);
 	Mesh->CalculateExtendedBounds();
 	return Mesh;
+}
+
+UTexture2D* FM27ClothFlag::MakeShape(const FString& Name, UMaterialInstanceDynamic* Mid)
+{
+	UTexture2D* Shape = UTexture2D::CreateTransient(FM27CornerFlag::NumPoints, FlagShapeRows, PF_A32B32G32R32F, *Name);
+	Shape->SRGB = false;
+	Shape->Filter = TF_Nearest;
+	Shape->NeverStream = true;
+	Shape->UpdateResource();
+	Mid->SetTextureParameterValue(TEXT("FlagShape"), Shape);
+	return Shape;
 }
 
 /** Makes the cloth flags, hidden until UpdateCornerFlags shows them. Without their material the flags of the map stay. */
@@ -142,7 +152,7 @@ void AFM27LiveBridgeActor::InitializeCornerFlags()
 		return;
 	}
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_CornerFlag.M_CornerFlag"));
-	UStaticMesh* Mesh = Base ? BuildCornerFlagMesh(this) : nullptr;
+	UStaticMesh* Mesh = Base ? FM27ClothFlag::BuildMesh(this, FFlag::FSize(), FVector(620.0, 620.0, 150.0)) : nullptr;	// a pole that is out can lie a few metres away, to any side
 	if (!Mesh)
 	{
 		UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Flag] M_CornerFlag is missing (build_corner_flag.py makes it), keeping the stiff corner flags"));
@@ -150,13 +160,8 @@ void AFM27LiveBridgeActor::InitializeCornerFlags()
 	}
 	for (int32 f = 0; f < 4; ++f)
 	{
-		UTexture2D* Shape = UTexture2D::CreateTransient(FM27CornerFlag::NumPoints, FlagShapeRows, PF_A32B32G32R32F, *FString::Printf(TEXT("T_FM27_FlagShape%d"), f));
-		Shape->SRGB = false;
-		Shape->Filter = TF_Nearest;
-		Shape->NeverStream = true;
-		Shape->UpdateResource();
 		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base, this);
-		Mid->SetTextureParameterValue(TEXT("FlagShape"), Shape);
+		UTexture2D* Shape = FM27ClothFlag::MakeShape(FString::Printf(TEXT("T_FM27_FlagShape%d"), f), Mid);
 		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(GoalsRoot, NAME_None, RF_Transient);
 		Part->SetMobility(EComponentMobility::Movable);
 		Part->SetStaticMesh(Mesh);
@@ -201,6 +206,7 @@ void AFM27LiveBridgeActor::ResetCornerFlags()
 	{
 		CornerFlags->bReset = true;
 	}
+	ResetOfficialsFlags();
 }
 
 void AFM27LiveBridgeActor::HitCornerFlag(const FVector& WorldPosCm, const FVector& VelCm)
@@ -212,19 +218,21 @@ void AFM27LiveBridgeActor::HitCornerFlag(const FVector& WorldPosCm, const FVecto
 	}
 }
 
-/** bCut: the flag was put there, it did not move there */
 void AFM27LiveBridgeActor::UploadCornerFlagShape(int32 Flag, bool bCut)
 {
-	UTexture2D* Tex = CornerFlagShapeTex[Flag];
+	FM27ClothFlag::UploadShape(CornerFlagShapeTex[Flag], CornerFlags->Flag[Flag], CornerFlags->Drawn[Flag], FPoint(), bCut);
+}
+
+void FM27ClothFlag::UploadShape(UTexture2D* Tex, const FFlag& Flag, TArray<float>& Drawn, const FPoint& Origin, bool bCut)
+{
 	if (!IsValid(Tex) || !Tex->GetResource() || !FApp::CanEverRender())
 	{
 		return;
 	}
 	constexpr int32 Width = FM27CornerFlag::NumPoints;
 	constexpr int32 RowFloats = 4 * Width;
-	TArray<float>& Drawn = CornerFlags->Drawn[Flag];
 	float* Pixels = new float[FlagShapeRows * RowFloats];
-	CornerFlags->Flag[Flag].WriteShape(Pixels, Pixels + 2 * RowFloats);
+	Flag.WriteShape(Pixels, Pixels + 2 * RowFloats, Origin);
 	const bool bMoves = !bCut && Drawn.Num() == RowFloats;
 	FMemory::Memcpy(Pixels + RowFloats, bMoves ? Drawn.GetData() : Pixels, RowFloats * sizeof(float));
 	Drawn.SetNumUninitialized(RowFloats);
@@ -236,6 +244,14 @@ void AFM27LiveBridgeActor::UploadCornerFlagShape(int32 Flag, bool bCut)
 			delete[] reinterpret_cast<float*>(SrcData);
 			delete Region;
 		});
+}
+
+/** cm/s */
+FVector AFM27LiveBridgeActor::GetClothWind() const
+{
+	const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
+	const float WindCm = 1000.0f * (ManualWindStrengthOverride >= 0.0f ? ManualWindStrengthOverride : FMath::Clamp(CachedWindStrength, 0.15f, 1.0f));
+	return FVector(WindCm * FMath::Cos(WindRad), WindCm * FMath::Sin(WindRad), 0.0);
 }
 
 /** Once per picture, after the ball and the players are in their place */
@@ -277,9 +293,8 @@ void AFM27LiveBridgeActor::UpdateCornerFlags()
 
 	const bool bBall = IsValid(BallActor) && !BallActor->IsHidden() && Reader.IsConnected();
 	const FVector BallPos = bBall ? BallActor->GetActorLocation() : FVector::ZeroVector;
-	const float WindRad = FMath::DegreesToRadians(WindDirectionDeg);
-	const float WindCm = 1000.0f * (ManualWindStrengthOverride >= 0.0f ? ManualWindStrengthOverride : FMath::Clamp(CachedWindStrength, 0.15f, 1.0f));
-	const FPoint Wind = { WindCm * FMath::Cos(WindRad), WindCm * FMath::Sin(WindRad), 0.0f };
+	const FVector Air = GetClothWind();
+	const FPoint Wind = { static_cast<float>(Air.X), static_cast<float>(Air.Y), 0.0f };
 	const double NowSec = FPlatformTime::Seconds();
 	for (int32 f = 0; f < 4; ++f)
 	{

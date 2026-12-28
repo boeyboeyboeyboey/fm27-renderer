@@ -1,6 +1,7 @@
 // Hair, beards and eyebrows of players without a face pack head. The choice of style is in FM27HairStyles.h.
 #include "FM27LiveBridgeActorInternal.h"
 #include "FM27HairStyles.h"
+#include "FM27Officials.h"
 #include "Misc/PackageName.h"
 
 UStaticMesh* AFM27LiveBridgeActor::LoadHairStyleMesh(const TCHAR* Style)
@@ -88,7 +89,7 @@ bool AFM27LiveBridgeActor::ApplyEntityOwnHair(int32 EntityIdx, const FFM27Entity
 {
 	UStaticMeshComponent* HairComp = EntityFallbackHairComps.IsValidIndex(EntityIdx) ? EntityFallbackHairComps[EntityIdx] : nullptr;
 	UMaterialInstanceDynamic* SkinMid = GetEntityHeadSkin(EntityIdx);
-	const FM27Hair::FLook Look = FM27Hair::PickLook(App, bIsFemale, Desc.Kind == EFM27EntityKindCode::Manager, Desc.UniqueId);
+	const FM27Hair::FLook Look = FM27Hair::PickLook(App, bIsFemale, Desc.Kind == EFM27EntityKindCode::Manager, FM27Officials::LooksId(Desc.UniqueId, EntityIdx, EntityLastUniqueIds[0]));
 	UStaticMesh* HairMesh = Look.Hair ? LoadHairStyleMesh(Look.Hair) : nullptr;
 	if (!HairComp || !SkinMid || (Look.Hair && !HairMesh) || !LoadHairPaint(Look.BrowPaint))
 	{

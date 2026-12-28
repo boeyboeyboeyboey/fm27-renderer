@@ -28,9 +28,6 @@ namespace FM27CornerFlag
 		constexpr float OutFastest = 520.0f;			// cm/s of either end of a pole that is out
 		constexpr float CarryAlong = 600.0f;			// cm/s at most at which the ball pushes it in front of itself
 		constexpr float ClothDrag = 0.045f;				// thin cloth, acceleration per (cm/s) squared
-		constexpr float AcrossCm = ClothLongCm / (ClothCols - 1);
-		constexpr float DownCm = ClothHighCm / (ClothRows - 1);
-		constexpr float ClothTopCm = PoleCm - 1.5f;
 		constexpr float TwoPi = 6.2831853f;
 
 		FPoint operator-(const FPoint& A, const FPoint& B) { return { A.X - B.X, A.Y - B.Y, A.Z - B.Z }; }
@@ -45,7 +42,8 @@ namespace FM27CornerFlag
 		float Reach(float S) { return S * (0.45f + 0.275f * S / PoleCm); }
 	}
 
-	FFlag::FFlag(float InPhase) : Phase(InPhase)
+	FFlag::FFlag(float InPhase, const FSize& InSize)
+		: Size(InSize), AcrossCm(InSize.ClothLong / (ClothCols - 1)), DownCm(InSize.ClothHigh / (ClothRows - 1)), ClothTopCm(InSize.Pole - SleeveCm), Phase(InPhase)
 	{
 		HangCloth({});
 	}
@@ -86,7 +84,7 @@ namespace FM27CornerFlag
 	{
 		if (bOut)
 		{
-			return End[0] + (End[1] - End[0]) * (S / PoleCm);
+			return End[0] + (End[1] - End[0]) * (S / Size.Pole);
 		}
 		const float Lean = std::sqrt(LeanX * LeanX + LeanY * LeanY);
 		if (Lean < 1.0e-4f)
@@ -387,8 +385,8 @@ namespace FM27CornerFlag
 					if (r + 1 < ClothRows) { Tie(I, I + ClothCols, DownCm, 1.0f, 0.6f); }
 					if (bCorners && c + 1 < ClothCols && r + 1 < ClothRows)
 					{
-						Tie(I, I + ClothCols + 1, Diagonal, 0.5f, 0.12f);
-						Tie(I + 1, I + ClothCols, Diagonal, 0.5f, 0.12f);
+						Tie(I, I + ClothCols + 1, Diagonal, 0.5f * Size.Weave, 0.12f * Size.Weave);
+						Tie(I + 1, I + ClothCols, Diagonal, 0.5f * Size.Weave, 0.12f * Size.Weave);
 					}
 					if (bCorners && c + 2 < ClothCols) { Tie(I, I + 2, 2.0f * AcrossCm, 0.0f, 0.1f); }
 					if (bCorners && r + 2 < ClothRows) { Tie(I, I + 2 * ClothCols, 2.0f * DownCm, 0.0f, 0.1f); }
@@ -495,6 +493,103 @@ namespace FM27CornerFlag
 		}
 	}
 
+	/** Cloth of a flag in a hand does not go through the legs beside it. In one step a running leg moves further than it is thick, so each point of the
+	 *  cloth stays on the side of the leg where it was. */
+	void FFlag::KeepOutside(const FLimb* Limbs, const FLimb* LimbsBefore, int NumLimbs, float Part, float PartBefore)
+	{
+		for (int k = 0; k < NumLimbs; ++k)
+		{
+			const FPoint GoA = Limbs[k].A - LimbsBefore[k].A;
+			const FPoint GoB = Limbs[k].B - LimbsBefore[k].B;
+			const FPoint A = LimbsBefore[k].A + GoA * Part;
+			const FPoint B = LimbsBefore[k].B + GoB * Part;
+			const FPoint WasA = LimbsBefore[k].A + GoA * PartBefore;
+			const FPoint WasB = LimbsBefore[k].B + GoB * PartBefore;
+			const auto FromLimb = [](const FPoint& Where, const FPoint& From, const FPoint& To)
+			{
+				const FPoint Along = To - From;
+				return Where - (From + Along * std::clamp(Dot(Where - From, Along) / std::max(Dot(Along, Along), 1.0e-3f), 0.0f, 1.0f));
+			};
+			const float Clear = Limbs[k].RadiusCm + 0.7f;
+			const float Reach = Clear + Length(GoA) + Length(GoB);
+			for (int I = 0; I < ClothCols * ClothRows; ++I)
+			{
+				if (I % ClothCols == 0)
+				{
+					continue;
+				}
+				const FPoint Off = FromLimb(P[I], A, B);
+				const float D = Length(Off);
+				if (D > Reach)
+				{
+					continue;
+				}
+				const FPoint Side = Unit(FromLimb(Before[I], WasA, WasB), { 0.0f, 0.0f, 1.0f });
+				const float Out = Dot(Off, Side);
+				if (Out >= 0.0f && D >= Clear)
+				{
+					continue;
+				}
+				const FPoint To = P[I] + (Out < 0.0f ? Side * (Clear - Out) : Unit(Off, Side) * (Clear - D));	// Out < 0: the leg went past it
+				// Cloth that would have to get longer slips around the leg instead
+				if (Length(To - P[I - I % ClothCols]) < (I % ClothCols) * AcrossCm * 1.12f)
+				{
+					P[I] = To;
+				}
+			}
+		}
+	}
+
+	void FFlag::StepHeld(float Dt, bool bCut, ELook Look, const FPoint& Foot, const FPoint& Top, const FPoint& Wind, const FLimb* Limbs, int NumLimbs)
+	{
+		const FPoint From[2] = { bCut ? Foot : End[0], bCut ? Top : End[1] };
+		bOut = bLies = true;	// the stick is straight between its two ends and nothing else moves it
+		const bool bUnseen = Look == ELook::Unseen;
+		if (bCut || bUnseen || !bHung)
+		{
+			End[0] = Foot;
+			End[1] = Top;
+			OwedSec = 0.0f;
+			if (!bUnseen)
+			{
+				HangCloth(Wind);
+			}
+			bHung = !bUnseen;		// nobody looks: it hangs afresh when somebody does again
+			LastLimbs.assign(Limbs, Limbs + NumLimbs);
+			return;
+		}
+		OwedSec = std::min(OwedSec + Dt, MaxStepSec);
+		if (OwedSec < MinStepSec)
+		{
+			return;
+		}
+		const int Steps = std::max(1, static_cast<int>(std::ceil(OwedSec / (1.5f * PoleStepSec))));
+		const float H = OwedSec / Steps;
+		OwedSec = 0.0f;
+		std::vector<FLimb> LimbFrom(Limbs, Limbs + NumLimbs);
+		for (FLimb& L : LimbFrom)
+		{
+			for (const FLimb& Was : LastLimbs)
+			{
+				if (Was.Id == L.Id)
+				{
+					L = Was;
+					break;
+				}
+			}
+		}
+		for (int i = 0; i < Steps; ++i)
+		{
+			const float Part = (i + 1.0f) / Steps;
+			Time += H;
+			End[0] = From[0] + (Foot - From[0]) * Part;
+			End[1] = From[1] + (Top - From[1]) * Part;
+			ClothStep(H, Wind, nullptr, Look == ELook::Close ? RoundsClose : RoundsSmall);
+			KeepOutside(Limbs, LimbFrom.data(), NumLimbs, Part, Part - 1.0f / Steps);
+		}
+		LastLimbs.assign(Limbs, Limbs + NumLimbs);
+	}
+
 	FPoint FFlag::RestOfMesh(int Index)
 	{
 		if (Index < NumPolePoints)
@@ -503,29 +598,29 @@ namespace FM27CornerFlag
 			return { PoleRadiusCm * std::cos(A), PoleRadiusCm * std::sin(A), PoleCm * (Index / PoleSides) / (PoleRings - 1) };
 		}
 		Index -= NumPolePoints;
-		return { (Index % ClothCols) * AcrossCm, 0.0f, ClothTopCm - (Index / ClothCols) * DownCm };
+		return { (Index % ClothCols) * ClothLongCm / (ClothCols - 1), 0.0f, PoleCm - SleeveCm - (Index / ClothCols) * ClothHighCm / (ClothRows - 1) };
 	}
 
-	void FFlag::WriteShape(float* Offsets, float* Normals) const
+	void FFlag::WriteShape(float* Offsets, float* Normals, const FPoint& Origin) const
 	{
 		const auto Put = [&](int I, const FPoint& Where, const FPoint& Faces)
 		{
-			const FPoint Off = Where - RestOfMesh(I);
+			const FPoint Off = Where - Origin - RestOfMesh(I);
 			Offsets[4 * I] = Off.X; Offsets[4 * I + 1] = Off.Y; Offsets[4 * I + 2] = Off.Z; Offsets[4 * I + 3] = 1.0f;
 			Normals[4 * I] = Faces.X; Normals[4 * I + 1] = Faces.Y; Normals[4 * I + 2] = Faces.Z; Normals[4 * I + 3] = 0.0f;
 		};
 		for (int Ring = 0; Ring < PoleRings; ++Ring)
 		{
-			const float S = PoleCm * Ring / (PoleRings - 1);
+			const float S = Size.Pole * Ring / (PoleRings - 1);
 			const FPoint C = OnPole(S);
-			const FPoint Axis = Unit(OnPole(std::min(S + 2.0f, PoleCm)) - OnPole(std::max(S - 2.0f, 0.0f)), { 0.0f, 0.0f, 1.0f });
+			const FPoint Axis = Unit(OnPole(std::min(S + 2.0f, Size.Pole)) - OnPole(std::max(S - 2.0f, 0.0f)), { 0.0f, 0.0f, 1.0f });
 			const FPoint Side = Unit(Cross({ 0.0f, 1.0f, 0.0f }, Axis), { 1.0f, 0.0f, 0.0f });
 			const FPoint Other = Cross(Axis, Side);
 			for (int k = 0; k < PoleSides; ++k)
 			{
 				const float A = TwoPi * k / PoleSides;
 				const FPoint Out = Side * std::cos(A) + Other * std::sin(A);
-				Put(Ring * PoleSides + k, C + Out * PoleRadiusCm, Out);
+				Put(Ring * PoleSides + k, C + Out * (S < Size.GripLong ? Size.GripRadius : Size.PoleRadius), Out);
 			}
 		}
 		for (int r = 0; r < ClothRows; ++r)

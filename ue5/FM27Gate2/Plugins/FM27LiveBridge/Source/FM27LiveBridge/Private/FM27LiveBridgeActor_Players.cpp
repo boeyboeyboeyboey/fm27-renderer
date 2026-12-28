@@ -70,6 +70,7 @@
 #include "ShaderCompiler.h"
 #endif
 #include "FM27LiveBridgeActorInternal.h"
+#include "FM27Officials.h"
 
 using namespace FM27BridgeInternal;
 
@@ -580,6 +581,26 @@ static void FillKitMipChain(FTexturePlatformData& PlatformData, const TArray<uin
 	}
 }
 
+UTexture2D* FM27MakeKitTexture(const TArray<uint8>& RawBGRA, int32 Width, int32 Height)
+{
+	UTexture2D* Tex = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
+	if (!Tex)
+	{
+		return nullptr;
+	}
+	Tex->SRGB = true;
+	Tex->AddressX = TA_Clamp;
+	Tex->AddressY = TA_Clamp;
+	Tex->Filter = TF_Default; // the texture group's anisotropic filter
+	Tex->NeverStream = true;
+	if (FTexturePlatformData* PlatformData = Tex->GetPlatformData(); PlatformData && PlatformData->Mips.Num() > 0)
+	{
+		FillKitMipChain(*PlatformData, RawBGRA, Width, Height);
+	}
+	Tex->UpdateResource();
+	return Tex;
+}
+
 UTexture2D* AFM27LiveBridgeActor::LoadKitPngTexture(const FString& PngPath)
 {
 	if (TObjectPtr<UTexture2D>* Existing = LoadedKitTextureCache.Find(PngPath))
@@ -617,21 +638,11 @@ UTexture2D* AFM27LiveBridgeActor::LoadKitPngTexture(const FString& PngPath)
 		return nullptr;
 	}
 
-	UTexture2D* Tex = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
+	UTexture2D* Tex = FM27MakeKitTexture(RawBGRA, Width, Height);
 	if (!Tex)
 	{
 		return nullptr;
 	}
-	Tex->SRGB = true;
-	Tex->AddressX = TA_Clamp;
-	Tex->AddressY = TA_Clamp;
-	Tex->Filter = TF_Default; // the texture group's anisotropic filter
-	Tex->NeverStream = true;
-	if (FTexturePlatformData* PlatformData = Tex->GetPlatformData(); PlatformData && PlatformData->Mips.Num() > 0)
-	{
-		FillKitMipChain(*PlatformData, RawBGRA, Width, Height);
-	}
-	Tex->UpdateResource();
 
 	// Back panel between the shoulder blades, where KitPrint puts the number.
 	FLinearColor BackSum(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1657,6 +1668,7 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		TeamNumberColors[PairIdx] = PickContrastingNumberColor(Kit.ShirtNumber, ShirtCol);
 
 		UTexture2D* KitTex = ResolveKitTextureForTeam(TeamId, KitType, bGK);
+		NoteKitForOfficials(PairIdx, KitTex, ShirtCol);
 		const float UseTex = (KitTex != nullptr) ? 1.0f : 0.0f;
 
 		if (KitShortsMats.IsValidIndex(PairIdx) && KitShortsMats[PairIdx])

@@ -1,6 +1,7 @@
 // Faces of players without a face pack head. The choice of face is in FM27FaceLooks.h.
 #include "FM27LiveBridgeActorInternal.h"
 #include "FM27FaceLooks.h"
+#include "FM27Officials.h"
 
 using namespace FM27BridgeInternal;
 
@@ -40,7 +41,7 @@ void AFM27LiveBridgeActor::ClearEntityOwnFace(int32 EntityIdx)
 void AFM27LiveBridgeActor::ApplyEntityOwnFace(int32 EntityIdx, const FFM27EntityDescriptor& Desc, const FFM27EntityAppearance& App, bool bIsFemale)
 {
 	UMaterialInstanceDynamic* BodyMid = EntitySkinMats.IsValidIndex(EntityIdx) ? EntitySkinMats[EntityIdx] : nullptr;
-	UMaterialInterface* Skin = BodyMid ? LoadOwnFaceSkin(FM27Face::PickFace(App, bIsFemale, Desc.UniqueId)) : nullptr;
+	UMaterialInterface* Skin = BodyMid ? LoadOwnFaceSkin(FM27Face::PickFace(App, bIsFemale, FM27Officials::LooksId(Desc.UniqueId, EntityIdx, EntityLastUniqueIds[0]))) : nullptr;
 	if (!Skin)
 	{
 		ClearEntityOwnFace(EntityIdx);	// not imported: the head keeps the plain body skin

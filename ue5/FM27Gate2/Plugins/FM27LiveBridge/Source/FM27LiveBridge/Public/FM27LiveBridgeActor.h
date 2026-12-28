@@ -1037,6 +1037,13 @@ private:
 	void HitCornerFlag(const FVector& WorldPosCm, const FVector& VelCm);
 	void UploadCornerFlagShape(int32 Flag, bool bCut);
 	bool AreCornerFlagsMoving() const;
+	FVector GetClothWind() const;
+	// Referee and assistants (FM27LiveBridgeActor_Officials.cpp)
+	void NoteKitForOfficials(int32 Pair, const UTexture2D* Kit, const FLinearColor& Shirt);
+	void UpdateOfficialsKit();
+	void UpdateOfficialsFlags();
+	void ResetOfficialsFlags();
+	void DestroyOfficials();
 	UStaticMesh* BuildGoalNetMesh();
 	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId = 0);
 	bool LoadGlbStadiumFromSpec(
@@ -1216,6 +1223,7 @@ private:
 	{
 		FLinearColor Shorts;
 		float        Tones[16];
+		float        NearOfficials[4];		// how much of the shirt could be taken for each colour of the referee's kits
 	};
 	TMap<const UTexture2D*, FKitPrintPlaces> KitPrintPlaces;
 
@@ -1618,6 +1626,17 @@ private:
 	struct FFM27CornerFlags;
 	struct FFM27CornerFlagsDelete { void operator()(FFM27CornerFlags* Flags) const; };
 	TUniquePtr<FFM27CornerFlags, FFM27CornerFlagsDelete> CornerFlags;
+
+	// Kit and flags of the referee and his assistants
+	struct FFM27Officials;
+	struct FFM27OfficialsDelete { void operator()(FFM27Officials* Data) const; };
+	TUniquePtr<FFM27Officials, FFM27OfficialsDelete> Officials;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> OfficialsKit;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> OfficialsParts;		// one flag for each assistant
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTexture2D>> OfficialsFlagShapes;
 	float NetPrevMatchTime = 0.0f;	// match times of the two frames the picture lies between
 	float NetCurrMatchTime = 0.0f;
 

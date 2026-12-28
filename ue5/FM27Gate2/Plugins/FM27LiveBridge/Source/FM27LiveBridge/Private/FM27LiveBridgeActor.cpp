@@ -279,6 +279,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	SlideMarkPixels.Empty();
 	DestroyGoalNets();
 	DestroyCornerFlags();
+	DestroyOfficials();
 	bTurfClumpsPopulated = false;
 	ClearStadiumCrowds();
 	DestroyReactiveStadiumSystems();
@@ -2936,6 +2937,8 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	UpdateShirtSwing();		// after the poses, in the match and in its replay
 	UpdateGoalNets(DeltaTime);
 	UpdateCornerFlags();
+	UpdateOfficialsKit();
+	UpdateOfficialsFlags();
 	UpdateTacticLines();
 	UpdateDrone();
 	UpdateLampGlow();
