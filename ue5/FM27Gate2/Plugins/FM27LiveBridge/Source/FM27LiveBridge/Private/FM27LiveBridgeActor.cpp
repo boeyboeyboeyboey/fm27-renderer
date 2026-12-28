@@ -1007,6 +1007,15 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	{
 		TurfClumpBaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Gate3/Materials/M_Gate3_TurfClump3D.M_Gate3_TurfClump3D"));
 	}
+	// The plugin's own copy stays green against a low sun (r.FM27.GrassLowSun)
+	if (UMaterialInterface* Own = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_TurfTufts.M_TurfTufts"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+	{
+		TurfClumpBaseMaterial = Own;
+	}
+	else
+	{
+		UE_LOG(LogFM27LiveBridge, Warning, TEXT("[Turf] M_TurfTufts is missing (build_turf_tufts.py makes it), the blades near the ball look like straw against a low sun"));
+	}
 	if (!TurfDebrisMeshAsset)
 	{
 		TurfDebrisMeshAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Gate3/Meshes/SM_TurfDebrisClod.SM_TurfDebrisClod"));

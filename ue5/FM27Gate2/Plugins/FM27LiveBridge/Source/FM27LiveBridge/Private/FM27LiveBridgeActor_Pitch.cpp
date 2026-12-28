@@ -73,6 +73,10 @@
 
 using namespace FM27BridgeInternal;
 
+static TAutoConsoleVariable<float> CVarFM27GrassLowSun(
+	TEXT("r.FM27.GrassLowSun"), 1.0f,
+	TEXT("Grass in pictures towards a low sun: 1 = green, as in match photos, 0 = like straw, as before 28 Dec 2026. Can be changed during a match."));
+
 static TAutoConsoleVariable<int32> CVarFM27FarTurf(
 	TEXT("r.FM27.FarTurf"), 1,
 	TEXT("1 = draw the grass with 8 blade layers instead of 16 in distant views, 0 = always 16."));
@@ -963,6 +967,20 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	if (IsValid(TurfClumpMid))
 	{
 		TurfClumpMid->SetScalarParameterValue(TEXT("SnowAround"), SnowAroundSwitch());
+	}
+	// Towards a low sun the blades mirrored it like a film of straw, see grass_against_sun.py. Under a high sun the pale sheen is right (two match photos).
+	// The grass in layers has the old material, then the tufts keep their old look too.
+	const bool bSunOnGrass = bOnePassTurf && EffectiveLightingMode != 3 && EffectiveWeatherMode == 1 && !bStadiumIndoorLighting && !bStadiumRoofClosed && IsValid(KeyLightActor);
+	const FVector ToSun = bSunOnGrass ? -KeyLightActor->GetActorForwardVector() : FVector::UpVector;
+	const float SunDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(ToSun.Z, -1.0, 1.0))));
+	const float SunGrass = bSunOnGrass ? FMath::Clamp(CVarFM27GrassLowSun.GetValueOnGameThread(), 0.0f, 1.0f) * (1.0f - FMath::SmoothStep(28.0f, 42.0f, SunDeg)) : 0.0f;
+	for (UMaterialInstanceDynamic* Mid : { TurfShellsMid.Get(), TurfClumpMid.Get() })
+	{
+		if (IsValid(Mid))
+		{
+			Mid->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(static_cast<float>(ToSun.X), static_cast<float>(ToSun.Y), static_cast<float>(ToSun.Z), 0.0f));
+			Mid->SetScalarParameterValue(TEXT("SunGrass"), SunGrass);
+		}
 	}
 	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
 	double TanH = 0.0;
