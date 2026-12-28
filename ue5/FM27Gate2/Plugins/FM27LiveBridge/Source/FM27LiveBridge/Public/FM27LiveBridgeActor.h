@@ -38,6 +38,7 @@ class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTexture2D;
+class UTextureRenderTarget2D;
 class USkeleton;
 class UglTFRuntimeAsset;
 class FglTFRuntimeParser;
@@ -1205,6 +1206,25 @@ private:
 
 	// Average cloth colour behind the shirt number, per loaded kit texture.
 	TMap<const UTexture2D*, FLinearColor> KitBackPanelColors;
+	// What the prints of a loaded kit texture lie on: the cloth behind the shorts number, and how much of each brightness is behind name and number.
+	struct FKitPrintPlaces
+	{
+		FLinearColor Shorts;
+		float        Tones[16];
+	};
+	TMap<const UTexture2D*, FKitPrintPlaces> KitPrintPlaces;
+
+	/** All names of this match for the kit material, one field per player (r.FM27.ShirtNames). */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> ShirtNamesPicture;
+	TArray<FString>      ShirtNames;
+	TArray<float>        ShirtNameSqueeze;		// how much narrower a long name is printed, 1 = as drawn, 0 = no name
+	void                 UpdateShirtNames(const FFM27MatchMetaBlock& Meta);
+	void                 PushShirtName(int32 EntityIndex, UPrimitiveComponent& Body) const;
+	/** Pixels of a loaded kit texture, four bytes each */
+	void                 NoteKitPrintPlaces(const UTexture2D* Kit, const TArray<uint8>& Pixels, int32 Width, int32 Height);
+	/** The thin line around name and number, alpha 0 where they stand out by themselves */
+	FLinearColor         GetPrintLine(const UTexture2D* Kit, const FLinearColor& Print) const;
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<USkeletalMesh>> RealFaceSkeletalMeshCache;
