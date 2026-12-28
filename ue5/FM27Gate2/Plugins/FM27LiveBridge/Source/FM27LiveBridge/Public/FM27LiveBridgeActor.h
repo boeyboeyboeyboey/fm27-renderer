@@ -1664,6 +1664,23 @@ private:
 	void                 FillCrowdPeople(const TArray<FTransform>& Seats, const TArray<float>& Data, int32 NumData);
 	void                 ClearCrowdPeople();
 	void                 UpdateCrowdPeople();
+	/** Supporters' flags and who holds them (r.FM27.StandFlags), FM27LiveBridgeActor_SupporterFlags.cpp */
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> SupporterFlagsISM;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> SupporterFlagsBaseMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SupporterFlagsMid;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> FlagCrestHome;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> FlagCrestAway;
+	uint32               FlagLook = 0;		// colours and teams the flags were last made for
+	bool                 LoadSupporterFlags();
+	void                 PlaceSupporterFlags(const TArray<FTransform>& Seats, TArray<float>& Data, int32 NumData);
+	void                 ClearSupporterFlags();
+	void                 DrawFlagCrest(int32 Side, int32 TeamId);
+	void                 UpdateSupporterFlags(bool bPeople);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> CrowdFlagISM;

@@ -245,18 +245,20 @@ def corner_attributes(corners, vertices, body, waist, ymid, top):
     return first_row, second_row
 
 
-def main():
-    people_path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_PEOPLE
-    packs = sys.argv[2] if len(sys.argv) > 2 else DEFAULT_PACKS
-    out_folder = (sys.argv[3] if len(sys.argv) > 3 else DEFAULT_OUT).rstrip("/") + "/"
-
+def bake(people_path=DEFAULT_PEOPLE, packs=DEFAULT_PACKS, out_folder=DEFAULT_OUT, name="CrowdPeople", more=None):
+    """more: other clips for the same people (a function of crowd_moves.Moves, see bake_crowd_flags.py). They get pictures of their own, in
+    which every corner has the same column and band and is measured from the same shape at rest, so the meshes serve both."""
+    out_folder = out_folder.rstrip("/") + "/"
     people = np.load(people_path, allow_pickle=True)
     info = json.loads(str(people["info"]))
 
     # one row of the moves picture per frame: each clip takes its frame count of rows, in clip order
     table = []
     row = 0
-    for clip_name, entries in crowd_moves.Moves(packs).clips().items():
+    moves_of_all = crowd_moves.Moves(packs)
+    usual = moves_of_all.clips()
+    at_rest = [("rest", 0, 1, 1.0, usual["idle"][0][2])]
+    for clip_name, entries in (more(moves_of_all) if more else usual).items():
         for frame_count, seconds, moment_fn in entries:
             table.append((clip_name, row, frame_count, seconds, moment_fn))
             row += frame_count
@@ -324,6 +326,9 @@ def main():
                 second_rows = np.concatenate([second_rows, np.tile([grey[0], grey[1], PART_V["seat"], 0], (len(places), 1))])
                 count += len(places)
             rest = positions[0].copy()
+            if more:
+                rest[:len(corners)] = pose_corners(body, at_rest, 3, bone_index, vertices, weights, faces, corner_vertex, group_of_corner,
+                                                   np.array(triangles))[0][0]
             cur.append((col, positions - rest, normals, first_rows, second_rows))
             lods.append(dict(band=band, column=col, count=count, rest=np.round(rest, 3).tolist(), triangles=corner_triangles.tolist()))
             col += count
@@ -345,15 +350,18 @@ def main():
             normals_picture[b * rows:b * rows + rows - 2, c:c + width] = n
             moves[b * rows + rows - 2, c:c + width] = a1 * 0.5 + 0.5
             moves[b * rows + rows - 1, c:c + width] = a2
-    write_png16(out_folder + "T_CrowdPeople_Moves.png", (moves.clip(0, 1) * 65535 + 0.5).astype(np.uint16))
-    Image.fromarray(((normals_picture * 0.5 + 0.5).clip(0, 1) * 255 + 0.5).astype(np.uint8)).save(out_folder + "T_CrowdPeople_Normals.png")
-    Image.fromarray((detail * 255 + 0.5).astype(np.uint8)).save(out_folder + "T_CrowdPeople_Detail.png")
+    write_png16(out_folder + f"T_{name}_Moves.png", (moves.clip(0, 1) * 65535 + 0.5).astype(np.uint16))
+    Image.fromarray(((normals_picture * 0.5 + 0.5).clip(0, 1) * 255 + 0.5).astype(np.uint8)).save(out_folder + f"T_{name}_Normals.png")
+    if not more:
+        Image.fromarray((detail * 255 + 0.5).astype(np.uint8)).save(out_folder + "T_CrowdPeople_Detail.png")
     summary = dict(rows=rows, bands=len(blocks), height=height, width=WIDE, range=RANGE,
                    clips=[entry[:4] for entry in table], meshes=meshes)
-    with open(out_folder + "crowd_people.json", "w") as summary_file:
-        json.dump(summary, summary_file)
+    if not more:
+        with open(out_folder + "crowd_people.json", "w") as summary_file:
+            json.dump(summary, summary_file)
     print("bands", len(blocks), "height", height, "largest move", round(worst, 1), "cm of", RANGE / 2)
+    return summary
 
 
 if __name__ == "__main__":
-    main()
+    bake(*sys.argv[1:4])

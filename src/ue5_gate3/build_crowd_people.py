@@ -3,7 +3,7 @@
     UnrealEditor-Cmd.exe FM27Gate2.uproject -run=pythonscript -script="<this file> [material]"
 
 Before it: blender --background --python src/ue5_gate3/prepare_crowd_people.py (people from CC0 parts) and python src/ue5_gate3/bake_crowd_people.py
-(their movements). Meshes and textures are kept out of Git (Content/Crowd), every PC builds its own. Without them the plugin shows the plain fans of
+(their movements). Then bake_crowd_flags.py and build_crowd_flags.py: this material also moves the people who hold a flag. Meshes and textures are kept out of Git (Content/Crowd), every PC builds its own. Without them the plugin shows the plain fans of
 SM_CrowdSpectator. What the fans wear and the colours are those of build_crowd_fans.py, so run this one too after a change there."""
 import json
 import sys
@@ -14,6 +14,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_gate3_live_scene as scene
 from build_crowd_fans import CLOTHES
+from build_crowd_flags import DATA as FLAGS, WAVING, blend, clip_table
 from build_goal_net import PROP, custom, finish, mel, new_material
 
 SOURCE = Path(r"E:\Projects\fm27-renderer\assets\generated\crowd_people")
@@ -72,6 +73,25 @@ NORMAL = """
 """
 
 
+TURNED = "n = normalize(sum.rgb * 2.0 - 1.0 + float3(0.0, 0.0, 1e-3));"
+
+
+def holder(picture: str, then: str) -> str:
+    """HLSL: the few who hold a flag (their seat's DepRank is minus 1 minus the flag's code) do what bake_crowd_flags.py made for them."""
+    if not FLAGS:
+        return ""
+    H = FLAGS["holders"]
+    return f"""
+        if (DepRank < -0.5 && HoldFlags > 0.5) {{
+            float Side = TeamInt, Rank = PalSeed, Code = -DepRank - 1.0, Phase = PhaseOff, Speed = AnimSpd;
+            {WAVING}
+            {clip_table("holders")}
+            {blend(picture, f"(floor(UV.x + 0.5) + 0.5) / {H['width']}.0", f"floor(UV.y + 0.5) * {H['rows']}.0", H["height"])}
+            {then}
+        }}
+"""
+
+
 def build_material() -> None:
     mat = new_material("M_CrowdPeople")
     mat.set_editor_property("tangent_space_normal", False)
@@ -84,6 +104,14 @@ def build_material() -> None:
         return node
 
     moves, normals = picture("Moves", "LINEAR_COLOR", -500), picture("Normals", "LINEAR_COLOR", -340)
+    held = {}
+    if FLAGS:
+        for i, kind in enumerate(("Moves", "Normals")):
+            node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -1100, -820 + 160 * i)
+            node.set_editor_property("texture", unreal.load_asset(f"{TARGET}/T_CrowdHolders_{kind}"))
+            node.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+            held[f"Held{kind}"] = (node, "")
+        held["HoldFlags"] = (scene.make_scalar_param(mat, "HoldFlags", 0.0, -820, -640), "")
     place = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1100, -180)
     fan = {}
     for i, (name, value) in enumerate((("PhaseOff", 0.25), ("AnimSpd", 1.0), ("PalSeed", 0.35), ("SkinSeed", 0.45), ("DepRank", 0.20), ("TeamInt", 0.50), ("OpenSky", 0.0))):
@@ -118,9 +146,10 @@ def build_material() -> None:
             raise RuntimeError("no input on VertexInterpolator")
         through.append(passed)
 
-    move = custom(mat, -320, -260, "FLOAT3", {"Moves": (moves, ""), "Normals": (normals, ""), "UV": (place, ""), **pick("DepRank", "HomeAttendanceFrac", "AwayAttendanceFrac"), **motion, **wear},
+    move = custom(mat, -320, -260, "FLOAT3", {"Moves": (moves, ""), "Normals": (normals, ""), "UV": (place, ""), **pick("DepRank", "HomeAttendanceFrac", "AwayAttendanceFrac"), **motion, **wear, **held},
                   "if (DepRank > (TeamInt < 0.0 ? AwayAttendanceFrac : HomeAttendanceFrac)) { return float3(0.0, 0.0, -35000.0); }\n" + table_hlsl() + CLOTHES["wear"] + f"""
         float3 cm = (lerp(Texture2DSampleLevel(Moves, MovesSampler, float2(column, row0), 0).rgb, Texture2DSampleLevel(Moves, MovesSampler, float2(column, row1), 0).rgb, fracF) - 0.5) * {DATA['range']:.1f};
+{holder("HeldMoves", "cm = (sum.rgb - 0.5) * %.1f;" % FLAGS["holders"]["range"] if FLAGS else "")}
         // Thick cloth stands away from the body: a coat, a scarf, a hat, a hood
         float4 parts = {parts} * 2.0 - 1.0;
         float v = {where}.z;
@@ -129,12 +158,13 @@ def build_material() -> None:
         else if (v > 0.55) {{ wide = parts.w > 0.35 ? (scarf ? 3.6 : ((coat || poncho) ? 3.4 : 0.0)) : ((parts.w < -0.35 && parts.x > 0.5 && (coat || poncho)) ? (poncho ? 2.8 : 3.6) : 0.0); }}
         else if (v > 0.25) {{ wide = poncho ? 4.8 : (coat ? 3.6 : 0.0); }}
         if (wide > 0.0) {{
-""" + NORMAL + """
+""" + NORMAL + holder("HeldNormals", TURNED) + """
             cm += n * wide;
         }
         return cm;
 """, "FanMove")
-    turn = custom(mat, -320, 80, "FLOAT3", {"Normals": (normals, ""), "UV": (place, ""), **motion}, table_hlsl() + NORMAL + "return n;", "FanNormal")
+    turn = custom(mat, -320, 80, "FLOAT3", {"Normals": (normals, ""), "UV": (place, ""), **motion, **pick("DepRank"), **{k: v for k, v in held.items() if k != "HeldMoves"}},
+                  table_hlsl() + NORMAL + holder("HeldNormals", TURNED) + "return n;", "FanNormal")
     for node, target, y in ((move, PROP.MP_WORLD_POSITION_OFFSET, -260), (turn, PROP.MP_NORMAL, 80)):
         world = mel.create_material_expression(mat, unreal.MaterialExpressionTransform, 40, y)
         world.set_editor_property("transform_source_type", unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL)
