@@ -646,6 +646,7 @@ UTexture2D* AFM27LiveBridgeActor::LoadKitPngTexture(const FString& PngPath)
 		}
 	}
 	KitBackPanelColors.Add(Tex, BackSum * (1.0f / FMath::Max(1, BackCount)));
+	NoteKitPrintPlaces(Tex, RawBGRA, Width, Height);
 
 	LoadedKitTextureCache.Add(PngPath, Tex);
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Loaded Sortitoutsi kit PNG %s (%dx%d)"), *PngPath, Width, Height);
@@ -1677,7 +1678,11 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 			KitShirtMats[PairIdx]->SetScalarParameterValue(TEXT("UseKitTexture"), UseTex);
 			// FM27's number colour belongs to its own kit; the loaded kit art can have another back colour.
 			const FLinearColor* BackCol = KitTex ? KitBackPanelColors.Find(KitTex) : nullptr;
-			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("NumberColor"), PickContrastingNumberColor(Kit.ShirtNumber, BackCol ? *BackCol : ShirtCol));
+			const FLinearColor PrintCol = PickContrastingNumberColor(Kit.ShirtNumber, BackCol ? *BackCol : ShirtCol);
+			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("NumberColor"), PrintCol);
+			const FKitPrintPlaces* Places = KitTex ? KitPrintPlaces.Find(KitTex) : nullptr;
+			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("ShortsNumberColor"), PickContrastingNumberColor(Kit.ShirtNumber, Places ? Places->Shorts : ShortsCol));
+			KitShirtMats[PairIdx]->SetVectorParameterValue(TEXT("PrintLine"), GetPrintLine(KitTex, PrintCol));
 		}
 	};
 
@@ -1792,6 +1797,7 @@ void AFM27LiveBridgeActor::ApplyKitMetadata(const FFM27MatchMetaBlock& Meta)
 		EntityBootStyle[i] = (Desc.Kind == EFM27EntityKindCode::Player) ? static_cast<float>(kBootStyleMix[(SeedHash >> 9) & 15u]) : 0.0f;
 	}
 
+	UpdateShirtNames(Meta);
 	UpdateKeeperParts();
 	UpdateBoots();
 

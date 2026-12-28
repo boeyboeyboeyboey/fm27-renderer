@@ -5,7 +5,11 @@ from __future__ import annotations
 import math
 import os
 from pathlib import Path
+import sys
 import unreal
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kit_print
 
 ROOT = Path(r"E:\Projects\fm27-renderer")
 AMBIENTCG_DIR = ROOT / "assets" / "third_party" / "ambientcg"
@@ -3907,7 +3911,7 @@ return float4(lerp(stained, dirt, mud), lerp(BaseRgh, dirtRgh, mud));
 def build_kit_cloth_material(tex: dict[str, unreal.Texture2D], path: str = f"{MAT_PKG}/M_Gate3_KitCloth") -> unreal.Material:
     """Master kit material: Sortitoutsi kit PNG + our knit, seams and collar ribs + Phase 4B per-player
     surface-aware mud/grass/clay/crumb stains, athletic sweat darkening, and GPU aerodynamic kit flutter.
-    Uses CustomPrimitiveData[0..8], [10..16] and, for the dirt of the ground, [17..22] (9 is the boots; 2 is how soaked the shirt is, 13-15 the skin tone under it); slot 8 is the shirt number, printed on the back by KitPrint, and
+    Uses CustomPrimitiveData[0..8], [10..16] and, for the dirt of the ground, [17..22] (9 is the boots; 2 is how soaked the shirt is, 13-15 the skin tone under it); slot 8 is the shirt number, printed on the back by KitPrint (kit_print.py), 25-27 the name above it and the number on the shorts, and
     10-12 mix the simulated shirt creases (prepare_shirt_folds.py) with the arms and the back.
     With PrintLayout 1 the kit's colours and the number follow the third UV layer, which goes around the body (lay_kit_print.py).
     Matches use the plugin's own copy, M_KitCloth: run build_kit_cloth.py as well after a change here.
@@ -4032,37 +4036,19 @@ return Rgh * Sewn.a * lerp(1.0, 0.68, film);
     t_num = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, -960, 1400)
     t_num.set_editor_property("texture", tex["num_atlas"])
     t_num.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-    print_hlsl = """
-float print = 0.0;
-int num = (int)floor(ShirtNumber + 0.5);
-if (num > 0 && num < 100) {
-    // Ink width / height of each digit in T_ShirtNumbers_Atlas (printed by generate_shirt_numbers_atlas).
-    const float inkW[10] = { 0.582, 0.312, 0.596, 0.601, 0.673, 0.582, 0.577, 0.572, 0.620, 0.577 };
-    // The back panel is upside down in the kit template, so right and down (seen from behind) are -u and -v.
-    // The digits are 124 template pixels tall, about 24 cm. The width undoes how the shirt squeezes the picture sideways: 1.02 when it is
-    // projected, 1.17 when it goes around the body (about 605 template pixels a metre across, 517 down).
-    float2 q = float2(0.5 - UV.x, 0.329 - UV.y) * 1024.0 / (float2(lerp(1.02, 1.17, step(0.5, PrintLayout)), 1.0) * 124.0); // in digit heights
-    int ones = num % 10;
-    int tens = num / 10;
-    float wO = inkW[ones];
-    float wT = (tens > 0) ? inkW[tens] + 0.09 : 0.0;
-    float total = wO + wT;
-    float2 cell = q * 0.8125;                 // a digit fills 208 of its 256 px cell
-    float2 gx = ddx(cell) * 0.25;
-    float2 gy = ddy(cell) * 0.25;
-    float2 cO = cell - float2((total - wO) * 0.5, 0.0) * 0.8125;
-    float2 cT = cell + float2((total - wT + 0.09) * 0.5, 0.0) * 0.8125;
-    if (abs(cO.x) < 0.5 && abs(cO.y) < 0.5) {
-        float2 uvO = (float2(ones % 4, ones / 4) + 0.5 + cO) * 0.25;
-        print = Texture2DSampleGrad(NumTex, NumTexSampler, uvO, gx, gy).r;
-    }
-    if (tens > 0 && abs(cT.x) < 0.5 && abs(cT.y) < 0.5) {
-        float2 uvT = (float2(tens % 4, tens / 4) + 0.5 + cT) * 0.25;
-        print = max(print, Texture2DSampleGrad(NumTex, NumTexSampler, uvT, gx, gy).r);
-    }
-}
-float3 art = saturate(lerp(KitCol, NumberColor, print));
-// Sock ribs, about 4.5 mm apart, gone before they get smaller than a pixel.
+    v_shorts = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1160, 1220)
+    v_shorts.set_editor_property("parameter_name", "ShortsNumberColor")
+    v_shorts.set_editor_property("default_value", unreal.LinearColor(0.9, 0.9, 0.9, 1.0))
+    at_rest = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -1160, 1500)
+    mel.connect_material_expressions(mel.create_material_expression(mat, unreal.MaterialExpressionPreSkinnedPosition, -1360, 1500), "", at_rest, "")
+    v_line = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -1160, 1300)
+    v_line.set_editor_property("parameter_name", "PrintLine")
+    v_line.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 0.0))
+    t_name = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObjectParameter, -1160, 1400)
+    t_name.set_editor_property("parameter_name", "ShirtNames")      # one texture per match, drawn by the plugin
+    t_name.set_editor_property("texture", tex["num_atlas"])
+    t_name.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    print_hlsl = kit_print.KIT_PRINT_HLSL + """// Sock ribs, about 4.5 mm apart, gone before they get smaller than a pixel.
 float sockV = 1.0 - UV.y;
 float sock = step(abs(abs(UV.x - 0.5) - 0.38), 0.125) * step(0.30, sockV) * step(sockV, 0.60);
 float ribPhase = UV.x * 1024.0 / 3.0;
@@ -4085,6 +4071,13 @@ return float4(cloth, lerp(BaseRgh, 0.50, print * 0.8));
             ("ShirtNumber", cpd_num, ""),
             ("NumberColor", v_num, ""),
             ("NumTex", t_num, ""),
+            ("NameTex", t_name, ""),
+            ("NameSlot", _make_cpd_scalar(mat, "NameSlot", 25, 0.0, -960, 1480), ""),
+            ("NameSqueeze", _make_cpd_scalar(mat, "NameSqueeze", 26, 1.0, -960, 1540), ""),
+            ("ShortsNumber", _make_cpd_scalar(mat, "ShortsNumber", 27, 0.0, -960, 1600), ""),
+            ("ShortsNumberColor", v_shorts, ""),
+            ("PrintLine", v_line, "RGBA"),
+            ("BodyPos", at_rest, ""),
             ("PrintLayout", s_layout, ""),
             ("KitSaturation", make_scalar_param(mat, "KitSaturation", 0.80, -960, 1320), ""),
         ],
