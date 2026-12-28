@@ -10,6 +10,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grass_against_sun
+import wet_grass
 import kit_print
 import shirt_swing
 
@@ -1947,6 +1948,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             "TurfDrift",
             "Calm",
             "RainWater",
+            "WetGrass",
         ],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
@@ -2022,6 +2024,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         bladeCol *= (1.0 - 0.16 * trample);
 
         bladeCol *= (1.0 - 0.22 * saturate(Wetness) - 0.06 * Masks.x - 0.22 * mudRag * saturate(Wetness));
+        bladeCol *= {wet_grass.colour("bladeCol", "(1.0 - mudRag * 0.92) * (1.0 - 0.7 * saturate(is3G + is4G))")};
         float lum = dot(bladeCol, float3(0.299, 0.587, 0.114));
         bladeCol = lerp(bladeCol, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
 
@@ -2040,7 +2043,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         // Soaked blades: darker from above, pale at a low angle, where the water between them mirrors the sky.
         float soaked = smoothstep(0.08, 0.60, Masks.x) * saturate(RainWater);
         float lowAngle = pow(1.0 - saturate(abs(CamVecWS.z)), 3.0);
-        bladeCol = lerp(bladeCol * (1.0 - 0.24 * soaked), float3(0.125, 0.165, 0.110), soaked * lowAngle * 0.45 * saturate(3.0 * fineB - 0.7));
+        bladeCol = lerp(bladeCol * (1.0 - 0.24 * soaked), float3(0.125, 0.165, 0.110), soaked * lowAngle * 0.45 * (1.0 - 0.35 * {wet_grass.SOAKED}) * saturate(3.0 * fineB - 0.7));
         return lerp(bladeCol, lineCol, rawLine * paintHold);
         """,
         "TurfShellColor",
@@ -2068,6 +2071,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(p_surf, "", shell_col, "SurfType")
     mel.connect_material_expressions(p_tuft, "", shell_col, "TuftAmount")
     mel.connect_material_expressions(make_scalar_param(mat, "RainWater", 1.0, -300, 120), "", shell_col, "RainWater")
+    p_wet_grass = make_scalar_param(mat, "WetGrass", 0.0, -300, 220)
+    mel.connect_material_expressions(p_wet_grass, "", shell_col, "WetGrass")
     mel.connect_material_expressions(s_dirt, "", shell_col, "Dirt")
 
     shell_col = add_grass_warmth(mat, shell_col, 360, -240)
@@ -2142,7 +2147,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         140,
         420,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["WorldPos", "Calm", "Pattern", "BladeFine", "BladeFineA", "LiveWearRGB", "Wetness", "PitchCond", "SurfType", "Dirt"],
+        ["WorldPos", "Calm", "Pattern", "BladeFine", "BladeFineA", "LiveWearRGB", "Wetness", "PitchCond", "SurfType", "Dirt", "WetGrass"],
         f"""
         float h = saturate((WorldPos.z - 0.10) / 2.10);
         h = lerp(h, Calm.y, Calm.x);
@@ -2150,7 +2155,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float2 jitter = float2(BladeFine.b - 0.5, BladeFineA - 0.5) * 0.42;
         float2 bend = (LiveWearRGB.rg * 2.0 - 1.0) * 0.35;
         // Wet blades clump and lose their lean; with the full lean one stripe mirrored the floodlights and the next did not.
-        return normalize(float3((mowDir * 0.14 * (1.0 - 0.75 * saturate(Wetness)) + jitter + bend) * h, 1.0));
+        // Since the wet blades mirror less (wet_grass.py) they can keep it, and the stripes stay as clear as on a dry pitch.
+        return normalize(float3((mowDir * 0.14 * (1.0 - 0.75 * saturate(Wetness) * (1.0 - {wet_grass.SOAKED})) + jitter + bend) * h, 1.0));
         """,
         "TurfShellNormal",
     )
@@ -2161,6 +2167,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(p_surf, "", shell_nrm, "SurfType")
     mel.connect_material_expressions(s_dirt, "", shell_nrm, "Dirt")
     mel.connect_material_expressions(p_wet, "", shell_nrm, "Wetness")
+    mel.connect_material_expressions(p_wet_grass, "", shell_nrm, "WetGrass")
     mel.connect_material_expressions(*blade_fine, shell_nrm, "BladeFine")
     mel.connect_material_expressions(*blade_fine_a, shell_nrm, "BladeFineA")
     mel.connect_material_expressions(live_wear["RGB"], "", shell_nrm, "LiveWearRGB")
@@ -2168,6 +2175,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 360, 120)
     c_met.set_editor_property("r", 0.0)
     c_spec, shell_sub = grass_against_sun.apply(globals(), mat, cam_vec_ws, shell_sub, 0.20, grass_against_sun.THROUGH, 360, 500)
+    c_spec = wet_grass.shine(globals(), mat, c_spec, shell_col, p_wet, p_wet_grass, p_surf, blade_fine, (turf_calm, ""), (shell_masks, ""), 620, 500)
 
     if one_pass:
         # Python has no name for the pixel depth offset of a material, but this node has a pin for it.
@@ -2356,7 +2364,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
         -240,
         20,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt", "SnowAround"],
+        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt", "SnowAround", "WetGrass"],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float isHybrid = step(7.5, SurfType);
@@ -2413,6 +2421,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
 
         col *= (1.0 - 0.16 * LiveWearRGB.b);
         col *= (1.0 - 0.22 * saturate(Wetness) - 0.22 * mudRag * saturate(Wetness));
+        col *= {wet_grass.colour("col", "(1.0 - mudRag * 0.92) * (1.0 - 0.7 * is3G)")};
         float lum = dot(col, float3(0.299, 0.587, 0.114));
         col = lerp(col, float3(lum, lum, lum), saturate(TurfDesat)) * TurfBright;
 
@@ -2449,6 +2458,8 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
     mel.connect_material_expressions(live_ps["RGB"], "", clump_col, "LiveWearRGB")
     mel.connect_material_expressions(live_ps["A"], "", clump_col, "LiveWearA")
     mel.connect_material_expressions(p_wet, "", clump_col, "Wetness")
+    p_wet_grass = make_scalar_param(mat, "WetGrass", 0.0, -680, 820)
+    mel.connect_material_expressions(p_wet_grass, "", clump_col, "WetGrass")
     mel.connect_material_expressions(p_pat, "", clump_col, "Pattern")
     mel.connect_material_expressions(p_desat, "", clump_col, "TurfDesat")
     mel.connect_material_expressions(p_bright, "", clump_col, "TurfBright")
@@ -2517,6 +2528,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
     c_met = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, 60, 220)
     c_met.set_editor_property("r", 0.0)
     c_spec, clump_sub = grass_against_sun.apply(globals(), mat, cam_vec_ws, clump_sub, 0.22, grass_against_sun.THROUGH_TUFTS, 60, 500)
+    c_spec = wet_grass.shine(globals(), mat, c_spec, clump_col, p_wet, p_wet_grass, p_surf, None, None, None, 320, 500)
 
     mel.connect_material_property(clump_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(clump_nrm, "", unreal.MaterialProperty.MP_NORMAL)
