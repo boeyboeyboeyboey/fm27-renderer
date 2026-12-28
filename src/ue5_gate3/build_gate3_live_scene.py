@@ -4481,14 +4481,15 @@ float side = abs(UV.x - 0.5);
 float torso = saturate((0.165 - side) * 40.0);
 float front = torso * saturate((px.y - 730.0) / 250.0);
 float back = torso * saturate((430.0 - px.y) / 280.0);
-float drop = saturate(Bend) * front * front * lerp(1.0, 0.35, smoothstep(0.05, 0.13, side)) * 5.5;
+float drop = saturate(Bend) * front * front * lerp(1.0, 0.35, smoothstep(0.05, 0.13, side)) * FrontDrop;
 float arm = (UV.x > 0.5) ? saturate(ArmL) : saturate(ArmR);
 float lift = arm * max(front, back) * smoothstep(0.01, 0.12, side) * 3.0;
 return float3(0.0, 0.0, lift - drop);
 """
     c_hang = make_custom_hlsl(
         mat, "ShirtHang", hang_hlsl,
-        [("UV", uv0, ""), ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("Bend", cpd_bend, "")],
+        [("UV", uv0, ""), ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("Bend", cpd_bend, ""),
+         ("FrontDrop", make_scalar_param(mat, "FrontDrop", 5.5, -420, 1240), "")],      # cm, half of it for bodies whose shorts leave room under the shirt
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 1160,
     )
     # The lower part swings with steps and turns (shirt_swing.py)
