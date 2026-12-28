@@ -13,6 +13,7 @@
 #include "TextureResource.h"
 
 #include "FM27LiveBridgeActorInternal.h"
+#include "FM27Officials.h"
 #include "FM27TvGraphic.h"
 
 static TAutoConsoleVariable<int32> CVarFM27ShirtNames(
@@ -135,6 +136,7 @@ void AFM27LiveBridgeActor::NoteKitPrintPlaces(const UTexture2D* Kit, const TArra
 		return FMath::Max(1, Count);
 	};
 	FKitPrintPlaces& Places = KitPrintPlaces.Add(Kit);
+	FM27Officials::MeasureKit(Px, Width, Height, Places.NearOfficials);
 	Places.Shorts = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	FMemory::Memzero(Places.Tones);
 	const int32 OnShorts = Visit(72, 79, 87, 92, [&Places](const FLinearColor& C) { Places.Shorts += C; });

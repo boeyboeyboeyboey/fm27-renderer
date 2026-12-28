@@ -144,7 +144,8 @@ _COLOURS_DARK = ((18, 16, 16), (28, 20, 15), (22, 18, 17))
 
 def made_up_hair(unique_id: int, slot: int, skin_tone: int, is_male: bool) -> dict[str, object]:
     """Stable hair, beard and hair colour for one person of a clip."""
-    seed = ((abs(unique_id) * 2654435761 + slot * 97) & 0xFFFFFFFF) >> 8
+    number = unique_id if unique_id > 0 else 7919 * (slot + 1)  # assistants all have -1
+    seed = ((number * 2654435761 + slot * 97) & 0xFFFFFFFF) >> 8
     dark = skin_tone >= 12
     styles = (_HAIR_DARK if dark else _HAIR_LIGHT) if is_male else _HAIR_WOMEN
     length, index = styles[seed % len(styles)]
