@@ -31,6 +31,9 @@ namespace FM27CornerFlag
 			float PoleRadius = PoleRadiusCm;
 			float ClothLong = ClothLongCm;
 			float ClothHigh = ClothHighCm;
+			float Weave = 1.0f;				// how much the cloth keeps its corners, less = it hangs in folds from a slanted stick
+			float GripLong = 0.0f;			// the lowest part of the pole is thicker
+			float GripRadius = 0.0f;
 		};
 		explicit FFlag(float InPhase = 0.0f, const FSize& InSize = FSize());
 
@@ -63,7 +66,7 @@ namespace FM27CornerFlag
 		void HangCloth(const FPoint& Wind);
 		void ClothStep(float H, const FPoint& Wind, const FPoint* Ball, int Rounds);
 		void KnockOut();
-		void KeepOutside(const FLimb* Limbs, const FLimb* LimbsBefore, int NumLimbs, float Part);
+		void KeepOutside(const FLimb* Limbs, const FLimb* LimbsBefore, int NumLimbs, float Part, float PartBefore);
 		FPoint AirAt(const FPoint& Where, const FPoint& Wind) const;
 
 		FSize Size;

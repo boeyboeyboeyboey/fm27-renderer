@@ -1042,6 +1042,7 @@ private:
 	void NoteKitForOfficials(int32 Pair, const UTexture2D* Kit, const FLinearColor& Shirt);
 	void UpdateOfficialsKit();
 	void UpdateOfficialsFlags();
+	void ResetOfficialsFlags();
 	void DestroyOfficials();
 	UStaticMesh* BuildGoalNetMesh();
 	void ResolveAndLoadStadiumForTeam(int32 HomeTeamId, int32 StadiumId = 0);

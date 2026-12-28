@@ -206,6 +206,7 @@ void AFM27LiveBridgeActor::ResetCornerFlags()
 	{
 		CornerFlags->bReset = true;
 	}
+	ResetOfficialsFlags();
 }
 
 void AFM27LiveBridgeActor::HitCornerFlag(const FVector& WorldPosCm, const FVector& VelCm)
