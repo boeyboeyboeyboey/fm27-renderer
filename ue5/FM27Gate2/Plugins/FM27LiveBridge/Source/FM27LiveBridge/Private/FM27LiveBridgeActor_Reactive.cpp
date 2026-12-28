@@ -214,6 +214,8 @@ void AFM27LiveBridgeActor::DestroyReactiveStadiumSystems()
 	JumbotronTex = nullptr;
 	LastBoardKey = 0;
 	LedPerimeterMid = nullptr;
+	AdBoardsMaterial = NAME_None;
+	AdClubKey = 0;
 	JumbotronMid = nullptr;
 	BallMid = nullptr;
 	GoalPostMids.Empty();
@@ -347,6 +349,8 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 	const FLinearColor& LedSecond = bAwayGoal ? CrowdAwaySecondary : CrowdHomeSecondary;
 	const FLinearColor& LedOther = bAwayGoal ? CrowdHomePrimary : CrowdAwayPrimary;
 
+	UpdateAdBoards();
+
 	// 1. Update pitchside LED perimeter shader
 	if (IsValid(LedPerimeterMid))
 	{
@@ -394,7 +398,7 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 		BounceColor = FLinearColor(0.10f, 0.92f, 0.36f, 1.0f);
 		BounceBoost = 1.75f;
 	}
-	else
+	else if (!GetAdLight(BounceColor, BounceBoost))
 	{
 		const float Sweep = 0.5f + 0.5f * FMath::Sin(LedAnimTime * 0.8f);
 		BounceColor = FLinearColor::LerpUsingHSV(CrowdHomePrimary, CrowdAwayPrimary, Sweep * 0.45f);
@@ -407,7 +411,7 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 			if (URectLightComponent* Comp = Cast<URectLightComponent>(RL->GetLightComponent()))
 			{
 				Comp->SetLightColor(BounceColor);
-				Comp->SetIntensity(bEnableReactiveLEDs ? (BaseBounceLumens * BounceBoost) : 0.0f);
+				Comp->SetIntensity(bEnableReactiveLEDs && !bPrintedAdBoards ? (BaseBounceLumens * BounceBoost) : 0.0f);
 			}
 		}
 	}

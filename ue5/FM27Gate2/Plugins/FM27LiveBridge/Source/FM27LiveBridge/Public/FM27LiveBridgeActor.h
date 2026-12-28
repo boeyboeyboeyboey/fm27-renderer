@@ -1824,6 +1824,17 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ARectLight>> LedBounceLights;
 
+	// Advertising boards between events (FM27LiveBridgeActor_AdBoards.cpp)
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> AdClubPicture;
+	uint32 AdClubKey = 0;
+	FName AdBoardsMaterial;
+	bool bPrintedAdBoards = false;
+	bool bAdClubKnown = false;
+	void UpdateAdBoards();
+	bool DrawAdClubPicture();
+	bool GetAdLight(FLinearColor& OutColor, float& OutBoost) const;
+
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> HiddenGlbAdboardComps;
 	float LedAnimTime = 0.0f;
 	int32 ActiveBoardEventMode = 0;

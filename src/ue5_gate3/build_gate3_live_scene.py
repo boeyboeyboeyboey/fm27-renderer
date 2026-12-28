@@ -5761,10 +5761,20 @@ def build_contact_ao_material() -> unreal.Material:
     return mat
 
 
-def build_led_perimeter_material(tex: dict[str, unreal.Texture2D]) -> unreal.Material:
-    """Phase 3B: Match-Reactive Animated Emissive LED Perimeter Ribbon + AdHoarding BallContact Glitch."""
+LED_BANNER = """\
+        float2 scrollUV = float2(frac(UV.x * 1.0 - LedTime * 0.05), saturate(UV.y));
+        float3 sponsor = Texture2DSample(BannerTex, BannerTexSampler, scrollUV).rgb;
+
+        // Crisp subtle LED diode pitch micro-grid
+        float px = 0.86 + 0.14 * sin(UV.x * 260.0 * 3.14159) * sin(UV.y * 42.0 * 3.14159);
+"""
+
+
+def build_led_perimeter_material(tex: dict[str, unreal.Texture2D], led_path: str = f"{MAT_PKG}/M_Gate3_LEDPerimeter",
+                                 picture: str = LED_BANNER, more=lambda mat: []) -> unreal.Material:
+    """Phase 3B: Match-Reactive Animated Emissive LED Perimeter Ribbon + AdHoarding BallContact Glitch.
+    picture: HLSL between events, more: its extra pins. The plugin draws its own M_AdBoards with both (build_ad_boards.py)."""
     mel = unreal.MaterialEditingLibrary
-    led_path = f"{MAT_PKG}/M_Gate3_LEDPerimeter"
     m_led = ensure_clean_asset(led_path, unreal.Material, unreal.MaterialFactoryNew())
     reset_material_graph(m_led)
     m_led.set_editor_property("two_sided", True)
@@ -5783,10 +5793,11 @@ def build_led_perimeter_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mat
     p_hitp = make_vector_param(m_led, "HoardingHitPos", (0.0, 3650.0, 50.0, 1.0), -860, 880)
     p_hita = make_scalar_param(m_led, "HoardingHitAge", 10.0, -860, 1020)
 
+    extra = more(m_led)
     led_em = make_custom_node(
         m_led, -260, 120, unreal.CustomMaterialOutputType.CMOT_FLOAT3,
         ["UV", "WorldPos", "BannerTex", "LedTime", "EventMode", "EventTimer", "Intensity",
-         "HomeCol", "HomeSec", "AwayCol", "HitPos", "HitAge"],
+         "HomeCol", "HomeSec", "AwayCol", "HitPos", "HitAge"] + [pin for _, pin in extra],
         """
         // Casing / back / top cap faces have UV.y > 1.02 -> matte black housing (0 emissive)
         if (UV.y > 1.02) {
@@ -5848,14 +5859,14 @@ def build_led_perimeter_material(tex: dict[str, unreal.Texture2D]) -> unreal.Mat
         }
 
         return max(col * px * Intensity, 0.0);
-        """,
+        """.replace(LED_BANNER, picture),
         "LEDPerimeterEmissive",
     )
     for src, pin in [
         (led_uv, "UV"), (led_wp, "WorldPos"), (led_tex, "BannerTex"),
         (p_ltime, "LedTime"), (p_lmode, "EventMode"), (p_ltmr, "EventTimer"), (p_lint, "Intensity"),
         (p_hcol, "HomeCol"), (p_hsec, "HomeSec"), (p_acol, "AwayCol"),
-        (p_hitp, "HitPos"), (p_hita, "HitAge"),
+        (p_hitp, "HitPos"), (p_hita, "HitAge"), *extra,
     ]:
         out_name = "RGB" if pin in ("HomeCol", "HomeSec", "AwayCol", "HitPos") else ""
         mel.connect_material_expressions(src, out_name, led_em, pin)
