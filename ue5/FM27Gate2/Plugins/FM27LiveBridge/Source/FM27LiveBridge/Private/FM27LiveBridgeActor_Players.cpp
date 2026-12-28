@@ -1,4 +1,5 @@
 #include "FM27LiveBridgeActor.h"
+#include "FM27HairColours.h"
 #include "FM27LiveBridgeModule.h"
 #include "FM27PoseableMeshComponent.h"
 #include "FM27RealFaceLoadTask.h"
@@ -376,6 +377,7 @@ static int32 CountRealFaceNeckBandSlots(const USkeletalMesh* Mesh)
 
 void FillRealFaceLoaderConfig(FglTFRuntimeConfig& LoaderConfig)
 {
+	FM27HairColours::Start();
 	LoaderConfig.TransformBaseType = EglTFRuntimeTransformBaseType::YForward;
 	LoaderConfig.SceneScale = 100.0f;
 	LoaderConfig.bAllowExternalFiles = true;
