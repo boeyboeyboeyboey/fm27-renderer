@@ -850,6 +850,9 @@ private:
 	float KitPrintShown = -1.0f;
 	float KitShadeShown = -1.0f;
 	float SockFoldsShown = -1.0f;
+	/** Kit cloth drawn from one side or from both, see r.FM27.ShortsInside */
+	void ChooseKitSides();
+	int32 ShortsInsideShown = -1;
 	void UpdateBoots();
 	void CheckBootSwitches();
 	void CopySurfaceDataToBoots(int32 EntityIdx);

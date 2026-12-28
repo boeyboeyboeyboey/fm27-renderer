@@ -4320,14 +4320,26 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
     c_shade = make_custom_hlsl(
         mat, "KitShade", """
 float side = abs(UV.x - 0.5);
-if (side > 0.262 && UV.y < 0.72) return 1.0;      // socks: the shade of their inside would be a dark ring at the top
 float shorts = step(0.162, side) * step(0.72, UV.y);
+// The inside of shorts and sleeves, seen in M_KitCloth_Inside only. Near the hem of the shorts some creases face the leg
+// with their outer side. So what counts there is where the visible side points on the body at rest, seen from the thigh bone.
+float inner = Side < 0.0 ? 1.0 : 0.0;
+float3 seen = cross(ddx(Rest), ddy(Rest));
+float2 bone = float2((Rest.x > 0.0 ? 1.0 : -1.0) * lerp(9.97, 12.33, (93.5 - Rest.z) / 43.3), 2.57);
+float facing = dot(seen.xy, Rest.xy - bone) / max(length(seen) * length(Rest.xy - bone), 1e-6);
+float zone = (1.0 - smoothstep(75.0, 79.0, Rest.z)) * (1.0 - smoothstep(70.0, 72.0, Rest.z) * (1.0 - smoothstep(2.0, 4.0, abs(Rest.x))));      // without the creases at the crotch, those are seen from outside
+inner = lerp(inner, 1.0 - smoothstep(-0.15, 0.15, facing), InsideDrawn * shorts * zone);
+if (side > 0.262 && UV.y < 0.72) return 1.0;      // socks: the shade of their inside would be a dark ring at the top
 float open = max((1.0 - shorts) * smoothstep(0.02, 0.10, side) * saturate(UV.x > 0.5 ? ArmL : ArmR) * 0.8, shorts * saturate(LegsApart) * 0.5);
-return lerp(1.0, lerp(pow(saturate(Reach), 1.6), 1.0, open), saturate(ShadeAmount) * 0.76);
+float outer = lerp(1.0, lerp(pow(saturate(Reach), 1.6), 1.0, open), saturate(ShadeAmount) * 0.76);
+// x for the colour: white needs more shade than navy, lamps shine right into it. y for the light from all around, milder on the inside, or white goes black.
+return float2(lerp(outer, InsideShade * lerp(1.0, 0.34, saturate(1.6 * dot(Col, float3(0.21, 0.72, 0.07)))), inner), lerp(outer, 0.6, inner));
 """,
         [("Reach", mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -620, 1700), "R"), ("UV", uv0, ""),
-         ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("LegsApart", cpd_legs, ""), ("ShadeAmount", make_scalar_param(mat, "ShadeAmount", 1.0, -620, 1800), "")],
-        unreal.CustomMaterialOutputType.CMOT_FLOAT1, -420, 1660,
+         ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("LegsApart", cpd_legs, ""), ("ShadeAmount", make_scalar_param(mat, "ShadeAmount", 1.0, -620, 1800), ""),
+         ("Side", mel.create_material_expression(mat, unreal.MaterialExpressionTwoSidedSign, -620, 1860), ""), ("InsideShade", make_scalar_param(mat, "InsideShade", 0.50, -620, 1920), ""),
+         ("InsideDrawn", make_scalar_param(mat, "InsideDrawn", 0.0, -620, 1980), ""), ("Rest", at_rest, ""), ("Col", print_col, "")],
+        unreal.CustomMaterialOutputType.CMOT_FLOAT2, -420, 1660,
     )
     c_cavity = make_custom_hlsl(
         mat, "FoldCavity", """
@@ -4344,12 +4356,16 @@ float shortHemAO = isShort * (1.0 - smoothstep(0.008, 0.048, v)) * 0.16;
 float flankAO = (isFront + isBack) * smoothstep(0.115, 0.162, abs(u - 0.5)) * 0.16;
 float sockAO = isSock * smoothstep(0.53, 0.58, v) * 0.16;
 float garmentAO = 1.0 - saturate(waistAO + hemAO + shortHemAO + flankAO + sockAO);
-return Col * (1.0 - 0.14 * Folds.z) * Sewn.b * garmentAO * Shade;
+return Col * (1.0 - 0.14 * Folds.z) * Sewn.b * garmentAO * Shade.x;
 """,
         [("Col", print_col, ""), ("Folds", c_folds, ""), ("Sewn", c_sewn, ""), ("UV", uv0, ""), ("Shade", c_shade, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -260, -260,
     )
-    mel.connect_material_property(c_shade, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    around = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -200, 1660)
+    for channel in "rgba":
+        around.set_editor_property(channel, channel == "g")
+    mel.connect_material_expressions(c_shade, "", around, "")
+    mel.connect_material_property(around, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     c_soak = make_custom_hlsl(
         mat, "KitSoak", KIT_SOAK_HLSL,
         [("UV", uv0, ""), ("Soak", cpd_swt, ""), ("Seed", cpd_seed, "")],
@@ -4799,12 +4815,14 @@ col = lerp(col, lerp(col, float3(0.62, 0.40, 0.34), 0.10) * 1.08, nail);
 float shortsShadow = smoothstep(53.0, 62.5, LPos.z) * (1.0 - smoothstep(66.0, 74.0, LPos.z)) * body;
 float sleeveShadow = smoothstep(113.0, 123.0, LPos.z) * (1.0 - smoothstep(127.0, 136.0, LPos.z)) * body;
 col *= (1.0 - 0.26 * shortsShadow - 0.18 * sleeveShadow);
+// The thigh goes into the dark of the shorts (hem at 62 cm). The skin ends 3 to 7 cm above it, the edge must not show.
+col *= 1.0 - 0.85 * InsideShorts * smoothstep(61.5, 64.5, LPos.z) * (1.0 - smoothstep(70.0, 74.0, LPos.z)) * body;
 return float4(max(col, 0.0), lerp(BaseRgh + 0.20 * (1.0 - Skin.a), 0.36, nail));
 """
     c_tone = make_custom_hlsl(
         mat, "BodySkinTone", tone_hlsl,
         [("SkinCol", v_skin, ""), ("BaseRgh", s_rgh, ""), ("Skin", c_skin, ""), ("LPos", n_lpos, ""),
-         ("Limb", t_limb_m, "RGB"), ("Fem", s_fem, "")],
+         ("Limb", t_limb_m, "RGB"), ("Fem", s_fem, ""), ("InsideShorts", make_scalar_param(mat, "InsideShorts", 0.0, -820, 1400), "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -560, -140,
     )
     c_spec = make_custom_hlsl(mat, "CreaseSpecular", "return Spec * lerp(0.6, 1.0, Skin.a);",

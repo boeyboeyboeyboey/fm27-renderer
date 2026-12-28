@@ -741,6 +741,10 @@ static TAutoConsoleVariable<int32> CVarFM27SockFolds(
 	TEXT("r.FM27.SockFolds"), 1,
 	TEXT("1 = socks bunch up at the ankle, 0 = smooth. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27ShortsInside(
+	TEXT("r.FM27.ShortsInside"), 1,
+	TEXT("1 = the inside of the shorts is drawn, dark, when one looks into them, 0 = one looks through them, as before 29 Dec 2026. Can be changed during a match."));
+
 /** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
@@ -812,6 +816,54 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 				Kit->SetScalarParameterValue(TEXT("ShadeAmount"), KitShadeShown);
 				Kit->SetScalarParameterValue(TEXT("SockFolds"), SockFoldsShown);
 			}
+		}
+	}
+}
+
+void AFM27LiveBridgeActor::ChooseKitSides()
+{
+	ShortsInsideShown = CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0;
+	UMaterialInterface* Parent = KitBaseMaterial;
+	if (ShortsInsideShown > 0 && Parent && Parent->GetFName() == FName(TEXT("M_KitCloth")))
+	{
+		if (UMaterialInterface* Inside = LoadObject<UMaterialInterface>(nullptr, TEXT("/FM27LiveBridge/M_KitCloth_Inside.M_KitCloth_Inside"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			Parent = Inside;
+		}
+	}
+	const auto Replace = [](const auto& Parts, const UMaterialInterface* Old, UMaterialInterface* New)
+	{
+		for (const auto& Part : Parts)
+		{
+			for (int32 Slot = 0; IsValid(Part) && Slot < Part->GetNumMaterials(); ++Slot)
+			{
+				if (Part->GetMaterial(Slot) == Old)
+				{
+					Part->SetMaterial(Slot, New);
+				}
+			}
+		}
+	};
+	for (TArray<TObjectPtr<UMaterialInstanceDynamic>>* Kits : { &KitShirtMats, &KitShortsMats })
+	{
+		for (TObjectPtr<UMaterialInstanceDynamic>& Kit : *Kits)
+		{
+			if (Kit && Parent && Kit->Parent != Parent)
+			{
+				UMaterialInstanceDynamic* Same = UMaterialInstanceDynamic::Create(Parent, this);
+				Same->CopyParameterOverrides(Kit);
+				Replace(EntityPoseComps, Kit, Same);
+				Replace(EntityBootParts, Kit, Same);
+				Replace(EntityKeeperParts, Kit, Same);
+				Kit = Same;
+			}
+		}
+	}
+	for (UMaterialInstanceDynamic* Skin : EntitySkinMats)
+	{
+		if (Skin)
+		{
+			Skin->SetScalarParameterValue(TEXT("InsideShorts"), Parent != KitBaseMaterial ? 1.0f : 0.0f);
 		}
 	}
 }
@@ -1323,6 +1375,7 @@ bool AFM27LiveBridgeActor::InitializeLiveRig()
 	// Create 5 dynamic material pairs (HomeOut, HomeGK, AwayOut, AwayGK, Official).
 	KitShortsMats.SetNum(5);
 	KitShirtMats.SetNum(5);
+	ShortsInsideShown = -1;      // new kits, see ChooseKitSides
 	if (KitBaseMaterial)
 	{
 		const FLinearColor Defaults[5][2] = {
@@ -2591,6 +2644,10 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 
 	CheckKeeperSwitches();
 	CheckBootSwitches();
+	if (ShortsInsideShown != (CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0))
+	{
+		ChooseKitSides();
+	}
 	if (KitPrintShown != (CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f) || KitShadeShown != (CVarFM27KitShade.GetValueOnGameThread() != 0 ? 1.0f : 0.0f)
 		|| SockFoldsShown != (CVarFM27SockFolds.GetValueOnGameThread() != 0 ? 1.0f : 0.0f))
 	{

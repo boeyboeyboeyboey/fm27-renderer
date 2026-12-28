@@ -29,6 +29,18 @@ class Textures(dict):
 
 textures = Textures()
 textures["kit_dirt"] = scene.import_texture(scene.GEN_DIR / "T_KitDirt.png", "T_KitDirt", "folds_tile", "/FM27LiveBridge")
-scene.build_kit_cloth_material(textures, "/FM27LiveBridge/M_KitCloth")
+kit = scene.build_kit_cloth_material(textures, "/FM27LiveBridge/M_KitCloth")
+# The same drawn from both sides, for looking into the shorts (r.FM27.ShortsInside)
+INSIDE = "/FM27LiveBridge/M_KitCloth_Inside"
+inside = unreal.load_asset(INSIDE) or unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+    "M_KitCloth_Inside", "/FM27LiveBridge", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+unreal.MaterialEditingLibrary.set_material_instance_parent(inside, kit)
+sides = inside.get_editor_property("base_property_overrides")
+sides.set_editor_property("override_two_sided", True)
+sides.set_editor_property("two_sided", True)
+inside.set_editor_property("base_property_overrides", sides)
+unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(inside, "InsideDrawn", 1.0)
+unreal.MaterialEditingLibrary.update_material_instance(inside)
+unreal.EditorAssetLibrary.save_asset(INSIDE)
 scene.build_skin_material(textures, "/FM27LiveBridge/M_PlayerSkin")
 unreal.log("[KitCloth] materials built")
