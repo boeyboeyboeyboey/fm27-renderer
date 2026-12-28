@@ -850,6 +850,7 @@ private:
 	float KitPrintShown = -1.0f;
 	float KitShadeShown = -1.0f;
 	float SockFoldsShown = -1.0f;
+	float ShirtHemShown = -1.0f;
 	void UpdateBoots();
 	void CheckBootSwitches();
 	void CopySurfaceDataToBoots(int32 EntityIdx);

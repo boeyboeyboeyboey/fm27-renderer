@@ -4440,8 +4440,17 @@ float wave = sin(phase) * 0.65 + sin(phase * 1.73 + u * 18.0) * 0.35;
 // Aerodynamic trailing wind pull + slight outward hem billow (max ~1.6 cm on loose hems, zero on collar/waist)
 float3 trail = float3(airDir.x, airDir.y, 0.10) * (0.55 + 0.45 * wave);
 float3 billow = VNrm * (0.42 * wave + 0.30);
-return (trail * 1.10 + billow * 0.65) * (amp * mask * 1.35);
+float3 move = (trail * 1.10 + billow * 0.65) * (amp * mask * 1.35);
+// The hem lies on the shorts: the air never blows it into them, at a sprint it stands off by up to 0.8 cm. The hips come with ShirtSwing.
+float hem = max(frontHem, backHem) * step(0.001, Swing) * HemOnShorts;
+if (hem > 0.0) {
+    float2 away = normalize(WPos.xy - float2(HipX, HipY) + float2(0.001, 0.0));
+    move.xy += away * (0.8 * amp * hem - min(dot(move.xy, away), 0.0));
+}
+return move;
 """
+    s_hem = make_scalar_param(mat, "HemOnShorts", 0.0, -580, 1200)      # 1 = bodies whose hem follows the shorts (settle_shirt_hem.py)
+    cpd_swing = {name: _make_cpd_scalar(mat, name, slot, 0.0, -960, 1200 + 70 * k) for k, (name, slot) in enumerate(shirt_swing.SLOTS.items())}
     c_flutter_wpo = make_custom_hlsl(
         mat, "KitFlutterWPO", flutter_wpo_hlsl,
         [
@@ -4453,30 +4462,33 @@ return (trail * 1.10 + billow * 0.65) * (amp * mask * 1.35);
             ("AirflowY", cpd_ay, ""),
             ("StainSeed", cpd_seed, ""),
             ("FlutterAmp", cpd_flt, ""),
+            ("HemOnShorts", s_hem, ""),
+            *((name, cpd_swing[name], "") for name in ("Swing", "HipX", "HipY")),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 960,
     )
 
-    # The shirt mesh is draped for an upright player. Leaning forward, the front drops away from the stomach; a raised
-    # arm pulls the hem up on its side. Centimetres, straight down or up, so both layers of the shirt move together.
+    # The shirt mesh is draped for an upright player. Leaning forward, the front drops away from the stomach (only on bodies
+    # whose hem does not follow the shorts, or it goes straight into the bent thighs); a raised arm pulls the hem up on its
+    # side. Centimetres, straight down or up, so both layers of the shirt move together.
     hang_hlsl = """
 float2 px = UV * 1024.0;
 float side = abs(UV.x - 0.5);
 float torso = saturate((0.165 - side) * 40.0);
 float front = torso * saturate((px.y - 730.0) / 250.0);
 float back = torso * saturate((430.0 - px.y) / 280.0);
-float drop = saturate(Bend) * front * front * lerp(1.0, 0.35, smoothstep(0.05, 0.13, side)) * 5.5;
+float drop = saturate(Bend) * front * front * lerp(1.0, 0.35, smoothstep(0.05, 0.13, side)) * 5.5 * (1.0 - HemOnShorts);
 float arm = (UV.x > 0.5) ? saturate(ArmL) : saturate(ArmR);
 float lift = arm * max(front, back) * smoothstep(0.01, 0.12, side) * 3.0;
 return float3(0.0, 0.0, lift - drop);
 """
     c_hang = make_custom_hlsl(
         mat, "ShirtHang", hang_hlsl,
-        [("UV", uv0, ""), ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("Bend", cpd_bend, "")],
+        [("UV", uv0, ""), ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("Bend", cpd_bend, ""), ("HemOnShorts", s_hem, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 1160,
     )
     # The lower part swings with steps and turns (shirt_swing.py)
-    swing_in = [("UV", uv0, ""), ("WPos", n_wpos, "")] + [(name, _make_cpd_scalar(mat, name, slot, 0.0, -960, 1200 + 70 * k), "") for k, (name, slot) in enumerate(shirt_swing.SLOTS.items())]
+    swing_in = [("UV", uv0, ""), ("WPos", n_wpos, "")] + [(name, node, "") for name, node in cpd_swing.items()]
     c_swing = make_custom_hlsl(mat, "ShirtSwing", shirt_swing.MOVE_HLSL, swing_in, unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 1320)
     c_hang_swing = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, 0, 1160)
     mel.connect_material_expressions(c_hang, "", c_hang_swing, "A")

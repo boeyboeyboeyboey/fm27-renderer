@@ -741,6 +741,10 @@ static TAutoConsoleVariable<int32> CVarFM27SockFolds(
 	TEXT("r.FM27.SockFolds"), 1,
 	TEXT("1 = socks bunch up at the ankle, 0 = smooth. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27ShirtHem(
+	TEXT("r.FM27.ShirtHem"), 1,
+	TEXT("1 = the front of the shirt stays on the shorts when somebody bends forward, 0 = it drops straight down and the shorts come through, as before 29 Dec 2026. Needs r.FM27.PlayerBodies 2, and r.FM27.ShirtSwing to keep the wind from blowing the hem into a raised thigh. Can be changed during a match."));
+
 /** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
@@ -786,12 +790,15 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 		const FString Package = Body ? Body->GetOutermost()->GetName() : FString();
 		return !Body || Package.StartsWith(TEXT("/FM27LiveBridge/Players3/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players4/"));
 	};
+	const auto HemFollows = [](const USkeletalMesh* Body) { return !Body || Body->GetOutermost()->GetName().StartsWith(TEXT("/FM27LiveBridge/Players4/")); };
+	bool bHemsFollow = PlayerMeshAsset && HemFollows(PlayerMeshAsset) && HemFollows(FemalePlayerMeshAsset);
 	bool bBodiesHaveIt = PlayerMeshAsset && HasIt(PlayerMeshAsset) && HasIt(FemalePlayerMeshAsset);
 	for (const TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
 	{
 		for (const USkeletalMesh* Body : *Bodies)
 		{
 			bBodiesHaveIt &= HasIt(Body);
+			bHemsFollow &= HemFollows(Body);
 		}
 	}
 	for (int32 i = 0; i < 10 && bBodiesHaveIt; ++i)
@@ -802,6 +809,7 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 	KitPrintShown = CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
 	KitShadeShown = CVarFM27KitShade.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
 	SockFoldsShown = CVarFM27SockFolds.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
+	ShirtHemShown = CVarFM27ShirtHem.GetValueOnGameThread() != 0 ? 1.0f : 0.0f;
 	for (const TArray<TObjectPtr<UMaterialInstanceDynamic>>* Kits : { &KitShirtMats, &KitShortsMats })
 	{
 		for (UMaterialInstanceDynamic* Kit : *Kits)
@@ -811,6 +819,7 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 				Kit->SetScalarParameterValue(TEXT("PrintLayout"), bBodiesHaveIt ? KitPrintShown : 0.0f);
 				Kit->SetScalarParameterValue(TEXT("ShadeAmount"), KitShadeShown);
 				Kit->SetScalarParameterValue(TEXT("SockFolds"), SockFoldsShown);
+				Kit->SetScalarParameterValue(TEXT("HemOnShorts"), bHemsFollow ? ShirtHemShown : 0.0f);
 			}
 		}
 	}
@@ -2592,7 +2601,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	CheckKeeperSwitches();
 	CheckBootSwitches();
 	if (KitPrintShown != (CVarFM27KitPrint.GetValueOnGameThread() != 0 ? 1.0f : 0.0f) || KitShadeShown != (CVarFM27KitShade.GetValueOnGameThread() != 0 ? 1.0f : 0.0f)
-		|| SockFoldsShown != (CVarFM27SockFolds.GetValueOnGameThread() != 0 ? 1.0f : 0.0f))
+		|| SockFoldsShown != (CVarFM27SockFolds.GetValueOnGameThread() != 0 ? 1.0f : 0.0f) || ShirtHemShown != (CVarFM27ShirtHem.GetValueOnGameThread() != 0 ? 1.0f : 0.0f))
 	{
 		UpdateKitPrint();
 	}
