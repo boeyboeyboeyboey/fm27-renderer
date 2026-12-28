@@ -13,6 +13,7 @@ The set "print" is the same with --kit-print and bodies_print3: its bodies also 
 The set "hem" is made with --kit-print --settle-hem --kit-shade and bodies_hem4: the lower edge of its shirt moves with the shorts under it,
 and its vertex colour says how much light reaches the kit.
 The set "tuck" takes the same files, its shorts are 2 to 3.5 cm narrower under the shirt, so that they don't come through it.
+The set "shoulders" is "tuck" with --kit-shoulders as well and bodies_shoulders: the kit picture goes over the shoulders up to the collar.
 Give Unreal the path of this script with forward slashes, it reads the start of \\ue5_gate3 as a sign otherwise.
 """
 import sys
@@ -26,8 +27,9 @@ KEEP = (0.40, 0.16, 0.06)  # share of the triangles in versions 1 to 3 (PlayerLo
 SETS = {"shorts": ("Players2", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shorts2")),
         "print": ("Players3", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_print3")),
         "hem": ("Players4", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4")),
-        "tuck": ("Players5", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4"))}
-TUCK = {"tuck": (3.5, 2.0)}  # cm that the shorts get narrower under the shirt, in front and elsewhere (r.FM27.PlayerBodies 3)
+        "tuck": ("Players5", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4")),
+        "shoulders": ("Players6", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shoulders"))}
+TUCK = {"tuck": (3.5, 2.0), "shoulders": (3.5, 2.0)}  # cm that the shorts get narrower under the shirt, in front and elsewhere (r.FM27.PlayerBodies 3 and 4)
 
 chosen = sys.argv[1] if len(sys.argv) > 1 else ""
 folder, fbx_dir = SETS[chosen] if chosen else ("Players", None)
