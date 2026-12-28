@@ -11,6 +11,7 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grass_against_sun
 import kit_print
+import shirt_swing
 
 ROOT = Path(r"E:\Projects\fm27-renderer")
 AMBIENTCG_DIR = ROOT / "assets" / "third_party" / "ambientcg"
@@ -4462,9 +4463,15 @@ return float3(0.0, 0.0, lift - drop);
         [("UV", uv0, ""), ("ArmL", cpd_arm_l, ""), ("ArmR", cpd_arm_r, ""), ("Bend", cpd_bend, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 1160,
     )
+    # The lower part swings with steps and turns (shirt_swing.py)
+    swing_in = [("UV", uv0, ""), ("WPos", n_wpos, "")] + [(name, _make_cpd_scalar(mat, name, slot, 0.0, -960, 1200 + 70 * k), "") for k, (name, slot) in enumerate(shirt_swing.SLOTS.items())]
+    c_swing = make_custom_hlsl(mat, "ShirtSwing", shirt_swing.MOVE_HLSL, swing_in, unreal.CustomMaterialOutputType.CMOT_FLOAT3, -180, 1320)
+    c_hang_swing = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, 0, 1160)
+    mel.connect_material_expressions(c_hang, "", c_hang_swing, "A")
+    mel.connect_material_expressions(c_swing, "", c_hang_swing, "B")
     c_move = mel.create_material_expression(mat, unreal.MaterialExpressionAdd, 40, 1000)
     mel.connect_material_expressions(c_flutter_wpo, "", c_move, "A")
-    mel.connect_material_expressions(c_hang, "", c_move, "B")
+    mel.connect_material_expressions(c_hang_swing, "", c_move, "B")
 
     # Matching subtle dynamic fabric wrinkle normal perturbation during wind/sprint
     flutter_nrm_hlsl = """
@@ -4503,7 +4510,9 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
 
     mel.connect_material_property(mask_col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(mask_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(c_flutter_nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    c_lean = make_custom_hlsl(mat, "ShirtLean", shirt_swing.LEAN_HLSL, swing_in + [("BaseNrm", c_flutter_nrm, ""), ("VNrm", n_vnrm, "")],
+                              unreal.CustomMaterialOutputType.CMOT_FLOAT3, 40, 340)
+    mel.connect_material_property(c_lean, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_fuzz, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)

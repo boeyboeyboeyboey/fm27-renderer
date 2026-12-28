@@ -2926,6 +2926,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 			UpdateBreathVapor(DeltaTime);	// after it, so that the breath leaves the mouth that is drawn
 		}
 	}
+	UpdateShirtSwing();		// after the poses, in the match and in its replay
 	UpdateGoalNets(DeltaTime);
 	UpdateCornerFlags();
 	UpdateTacticLines();

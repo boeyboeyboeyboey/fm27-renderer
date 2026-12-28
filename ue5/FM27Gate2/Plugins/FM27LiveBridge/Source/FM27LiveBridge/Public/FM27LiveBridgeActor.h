@@ -1225,6 +1225,19 @@ private:
 	TArray<float>        ShirtNameSqueeze;		// how much narrower a long name is printed, 1 = as drawn, 0 = no name
 	void                 UpdateShirtNames(const FFM27MatchMetaBlock& Meta);
 	void                 PushShirtName(int32 EntityIndex, UPrimitiveComponent& Body) const;
+
+	// Shirts that swing (FM27LiveBridgeActor_ShirtSwing.cpp)
+	struct FShirtSwing
+	{
+		FVector Place[4], Off[4], Speed[4];		// front, back, left, right: at the hips, how far the cloth is from there, how fast it moves
+		FVector Hips = FVector::ZeroVector;
+		double LastSec = 0.0;					// match time
+		double Phase = 0.0;						// of the gusts
+		bool bValid = false;
+	};
+	TArray<FShirtSwing>  ShirtSwings;			// one per player slot, on the heap
+	bool                 bShirtSwingShown = false;
+	void                 UpdateShirtSwing();
 	/** Pixels of a loaded kit texture, four bytes each */
 	void                 NoteKitPrintPlaces(const UTexture2D* Kit, const TArray<uint8>& Pixels, int32 Width, int32 Height);
 	/** The thin line around name and number, alpha 0 where they stand out by themselves */
