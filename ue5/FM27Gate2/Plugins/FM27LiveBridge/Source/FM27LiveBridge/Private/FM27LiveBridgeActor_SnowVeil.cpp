@@ -37,8 +37,21 @@ void AFM27LiveBridgeActor::UpdateSnowVeil()
 			bSaid = true;
 			return;
 		}
+		// Until its shaders are there Unreal draws a stand-in with a sandy frame over the whole picture. The snow of before stays that long.
+		static TWeakObjectPtr<UMaterialInterface> Asked;		// nothing holds it yet: after a garbage collection it is another object
+		if (!Base->IsComplete())
+		{
+			if (Asked != Base)
+			{
+				Base->CacheShaders(EMaterialShaderPrecompileMode::Background);
+				Asked = Base;
+			}
+			return;
+		}
 		SnowVeilMid = UMaterialInstanceDynamic::Create(Base, this);
+		SnowVeilMid->SetScalarParameterValue(TEXT("Amount"), Asked == Base ? 0.0f : Wanted);		// late: fades in below, grey air all at once was a jump
 		PostProcessActor->Settings.AddBlendable(SnowVeilMid.Get(), 1.0f);
+		Asked = nullptr;
 		SnowVeilCamLoc = LastPrecipCamLoc;
 	}
 	// Flakes stay where they are when the camera moves sideways. A cut to another camera is no movement.
@@ -61,7 +74,9 @@ void AFM27LiveBridgeActor::UpdateSnowVeil()
 	SnowVeilMid->SetVectorParameterValue(TEXT("FlakeColor"), Flake * 0.62f);
 	// The air between them, lit by the sky. At night the lamps reach only the lower part of the stands
 	SnowVeilMid->SetVectorParameterValue(TEXT("HazeColor"), Flake * (EffectiveLightingMode == 3 ? 0.13f : 0.24f));
-	SnowVeilMid->SetScalarParameterValue(TEXT("Amount"), Wanted);
+	float Shown = Wanted;
+	SnowVeilMid->GetScalarParameterValue(TEXT("Amount"), Shown);
+	SnowVeilMid->SetScalarParameterValue(TEXT("Amount"), FMath::Min(Wanted, Shown + FMath::Clamp(WeatherSimTime - ShownTime, 0.0f, 0.1f) / 3.0f));
 	SnowVeilMid->SetScalarParameterValue(TEXT("Time"), WeatherSimTime);
 	SnowVeilMid->SetScalarParameterValue(TEXT("Drift"), static_cast<float>(SnowVeilDriftCm));
 }

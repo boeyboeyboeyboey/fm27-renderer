@@ -39,9 +39,9 @@ void AFM27LiveBridgeActor::UpdateRainVeil()
 			return;
 		}
 		// Until its shaders are there Unreal draws a stand-in with a sandy frame over the whole picture. The rain of before stays that long.
+		static TWeakObjectPtr<UMaterialInterface> Asked;		// nothing holds it yet: after a garbage collection it is another object
 		if (!Base->IsComplete())
 		{
-			static TWeakObjectPtr<UMaterialInterface> Asked;		// nothing holds it yet: after a garbage collection it is another object
 			if (Asked != Base)
 			{
 				Base->CacheShaders(EMaterialShaderPrecompileMode::Background);
@@ -50,7 +50,9 @@ void AFM27LiveBridgeActor::UpdateRainVeil()
 			return;
 		}
 		RainVeilMid = UMaterialInstanceDynamic::Create(Base, this);
+		RainVeilMid->SetScalarParameterValue(TEXT("Amount"), Asked == Base ? 0.0f : Wanted);		// late: fades in below, grey air all at once was a jump
 		PostProcessActor->Settings.AddBlendable(RainVeilMid.Get(), 1.0f);
+		Asked = nullptr;
 	}
 	// The wind of the near streaks (UpdateWeatherParticles), as this camera sees it: from the other side of the pitch it blows the other way
 	const FVector2D Ahead = FVector2D(LastPrecipCamFwd.X, LastPrecipCamFwd.Y).GetSafeNormal();
@@ -62,6 +64,11 @@ void AFM27LiveBridgeActor::UpdateRainVeil()
 	WeatherPrecipMid->GetVectorParameterValue(TEXT("ParticleColor"), Streak);
 	RainVeilMid->SetVectorParameterValue(TEXT("StreakColor"), Streak);
 	RainVeilMid->SetVectorParameterValue(TEXT("HazeColor"), Streak * 0.22f);
-	RainVeilMid->SetScalarParameterValue(TEXT("Amount"), Wanted);
-	RainVeilMid->SetScalarParameterValue(TEXT("Time"), FMath::Fmod(WeatherSimTime, 600.0f));		// a large number would make the streaks jump
+	const float Time = FMath::Fmod(WeatherSimTime, 600.0f);		// a large number would make the streaks jump
+	float Shown = Wanted;
+	float ShownTime = Time;
+	RainVeilMid->GetScalarParameterValue(TEXT("Amount"), Shown);
+	RainVeilMid->GetScalarParameterValue(TEXT("Time"), ShownTime);
+	RainVeilMid->SetScalarParameterValue(TEXT("Amount"), FMath::Min(Wanted, Shown + FMath::Clamp(Time - ShownTime, 0.0f, 0.1f) / 3.0f));
+	RainVeilMid->SetScalarParameterValue(TEXT("Time"), Time);
 }
