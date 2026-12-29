@@ -23,6 +23,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "FM27")
 	static int32 TuckShortsUnderShirt(USkeletalMesh* Body, float FrontCm = 0.0f, float SideCm = 0.0f);
 
+	/**
+	 * Counts the points of a body whose tangent or normal has no length, or that both point the same way. The graphics card divides by that length, and every triangle at such a
+	 * point is drawn black, whatever light falls on it. All versions of the body are looked at, the first few points are written to the log.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "FM27")
+	static int32 CountBrokenNormals(USkeletalMesh* Body);
+
+	/**
+	 * Moves the points that CountBrokenNormals finds in the full version by up to 0.3 mm on the body and a third of a pixel in the kit picture and
+	 * builds the body again, up to 8 times, until none is left. Crumbs of cloth under one square millimetre don't count. All other points stay as they are. Returns how many are left. Call it before the simpler versions are made.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "FM27")
+	static int32 RepairBrokenNormals(USkeletalMesh* Body);
+
 	/** Shows the simpler versions of a mesh as they were made. Unreal otherwise thins the first one out by itself (build_crowd_people.py). */
 	UFUNCTION(BlueprintCallable, Category = "FM27")
 	static void KeepOwnVersions(UStaticMesh* Mesh);

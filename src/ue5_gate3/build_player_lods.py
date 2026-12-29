@@ -14,6 +14,7 @@ The set "hem" is made with --kit-print --settle-hem --kit-shade and bodies_hem4:
 and its vertex colour says how much light reaches the kit.
 The set "tuck" takes the same files, its shorts are 2 to 3.5 cm narrower under the shirt, so that they don't come through it.
 The set "shoulders" is "tuck" with --kit-shoulders as well and bodies_shoulders3: the kit picture goes over the shoulders up to the collar.
+The set "repaired" takes the same files. The few points without a tangent or normal, where Unreal drew black triangles, are moved a little.
 Give Unreal the path of this script with forward slashes, it reads the start of \\ue5_gate3 as a sign otherwise.
 """
 import sys
@@ -28,8 +29,9 @@ SETS = {"shorts": ("Players2", Path(r"E:\Projects\fm27-renderer\downloads\stage_
         "print": ("Players3", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_print3")),
         "hem": ("Players4", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4")),
         "tuck": ("Players5", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4")),
-        "shoulders": ("Players6", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shoulders3"))}
-TUCK = {"tuck": (3.5, 2.0), "shoulders": (3.5, 2.0)}  # cm that the shorts get narrower under the shirt, in front and elsewhere (r.FM27.PlayerBodies 3 and 4)
+        "shoulders": ("Players6", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shoulders3")),
+        "repaired": ("Players7", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shoulders3"))}
+TUCK = {"tuck": (3.5, 2.0), "shoulders": (3.5, 2.0), "repaired": (3.5, 2.0)}  # cm that the shorts get narrower under the shirt, in front and elsewhere (r.FM27.PlayerBodies 3 to 5)
 
 chosen = sys.argv[1] if len(sys.argv) > 1 else ""
 folder, fbx_dir = SETS[chosen] if chosen else ("Players", None)
@@ -84,9 +86,12 @@ for name in BODIES:
         raise RuntimeError(f"{name} was not made")
     if not unreal.FM27PlayerLodTools.tuck_shorts_under_shirt(mesh, *TUCK.get(chosen, (0.0, 0.0))):
         raise RuntimeError(f"{name}: found no shorts under the shirt")
+    if chosen == "repaired" and unreal.FM27PlayerLodTools.repair_broken_normals(mesh) != 0:
+        raise RuntimeError(f"{name}: points without a tangent or normal are left")
     mesh.set_editor_property("lod_settings", settings)
     if not editor.regenerate_lod(mesh, 1 + len(KEEP), False, False):
         raise RuntimeError(f"{name}: no simpler versions made")
     library.save_loaded_asset(mesh)
+    unreal.log(f"[PlayerLods] {name} points without a tangent or normal in all versions, crumbs too: {unreal.FM27PlayerLodTools.count_broken_normals(mesh)}")
     count = editor.get_lod_count(mesh)
     unreal.log(f"[PlayerLods] {name} vertices {[editor.get_num_verts(mesh, i) for i in range(count)]} sections {[editor.get_num_sections(mesh, i) for i in range(count)]}")
