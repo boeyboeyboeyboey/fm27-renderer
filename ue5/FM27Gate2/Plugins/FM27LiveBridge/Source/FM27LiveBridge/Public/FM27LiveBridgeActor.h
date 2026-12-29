@@ -1801,7 +1801,7 @@ private:
 	TSharedPtr<class FPrecomputedVolumetricLightmap> StoredLight;
 	UPROPERTY(Transient)
 	TObjectPtr<class UMapBuildDataRegistry> StoredLightRegistry;
-	/** The kind of light now set, as in the file names: day, evening or night and the weather. Empty = no stored light. */
+	/** The kind of light now set, as in the file names: day, evening, gevening (r.FM27.GreyEvenings) or night and the weather. Empty = no stored light. */
 	FString StoredLightKind;
 	/** What StoredLight was loaded from, and the direction to the sun it is for. */
 	FString StoredLightPath;
