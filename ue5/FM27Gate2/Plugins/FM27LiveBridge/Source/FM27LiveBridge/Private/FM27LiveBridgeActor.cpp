@@ -746,6 +746,10 @@ static TAutoConsoleVariable<int32> CVarFM27ShortsInside(
 	TEXT("r.FM27.ShortsInside"), 1,
 	TEXT("1 = the inside of the shorts is drawn, dark, when one looks into them, 0 = one looks through them, as before 29 Dec 2026. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27ArmpitCloth(
+	TEXT("r.FM27.ArmpitCloth"), 1,
+	TEXT("1 = cloth that folds over in the armpit of a raised arm looks like the rest of the shirt, 0 = like its dark inside. Can be changed during a match."));
+
 /** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
@@ -834,6 +838,7 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 void AFM27LiveBridgeActor::ChooseKitSides()
 {
 	ShortsInsideShown = CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0;
+	ArmpitClothShown = CVarFM27ArmpitCloth.GetValueOnGameThread() != 0 ? 1 : 0;
 	UMaterialInterface* Parent = KitBaseMaterial;
 	if (ShortsInsideShown > 0 && Parent && Parent->GetFName() == FName(TEXT("M_KitCloth")))
 	{
@@ -867,6 +872,10 @@ void AFM27LiveBridgeActor::ChooseKitSides()
 				Replace(EntityBootParts, Kit, Same);
 				Replace(EntityKeeperParts, Kit, Same);
 				Kit = Same;
+			}
+			if (Kit)
+			{
+				Kit->SetScalarParameterValue(TEXT("PitOut"), ArmpitClothShown);
 			}
 		}
 	}
@@ -2655,7 +2664,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 
 	CheckKeeperSwitches();
 	CheckBootSwitches();
-	if (ShortsInsideShown != (CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0))
+	if (ShortsInsideShown != (CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0) || ArmpitClothShown != (CVarFM27ArmpitCloth.GetValueOnGameThread() != 0 ? 1 : 0))
 	{
 		ChooseKitSides();
 	}
