@@ -3120,6 +3120,7 @@ def build_player_variant(
     settle_hem: bool = False,
     kit_shade: bool = False,
     longer_skin: bool = False,
+    hang_back: bool = False,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -3254,6 +3255,12 @@ def build_player_variant(
         from settle_shirt_hem import settle_shirt_hem
 
         hem_report = settle_shirt_hem(jersey_obj, shorts_obj)
+    back_report = None
+    if hang_back:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from hang_shirt_back import hang_shirt_back
+
+        back_report = hang_shirt_back(jersey_obj)
 
     mat_skin = ensure_material("Skin", (0.76, 0.56, 0.45, 1.0))
     mat_kit = ensure_material("KitCloth", (0.75, 0.10, 0.12, 1.0))
@@ -3420,6 +3427,8 @@ def build_player_variant(
         info["kit_shade"] = shade_report
     if hem_report is not None:
         info["shirt_hem"] = hem_report
+    if back_report is not None:
+        info["shirt_back"] = back_report
     if eye_stray_moved is not None:
         info["eye_stray_faces_moved"] = eye_stray_moved
     if keep_head:
@@ -3607,6 +3616,8 @@ def parse_args() -> argparse.Namespace:
                     help="also store how much light reaches the kit, as vertex colour (bake_kit_shade.py)")
     ap.add_argument("--longer-skin", action="store_true",
                     help="arms go on 12 cm inside the sleeves instead of 1.5")
+    ap.add_argument("--hang-back", action="store_true",
+                    help="the back of the shirt hangs from the shoulder blades instead of following the spine (hang_shirt_back.py)")
     ap.add_argument("--flat-out", default=None,
                     help="only write the kit before its folds, for prepare_kit_drape.py, to this folder")
     args = ap.parse_args(argv)
@@ -3666,7 +3677,7 @@ def main() -> None:
         if out_fbx.exists():
             out_fbx.unlink()
         try:
-            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, kit_shoulders=args.kit_shoulders, settle_hem=args.settle_hem, kit_shade=args.kit_shade, longer_skin=args.longer_skin)
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, kit_shoulders=args.kit_shoulders, settle_hem=args.settle_hem, kit_shade=args.kit_shade, longer_skin=args.longer_skin, hang_back=args.hang_back)
         except Exception as exc:
             print(f"[FAIL] {variant}: {exc}")
             traceback.print_exc()

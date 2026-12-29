@@ -1151,6 +1151,11 @@ def _mowing_stripe_hlsl(pos_expr: str = "p", dirt: bool = False) -> str:
     """
 
 
+# Between chest and hips nobody sees the inside of a shirt. A face seen from behind there is one that was turned over when the bodies for distant views were
+# made with fewer triangles, and it came out as a dark patch on the back. So it counts as outside. Needs UV, Rest and InsideDrawn.
+CLOSED_SHIRT = "(InsideDrawn * step(abs(UV.x - 0.5), 0.15) * smoothstep(100.0, 104.0, Rest.z) * (1.0 - smoothstep(139.0, 143.0, Rest.z)))"
+
+
 def _stripe_gain_hlsl(amp_expr: str) -> str:
     """Stripe brightness: grass leaning away from the camera shows its lit blade sides, grass leaning towards it shows
     tips and shade. Seen along the mowing lines (camera behind the goal) most of the contrast goes, as on TV. At night the plugin sets
@@ -4353,7 +4358,7 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) * smeared / tota
     # legs apart open the shorts.
     cpd_legs = _make_cpd_scalar(mat, "LegsApart", 16, 0.0, -960, 1880)
     c_shade = make_custom_hlsl(
-        mat, "KitShade", """
+        mat, "KitShade", "float closedShirt = " + CLOSED_SHIRT + """;
 float side = abs(UV.x - 0.5);
 float shorts = step(0.162, side) * step(0.72, UV.y);
 // The inside of shorts and sleeves, seen in M_KitCloth_Inside only. Near the hem of the shorts some creases face the leg
@@ -4369,6 +4374,7 @@ float armUp = saturate(1.4 * (Rest.x > 0.0 ? ArmL : ArmR));
 float pit = armUp * smoothstep(12.0, 14.5, abs(Rest.x)) * (1.0 - smoothstep(22.0, 25.0, abs(Rest.x))) * smoothstep(123.0, 126.0, Rest.z) * (1.0 - smoothstep(139.0, 143.0, Rest.z));
 float turned = inner * pit * PitOut * (1.0 - shorts);
 inner -= turned;
+inner *= 1.0 - closedShirt;
 if (side > 0.262 && UV.y < 0.72) return 1.0;      // socks: the shade of their inside would be a dark ring at the top
 float open = max((1.0 - shorts) * smoothstep(0.02, 0.10, side) * saturate(UV.x > 0.5 ? ArmL : ArmR) * 0.8, shorts * saturate(LegsApart) * 0.5);
 float outer = lerp(1.0, lerp(pow(saturate(Reach), 1.6), 1.0, open), saturate(ShadeAmount) * 0.76) * lerp(1.0, 0.90, turned);
@@ -4581,7 +4587,11 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
     mel.connect_material_property(mask_rgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
     c_lean = make_custom_hlsl(mat, "ShirtLean", shirt_swing.LEAN_HLSL, swing_in + [("BaseNrm", c_flutter_nrm, ""), ("VNrm", n_vnrm, "")],
                               unreal.CustomMaterialOutputType.CMOT_FLOAT3, 40, 340)
-    mel.connect_material_property(c_lean, "", unreal.MaterialProperty.MP_NORMAL)
+    # Unreal turns the light around on faces seen from behind. On the closed part of the shirt it has to stay, see CLOSED_SHIRT
+    c_turned = make_custom_hlsl(mat, "TurnedCloth", "return Nrm * lerp(1.0, Side, " + CLOSED_SHIRT + ");",
+                                [("Nrm", c_lean, ""), ("UV", uv0, ""), ("Rest", at_rest, ""), ("Side", mel.create_material_expression(mat, unreal.MaterialExpressionTwoSidedSign, -180, 440), ""),
+                                 ("InsideDrawn", make_scalar_param(mat, "InsideDrawn", 0.0, -180, 500), "")], unreal.CustomMaterialOutputType.CMOT_FLOAT3, 240, 340)
+    mel.connect_material_property(c_turned, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_fuzz, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
