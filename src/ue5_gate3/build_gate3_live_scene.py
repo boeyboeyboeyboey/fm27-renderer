@@ -4275,6 +4275,15 @@ if (UV.y > 0.424 && UV.y < 0.678 && (UV.x < 0.228 || UV.x > 0.772)) {
 }
 float4 a = Texture2DSample(TexA, TexASampler, UV);
 float4 b = Texture2DSample(TexB, TexBSampler, UV);
+// Top of the shoulder. The layout squeezes 10 cm of cloth behind it into row 538 and 7 cm in front into row 656: folds would smear there and turn
+// single triangles the wrong way. The sleeve between them crumpled in the simulation of the raised arm, on photos it is smooth.
+float2 shoulder = float2(abs(UV.x - 0.5), UV.y) * 1024.0;
+float onTop = smoothstep(50.0, 60.0, shoulder.x) * (1.0 - smoothstep(150.0, 200.0, shoulder.x)) * ShoulderCalm;
+float behind = 538.0 - shoulder.y;
+float ahead = shoulder.y - 656.0;
+float rows = min(behind > 0.0 ? smoothstep(3.0, 28.0, behind) : smoothstep(1.5, 12.0, -behind), ahead > 0.0 ? smoothstep(3.0, 28.0, ahead) : smoothstep(1.5, 12.0, -ahead));
+float smeared = lerp(1.0, rows, onTop);
+float raised = lerp(1.0, max(smoothstep(3.0, 28.0, behind), smoothstep(3.0, 28.0, ahead)), onTop);
 // Shorts: their own folds, whatever the arms and the back do.
 if (UV.y > 0.755 && abs(UV.x - 0.5) > 0.19) {
     return float3((a.rg - 0.5) * 3.0, b.b);
@@ -4287,9 +4296,9 @@ float wr = saturate(ArmR);
 float wb = saturate(Bend) * 0.8;
 float wn = saturate(1.0 - 0.75 * max(max(wl, wr), wb));
 float total = max(1.0, (wl + wr + wb + wn) * 0.75);
-float2 s = (a.rg - 0.5) * wn + (a.ba - 0.5) * wl + (am.ba - 0.5) * float2(-1.0, 1.0) * wr + (b.rg - 0.5) * wb;
-float cav = b.b * wn + b.a * wl + cavM * wr;
-return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
+float2 s = (a.rg - 0.5) * wn + ((a.ba - 0.5) * wl + (am.ba - 0.5) * float2(-1.0, 1.0) * wr) * raised + (b.rg - 0.5) * wb;
+float cav = b.b * wn + (b.a * wl + cavM * wr) * raised;
+return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) * smeared / total;
 """
     tex_objs = []
     for i, key in enumerate(("folds_a", "folds_b")):
@@ -4312,6 +4321,7 @@ return float3(s * 3.0 * FoldAmount, saturate(cav * FoldAmount)) / total;
             ("FoldAmount", make_scalar_param(mat, "FoldAmount", 0.85, -960, 1960), ""),
             ("SockFolds", make_scalar_param(mat, "SockFolds", 1.0, -960, 2300), ""),
             ("SockSeed", cpd_seed, ""),
+            ("ShoulderCalm", make_scalar_param(mat, "ShoulderCalm", 1.0, -960, 2360), ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT3, -620, 1480,
     )

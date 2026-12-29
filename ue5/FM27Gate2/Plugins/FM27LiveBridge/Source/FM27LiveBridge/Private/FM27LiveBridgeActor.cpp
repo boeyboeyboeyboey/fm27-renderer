@@ -750,6 +750,11 @@ static TAutoConsoleVariable<int32> CVarFM27ArmpitCloth(
 	TEXT("r.FM27.ArmpitCloth"), 1,
 	TEXT("1 = cloth that folds over in the armpit of a raised arm looks like the rest of the shirt, 0 = like its dark inside. Can be changed during a match."));
 
+static TAutoConsoleVariable<int32> CVarFM27ShoulderCloth(
+	TEXT("r.FM27.ShoulderCloth"), 1,
+	TEXT("1 = the shirt is smooth on top of the shoulder, 0 = crumpled there when an arm is raised, as before 29 Dec 2026. Can be changed during a match."));
+static int32 ShoulderClothShown = 1;	// what the kits were told last (ChooseKitSides)
+
 /** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
@@ -849,6 +854,7 @@ void AFM27LiveBridgeActor::ChooseKitSides()
 {
 	ShortsInsideShown = CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0;
 	ArmpitClothShown = CVarFM27ArmpitCloth.GetValueOnGameThread() != 0 ? 1 : 0;
+	ShoulderClothShown = CVarFM27ShoulderCloth.GetValueOnGameThread() != 0 ? 1 : 0;
 	UMaterialInterface* Parent = KitBaseMaterial;
 	if (ShortsInsideShown > 0 && Parent && Parent->GetFName() == FName(TEXT("M_KitCloth")))
 	{
@@ -886,6 +892,7 @@ void AFM27LiveBridgeActor::ChooseKitSides()
 			if (Kit)
 			{
 				Kit->SetScalarParameterValue(TEXT("PitOut"), ArmpitClothShown);
+				Kit->SetScalarParameterValue(TEXT("ShoulderCalm"), ShoulderClothShown);
 			}
 		}
 	}
@@ -2674,7 +2681,8 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 
 	CheckKeeperSwitches();
 	CheckBootSwitches();
-	if (ShortsInsideShown != (CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0) || ArmpitClothShown != (CVarFM27ArmpitCloth.GetValueOnGameThread() != 0 ? 1 : 0))
+	if (ShortsInsideShown != (CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0) || ArmpitClothShown != (CVarFM27ArmpitCloth.GetValueOnGameThread() != 0 ? 1 : 0)
+		|| ShoulderClothShown != (CVarFM27ShoulderCloth.GetValueOnGameThread() != 0 ? 1 : 0))
 	{
 		ChooseKitSides();
 	}
