@@ -940,6 +940,11 @@ private:
 	TSharedPtr<struct FFM27SunFlare> SunFlare;
 	void UpdateSunFlare();
 	void ForgetSunFlare();
+	/** Shadows in the sun (r.FM27.SunShadow): soft and stored for roof and stands, fine for the players, see FM27LiveBridgeActor_SunShadow.cpp */
+	TSharedPtr<struct FFM27SunShadow> SunShadow;
+	void UpdateSunShadow();
+	void UpdateStoredSunShadow(bool bWanted);
+	void ForgetSunShadow();
 	TSharedPtr<struct FFM27Replay> Replay;
 	struct FFM27Replay& GetReplay();
 	bool bReplayOn = false;
@@ -1499,7 +1504,6 @@ private:
 	void UpdateTurfShellLayers();
 	/** Tells the pass for the lamps' contact shadows (FM27LampContact.usf) where lamps, players, ball and goals are. */
 	void UpdateLampContact();
-	void UpdateSunShadow();
 	/** Tells the pass for the soft shade on the pitch (FM27PlayerShade.usf) where the limbs of all players are. */
 	void UpdatePlayerShade() const;
 	static bool DoesSurfaceHave3DBlades(int32 SurfaceType);

@@ -210,6 +210,7 @@ void AFM27LiveBridgeActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Drone.Reset();
 	LampGlow.Reset();
 	ForgetSunFlare();
+	ForgetSunShadow();
 	Reader.Disconnect();
 	DrawEverything();
 	FM27SetLampContact(FFM27LampContact());

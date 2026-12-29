@@ -89,54 +89,6 @@ static constexpr float LampContactLength = 0.06f;
 // In our own pass twice the number gives shadows of the same length and shape. Found by comparing pictures from the TV camera and close up, cause not known.
 static constexpr float OwnLampContactLength = 0.12f;
 
-static TAutoConsoleVariable<int32> CVarFM27SunShadow(
-	TEXT("r.FM27.SunShadow"),
-	1,
-	TEXT("Players' shadows in the sun. 1 = fine enough from the match camera to show arms and legs, with smooth edges, 0 = as before 29 Dec 2026: blurred, with combed edges ")
-	TEXT("near the body and a dark block beside raised feet. Can be changed during a match."));
-
-// How far the short shadow beside the shadow map reaches. It only has to close the gap between boot and shadow. Before it was 6% of the picture, over a metre from the match camera.
-static constexpr float SunContactCm = 8.0f;
-// The shadow map has four steps over 150 m. Cameras near the players need the first ones small. The match camera has nothing in its first 40 m, and all players
-// fell into the last step, with 6 cm a pixel: there the steps are the same size.
-static constexpr float SunStepsNear = 2.8f;
-static constexpr float SunStepsFar = 1.0f;
-static bool bSunShadowFromFar = false;	// set with every picture (UpdateSunShadow)
-
-static void ApplySunShadow(UDirectionalLightComponent* Sun)
-{
-	const bool bFine = CVarFM27SunShadow.GetValueOnGameThread() != 0;
-	const float Length = bFine ? SunContactCm : 0.06f;
-	const float Steps = bFine && bSunShadowFromFar ? SunStepsFar : SunStepsNear;
-	if (Sun->ContactShadowLength != Length || bool(Sun->ContactShadowLengthInWS) != bFine || Sun->CascadeDistributionExponent != Steps)
-	{
-		Sun->ContactShadowLength = Length;
-		Sun->ContactShadowLengthInWS = bFine;
-		Sun->CascadeDistributionExponent = Steps;
-		Sun->MarkRenderStateDirty();
-	}
-}
-
-void AFM27LiveBridgeActor::UpdateSunShadow()
-{
-	UDirectionalLightComponent* Sun = IsValid(KeyLightActor) ? Cast<UDirectionalLightComponent>(KeyLightActor->GetLightComponent()) : nullptr;
-	double TanH = 0.0;
-	double TanV = 0.0;
-	FVector2D Pixels;
-	if (Sun && GetViewHalfSize(TanH, TanV, Pixels))
-	{
-		// How far away is the nearest grass, at the lower edge of the picture?
-		const FTransform Camera = BroadcastCamera->GetCineCameraComponent()->GetComponentTransform();
-		const FVector Lowest = Camera.TransformVectorNoScale(FVector(1.0, 0.0, -TanV).GetSafeNormal());
-		const double Nearest = Lowest.Z < -0.02 ? Camera.GetLocation().Z / -Lowest.Z : 0.0;
-		bSunShadowFromFar = Nearest > (bSunShadowFromFar ? 2200.0 : 2600.0);	// cm, two limits so that a camera in between does not switch to and fro
-	}
-	if (Sun)
-	{
-		ApplySunShadow(Sun);
-	}
-}
-
 /** Sets who works out the short shadows of a lamp that throws them. */
 static void ApplyLampContact(ULightComponent* Lamp)
 {
@@ -723,7 +675,11 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			DLC->SetDynamicShadowCascades(4);
 			DLC->SetShadowBias(0.22f);
 			DLC->SetShadowSlopeBias(0.32f);
-			ApplySunShadow(DLC);
+			if (!GetWorld() || !GetWorld()->IsGameWorld())		// in a match UpdateSunShadow sets these
+			{
+				DLC->SetCascadeDistributionExponent(2.8f);
+				DLC->ContactShadowLength = 0.06f;
+			}
 			DLC->MarkRenderStateDirty();
 		}
 	}
