@@ -940,6 +940,9 @@ private:
 	TSharedPtr<struct FFM27SunFlare> SunFlare;
 	void UpdateSunFlare();
 	void ForgetSunFlare();
+	/** Players and officials in snow (r.FM27.SnowLight), see FM27LiveBridgeActor_SnowLight.cpp */
+	TSharedPtr<struct FFM27SnowLight> SnowLight;
+	void UpdateSnowLight();
 	/** Shadows in the sun (r.FM27.SunShadow): soft and stored for roof and stands, fine for the players, see FM27LiveBridgeActor_SunShadow.cpp */
 	TSharedPtr<struct FFM27SunShadow> SunShadow;
 	void UpdateSunShadow();
