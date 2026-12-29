@@ -853,6 +853,7 @@ private:
 	/** Kit cloth drawn from one side or from both, see r.FM27.ShortsInside */
 	void ChooseKitSides();
 	int32 ShortsInsideShown = -1;
+	int32 ArmpitClothShown = 1;
 	void UpdateBoots();
 	void CheckBootSwitches();
 	void CopySurfaceDataToBoots(int32 EntityIdx);
