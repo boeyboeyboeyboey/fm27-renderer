@@ -332,6 +332,9 @@ JERSEY_GAP_SHOULDER_M = 0.005  # gap above z 1.38 (shoulders); blends from JERSE
 JERSEY_HEM_EXTRA_M = 0.007
 JERSEY_THICKNESS_M = 0.003
 SKIN_MARGIN_M = 0.015
+SKIN_IN_SLEEVE_M = 0.085  # --longer-skin: how far arms go on inside the sleeve, and thighs inside the shorts
+SKIN_IN_SHORTS_M = 0.075
+SKIN_THINNER_M = 0.006  # and how much thinner they get there, so that they stay under the cloth
 HEAD_WEIGHT_CUT = 0.5
 NECK_FRONT_DEPTH_M = 0.032  # used by fit_neckline's body-side estimate only
 NECK_BACK_DEPTH_M = 0.022
@@ -1925,19 +1928,43 @@ def build_boots_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
     return boots_obj
 
 
+def thin_hidden_skin(bm: bmesh.types.BMesh, joints: dict[str, mathutils.Vector]) -> None:
+    """Pulls the skin inside sleeves and shorts towards the bone, from nothing at the edge of the cloth to SKIN_THINNER_M 4 cm further in."""
+    arms = [(joints[f"upperarm_{s}"], (joints[f"lowerarm_{s}"] - joints[f"upperarm_{s}"]).normalized()) for s in ("l", "r")]
+    for v in bm.verts:
+        if v.co.z < 1.0:  # thighs: the line of the bone is the one KitShade uses (build_gate3_live_scene.py), all bodies share one skeleton
+            out = mathutils.Vector((v.co.x - math.copysign(0.0997 + 0.0236 * (0.935 - v.co.z) / 0.433, v.co.x), v.co.y + 0.0257, 0.0))
+            inside = v.co.z - 0.630
+        else:
+            top, along = arms[0] if v.co.x * arms[0][0].x > 0.0 else arms[1]
+            a = (v.co - top).dot(along)
+            out = v.co - top - along * a
+            inside = SLEEVE_LEN_M - a
+            if out.length >= SLEEVE_CLIP_RADIUS_M or inside > SKIN_IN_SLEEVE_M + 0.03:
+                continue
+        if inside > 0.005 and out.length > 0.02:
+            t = min((inside - 0.005) / 0.035, 1.0)
+            v.co -= out.normalized() * SKIN_THINNER_M * t * t * (3.0 - 2.0 * t)
+
+
 def trim_covered_skin(
     human_obj: bpy.types.Object,
     joints: dict[str, mathutils.Vector],
     neck: dict,
     keep_upper_z: float | None = None,
     hem_z: float = HEM_Z_M,
+    longer: bool = False,
 ) -> int:
-    """Delete skin only where jersey or shorts fully cover it, keeping SKIN_MARGIN_M of skin inside every kit edge."""
+    """Delete skin only where jersey or shorts fully cover it, keeping SKIN_MARGIN_M of skin inside every kit edge. With longer, arms and thighs
+    go on deeper and get a little thinner there: a camera that looks into a wide sleeve saw the skin end in teeth."""
     bm_b = bmesh.new()
     bm_b.from_mesh(human_obj.data)
     bm_b.verts.ensure_lookup_table()
     bm_b.faces.ensure_lookup_table()
-    clip_fns = [fn for _, fn in kit_clip_functions(joints, neck, hem_z=hem_z)]
+    tagged_fns = kit_clip_functions(joints, neck, hem_z=hem_z)
+    clip_fns = [fn for _, fn in tagged_fns]
+    margins = [SKIN_IN_SLEEVE_M if longer and tag in (CUT_SLEEVE, CUT_SLEEVE_R) else SKIN_MARGIN_M for tag, _ in tagged_fns]
+    thigh_top = 0.630 + (SKIN_IN_SHORTS_M if longer else SKIN_MARGIN_M)
 
     inside = [all(fn(v.co) <= 0.0 for fn in clip_fns) for v in bm_b.verts]
     seed = min(
@@ -1955,12 +1982,11 @@ def trim_covered_skin(
                 in_kit[w.index] = True
                 stack.append(w)
     jersey_deep = [
-        in_kit[v.index] and all(fn(v.co) <= -SKIN_MARGIN_M for fn in clip_fns) for v in bm_b.verts
+        in_kit[v.index] and all(fn(v.co) <= -m for fn, m in zip(clip_fns, margins)) for v in bm_b.verts
     ]
 
-
     def under_shorts(co: mathutils.Vector) -> bool:
-        return 0.630 + SKIN_MARGIN_M <= co.z <= 0.962 - SKIN_MARGIN_M and abs(co.x) <= 0.270 - SKIN_MARGIN_M
+        return thigh_top <= co.z <= 0.962 - SKIN_MARGIN_M and abs(co.x) <= 0.270 - SKIN_MARGIN_M
 
     del_faces = []
     for f in bm_b.faces:
@@ -1976,6 +2002,8 @@ def trim_covered_skin(
     loose = [v for v in bm_b.verts if not v.link_faces]
     if loose:
         bmesh.ops.delete(bm_b, geom=loose, context="VERTS")
+    if longer:
+        thin_hidden_skin(bm_b, joints)
     bm_b.normal_update()
     for f in bm_b.faces:
         f.smooth = True
@@ -3089,6 +3117,7 @@ def build_player_variant(
     kit_shoulders: bool = False,
     settle_hem: bool = False,
     kit_shade: bool = False,
+    longer_skin: bool = False,
 ) -> dict:
     valid_bone_names = {b["name"] for b in bones_meta}
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -3173,7 +3202,7 @@ def build_player_variant(
     socks_obj = build_socks_mesh(human_obj)
     boots_obj = build_boots_mesh(human_obj)
 
-    skin_faces_removed = trim_covered_skin(human_obj, joints, neck, keep_upper_z=(1.32 if jersey_mode == "artist" else None), hem_z=jersey_hem_z)
+    skin_faces_removed = trim_covered_skin(human_obj, joints, neck, keep_upper_z=(1.32 if jersey_mode == "artist" else None), hem_z=jersey_hem_z, longer=longer_skin)
 
     for part in (jersey_obj, shorts_obj, socks_obj, boots_obj):
         if part is jersey_obj and jersey_mode != "artist":
@@ -3574,6 +3603,8 @@ def parse_args() -> argparse.Namespace:
                     help="the lower edge of the shirt moves with the shorts under it (settle_shirt_hem.py)")
     ap.add_argument("--kit-shade", action="store_true",
                     help="also store how much light reaches the kit, as vertex colour (bake_kit_shade.py)")
+    ap.add_argument("--longer-skin", action="store_true",
+                    help="arms and thighs go on 7 to 8 cm inside sleeves and shorts instead of 1.5")
     ap.add_argument("--flat-out", default=None,
                     help="only write the kit before its folds, for prepare_kit_drape.py, to this folder")
     args = ap.parse_args(argv)
@@ -3633,7 +3664,7 @@ def main() -> None:
         if out_fbx.exists():
             out_fbx.unlink()
         try:
-            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, kit_shoulders=args.kit_shoulders, settle_hem=args.settle_hem, kit_shade=args.kit_shade)
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, kit_shoulders=args.kit_shoulders, settle_hem=args.settle_hem, kit_shade=args.kit_shade, longer_skin=args.longer_skin)
         except Exception as exc:
             print(f"[FAIL] {variant}: {exc}")
             traceback.print_exc()
