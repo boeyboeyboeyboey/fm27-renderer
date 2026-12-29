@@ -58,11 +58,18 @@ static float StoredLampShare(const FString& Kind, const ULightComponent* Lamp)
 		? 0.0f : 1.0f / FMath::Max(Spot->IndirectLightingIntensity, 0.01f);
 }
 
-bool FM27EvenLamps();	// FM27LiveBridgeActor_Atmosphere.cpp
+int32 FM27EvenLamps();	// FM27LiveBridgeActor_Atmosphere.cpp
 bool FM27GreyEvenings();	// the same file
 
+/** The letter for the aim of the floodlights */
+static const TCHAR* LampAimLetter()
+{
+	const int32 Aim = FM27EvenLamps();
+	return Aim == 0 ? TEXT("") : (Aim == 1 ? TEXT("e") : TEXT("w"));
+}
+
 /** The kind of light as in the file names: day, evening, night or gevening (r.FM27.GreyEvenings) and the weather, with an l in front if the file also holds the direct light of lamps that are not drawn, an e
- *  before that if the floodlights are aimed for even light, and an r before that if they shine through a low roof. */
+ *  or w before that if the floodlights are aimed for even light (r.FM27.EvenLamps 1 or 2), and an r before that if they shine through a low roof. */
 static FString StoredLightFileKind(const FString& Kind, const TArray<TObjectPtr<ASpotLight>>& Lamps, bool bLampsThroughRoof)
 {
 	const bool bAny = Lamps.ContainsByPredicate([&Kind](const ASpotLight* Lamp) { return IsValid(Lamp) && StoredLampShare(Kind, Lamp->GetLightComponent()) > 0.0f; });
@@ -71,7 +78,7 @@ static FString StoredLightFileKind(const FString& Kind, const TArray<TObjectPtr<
 		const USpotLightComponent* Spot = IsValid(Lamp) ? Cast<USpotLightComponent>(Lamp->GetLightComponent()) : nullptr;
 		return Spot && Spot->Intensity > 0.0f && Spot->bUseInverseSquaredFalloff;
 	});
-	return FString(bFloodlights && bLampsThroughRoof ? TEXT("r") : TEXT("")) + (bFloodlights && FM27EvenLamps() ? TEXT("e") : TEXT("")) + (bAny ? TEXT("l") : TEXT("")) + Kind;
+	return FString(bFloodlights && bLampsThroughRoof ? TEXT("r") : TEXT("")) + (bFloodlights ? LampAimLetter() : TEXT("")) + (bAny ? TEXT("l") : TEXT("")) + Kind;
 }
 
 static FString StoredLightFolder()
@@ -164,7 +171,7 @@ void AFM27LiveBridgeActor::CalculateStoredLight()
 				Kind = TEXT("g") + Kind;
 			}
 			// The other weathers of this time of day: clear evenings, and days, are lit by the far lamps, which have only one aim
-			const FString Aimed = FM27EvenLamps() && !Kind.StartsWith(TEXT("day")) && Kind != TEXT("evening1") ? TEXT("e") : TEXT("");
+			const FString Aimed = !Kind.StartsWith(TEXT("day")) && Kind != TEXT("evening1") ? LampAimLetter() : TEXT("");
 			if (Kind == StoredLightKind)
 			{
 				Kind = FileKind;
