@@ -111,8 +111,9 @@ namespace FM27Lamps		// named: the build puts several files together
 	 *  with the cone and the light profile as the engine works them out. Eight lamps in the same places as before. */
 	struct FAim { double X, Y; float Power, InnerDeg, OuterDeg; };
 	constexpr FAim Even[2] = { { 0.62, 0.47, 1.43f, 36.0f, 74.0f }, { 0.60, -0.07, 0.67f, 47.5f, 68.0f } };	// the outer lamps, the middle ones
-	/** The same search with the strip 1 to 6 m outside the lines (aim4.py): 0.89 of the pitch's average there instead of 0.68, at the darkest spot 0.60 instead of 0.35 */
-	constexpr FAim Wide[2] = { { 0.713, 0.583, 1.43f, 35.7f, 73.8f }, { 0.627, 0.22, 0.632f, 50.0f, 68.8f } };
+	/** The same search with the strip 1 to 6 m outside the lines: 0.88 of the pitch's average there instead of 0.68, at the darkest spot 0.64 instead of 0.35.
+	 *  Every row of the stands counts too, or the upper ones pay for it: they keep at least 0.92 of their light, the front rows get up to 1.4 times as much. */
+	constexpr FAim Wide[2] = { { 0.646, 0.545, 1.433f, 40.3f, 79.9f }, { 0.526, 0.178, 0.619f, 49.3f, 67.7f } };
 	constexpr FAim Before = { 0.5, 0.5, 1.0f, 40.0f, 62.0f };
 }
 
