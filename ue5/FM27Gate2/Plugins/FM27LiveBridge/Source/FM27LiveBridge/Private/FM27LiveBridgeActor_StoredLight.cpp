@@ -59,8 +59,9 @@ static float StoredLampShare(const FString& Kind, const ULightComponent* Lamp)
 }
 
 bool FM27EvenLamps();	// FM27LiveBridgeActor_Atmosphere.cpp
+bool FM27GreyEvenings();	// the same file
 
-/** The kind of light as in the file names: with an l in front if the file also holds the direct light of lamps that are not drawn, an e
+/** The kind of light as in the file names: day, evening, night or gevening (r.FM27.GreyEvenings) and the weather, with an l in front if the file also holds the direct light of lamps that are not drawn, an e
  *  before that if the floodlights are aimed for even light, and an r before that if they shine through a low roof. */
 static FString StoredLightFileKind(const FString& Kind, const TArray<TObjectPtr<ASpotLight>>& Lamps, bool bLampsThroughRoof)
 {
@@ -153,9 +154,15 @@ void AFM27LiveBridgeActor::CalculateStoredLight()
 	}
 	if (!bOwnLamps && Known == Lights)
 	{
+		FString TimeOfDay = StoredLightKind.LeftChop(1);
+		TimeOfDay.RemoveFromStart(TEXT("g"));		// grey evenings, see below
 		for (int32 Weather = 1; Weather <= 5; ++Weather)
 		{
-			FString Kind = FString::Printf(TEXT("%s%d"), *StoredLightKind.LeftChop(1), Weather);
+			FString Kind = FString::Printf(TEXT("%s%d"), *TimeOfDay, Weather);
+			if (TimeOfDay == TEXT("evening") && Weather >= 2 && Weather <= 4 && FM27GreyEvenings())
+			{
+				Kind = TEXT("g") + Kind;
+			}
 			// The other weathers of this time of day: clear evenings, and days, are lit by the far lamps, which have only one aim
 			const FString Aimed = FM27EvenLamps() && !Kind.StartsWith(TEXT("day")) && Kind != TEXT("evening1") ? TEXT("e") : TEXT("");
 			if (Kind == StoredLightKind)

@@ -88,6 +88,21 @@ bool FM27EvenLamps()
 	return GEvenLampsShown;
 }
 
+static TAutoConsoleVariable<int32> CVarFM27GreyEvenings(
+	TEXT("r.FM27.GreyEvenings"),
+	1,
+	TEXT("Evenings under thick cloud and in rain. 1 = grey light: green grass, white shirts and grey stands, as in match photos, 0 = the colours of a sunset, olive and brown, as before 30 Dec 2026. ")
+	TEXT("Can be changed during a match. Each has its own stored light, which is calculated the first time."),
+	ECVF_Default);
+
+static bool GGreyEveningsShown = true;		// which of the two is set now
+
+/** Also asked for the names of the stored light files (FM27LiveBridgeActor_StoredLight.cpp) */
+bool FM27GreyEvenings()
+{
+	return GGreyEveningsShown;
+}
+
 namespace FM27Lamps		// named: the build puts several files together
 {
 	/** Where a lamp points, as a share of the way from the centre spot to the ground below it (below 0 it points at the other half), its share of the
@@ -123,9 +138,10 @@ static void ApplyLampContact(ULightComponent* Lamp)
 
 void AFM27LiveBridgeActor::UpdateLampContact()
 {
-	if (bLampsThroughRoof != WantsLampsThroughRoof() || GEvenLampsShown != (CVarFM27EvenLamps.GetValueOnGameThread() != 0))
+	if (bLampsThroughRoof != WantsLampsThroughRoof() || GEvenLampsShown != (CVarFM27EvenLamps.GetValueOnGameThread() != 0)
+		|| GGreyEveningsShown != (CVarFM27GreyEvenings.GetValueOnGameThread() != 0))
 	{
-		SetLightingPreset(LightingPreset);	// r.FM27.LowRoofLamps or r.FM27.EvenLamps was changed: sets the same light again
+		SetLightingPreset(LightingPreset);	// r.FM27.LowRoofLamps, r.FM27.EvenLamps or r.FM27.GreyEvenings was changed: sets the same light again
 	}
 	const int32 How = CVarFM27LampContact.GetValueOnGameThread();
 	FFM27LampContact What;
@@ -266,6 +282,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	FRotator KeyRot(-46.0, 32.0, 0.0);
 	float KeyIntensity = 95000.0f;
 	float KeyTemp = 5750.0f;
+	FLinearColor KeyTint = FLinearColor::White;
 	float KeySourceAngle = 4.5f;
 	bool bUseSunAtmosphere = true;
 	bool bKeyCastShadows = true;
@@ -395,7 +412,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float FloodVolScatter = (Mode == 3) ? 1.0f : ((Mode == 2) ? 0.8f : 0.0f);
 	const bool bDayClear = (Mode == 1 && WMode == 1);
 	static const TCHAR* LightNames[] = { TEXT("day"), TEXT("evening"), TEXT("night") };
-	StoredLightKind = IsRayTracingEnabled() ? FString() : FString::Printf(TEXT("%s%d"), LightNames[FMath::Clamp(Mode, 1, 3) - 1], WMode);
+	GGreyEveningsShown = CVarFM27GreyEvenings.GetValueOnGameThread() != 0;
+	const FLinearColor GreyKeyTint(0.955f, 1.0f, 0.82f, 1.0f);
+	const bool bGreyEvening = Mode == 2 && WMode >= 2 && WMode <= 4 && GGreyEveningsShown;	// snow has its own light
+	StoredLightKind = IsRayTracingEnabled() ? FString() : FString::Printf(TEXT("%s%s%d"), bGreyEvening ? TEXT("g") : TEXT(""), LightNames[FMath::Clamp(Mode, 1, 3) - 1], WMode);
 	float ColorContrastVal = (Mode == 3) ? 1.08f : ((Mode == 2) ? 1.06f : (bDayClear ? 1.04f : 1.09f));
 	float ColorSaturationVal = (Mode == 2) ? 1.03f : ((Mode == 3) ? 0.98f : 1.08f);
 	FLinearColor ColorGainVal = (Mode == 2) ? FLinearColor(1.03f, 0.99f, 0.93f, 1.0f) : FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -403,7 +423,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	float BloomThresholdVal = (Mode == 3) ? 1.4f : ((Mode == 2) ? 2.0f : 2.4f);
 	// Broadcast cameras are white-balanced for the match light, so golden hour reads warm, not orange, and white lines and
 	// shirts in the sun read white, not cream.
-	const float WhiteTempVal = (Mode == 2) ? 5150.0f : (bDayClear ? 6000.0f : 6500.0f);
+	float WhiteTempVal = (Mode == 2) ? 5150.0f : (bDayClear ? 6000.0f : 6500.0f);
 	// Beside FM27 at the same moment, night players looked washed out: darkest parts 0.17 against 0.11, whites 0.78 against
 	// 0.87 (screen values). Daylight already has enough contrast, and a steeper curve turns dark shirts into black shapes.
 	const float FilmSlopeVal = (Mode == 3) ? 0.98f : (bDayClear ? 0.92f : 0.86f);
@@ -457,6 +477,18 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			ColorGainVal = FLinearColor(1.02f, 0.96f, 0.95f, 1.0f);
 			BloomIntensityVal = 0.26f;
 			BloomThresholdVal = 1.9f;
+			if (bGreyEvening)
+			{
+				// Thick cloud lets no colour of the sunset through, and the camera is balanced for the floodlights. Measured on match photos at
+				// dusk: roofs neutral, red against green of the grass 0.42 to 0.62 (0.73 before). As bright as before.
+				KeyTemp = 8000.0f;		// the long way through the air at this height of the sun still takes some blue out
+				KeyTint = GreyKeyTint;	// the air also takes some green, which left roofs and fans violet
+				KeyIntensity *= 1.18f;	// what the greyer air below takes
+				SkyTint = FLinearColor(0.565f, 0.600f, 0.606f, 1.0f);
+				FogInscatter = FLinearColor(0.575f, 0.595f, 0.64f, 1.0f);
+				ColorGainVal = FLinearColor(0.975f, 0.975f, 0.96f, 1.0f);
+				WhiteTempVal = 6500.0f;
+			}
 		}
 		else
 		{
@@ -508,7 +540,17 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		BloomThresholdVal = (Mode == 3) ? 1.6f : ((Mode == 2) ? 1.7f : 2.2f);
 		PrecipTint = (Mode == 3)
 			? FLinearColor(0.90f, 0.94f, 1.0f, 1.0f)
-			: ((Mode == 2) ? FLinearColor(0.95f, 0.90f, 0.92f, 1.0f) : FLinearColor(0.84f, 0.90f, 0.96f, 1.0f));
+			: ((Mode == 2) ? (bGreyEvening ? FLinearColor(0.88f, 0.92f, 0.97f, 1.0f) : FLinearColor(0.95f, 0.90f, 0.92f, 1.0f)) : FLinearColor(0.84f, 0.90f, 0.96f, 1.0f));
+		if (bGreyEvening)		// as on clouded evenings above
+		{
+			KeyTemp = 8000.0f;
+			KeyTint = GreyKeyTint;
+			KeyIntensity *= 1.18f;
+			SkyTint = FLinearColor(0.484f, 0.514f, 0.519f, 1.0f);
+			FogInscatter = FLinearColor(0.510f, 0.528f, 0.568f, 1.0f);
+			ColorGainVal = FLinearColor(0.950f, 0.978f, 0.955f, 1.0f);
+			WhiteTempVal = 6500.0f;
+		}
 	}
 	else if (WMode == 4) // Heavy Rain
 	{
@@ -551,7 +593,17 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		BloomThresholdVal = (Mode == 3) ? 1.5f : ((Mode == 2) ? 1.6f : 2.1f);
 		PrecipTint = (Mode == 3)
 			? FLinearColor(0.93f, 0.96f, 1.0f, 1.0f)
-			: ((Mode == 2) ? FLinearColor(0.96f, 0.91f, 0.94f, 1.0f) : FLinearColor(0.86f, 0.92f, 0.98f, 1.0f));
+			: ((Mode == 2) ? (bGreyEvening ? FLinearColor(0.88f, 0.92f, 0.97f, 1.0f) : FLinearColor(0.96f, 0.91f, 0.94f, 1.0f)) : FLinearColor(0.86f, 0.92f, 0.98f, 1.0f));
+		if (bGreyEvening)		// as on clouded evenings above
+		{
+			KeyTemp = 8000.0f;
+			KeyTint = GreyKeyTint;
+			KeyIntensity *= 1.18f;
+			SkyTint = FLinearColor(0.382f, 0.406f, 0.410f, 1.0f);
+			FogInscatter = FLinearColor(0.419f, 0.434f, 0.467f, 1.0f);
+			ColorGainVal = FLinearColor(0.950f, 0.978f, 0.955f, 1.0f);	// less red than under dry cloud: the lamps give most of the light and wet grass was olive
+			WhiteTempVal = 6500.0f;
+		}
 	}
 	else if (WMode == 5) // Snow
 	{
@@ -652,6 +704,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	// The sky keeps the look it has at gloom 0.6 whatever the scene gloom: its luminance factor below
 	// undoes the extra exposure cut.
 	const float SkyGloom = bDayOvercast ? 0.6f : 0.0f;
+	const float SkyGrey = bGreyEvening ? 0.85f : SkyGloom;		// clouded evenings: greyer than by day, a low sun leaves more blue in the sky
 	if (bDayOvercast)
 	{
 		AutoExposureBias -= 0.55f * Gloom;
@@ -677,10 +730,10 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			bSkyAtmoDefaultsCached = true;
 		}
 		// Grey overcast sky: wavelength-neutral Rayleigh (white, not blue), more Mie haze, slightly dimmed.
-		// Gloom is 0 outside day overcast, which restores the level defaults.
+		// Both are 0 outside overcast days and grey evenings, which restores the level defaults.
 		SkyAtmosphereComp->SetRayleighScatteringScale(SkyAtmoDefaultRayleighScale);
-		SkyAtmosphereComp->SetRayleighScattering(FMath::Lerp(SkyAtmoDefaultRayleighColor, FLinearColor(0.55f, 0.55f, 0.55f, 1.0f), SkyGloom));
-		SkyAtmosphereComp->SetMieScatteringScale(SkyAtmoDefaultMieScale * (1.0f + 2.0f * SkyGloom));
+		SkyAtmosphereComp->SetRayleighScattering(FMath::Lerp(SkyAtmoDefaultRayleighColor, FLinearColor(0.55f, 0.55f, 0.55f, 1.0f), SkyGrey));
+		SkyAtmosphereComp->SetMieScatteringScale(SkyAtmoDefaultMieScale * (1.0f + 2.0f * SkyGrey));
 		SkyAtmosphereComp->SetSkyLuminanceFactor(SkyAtmoDefaultLuminance * ((1.0f - 0.15f * SkyGloom) * FMath::Pow(2.0f, 0.55f * (Gloom - SkyGloom))));
 	}
 
@@ -695,6 +748,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			DLC->SetIntensity(KeyIntensity);
 			DLC->bUseTemperature = true;
 			DLC->SetTemperature(KeyTemp);
+			DLC->SetLightColor(KeyTint);
 			DLC->LightSourceAngle = KeySourceAngle;
 			DLC->SetDynamicShadowDistanceMovableLight(15000.0f);
 			DLC->SetDynamicShadowCascades(4);
