@@ -72,6 +72,10 @@
 
 using namespace FM27BridgeInternal;
 
+static TAutoConsoleVariable<int32> CVarFM27BoardPools(
+	TEXT("r.FM27.BoardPools"), 0,
+	TEXT("1 = seven lights in front of the advertising boards, as before 29 Dec 2026. Each reached only 2.4 m, so white spots lay on the grass behind the goals and every 20 m along the far side while a goal was celebrated. Match photos show no light of the boards on the grass, not even in front of white ones in the rain. Can be changed during a match."));
+
 // ============================================================================
 // Phase 3B: Match-Reactive Emissive LED Perimeter & Dynamic Jumbotrons,
 // MegaLights Colored Bounce, BallContact Pitch-Furniture Physics,
@@ -138,7 +142,7 @@ void AFM27LiveBridgeActor::InitializeReactiveStadiumSystems()
 		}
 	}
 
-	// 3. Spawn 7 uniform, non-overlapping MegaLights ARectLight colored bounce strips along North/West/East LEDs
+	// 3. Seven lights in front of the boards, hidden unless r.FM27.BoardPools is 1
 	if (bEnableReactiveLEDs && LedBounceLights.Num() == 0)
 	{
 		struct FBounceSpec { FVector Pos; FRotator Rot; float Width; };
@@ -165,7 +169,7 @@ void AFM27LiveBridgeActor::InitializeReactiveStadiumSystems()
 					Comp->SetIntensity(36000.0f);
 					Comp->SetSourceWidth(Specs[i].Width);
 					Comp->SetSourceHeight(80.0f);
-					Comp->SetAttenuationRadius(240.0f); // R5h: was 1120; real board spill is a faint 1-2 m gradient, not a band
+					Comp->SetAttenuationRadius(240.0f); // was 1120, a coloured band on the turf
 					Comp->SetBarnDoorAngle(88.0f); // R5h: was 72; the barn-door cut drew a hard edge on the turf
 					Comp->SetBarnDoorLength(18.0f);
 					Comp->SetLightColor(CrowdHomePrimary);
@@ -369,7 +373,7 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 		JumbotronMid->SetScalarParameterValue(TEXT("ScreenEmissiveScale"), JumboEmissive);
 	}
 
-	// 2. Update colored MegaLights ARectLight perimeter bounce (vivid colored wet-turf & player reflections!)
+	// 2. The lights in front of the boards, only with r.FM27.BoardPools 1
 	FLinearColor BounceColor = CrowdHomePrimary;
 	float BounceBoost = 1.0f;
 	if (ActiveBoardEventMode == 1)
@@ -403,6 +407,7 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 		const float Sweep = 0.5f + 0.5f * FMath::Sin(LedAnimTime * 0.8f);
 		BounceColor = FLinearColor::LerpUsingHSV(CrowdHomePrimary, CrowdAwayPrimary, Sweep * 0.45f);
 	}
+	const bool bPools = CVarFM27BoardPools.GetValueOnGameThread() != 0 && bEnableReactiveLEDs && !bPrintedAdBoards;
 	const float BaseBounceLumens = (EffectiveLightingMode == 3) ? 68000.0f : ((EffectiveLightingMode == 2) ? 38000.0f : 16000.0f);
 	for (ARectLight* RL : LedBounceLights)
 	{
@@ -410,8 +415,15 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 		{
 			if (URectLightComponent* Comp = Cast<URectLightComponent>(RL->GetLightComponent()))
 			{
-				Comp->SetLightColor(BounceColor);
-				Comp->SetIntensity(bEnableReactiveLEDs && !bPrintedAdBoards ? (BaseBounceLumens * BounceBoost) : 0.0f);
+				if (Comp->GetVisibleFlag() != bPools)
+				{
+					Comp->SetVisibility(bPools);
+				}
+				if (bPools)
+				{
+					Comp->SetLightColor(BounceColor);
+					Comp->SetIntensity(BaseBounceLumens * BounceBoost);
+				}
 			}
 		}
 	}
