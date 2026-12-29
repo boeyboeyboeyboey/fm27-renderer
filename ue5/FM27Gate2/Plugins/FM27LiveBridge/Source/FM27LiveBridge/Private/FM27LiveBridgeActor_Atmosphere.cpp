@@ -73,6 +73,31 @@
 
 using namespace FM27BridgeInternal;
 
+static TAutoConsoleVariable<int32> CVarFM27EvenLamps(
+	TEXT("r.FM27.EvenLamps"),
+	1,
+	TEXT("Aim of the eight floodlights. 1 = even light on the whole pitch, as UEFA asks for: the darkest spot has 0.74 of the average, 0 = bright touchlines and dark penalty areas, 0.30 of the average, as before 29 Dec 2026. ")
+	TEXT("Can be changed during a match. Each has its own stored light, which is calculated the first time."),
+	ECVF_Default);
+
+static bool GEvenLampsShown = true;		// how the lamps are aimed now
+
+/** Also asked for the names of the stored light files (FM27LiveBridgeActor_StoredLight.cpp) */
+bool FM27EvenLamps()
+{
+	return GEvenLampsShown;
+}
+
+namespace FM27Lamps		// named: the build puts several files together
+{
+	/** Where a lamp points, as a share of the way from the centre spot to the ground below it (below 0 it points at the other half), its share of the
+	 *  preset's strength and its cone. Found by a search over all six numbers (parts of the light on the pitch, the players' sides and the stands),
+	 *  with the cone and the light profile as the engine works them out. Eight lamps in the same places as before. */
+	struct FAim { double X, Y; float Power, InnerDeg, OuterDeg; };
+	constexpr FAim Even[2] = { { 0.62, 0.47, 1.43f, 36.0f, 74.0f }, { 0.60, -0.07, 0.67f, 47.5f, 68.0f } };	// the outer lamps, the middle ones
+	constexpr FAim Before = { 0.5, 0.5, 1.0f, 40.0f, 62.0f };
+}
+
 static TAutoConsoleVariable<int32> CVarFM27DayFloodlights(
 	TEXT("r.FM27.DayFloodlights"),
 	0,
@@ -98,9 +123,9 @@ static void ApplyLampContact(ULightComponent* Lamp)
 
 void AFM27LiveBridgeActor::UpdateLampContact()
 {
-	if (bLampsThroughRoof != WantsLampsThroughRoof())
+	if (bLampsThroughRoof != WantsLampsThroughRoof() || GEvenLampsShown != (CVarFM27EvenLamps.GetValueOnGameThread() != 0))
 	{
-		SetLightingPreset(LightingPreset);	// r.FM27.LowRoofLamps was changed: sets the same light again
+		SetLightingPreset(LightingPreset);	// r.FM27.LowRoofLamps or r.FM27.EvenLamps was changed: sets the same light again
 	}
 	const int32 How = CVarFM27LampContact.GetValueOnGameThread();
 	FFM27LampContact What;
@@ -813,6 +838,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	// The presets give the strength of one of four lamps. Dry nights get less light in all: the grass was brighter than on TV.
 	const bool bEveningClear = Mode == 2 && WMode == 1 && !IsRayTracingEnabled();
 	bLampsThroughRoof = WantsLampsThroughRoof();
+	GEvenLampsShown = CVarFM27EvenLamps.GetValueOnGameThread() != 0;
 	const bool bRoofNeedsAllLamps = bStadiumRoofBlocksLamps && !bLampsThroughRoof && !IsRayTracingEnabled();
 	const bool bCheapDayLamps = (bDayClear || bEveningClear) && !bRoofNeedsAllLamps && CVarFM27DayFloodlights.GetValueOnGameThread() == 0;
 	const bool bHalfLampShadows = CVarFM27LampShadows.GetValueOnGameThread() < 8 && !bRoofNeedsAllLamps && !IsRayTracingEnabled();
@@ -860,14 +886,13 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		if (USpotLightComponent* SLC = Cast<USpotLightComponent>(SL->GetLightComponent()))
 		{
 			SLC->SetUseInverseSquaredFalloff(true);
-			// Aimed halfway out from the centre spot with a 40/62 degree cone. With the old aim at the centre and a 20/58 cone
-			// the corners got 6% of the average pitch light; now the darkest spot gets 60% and the stands stay dark.
+			const FM27Lamps::FAim& Aim = !GEvenLampsShown ? FM27Lamps::Before : FM27Lamps::Even[FMath::Abs(FloodLampX[LampIdx % 4]) > 3000.0 ? 0 : 1];
 			const FVector TowerPos = SL->GetActorLocation();
-			const FRotator AimRot = (MidfieldTarget + FVector(TowerPos.X * 0.5, TowerPos.Y * 0.5, 0.0) - TowerPos).Rotation();
+			const FRotator AimRot = (MidfieldTarget + FVector(TowerPos.X * Aim.X, TowerPos.Y * Aim.Y, 0.0) - TowerPos).Rotation();
 			SL->SetActorRotation(AimRot);
 			SLC->SetIntensityUnits(ELightUnits::Candelas);
-			SLC->SetInnerConeAngle(40.0f);
-			SLC->SetOuterConeAngle(62.0f);
+			SLC->SetInnerConeAngle(Aim.InnerDeg);
+			SLC->SetOuterConeAngle(Aim.OuterDeg);
 			SLC->SetAttenuationRadius(18500.0f);
 			// 2.4 m wide: at 10 m the shadows were smears without a player's shape. Haze and lit stands also send light back
 			// from every side, which the lamps and one bounce do not: without the extra bounce the shade under an arm was black.
@@ -898,7 +923,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			SLC->SetLightColor(FloodColor);
 			SLC->SetSpecularScale(FloodSpecScale);
 			SLC->SetVolumetricScatteringIntensity(FloodVolScatter);
-			SLC->SetIntensity(LampIntensityCd);
+			SLC->SetIntensity(LampIntensityCd * Aim.Power);
 			SLC->MarkRenderStateDirty();
 		}
 	}

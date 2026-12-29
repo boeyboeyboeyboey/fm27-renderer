@@ -58,17 +58,19 @@ static float StoredLampShare(const FString& Kind, const ULightComponent* Lamp)
 		? 0.0f : 1.0f / FMath::Max(Spot->IndirectLightingIntensity, 0.01f);
 }
 
-/** The kind of light as in the file names: with an l in front if the file also holds the direct light of lamps that are not drawn, and
- *  an r before that if the floodlights shine through a low roof. */
+bool FM27EvenLamps();	// FM27LiveBridgeActor_Atmosphere.cpp
+
+/** The kind of light as in the file names: with an l in front if the file also holds the direct light of lamps that are not drawn, an e
+ *  before that if the floodlights are aimed for even light, and an r before that if they shine through a low roof. */
 static FString StoredLightFileKind(const FString& Kind, const TArray<TObjectPtr<ASpotLight>>& Lamps, bool bLampsThroughRoof)
 {
 	const bool bAny = Lamps.ContainsByPredicate([&Kind](const ASpotLight* Lamp) { return IsValid(Lamp) && StoredLampShare(Kind, Lamp->GetLightComponent()) > 0.0f; });
-	const bool bThroughRoof = bLampsThroughRoof && Lamps.ContainsByPredicate([](const ASpotLight* Lamp)		// the far lamps of clear days and evenings are the same everywhere
+	const bool bFloodlights = Lamps.ContainsByPredicate([](const ASpotLight* Lamp)		// the far lamps of clear days and evenings are the same everywhere
 	{
 		const USpotLightComponent* Spot = IsValid(Lamp) ? Cast<USpotLightComponent>(Lamp->GetLightComponent()) : nullptr;
 		return Spot && Spot->Intensity > 0.0f && Spot->bUseInverseSquaredFalloff;
 	});
-	return FString(bThroughRoof ? TEXT("r") : TEXT("")) + (bAny ? TEXT("l") : TEXT("")) + Kind;
+	return FString(bFloodlights && bLampsThroughRoof ? TEXT("r") : TEXT("")) + (bFloodlights && FM27EvenLamps() ? TEXT("e") : TEXT("")) + (bAny ? TEXT("l") : TEXT("")) + Kind;
 }
 
 static FString StoredLightFolder()
@@ -154,13 +156,19 @@ void AFM27LiveBridgeActor::CalculateStoredLight()
 		for (int32 Weather = 1; Weather <= 5; ++Weather)
 		{
 			FString Kind = FString::Printf(TEXT("%s%d"), *StoredLightKind.LeftChop(1), Weather);
+			// The other weathers of this time of day: clear evenings, and days, are lit by the far lamps, which have only one aim
+			const FString Aimed = FM27EvenLamps() && !Kind.StartsWith(TEXT("day")) && Kind != TEXT("evening1") ? TEXT("e") : TEXT("");
 			if (Kind == StoredLightKind)
 			{
 				Kind = FileKind;
 			}
-			else if (CVarFM27StoredLamps.GetValueOnGameThread() != 0 && FPaths::FileExists(FPaths::Combine(Folder, TEXT("Kinds"), TEXT("l") + Kind + TEXT(".light"))))
+			else if (CVarFM27StoredLamps.GetValueOnGameThread() != 0 && FPaths::FileExists(FPaths::Combine(Folder, TEXT("Kinds"), Aimed + TEXT("l") + Kind + TEXT(".light"))))
 			{
-				Kind = TEXT("l") + Kind;
+				Kind = Aimed + TEXT("l") + Kind;
+			}
+			else
+			{
+				Kind = Aimed + Kind;
 			}
 			const FString Input = FPaths::Combine(Folder, TEXT("Kinds"), Kind);
 			if (Kind == FileKind || (FPaths::FileExists(Input + TEXT(".light")) && FPaths::FileExists(Input + TEXT(".sky"))
@@ -261,7 +269,9 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 	if (Wanted.IsEmpty() && StoredLightSetting == 1 && FileKind != StoredLightKind)
 	{
 		// Until the file with the lamps is calculated, the one without them will do, and all lamps are drawn.
-		const FString Without = FPaths::Combine(Folder, FString::Printf(TEXT("%s_%s.bin"), *ActiveStadiumLabel, *StoredLightKind));
+		// Never the one of the other aim: its bounced light would keep the patches, and with it there no rough one is calculated.
+		const bool bAimed = FileKind.Contains(TEXT("e") + StoredLightKind) || FileKind.Contains(TEXT("el") + StoredLightKind);
+		const FString Without = FPaths::Combine(Folder, FString::Printf(TEXT("%s_%s%s.bin"), *ActiveStadiumLabel, bAimed ? TEXT("e") : TEXT(""), *StoredLightKind));
 		bStoredLightWithoutLamps = FPaths::FileExists(Without);
 		Wanted = bStoredLightWithoutLamps ? Without : Wanted;
 	}
