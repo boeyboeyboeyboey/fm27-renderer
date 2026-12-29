@@ -81,6 +81,10 @@ static TAutoConsoleVariable<float> CVarFM27WetGrass(
 	TEXT("r.FM27.WetGrass"), 1.0f,
 	TEXT("Grass in rain: 1 = darker and olive with clear stripes, as in match photos, 0 = pale and shiny, as before 28 Dec 2026. Can be changed during a match."));
 
+static TAutoConsoleVariable<float> CVarFM27SmallSpots(
+	TEXT("r.FM27.SmallSpots"), 1.0f,
+	TEXT("Centre spot and penalty spots: 1 = 24 cm across, as in match photos, 0 = 46 and 38 cm, as before 29 Dec 2026. Can be changed during a match."));
+
 static TAutoConsoleVariable<int32> CVarFM27FarTurf(
 	TEXT("r.FM27.FarTurf"), 1,
 	TEXT("1 = draw the grass with 8 blade layers instead of 16 in distant views, 0 = always 16."));
@@ -971,6 +975,14 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	if (IsValid(TurfClumpMid))
 	{
 		TurfClumpMid->SetScalarParameterValue(TEXT("SnowAround"), SnowAroundSwitch());
+	}
+	const float SmallSpots = FMath::Clamp(CVarFM27SmallSpots.GetValueOnGameThread(), 0.0f, 1.0f);
+	for (UMaterialInstanceDynamic* Mid : { PitchSurfaceMid.Get(), TurfShellsMid.Get(), TurfClumpMid.Get() })
+	{
+		if (IsValid(Mid))
+		{
+			Mid->SetScalarParameterValue(TEXT("Spots"), SmallSpots);
+		}
 	}
 	// Towards a low sun the blades mirrored it like a film of straw, see grass_against_sun.py. Under a high sun the pale sheen is right (two match photos).
 	// The grass in layers has the old material, then the tufts keep their old look too.
