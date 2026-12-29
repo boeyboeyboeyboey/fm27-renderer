@@ -13,6 +13,7 @@ import grass_against_sun
 import wet_grass
 import kit_print
 import shirt_swing
+import skin_under_kit
 
 ROOT = Path(r"E:\Projects\fm27-renderer")
 AMBIENTCG_DIR = ROOT / "assets" / "third_party" / "ambientcg"
@@ -4811,7 +4812,8 @@ return lerp(float4(1.0, 1.0, 1.0, 1.0), float4(skin.rgb * skin.rgb * 2.5, skin.a
         [("SkinCol", v_skin, ""), ("LPos", n_lpos, ""), ("Light", t_light, "RGB"), ("LightA", t_light, "A"),
          ("Dark", t_dark, "RGB"), ("DarkA", t_dark, "A")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -700, -420)
-    tone_hlsl = SKIN_TONE_HLSL + """
+    s_hidden = make_scalar_param(mat, "HiddenSkin", 0.0, -820, 1560)
+    tone_hlsl = SKIN_TONE_HLSL + skin_under_kit.HLSL + """
 float body = step(LPos.z, 140.0);
 float3 col = tone.rich(SkinCol) * Skin.rgb;
 float hollow = lerp(Limb.r, Limb.g, Fem) * body;   // blood shows in the hollows between muscles
@@ -4823,14 +4825,16 @@ float sleeveShadow = smoothstep(113.0, 123.0, LPos.z) * (1.0 - smoothstep(127.0,
 col *= (1.0 - 0.26 * shortsShadow - 0.18 * sleeveShadow);
 // The thigh goes into the dark of the shorts (hem at 62 cm). The skin ends 3 to 7 cm above it, the edge must not show.
 col *= 1.0 - 0.85 * InsideShorts * smoothstep(61.5, 64.5, LPos.z) * (1.0 - smoothstep(70.0, 74.0, LPos.z)) * body;
+col *= lerp(float3(1.0, 1.0, 1.0), float3(0.24, 0.15, 0.12), saturate(HiddenSkin) * inSleeve * (1.0 - smoothstep(12.0, 17.0, along)));   // deep shade, hides the edges of lamp shadows in there
 return float4(max(col, 0.0), lerp(BaseRgh + 0.20 * (1.0 - Skin.a), 0.36, nail));
 """
     c_tone = make_custom_hlsl(
         mat, "BodySkinTone", tone_hlsl,
         [("SkinCol", v_skin, ""), ("BaseRgh", s_rgh, ""), ("Skin", c_skin, ""), ("LPos", n_lpos, ""),
-         ("Limb", t_limb_m, "RGB"), ("Fem", s_fem, ""), ("InsideShorts", make_scalar_param(mat, "InsideShorts", 0.0, -820, 1400), "")],
+         ("Limb", t_limb_m, "RGB"), ("Fem", s_fem, ""), ("InsideShorts", make_scalar_param(mat, "InsideShorts", 0.0, -820, 1400), ""), ("HiddenSkin", s_hidden, "")],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -560, -140,
     )
+    skin_under_kit.push_away(mat, make_custom_hlsl, n_lpos_vs, s_hidden)
     c_spec = make_custom_hlsl(mat, "CreaseSpecular", "return Spec * lerp(0.6, 1.0, Skin.a);",
                               [("Spec", s_spec, ""), ("Skin", c_skin, "")], unreal.CustomMaterialOutputType.CMOT_FLOAT1, -200, 220)
     tone_col = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -300, -220)
