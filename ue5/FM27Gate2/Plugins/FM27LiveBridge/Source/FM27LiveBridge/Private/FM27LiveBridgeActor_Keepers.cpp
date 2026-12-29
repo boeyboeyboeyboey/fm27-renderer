@@ -169,6 +169,7 @@ void AFM27LiveBridgeActor::CopySurfaceDataToKeeperPart(int32 EntityIdx)
 		{
 			Part->SetCustomPrimitiveDataFloat(k, Data[k]);
 		}
+		Part->SetCustomPrimitiveDataFloat(25, 0.0f);	// no name, and a sleeve does not bend around its own arm (whole_elbow.py)
 	}
 }
 

@@ -3038,6 +3038,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 		}
 	}
 	UpdateShirtSwing();		// after the poses, in the match and in its replay
+	UpdateShirtArms();
 	UpdateGoalNets(DeltaTime);
 	UpdateCornerFlags();
 	UpdateOfficialsKit();

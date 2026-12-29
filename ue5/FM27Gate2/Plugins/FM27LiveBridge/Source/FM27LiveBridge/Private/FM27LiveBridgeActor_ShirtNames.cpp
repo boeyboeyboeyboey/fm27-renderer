@@ -161,13 +161,13 @@ FLinearColor AFM27LiveBridgeActor::GetPrintLine(const UTexture2D* Kit, const FLi
 	return FLinearColor(Line, Line, Line, Lost > 0.12f ? 1.0f : 0.0f);
 }
 
-/** Data slots 25 to 27 of the kit material */
+/** Data slots 25 to 27 of the kit material. The first is the player, below 0 if no name is printed */
 void AFM27LiveBridgeActor::PushShirtName(int32 EntityIndex, UPrimitiveComponent& Body) const
 {
 	const int32 Shown = CVarFM27ShirtNames.GetValueOnGameThread();
 	const float Squeeze = ShirtNameSqueeze.IsValidIndex(EntityIndex) ? ShirtNameSqueeze[EntityIndex] : 0.0f;
 	const bool bName = (Shown == 1 || Shown == 2) && EntityShirtNumber[EntityIndex] > 0.0f && Squeeze > 0.0f;
-	Body.SetCustomPrimitiveDataFloat(25, bName ? static_cast<float>(EntityIndex + 1) : 0.0f);
+	Body.SetCustomPrimitiveDataFloat(25, static_cast<float>(bName ? EntityIndex + 1 : -EntityIndex - 1));
 	Body.SetCustomPrimitiveDataFloat(26, Squeeze);
 	Body.SetCustomPrimitiveDataFloat(27, Shown == 1 || Shown == 3 ? 1.0f : 0.0f);
 }

@@ -14,6 +14,7 @@ import wet_grass
 import kit_print
 import shirt_swing
 import skin_under_kit
+import whole_elbow
 
 ROOT = Path(r"E:\Projects\fm27-renderer")
 AMBIENTCG_DIR = ROOT / "assets" / "third_party" / "ambientcg"
@@ -4580,7 +4581,9 @@ return normalize(BaseNrm + float3(wx, wy, 0.0));
     mel.connect_material_property(c_met, "", unreal.MaterialProperty.MP_METALLIC)
     mel.connect_material_property(c_spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.connect_material_property(mul_fuzz, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    mel.connect_material_property(c_move, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    c_whole = whole_elbow.add(mat, make_custom_hlsl, c_move, uv0, n_wpos, _make_cpd_scalar(mat, "NameSlot", 25, 0.0, -20, 1400),
+                              unreal.load_asset(f"{TEX_PKG}/T_Turf_LiveWearDefault"))
+    mel.connect_material_property(c_whole, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
 
     cloth_prop = getattr(unreal.MaterialProperty, "MP_CLOTH", None) or getattr(unreal.MaterialProperty, "MP_CUSTOM_DATA0", None)
     if cloth_prop is not None:
