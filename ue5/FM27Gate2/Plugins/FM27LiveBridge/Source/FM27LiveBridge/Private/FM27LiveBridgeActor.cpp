@@ -3043,6 +3043,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	ChoosePlayerLods();
 	UpdateTurfShellLayers();
 	UpdateLampContact();
+	UpdateSunShadow();
 	UpdatePlayerShade();
 	FlushDeferredBallEvents();
 	PublishSharedVideoCameraState();
