@@ -4085,9 +4085,13 @@ float sock = step(abs(abs(UV.x - 0.5) - 0.38), 0.125) * step(0.30, sockV) * step
 float ribPhase = UV.x * 1024.0 / 3.0;
 float ribFade = saturate(1.4 - fwidth(ribPhase) * 2.2);
 art *= 1.0 - sock * ribFade * (0.16 + 0.16 * cos(ribPhase * 6.2832));
-// Kit art is drawn to look right on a screen. Under our exposure a mid-tone lights up about three times, so the same
-// value used as cloth colour turns neon. This is the inverse of that rise; white ends near 0.7, as real polyester.
-float3 cloth = art / (2.6 - 1.35 * art);
+// Kit art is drawn to look right on a screen, cloth throws back a share of the light: white polyester about 0.72.
+// KitLight 0 is the way of Dec 2026, made for a brighter exposure than today's: coloured shirts were darker against the grass
+// than on TV. 1 lifts red and blue by a quarter. The power keeps colours apart as real shirts do (a royal blue shirt has 5 to 11
+// times as much blue as green, its art 5): plain scaling turned royal blue into azure. 2 is brighter still, blue gets paler.
+float3 clothBefore = art / (2.6 - 1.35 * art);
+float3 clothNow = 0.775 * pow(max(art, 0.0), 1.25);
+float3 cloth = KitLight < 1.0 ? lerp(clothBefore, clothNow, KitLight) : lerp(clothNow, 0.77 * pow(max(art, 0.0), 1.10), KitLight - 1.0);
 float lum = dot(cloth, float3(0.2126, 0.7152, 0.0722));
 // Black polyester still throws back about 2% of the light. Below that a black kit was a hole in the picture at night.
 cloth = lerp(float3(lum, lum, lum), cloth, KitSaturation) + lerp(0.019, 0.010, saturate(lum / 0.04));
@@ -4111,6 +4115,7 @@ return float4(cloth, lerp(BaseRgh, 0.50, print * 0.8));
             ("BodyPos", at_rest, ""),
             ("PrintLayout", s_layout, ""),
             ("KitSaturation", make_scalar_param(mat, "KitSaturation", 0.80, -960, 1320), ""),
+            ("KitLight", make_scalar_param(mat, "KitLight", 1.0, -960, 1360), ""),
         ],
         unreal.CustomMaterialOutputType.CMOT_FLOAT4, -380, -40,
     )

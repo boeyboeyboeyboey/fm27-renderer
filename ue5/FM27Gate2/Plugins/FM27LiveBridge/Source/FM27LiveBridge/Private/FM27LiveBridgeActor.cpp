@@ -756,6 +756,11 @@ static TAutoConsoleVariable<int32> CVarFM27ShoulderCloth(
 	TEXT("1 = the shirt is smooth on top of the shoulder, 0 = crumpled there when an arm is raised, as before 29 Dec 2026. Can be changed during a match."));
 static int32 ShoulderClothShown = 1;	// what the kits were told last (ChooseKitSides)
 
+static TAutoConsoleVariable<float> CVarFM27KitLight(
+	TEXT("r.FM27.KitLight"), 1.0f,
+	TEXT("How much light kits throw back. 0 = as before 29 Dec 2026, coloured shirts darker than on TV, 1 = a quarter brighter, up to 2 = brighter still, blue gets paler. Can be changed during a match."));
+static float KitLightShown = 1.0f;		// what the kits were told last (ChooseKitSides)
+
 /** Swaps a player body for the one build_player_lods.py made on this PC after the body last changed, with simpler versions for distant views. */
 static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 {
@@ -856,6 +861,7 @@ void AFM27LiveBridgeActor::ChooseKitSides()
 	ShortsInsideShown = CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0;
 	ArmpitClothShown = CVarFM27ArmpitCloth.GetValueOnGameThread() != 0 ? 1 : 0;
 	ShoulderClothShown = CVarFM27ShoulderCloth.GetValueOnGameThread() != 0 ? 1 : 0;
+	KitLightShown = FMath::Clamp(CVarFM27KitLight.GetValueOnGameThread(), 0.0f, 2.0f);
 	UMaterialInterface* Parent = KitBaseMaterial;
 	if (ShortsInsideShown > 0 && Parent && Parent->GetFName() == FName(TEXT("M_KitCloth")))
 	{
@@ -894,6 +900,7 @@ void AFM27LiveBridgeActor::ChooseKitSides()
 			{
 				Kit->SetScalarParameterValue(TEXT("PitOut"), ArmpitClothShown);
 				Kit->SetScalarParameterValue(TEXT("ShoulderCalm"), ShoulderClothShown);
+				Kit->SetScalarParameterValue(TEXT("KitLight"), KitLightShown);
 			}
 		}
 	}
@@ -2683,7 +2690,7 @@ bool AFM27LiveBridgeActor::PollAndApplyNow(float DeltaTime)
 	CheckKeeperSwitches();
 	CheckBootSwitches();
 	if (ShortsInsideShown != (CVarFM27ShortsInside.GetValueOnGameThread() != 0 ? 1 : 0) || ArmpitClothShown != (CVarFM27ArmpitCloth.GetValueOnGameThread() != 0 ? 1 : 0)
-		|| ShoulderClothShown != (CVarFM27ShoulderCloth.GetValueOnGameThread() != 0 ? 1 : 0))
+		|| ShoulderClothShown != (CVarFM27ShoulderCloth.GetValueOnGameThread() != 0 ? 1 : 0) || KitLightShown != FMath::Clamp(CVarFM27KitLight.GetValueOnGameThread(), 0.0f, 2.0f))
 	{
 		ChooseKitSides();
 	}
