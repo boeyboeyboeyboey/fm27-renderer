@@ -134,7 +134,7 @@ void AFM27LiveBridgeActor::UpdateCrowdPeople()
 	if (bPeople)
 	{
 		static const FName Scalars[] = { TEXT("CrowdTime"), TEXT("HomeClipA"), TEXT("HomeClipB"), TEXT("HomeStandProb"), TEXT("HomeEnergy"), TEXT("AwayClipA"), TEXT("AwayClipB"),
-			TEXT("AwayStandProb"), TEXT("AwayEnergy"), TEXT("HomeAttendanceFrac"), TEXT("AwayAttendanceFrac"), TEXT("HomeKitPct"), TEXT("AwayKitPct"), TEXT("Cold"), TEXT("Warm"), TEXT("Wet"), TEXT("Everyday") };
+			TEXT("AwayStandProb"), TEXT("AwayEnergy"), TEXT("HomeAttendanceFrac"), TEXT("AwayAttendanceFrac"), TEXT("HomeKitPct"), TEXT("AwayKitPct"), TEXT("Cold"), TEXT("Warm"), TEXT("Wet"), TEXT("Everyday"), TEXT("FansLight") };
 		static const FName Colors[] = { TEXT("HomePrimaryColor"), TEXT("HomeSecondaryColor"), TEXT("AwayPrimaryColor"), TEXT("AwaySecondaryColor") };
 		// The time of the last picture, unless a replay has jumped
 		float Last = 0.0f, Now = 0.0f;

@@ -53,6 +53,8 @@ CLOTHES = {
         deltaCm.xy += wide * float2(cos(turn), -sin(turn));
         """,
     "color": """
+        kitCol *= lerp(1.0, 1.33, saturate(FansLight));         // a white shirt reflects about 0.7 of the light, not 0.5
+        if (wearsKit) { torsoCol = kitCol * shadeVar; }
         // Plain clothes as in a real stand: mostly black, navy and grey, and the light spots are white, grey and light blue. With twelve equal
         // shares, five of them red, brown and yellow, and all the skin the stands were brown: red against blue 1.8 in the sun, in photos 1.2.
         if (!wearsKit && Everyday > 0.5) {

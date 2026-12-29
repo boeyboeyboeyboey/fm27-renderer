@@ -121,7 +121,7 @@ def build_material() -> None:
         fan[name] = (node, "")
     scalars = {"CrowdTime": 0.0, "HomeClipA": 0.0, "HomeClipB": 1.0, "HomeStandProb": 0.10, "HomeEnergy": 0.35, "AwayClipA": 0.0, "AwayClipB": 1.0,
                "AwayStandProb": 0.10, "AwayEnergy": 0.35, "HomeAttendanceFrac": 0.96, "AwayAttendanceFrac": 0.94, "HomeKitPct": 0.48, "AwayKitPct": 0.56,
-               "Cold": 0.0, "Warm": 0.0, "Wet": 0.0, "Everyday": 1.0}
+               "Cold": 0.0, "Warm": 0.0, "Wet": 0.0, "Everyday": 1.0, "FansLight": 1.0}
     given = {name: (scene.make_scalar_param(mat, name, value, -820, -480 + 80 * i), "") for i, (name, value) in enumerate(scalars.items())}
     # The time of the last picture, for the motion blur and the smoothing
     last = mel.create_material_expression(mat, unreal.MaterialExpressionPreviousFrameSwitch, -600, -560)
@@ -191,14 +191,12 @@ def build_material() -> None:
     if dress == CLOTHES["color"]:
         raise RuntimeError("build_crowd_fans.py has changed: the line with headCol was not found")
     colour = custom(mat, -320, 460, "FLOAT3", {"UV": (part, ""), "Parts": (through[0], ""), "Detail": (detail, "RGB"), **colours,
-                                               **pick("PalSeed", "SkinSeed", "TeamInt", "HomeKitPct", "AwayKitPct", "Everyday"), **wear},
+                                               **pick("PalSeed", "SkinSeed", "TeamInt", "HomeKitPct", "AwayKitPct", "Everyday", "FansLight"), **wear},
                     scene.CROWD_COLOURS_HLSL + "        if (hi == 4 && hairHash <= 0.90) { hairCol *= 0.6; }     // grey hair, in the sun it was white\n" + CLOTHES["wear"] + dress + """
         if (v < 0.04) { col = float3(0.050, 0.052, 0.060); }         // the seat
         bool covered = (v > 0.80 && (hood || hat || sunCap) && Parts.z >= -0.02) || (poncho && v > 0.25);
         col *= covered ? 1.0 : Detail * 2.0;
-        float rowAO = lerp(0.32, 0.78, saturate(v * 1.35));
-        return saturate(col * rowAO);
-""", "FanColour")
+""" + scene.CROWD_LIGHT_HLSL, "FanColour")
     rough = custom(mat, -120, 640, "FLOAT1", {"UV": (part, ""), **pick("PalSeed", "SkinSeed"), **wear},
                    CLOTHES["wear"] + "if (poncho && UV.y > 0.25) { return 0.42; }\nreturn (UV.y > 0.58 && UV.y <= 0.76) ? 0.62 : 0.86;", "FanRoughness")
     mel.connect_material_property(colour, "", PROP.MP_BASE_COLOR)

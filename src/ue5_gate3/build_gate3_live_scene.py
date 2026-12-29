@@ -3056,6 +3056,15 @@ CROWD_COLOURS_HLSL = """
 
         """
 
+# The end of both fan materials (build_crowd_fans.py, build_crowd_people.py). The stored light and the contact shade darken the gaps between people
+# already, so taking away half of the colour here as well made the crowd darker than the grass in the same light, in match videos it is not.
+CROWD_LIGHT_HLSL = """
+        float rowAO = lerp(0.32, 0.78, saturate(v * 1.35));
+        float3 lit = col + max(0.0, 0.030 - dot(col, float3(0.2126, 0.7152, 0.0722))) * 0.8;      // black cotton is about 0.03, not 0.012
+        lit *= lerp(0.60, 1.0, saturate(v * 1.6)) * (1.0 + 0.5 * saturate(FansLight - 1.0));
+        return saturate(lerp(col * rowAO, lit, saturate(FansLight)));
+"""
+
 
 def build_crowd_vat_material(tex: dict[str, unreal.Texture2D], path: str = "", clothes: dict | None = None) -> unreal.Material:
     """GPU-instanced 3D VAT spectator material (6 clips x 16 frames, 69-mood driven, kit/casual mix, early departures).
@@ -3112,7 +3121,8 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D], path: str = "", c
         open_sky.set_editor_property("data_index", 6)
         open_sky.set_editor_property("const_default_value", 0.0)
         wear_inputs = [(make_scalar_param(mat, "Cold", 0.0, -820, 1160), "Cold"), (make_scalar_param(mat, "Warm", 0.0, -820, 1240), "Warm"),
-                       (make_scalar_param(mat, "Wet", 0.0, -820, 1320), "Wet"), (make_scalar_param(mat, "Everyday", 1.0, -820, 1400), "Everyday"), (open_sky, "OpenSky")]
+                       (make_scalar_param(mat, "Wet", 0.0, -820, 1320), "Wet"), (make_scalar_param(mat, "Everyday", 1.0, -820, 1400), "Everyday"), (open_sky, "OpenSky"),
+                       (make_scalar_param(mat, "FansLight", 1.0, -820, 1480), "FansLight")]
         part_node = make_custom_node(mat, -560, 1160, unreal.CustomMaterialOutputType.CMOT_FLOAT4, ["UV"], clothes["parts"], "FanParts")
         mel.connect_material_expressions(n_uv, "", part_node, "UV")
         parts = mel.create_material_expression(mat, unreal.MaterialExpressionVertexInterpolator, -400, 1160)
@@ -3208,10 +3218,10 @@ def build_crowd_vat_material(tex: dict[str, unreal.Texture2D], path: str = "", c
         } else if (v > 0.25) {
             col = torsoCol;
         }
-        """) + """
+        """) + (CROWD_LIGHT_HLSL if clothes else """
         float rowAO = lerp(0.32, 0.78, saturate(v * 1.35));
         return saturate(col * rowAO);
-        """,
+        """),
         "CrowdVatBaseColor",
     )
     mel.connect_material_expressions(n_uv, "", bc_node, "UV")
