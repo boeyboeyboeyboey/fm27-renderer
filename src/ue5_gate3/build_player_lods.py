@@ -13,6 +13,7 @@ The set "print" is the same with --kit-print and bodies_print3: its bodies also 
 The set "hem" is made with --kit-print --settle-hem --kit-shade and bodies_hem4: the lower edge of its shirt moves with the shorts under it,
 and its vertex colour says how much light reaches the kit.
 The set "tuck" takes the same files, its shorts are 2 to 3.5 cm narrower under the shirt, so that they don't come through it.
+The set "shoulders" is "tuck" with --kit-shoulders as well and bodies_shoulders3: the kit picture goes over the shoulders up to the collar.
 Give Unreal the path of this script with forward slashes, it reads the start of \\ue5_gate3 as a sign otherwise.
 """
 import sys
@@ -26,8 +27,9 @@ KEEP = (0.40, 0.16, 0.06)  # share of the triangles in versions 1 to 3 (PlayerLo
 SETS = {"shorts": ("Players2", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shorts2")),
         "print": ("Players3", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_print3")),
         "hem": ("Players4", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4")),
-        "tuck": ("Players5", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4"))}
-TUCK = {"tuck": (3.5, 2.0)}  # cm that the shorts get narrower under the shirt, in front and elsewhere (r.FM27.PlayerBodies 3)
+        "tuck": ("Players5", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_hem4")),
+        "shoulders": ("Players6", Path(r"E:\Projects\fm27-renderer\downloads\stage_b_assets\bodies_shoulders3"))}
+TUCK = {"tuck": (3.5, 2.0), "shoulders": (3.5, 2.0)}  # cm that the shorts get narrower under the shirt, in front and elsewhere (r.FM27.PlayerBodies 3 and 4)
 
 chosen = sys.argv[1] if len(sys.argv) > 1 else ""
 folder, fbx_dir = SETS[chosen] if chosen else ("Players", None)
@@ -36,15 +38,22 @@ TARGET = f"/FM27LiveBridge/{folder}"
 library = unreal.EditorAssetLibrary
 editor = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem)
 BODIES = [f"SKM_FM27_Player_{b}" for b in ["Male", "Female"] + [f"{sex}_BT{i}" for sex in ("Male", "Female") for i in range(5)]]
+only = sys.argv[2].split(",") if len(sys.argv) > 2 else []     # e.g. Female_BT0,Male_BT3: only these again, the others stay
+BODIES = [n for n in BODIES if not only or n.replace("SKM_FM27_Player_", "") in only]
+if only and len(BODIES) != len(only):
+    raise ValueError(f"unknown body in {only}")
 missing = [n for n in BODIES if fbx_dir and not (fbx_dir / f"{n}.fbx").is_file()]
 if missing:
     raise FileNotFoundError(f"{fbx_dir} has no {missing}, nothing was changed")
 # UE5 cannot delete assets without a window, so the copies of the last run go as files.
 for old in (Path(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_plugins_dir())) / "FM27LiveBridge" / "Content" / folder).glob("*.uasset"):
-    old.unlink()
+    if not only or old.stem in BODIES:
+        old.unlink()
 unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([SOURCE, TARGET], True)
 
-settings = unreal.AssetToolsHelpers.get_asset_tools().create_asset("LOD_FM27_Player", TARGET, unreal.SkeletalMeshLODSettings, unreal.DataAssetFactory())
+settings = library.load_asset(f"{TARGET}/LOD_FM27_Player") if only else unreal.AssetToolsHelpers.get_asset_tools().create_asset("LOD_FM27_Player", TARGET, unreal.SkeletalMeshLODSettings, unreal.DataAssetFactory())
+if not settings:
+    raise RuntimeError(f"{TARGET} is not there yet, make all bodies first")
 groups = []
 for keep in (1.0,) + KEEP:
     reduction = unreal.SkeletalMeshOptimizationSettings()

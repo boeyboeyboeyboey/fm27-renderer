@@ -3086,6 +3086,7 @@ def build_player_variant(
     lashes: str = "line",
     flat_out: Path | None = None,
     kit_print: bool = False,
+    kit_shoulders: bool = False,
     settle_hem: bool = False,
     kit_shade: bool = False,
 ) -> dict:
@@ -3315,6 +3316,10 @@ def build_player_variant(
         from lay_kit_print import lay_kit_print
 
         print_report = lay_kit_print(player_mesh_obj, joints["upperarm_l"].z - 0.09, 0.01)
+        if kit_shoulders:
+            from lay_kit_shoulders import lay_kit_shoulders
+
+            print_report["shoulders"] = lay_kit_shoulders(player_mesh_obj, (joints["upperarm_l"].z - 0.09) * 100.0, 0.01)
 
     shade_report = None
     if kit_shade:
@@ -3563,6 +3568,8 @@ def parse_args() -> argparse.Namespace:
                          "LashLine slot; cards keeps the peeled lash cards in the Eyelashes slot")
     ap.add_argument("--kit-print", action="store_true",
                     help="also lay the kit picture around the shirt, on a third UV layer (lay_kit_print.py)")
+    ap.add_argument("--kit-shoulders", action="store_true",
+                    help="with --kit-print: and over the shoulders up to the collar (lay_kit_shoulders.py)")
     ap.add_argument("--settle-hem", action="store_true",
                     help="the lower edge of the shirt moves with the shorts under it (settle_shirt_hem.py)")
     ap.add_argument("--kit-shade", action="store_true",
@@ -3626,7 +3633,7 @@ def main() -> None:
         if out_fbx.exists():
             out_fbx.unlink()
         try:
-            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, settle_hem=args.settle_hem, kit_shade=args.kit_shade)
+            results[variant] = build_player_variant(tag, raw_fbx, out_fbx, bones_meta, mbones, jersey_mode=args.jersey, shorts_mode=args.shorts, keep_head=args.keep_head, eyes_from=args.eyes_from, eye_style=args.eye_style, lashes=args.lashes, kit_print=args.kit_print, kit_shoulders=args.kit_shoulders, settle_hem=args.settle_hem, kit_shade=args.kit_shade)
         except Exception as exc:
             print(f"[FAIL] {variant}: {exc}")
             traceback.print_exc()
