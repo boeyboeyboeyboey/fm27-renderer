@@ -75,15 +75,16 @@ using namespace FM27BridgeInternal;
 
 static TAutoConsoleVariable<int32> CVarFM27EvenLamps(
 	TEXT("r.FM27.EvenLamps"),
-	1,
-	TEXT("Aim of the eight floodlights. 1 = even light on the whole pitch, as UEFA asks for: the darkest spot has 0.74 of the average, 0 = bright touchlines and dark penalty areas, 0.30 of the average, as before 29 Dec 2026. ")
+	2,
+	TEXT("Aim of the eight floodlights. 2 = even light on the whole pitch, as UEFA asks for (the darkest spot has 0.73 of the average), and on the grass around it, ")
+	TEXT("1 = the same without the grass around it, which had half as much light 3 m outside the line, as before 30 Dec 2026, 0 = bright touchlines and dark penalty areas, 0.30 of the average, as before 29 Dec 2026. ")
 	TEXT("Can be changed during a match. Each has its own stored light, which is calculated the first time."),
 	ECVF_Default);
 
-static bool GEvenLampsShown = true;		// how the lamps are aimed now
+static int32 GEvenLampsShown = 2;		// how the lamps are aimed now, 0 to 2
 
 /** Also asked for the names of the stored light files (FM27LiveBridgeActor_StoredLight.cpp) */
-bool FM27EvenLamps()
+int32 FM27EvenLamps()
 {
 	return GEvenLampsShown;
 }
@@ -110,6 +111,8 @@ namespace FM27Lamps		// named: the build puts several files together
 	 *  with the cone and the light profile as the engine works them out. Eight lamps in the same places as before. */
 	struct FAim { double X, Y; float Power, InnerDeg, OuterDeg; };
 	constexpr FAim Even[2] = { { 0.62, 0.47, 1.43f, 36.0f, 74.0f }, { 0.60, -0.07, 0.67f, 47.5f, 68.0f } };	// the outer lamps, the middle ones
+	/** The same search with the strip 1 to 6 m outside the lines (aim4.py): 0.89 of the pitch's average there instead of 0.68, at the darkest spot 0.60 instead of 0.35 */
+	constexpr FAim Wide[2] = { { 0.713, 0.583, 1.43f, 35.7f, 73.8f }, { 0.627, 0.22, 0.632f, 50.0f, 68.8f } };
 	constexpr FAim Before = { 0.5, 0.5, 1.0f, 40.0f, 62.0f };
 }
 
@@ -138,7 +141,7 @@ static void ApplyLampContact(ULightComponent* Lamp)
 
 void AFM27LiveBridgeActor::UpdateLampContact()
 {
-	if (bLampsThroughRoof != WantsLampsThroughRoof() || GEvenLampsShown != (CVarFM27EvenLamps.GetValueOnGameThread() != 0)
+	if (bLampsThroughRoof != WantsLampsThroughRoof() || GEvenLampsShown != FMath::Clamp(CVarFM27EvenLamps.GetValueOnGameThread(), 0, 2)
 		|| GGreyEveningsShown != (CVarFM27GreyEvenings.GetValueOnGameThread() != 0))
 	{
 		SetLightingPreset(LightingPreset);	// r.FM27.LowRoofLamps, r.FM27.EvenLamps or r.FM27.GreyEvenings was changed: sets the same light again
@@ -892,7 +895,7 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 	// The presets give the strength of one of four lamps. Dry nights get less light in all: the grass was brighter than on TV.
 	const bool bEveningClear = Mode == 2 && WMode == 1 && !IsRayTracingEnabled();
 	bLampsThroughRoof = WantsLampsThroughRoof();
-	GEvenLampsShown = CVarFM27EvenLamps.GetValueOnGameThread() != 0;
+	GEvenLampsShown = FMath::Clamp(CVarFM27EvenLamps.GetValueOnGameThread(), 0, 2);
 	const bool bRoofNeedsAllLamps = bStadiumRoofBlocksLamps && !bLampsThroughRoof && !IsRayTracingEnabled();
 	const bool bCheapDayLamps = (bDayClear || bEveningClear) && !bRoofNeedsAllLamps && CVarFM27DayFloodlights.GetValueOnGameThread() == 0;
 	const bool bHalfLampShadows = CVarFM27LampShadows.GetValueOnGameThread() < 8 && !bRoofNeedsAllLamps && !IsRayTracingEnabled();
@@ -940,7 +943,8 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 		if (USpotLightComponent* SLC = Cast<USpotLightComponent>(SL->GetLightComponent()))
 		{
 			SLC->SetUseInverseSquaredFalloff(true);
-			const FM27Lamps::FAim& Aim = !GEvenLampsShown ? FM27Lamps::Before : FM27Lamps::Even[FMath::Abs(FloodLampX[LampIdx % 4]) > 3000.0 ? 0 : 1];
+			const int32 Place = FMath::Abs(FloodLampX[LampIdx % 4]) > 3000.0 ? 0 : 1;
+			const FM27Lamps::FAim& Aim = GEvenLampsShown == 0 ? FM27Lamps::Before : (GEvenLampsShown == 1 ? FM27Lamps::Even : FM27Lamps::Wide)[Place];
 			const FVector TowerPos = SL->GetActorLocation();
 			const FRotator AimRot = (MidfieldTarget + FVector(TowerPos.X * Aim.X, TowerPos.Y * Aim.Y, 0.0) - TowerPos).Rotation();
 			SL->SetActorRotation(AimRot);
