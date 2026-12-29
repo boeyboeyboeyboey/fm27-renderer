@@ -332,9 +332,8 @@ JERSEY_GAP_SHOULDER_M = 0.005  # gap above z 1.38 (shoulders); blends from JERSE
 JERSEY_HEM_EXTRA_M = 0.007
 JERSEY_THICKNESS_M = 0.003
 SKIN_MARGIN_M = 0.015
-SKIN_IN_SLEEVE_M = 0.085  # --longer-skin: how far arms go on inside the sleeve, and thighs inside the shorts
-SKIN_IN_SHORTS_M = 0.075
-SKIN_THINNER_M = 0.006  # and how much thinner they get there, so that they stay under the cloth
+SKIN_IN_SLEEVE_M = 0.12  # --longer-skin: how far arms go on inside the sleeve. Thighs stay short: between the legs longer ones would show
+SKIN_THINNER_M = 0.004  # and how much thinner they get there. The skin material also moves them away from the camera (HiddenSkin), so that cloth wins
 HEAD_WEIGHT_CUT = 0.5
 NECK_FRONT_DEPTH_M = 0.032  # used by fit_neckline's body-side estimate only
 NECK_BACK_DEPTH_M = 0.022
@@ -1929,21 +1928,17 @@ def build_boots_mesh(human_obj: bpy.types.Object) -> bpy.types.Object:
 
 
 def thin_hidden_skin(bm: bmesh.types.BMesh, joints: dict[str, mathutils.Vector]) -> None:
-    """Pulls the skin inside sleeves and shorts towards the bone, from nothing at the edge of the cloth to SKIN_THINNER_M 4 cm further in."""
+    """Pulls the skin inside the sleeves towards the bone, from nothing at the edge of the cloth to SKIN_THINNER_M 8 cm further in."""
     arms = [(joints[f"upperarm_{s}"], (joints[f"lowerarm_{s}"] - joints[f"upperarm_{s}"]).normalized()) for s in ("l", "r")]
     for v in bm.verts:
-        if v.co.z < 1.0:  # thighs: the line of the bone is the one KitShade uses (build_gate3_live_scene.py), all bodies share one skeleton
-            out = mathutils.Vector((v.co.x - math.copysign(0.0997 + 0.0236 * (0.935 - v.co.z) / 0.433, v.co.x), v.co.y + 0.0257, 0.0))
-            inside = v.co.z - 0.630
-        else:
-            top, along = arms[0] if v.co.x * arms[0][0].x > 0.0 else arms[1]
-            a = (v.co - top).dot(along)
-            out = v.co - top - along * a
-            inside = SLEEVE_LEN_M - a
-            if out.length >= SLEEVE_CLIP_RADIUS_M or inside > SKIN_IN_SLEEVE_M + 0.03:
-                continue
-        if inside > 0.005 and out.length > 0.02:
-            t = min((inside - 0.005) / 0.035, 1.0)
+        if v.co.z < 1.0:
+            continue
+        top, along = arms[0] if v.co.x * arms[0][0].x > 0.0 else arms[1]
+        a = (v.co - top).dot(along)
+        out = v.co - top - along * a
+        inside = SLEEVE_LEN_M - a
+        if 0.005 < inside < SKIN_IN_SLEEVE_M + 0.03 and 0.02 < out.length < SLEEVE_CLIP_RADIUS_M + 0.04:
+            t = min((inside - 0.005) / 0.075, 1.0)
             v.co -= out.normalized() * SKIN_THINNER_M * t * t * (3.0 - 2.0 * t)
 
 
@@ -1955,7 +1950,7 @@ def trim_covered_skin(
     hem_z: float = HEM_Z_M,
     longer: bool = False,
 ) -> int:
-    """Delete skin only where jersey or shorts fully cover it, keeping SKIN_MARGIN_M of skin inside every kit edge. With longer, arms and thighs
+    """Delete skin only where jersey or shorts fully cover it, keeping SKIN_MARGIN_M of skin inside every kit edge. With longer, arms
     go on deeper and get a little thinner there: a camera that looks into a wide sleeve saw the skin end in teeth."""
     bm_b = bmesh.new()
     bm_b.from_mesh(human_obj.data)
@@ -1964,7 +1959,6 @@ def trim_covered_skin(
     tagged_fns = kit_clip_functions(joints, neck, hem_z=hem_z)
     clip_fns = [fn for _, fn in tagged_fns]
     margins = [SKIN_IN_SLEEVE_M if longer and tag in (CUT_SLEEVE, CUT_SLEEVE_R) else SKIN_MARGIN_M for tag, _ in tagged_fns]
-    thigh_top = 0.630 + (SKIN_IN_SHORTS_M if longer else SKIN_MARGIN_M)
 
     inside = [all(fn(v.co) <= 0.0 for fn in clip_fns) for v in bm_b.verts]
     seed = min(
@@ -1984,9 +1978,17 @@ def trim_covered_skin(
     jersey_deep = [
         in_kit[v.index] and all(fn(v.co) <= -m for fn, m in zip(clip_fns, margins)) for v in bm_b.verts
     ]
+    if longer:  # strong arms are wider than SLEEVE_CLIP_RADIUS_M on the side of the chest, there only the weights tell that it is the arm
+        dvert = bm_b.verts.layers.deform.active
+        arm_idx = [g.index for g in human_obj.vertex_groups if g.name.startswith(ARM_GROUP_PREFIXES)]
+        for v in bm_b.verts:
+            if jersey_deep[v.index] and sum(v[dvert].get(i, 0.0) for i in arm_idx) >= 0.5:
+                top = joints["upperarm_l" if v.co.x * joints["upperarm_l"].x > 0.0 else "upperarm_r"]
+                low = joints["lowerarm_l" if v.co.x * joints["lowerarm_l"].x > 0.0 else "lowerarm_r"]
+                jersey_deep[v.index] = (v.co - top).dot((low - top).normalized()) <= SLEEVE_LEN_M - SKIN_IN_SLEEVE_M
 
     def under_shorts(co: mathutils.Vector) -> bool:
-        return thigh_top <= co.z <= 0.962 - SKIN_MARGIN_M and abs(co.x) <= 0.270 - SKIN_MARGIN_M
+        return 0.630 + SKIN_MARGIN_M <= co.z <= 0.962 - SKIN_MARGIN_M and abs(co.x) <= 0.270 - SKIN_MARGIN_M
 
     del_faces = []
     for f in bm_b.faces:
@@ -3604,7 +3606,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--kit-shade", action="store_true",
                     help="also store how much light reaches the kit, as vertex colour (bake_kit_shade.py)")
     ap.add_argument("--longer-skin", action="store_true",
-                    help="arms and thighs go on 7 to 8 cm inside sleeves and shorts instead of 1.5")
+                    help="arms go on 12 cm inside the sleeves instead of 1.5")
     ap.add_argument("--flat-out", default=None,
                     help="only write the kit before its folds, for prepare_kit_drape.py, to this folder")
     args = ap.parse_args(argv)
