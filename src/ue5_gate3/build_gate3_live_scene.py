@@ -667,7 +667,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
         "SurfType",
     ]
     col_inputs = hlsl_inputs + ["WearA", "SurfAggRGB", "SurfAggA", "TurfDesat", "TurfBright", "SnowCov", "Masks", "LiveWearA", "BladeNoise",
-                                "TuftAmount", "Dirt", "TurfDrift", "RainWater"]
+                                "TuftAmount", "Dirt", "TurfDrift", "RainWater", "Spots"]
     rgh_inputs = hlsl_inputs + ["SurfAggA", "Masks", "LiveWearA", "Dirt", "TimeSec", "RainRipples", "RainWater"]
     nrm_inputs = hlsl_inputs + ["SurfAggNrm", "Masks", "TimeSec", "RainRipples", "LiveWearA", "RainWater"]
 
@@ -856,7 +856,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
         }}
         if (ap.y <= 3406.0) d = min(d, abs(p.x));
         d = min(d, abs(length(p) - 915.0));
-        d = min(d, max(length(p) - 18.0, 0.0));
+        d = min(d, max(length(p) - lerp(18.0, 7.0, Spots), 0.0));      // half the width of the line comes on top: 24 cm across, as in match photos
         float2 q = float2(5250.0 - ap.x, ap.y);
         if (q.x >= -6.0 && q.x <= 1656.0 && q.y <= 2022.0) {{
             d = min(d, min(abs(q.x - 1650.0), abs(q.y - 2016.0)));
@@ -864,7 +864,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
         if (q.x >= -6.0 && q.x <= 556.0 && q.y <= 922.0) {{
             d = min(d, min(abs(q.x - 550.0), abs(q.y - 916.0)));
         }}
-        d = min(d, max(length(q - float2(1100.0, 0.0)) - 14.0, 0.0));
+        d = min(d, max(length(q - float2(1100.0, 0.0)) - lerp(14.0, 7.0, Spots), 0.0));
         if (q.x > 1650.0) {{
             d = min(d, abs(length(q - float2(1100.0, 0.0)) - 915.0));
         }}
@@ -1033,6 +1033,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
     mel.connect_material_expressions(p_desat, "", turf_col, "TurfDesat")
     mel.connect_material_expressions(p_bright, "", turf_col, "TurfBright")
     mel.connect_material_expressions(p_snow, "", turf_col, "SnowCov")
+    mel.connect_material_expressions(make_scalar_param(mat, "Spots", 1.0, -440, 1220), "", turf_col, "Spots")
     mel.connect_material_expressions(turf_masks, "", turf_col, "Masks")
     mel.connect_material_expressions(live_wear["A"], "", turf_col, "LiveWearA")
     mel.connect_material_expressions(s_blade_n, "RGB", turf_col, "BladeNoise")
@@ -1497,7 +1498,7 @@ def _pitch_chalk_sdf_hlsl() -> str:
         }
         if (ap.y <= 3406.0) d = min(d, abs(p.x));
         d = min(d, abs(length(p) - 915.0));
-        d = min(d, max(length(p) - 18.0, 0.0));
+        d = min(d, max(length(p) - lerp(18.0, 7.0, Spots), 0.0));      // half the width of the line comes on top: 24 cm across, as in match photos
         float2 q = float2(5250.0 - ap.x, ap.y);
         if (q.x >= -6.0 && q.x <= 1656.0 && q.y <= 2022.0) {
             d = min(d, min(abs(q.x - 1650.0), abs(q.y - 2016.0)));
@@ -1505,7 +1506,7 @@ def _pitch_chalk_sdf_hlsl() -> str:
         if (q.x >= -6.0 && q.x <= 556.0 && q.y <= 922.0) {
             d = min(d, min(abs(q.x - 550.0), abs(q.y - 916.0)));
         }
-        d = min(d, max(length(q - float2(1100.0, 0.0)) - 14.0, 0.0));
+        d = min(d, max(length(q - float2(1100.0, 0.0)) - lerp(14.0, 7.0, Spots), 0.0));
         if (q.x > 1650.0) {
             d = min(d, abs(length(q - float2(1100.0, 0.0)) - 915.0));
         }
@@ -1950,6 +1951,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             "Calm",
             "RainWater",
             "WetGrass",
+            "Spots",
         ],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
@@ -2074,6 +2076,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     mel.connect_material_expressions(make_scalar_param(mat, "RainWater", 1.0, -300, 120), "", shell_col, "RainWater")
     p_wet_grass = make_scalar_param(mat, "WetGrass", 0.0, -300, 220)
     mel.connect_material_expressions(p_wet_grass, "", shell_col, "WetGrass")
+    mel.connect_material_expressions(make_scalar_param(mat, "Spots", 1.0, -300, 300), "", shell_col, "Spots")
     mel.connect_material_expressions(s_dirt, "", shell_col, "Dirt")
 
     shell_col = add_grass_warmth(mat, shell_col, 360, -240)
@@ -2365,7 +2368,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
         -240,
         20,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt", "SnowAround", "WetGrass"],
+        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt", "SnowAround", "WetGrass", "Spots"],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float isHybrid = step(7.5, SurfType);
@@ -2461,6 +2464,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
     mel.connect_material_expressions(p_wet, "", clump_col, "Wetness")
     p_wet_grass = make_scalar_param(mat, "WetGrass", 0.0, -680, 820)
     mel.connect_material_expressions(p_wet_grass, "", clump_col, "WetGrass")
+    mel.connect_material_expressions(make_scalar_param(mat, "Spots", 1.0, -680, 900), "", clump_col, "Spots")
     mel.connect_material_expressions(p_pat, "", clump_col, "Pattern")
     mel.connect_material_expressions(p_desat, "", clump_col, "TurfDesat")
     mel.connect_material_expressions(p_bright, "", clump_col, "TurfBright")
