@@ -673,10 +673,13 @@ void AFM27LiveBridgeActor::ApplyLightingAndWeather(
 			DLC->LightSourceAngle = KeySourceAngle;
 			DLC->SetDynamicShadowDistanceMovableLight(15000.0f);
 			DLC->SetDynamicShadowCascades(4);
-			DLC->SetCascadeDistributionExponent(2.8f);
 			DLC->SetShadowBias(0.22f);
 			DLC->SetShadowSlopeBias(0.32f);
-			DLC->ContactShadowLength = 0.06f;
+			if (!GetWorld() || !GetWorld()->IsGameWorld())		// in a match UpdateSunShadow sets these
+			{
+				DLC->SetCascadeDistributionExponent(2.8f);
+				DLC->ContactShadowLength = 0.06f;
+			}
 			DLC->MarkRenderStateDirty();
 		}
 	}
