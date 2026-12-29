@@ -81,6 +81,10 @@ static TAutoConsoleVariable<float> CVarFM27WetGrass(
 	TEXT("r.FM27.WetGrass"), 1.0f,
 	TEXT("Grass in rain: 1 = darker and olive with clear stripes, as in match photos, 0 = pale and shiny, as before 28 Dec 2026. Can be changed during a match."));
 
+static TAutoConsoleVariable<float> CVarFM27NightStripes(
+	TEXT("r.FM27.NightStripes"), 1.0f,
+	TEXT("Mowing stripes under floodlight: 1 = as clear as on TV and in FC 27, 0 = with dark bands almost like shadows, as before 29 Dec 2026. The higher the weaker, 2 = no difference in colour. Can be changed during a match."));
+
 static TAutoConsoleVariable<float> CVarFM27SmallSpots(
 	TEXT("r.FM27.SmallSpots"), 1.0f,
 	TEXT("Centre spot and penalty spots: 1 = 24 cm across, as in match photos, 0 = 46 and 38 cm, as before 29 Dec 2026. Can be changed during a match."));
@@ -994,6 +998,8 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	// already a fifth darker against the lines than under dry clouds and needs half of it, at night it was brighter than on a dry night.
 	const float WetGrass = bOnePassTurf ? FMath::Clamp(CVarFM27WetGrass.GetValueOnGameThread(), 0.0f, 1.0f)
 		* (EffectiveLightingMode == 3 ? 1.0f : (EffectiveLightingMode == 2 ? 0.8f : 0.5f)) : 0.0f;
+	// The picture of the night has more contrast than by day and stretched the same mowing stripes from 1.5 to 1.86, light divided by dark.
+	const float StripeTint = bOnePassTurf && EffectiveLightingMode == 3 ? 1.0f - 0.5f * FMath::Clamp(CVarFM27NightStripes.GetValueOnGameThread(), 0.0f, 2.0f) : 1.0f;
 	for (UMaterialInstanceDynamic* Mid : { TurfShellsMid.Get(), TurfClumpMid.Get() })
 	{
 		if (IsValid(Mid))
@@ -1001,6 +1007,7 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 			Mid->SetVectorParameterValue(TEXT("SunDir"), FLinearColor(static_cast<float>(ToSun.X), static_cast<float>(ToSun.Y), static_cast<float>(ToSun.Z), 0.0f));
 			Mid->SetScalarParameterValue(TEXT("SunGrass"), SunGrass);
 			Mid->SetScalarParameterValue(TEXT("WetGrass"), WetGrass);
+			Mid->SetScalarParameterValue(TEXT("StripeTint"), StripeTint);
 		}
 	}
 	UStaticMeshComponent* Shells = IsValid(TurfShellsActor) ? TurfShellsActor->GetStaticMeshComponent() : nullptr;
