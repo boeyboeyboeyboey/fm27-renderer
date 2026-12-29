@@ -56,7 +56,7 @@ struct KitPrinter {
     }
 };
 KitPrinter printer;
-printer.edge = PrintLine.a * saturate(NameSlot + ShortsNumber);      // none with r.FM27.ShirtNames 0
+printer.edge = PrintLine.a * saturate(max(NameSlot, 0.0) + ShortsNumber);      // none with r.FM27.ShirtNames 0
 float2 inks = float2(0.0, 0.0);
 float onShorts = 0.0;
 int num = (int)floor(ShirtNumber + 0.5);

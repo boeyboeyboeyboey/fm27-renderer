@@ -1256,6 +1256,13 @@ private:
 	TArray<FShirtSwing>  ShirtSwings;			// one per player slot, on the heap
 	bool                 bShirtSwingShown = false;
 	void                 UpdateShirtSwing();
+
+	/** The arms of all players for the kit material, whose shirt bends around them (FM27LiveBridgeActor_ShirtArms.cpp) */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> ShirtArmsTex;
+	TArray<FVector4f>    ShirtArmsDrawn;		// the picture before
+	bool                 bShirtArmsShown = false;
+	void                 UpdateShirtArms();
 	/** Pixels of a loaded kit texture, four bytes each */
 	void                 NoteKitPrintPlaces(const UTexture2D* Kit, const TArray<uint8>& Pixels, int32 Width, int32 Height);
 	/** The thin line around name and number, alpha 0 where they stand out by themselves */
