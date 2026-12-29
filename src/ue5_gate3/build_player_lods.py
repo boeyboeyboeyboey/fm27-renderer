@@ -16,7 +16,7 @@ The set "tuck" takes the same files, its shorts are 2 to 3.5 cm narrower under t
 The set "shoulders" is "tuck" with --kit-shoulders as well and bodies_shoulders3: the kit picture goes over the shoulders up to the collar.
 The set "repaired" takes the same files. The few points without a tangent or normal, where Unreal drew black triangles, are moved a little.
 The set "skin" is "repaired" with --longer-skin as well and bodies_skin1: arms go on 12 cm inside the sleeves.
-The set "back" is "skin" with --hang-back as well and bodies_back3: the back of the shirt hangs from the shoulder blades.
+The set "back" is "skin" with --hang-back --open-wall as well and bodies_back3: the back of the shirt hangs from the shoulder blades, and the shirt has no hidden inner wall.
 Give Unreal the path of this script with forward slashes, it reads the start of \\ue5_gate3 as a sign otherwise.
 """
 import sys
