@@ -3,7 +3,12 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
+#if WITH_EDITOR
+#include "SkinnedAssetCompiler.h"
+#endif
 
 int32 UFM27PlayerLodTools::TuckShortsUnderShirt(USkeletalMesh* Body, float FrontCm, float SideCm)
 {
@@ -126,6 +131,138 @@ int32 UFM27PlayerLodTools::TuckShortsUnderShirt(USkeletalMesh* Body, float Front
 		*Body->GetName(), Boxes.Num(), HemZ[NumSectors * 3 / 4], HemZ[NumSectors / 4], NumMoved, Shorts.Num());
 #endif
 	return NumMoved;
+}
+
+#if WITH_EDITOR
+/** The points of one version whose tangent or normal has no length, or that point the same way ("not a number" counts too). */
+static TArray<FSoftSkinVertex> FindBrokenPoints(USkeletalMesh* Body, int32 Version, int32& OutAll)
+{
+	TArray<FSoftSkinVertex> Broken;
+	OutAll = 0;
+	for (const FSkelMeshSection& Section : Body->GetImportedModel()->LODModels[Version].Sections)
+	{
+		for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+		{
+			++OutAll;
+			const FVector3f Normal(Vertex.TangentZ.X, Vertex.TangentZ.Y, Vertex.TangentZ.Z);
+			if (!(Vertex.TangentX.SizeSquared() > 0.25f && Normal.SizeSquared() > 0.25f && FVector3f::CrossProduct(Normal, Vertex.TangentX).SizeSquared() > 0.0001f))
+			{
+				Broken.Add(Vertex);
+			}
+		}
+	}
+	return Broken;
+}
+
+static bool HasPoints(USkeletalMesh* Body)
+{
+	if (Body)
+	{
+		FSkinnedAssetCompilingManager::Get().FinishCompilation({ Body });      // a mesh that was just loaded has no points yet
+	}
+	return Body && Body->GetImportedModel() && Body->GetImportedModel()->LODModels.Num() > 0;
+}
+#endif
+
+int32 UFM27PlayerLodTools::CountBrokenNormals(USkeletalMesh* Body)
+{
+	int32 NumBroken = 0;
+#if WITH_EDITOR
+	if (!HasPoints(Body))
+	{
+		return INDEX_NONE;
+	}
+	for (int32 Version = 0; Version < Body->GetImportedModel()->LODModels.Num(); ++Version)
+	{
+		int32 All = 0;
+		const TArray<FSoftSkinVertex> Broken = FindBrokenPoints(Body, Version, All);
+		for (int32 i = 0; i < FMath::Min(Broken.Num(), 6); ++i)
+		{
+			UE_LOG(LogFM27LiveBridge, Log, TEXT("[PlayerLods] %s version %d: broken point at %s, tangent %s, normal %s, picture %.4f %.4f"), *Body->GetName(), Version,
+				*Broken[i].Position.ToString(), *Broken[i].TangentX.ToString(), *Broken[i].TangentZ.ToString(), Broken[i].UVs[0].X, Broken[i].UVs[0].Y);
+		}
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[PlayerLods] %s version %d: %d of %d points have a broken tangent or normal"), *Body->GetName(), Version, Broken.Num(), All);
+		NumBroken += Broken.Num();
+	}
+#endif
+	return NumBroken;
+}
+
+int32 UFM27PlayerLodTools::RepairBrokenNormals(USkeletalMesh* Body)
+{
+	int32 NumLeft = INDEX_NONE;
+#if WITH_EDITOR
+	FMeshDescription* Desc = Body ? Body->GetMeshDescription(0) : nullptr;
+	if (!Desc || !HasPoints(Body))
+	{
+		return NumLeft;
+	}
+	FSkeletalMeshAttributes Attributes(*Desc);
+	const TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+	const TVertexInstanceAttributesRef<FVector2f> Pictures = Attributes.GetVertexInstanceUVs();
+	FRandomStream Random(2912);
+	constexpr int32 MaxPasses = 8;
+	for (int32 Pass = 0; Pass <= MaxPasses; ++Pass)
+	{
+		int32 All = 0;
+		TArray<FSoftSkinVertex> Broken = FindBrokenPoints(Body, 0, All);
+		const int32 NumFound = Broken.Num();
+		// Loose crumbs of cloth far below a square millimetre never get a normal. Nobody can see them, they stay as they are.
+		Broken.RemoveAll([Desc, &Positions](const FSoftSkinVertex& Point)
+		{
+			float AreaCm2 = 0.0f;
+			bool bFound = false;
+			for (const FVertexID Vertex : Desc->Vertices().GetElementIDs())
+			{
+				if (Positions[Vertex].Equals(Point.Position, 0.0005f))
+				{
+					bFound = true;
+					for (const FTriangleID Triangle : Desc->GetVertexConnectedTriangles(Vertex))
+					{
+						const TArrayView<const FVertexID> Corners = Desc->GetTriangleVertices(Triangle);
+						AreaCm2 += 0.5f * FVector3f::CrossProduct(Positions[Corners[1]] - Positions[Corners[0]], Positions[Corners[2]] - Positions[Corners[0]]).Size();
+					}
+				}
+			}
+			return bFound && AreaCm2 < 0.01f;
+		});
+		NumLeft = Broken.Num();
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("[PlayerLods] %s: %d of %d points have a broken tangent or normal after %d repairs, and %d on crumbs"), *Body->GetName(), NumLeft, All, Pass, NumFound - NumLeft);
+		if (NumLeft == 0 || Pass == MaxPasses)
+		{
+			break;
+		}
+		for (const FSoftSkinVertex& Point : Broken)
+		{
+			// All corners at this place move together, or a seam would open there.
+			const FVector3f Moved = Point.Position + FVector3f(Random.VRand()) * 0.03f;
+			const FVector2f PictureMoved = FVector2f(Random.FRandRange(-1.0f, 1.0f), Random.FRandRange(-1.0f, 1.0f)) / 3072.0f;
+			for (const FVertexID Vertex : Desc->Vertices().GetElementIDs())
+			{
+				if (!Positions[Vertex].Equals(Point.Position, 0.0005f))
+				{
+					continue;
+				}
+				for (const FVertexInstanceID Corner : Desc->GetVertexVertexInstanceIDs(Vertex))
+				{
+					if (Pictures.Get(Corner, 0).Equals(Point.UVs[0], 0.00002f))
+					{
+						Pictures.Set(Corner, 0, Point.UVs[0] + PictureMoved);
+					}
+				}
+				Positions[Vertex] = Moved;
+			}
+		}
+		Body->ModifyMeshDescription(0);
+		Body->CommitMeshDescription(0);
+		Body->Build();
+		if (!HasPoints(Body))
+		{
+			return INDEX_NONE;
+		}
+	}
+#endif
+	return NumLeft;
 }
 
 void UFM27PlayerLodTools::KeepOwnVersions(UStaticMesh* Mesh)
