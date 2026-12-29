@@ -3,8 +3,9 @@
 The kit template has a part for the shoulders: front and back meet on row 582, stripes run there from the neck to the sleeve, and the arm hole
 is drawn between chest and sleeve. The first layout never showed it. All cloth behind the shoulder had the last row of the back (538), all in
 front the first row of the chest (656), so that part of every kit was a smear with a torn seam.
-Here front, back and sleeves count as one cloth above the armpit. Chest, back, outer sleeve and the edge of the collar keep their place in the
-picture, and the points between them spread evenly, each in the middle of its neighbours. The sleeves lie as in the first layer. Only the layer PrintUV changes.
+Here front and back count as one cloth above the armpit. Chest, back and the edge of the collar keep their place in the picture, the arm hole goes to
+the arm hole of the picture, and the points between them spread evenly, each in the middle of its neighbours. The upper end of the sleeve moves out to
+the same line, the rest with signs and badges stays as in the first layer. Only the layer PrintUV changes.
 """
 import numpy as np
 
@@ -12,8 +13,17 @@ LAYER = "PrintUV"
 FRONT_ROW, BACK_ROW = 660.0, 532.0      # the chest from here down and the back from here up stay as they are
 FRONT_LOW, BACK_LOW = 735.0, 440.0      # beside the arm hole they give way as far as here
 NEAR = 100.0                            # columns from the middle that count as chest and back, beyond is beside the arm hole
-SLEEVE = 165.0                          # columns from the middle from where the sleeve stays, with its badges
+TRUNK_OFF, SLEEVE_OFF = 2.0, 2.5         # columns that body and sleeve keep off the line, many kits have a grey seam on it
+SIGNS = 3.5                             # columns beside the line from where the sleeve stays as it is: makers' signs begin there on every third kit
 GIVE = 3.0                              # cm below the armpit line where the two sides of the arm hole may still move
+CUT, MIDDLE_ROW = 150.0, 565.0           # rows between corners at one place that count as front and back, on the shoulder it is 118 at most. The middle of a sleeve
+# the arm hole of the template, read off hooped and halved kits: columns from the middle for these rows. Below row 708 it runs out to the side seam,
+# our chest ends earlier there
+HOLE_ROWS, HOLE_COLUMNS = (445.0, 473.0, 540.0, 617.0, 664.0, 708.0, 740.0), (122.0, 121.0, 124.0, 129.5, 132.0, 136.5, 141.0)
+# On the shoulder chest and back take the rows of the sleeve beside them, so that stripes run through: the chest from its row FRONT_HOLE up, all of it
+# where the sleeve has the row STRIPES (stripes end there), the back between these two rows of its own.
+FRONT_HOLE, STRIPES, BACK_HOLE = 665.0, 604.0, (440.0, 539.0)
+HOLE_ENDS, BEGIN = (435.0, 735.0), 40.0
 RING, RING_WIDE, RING_HIGH, SQUARE = np.array([512.0, 600.0]), 56.0, 54.0, 3.5     # neck ring of the template, a rounded box
 FRONT, BACK, ARM, COLLAR = 1, 2, 3, 4
 
@@ -44,10 +54,27 @@ def connected(a, b, n):
         label = new
 
 
+def pulls_of_cloth(at, cm, polygon_start, n):
+    """how strongly the points of each edge pull at each other, from the shape of the triangles beside it (cotangents). The result does not depend
+    on how the cloth is cut into triangles, so stripes stay straight. Returns the ends of the edges and the pull."""
+    size = np.diff(np.r_[polygon_start, n])
+    fans = [np.stack([polygon_start[size > k + 1], polygon_start[size > k + 1] + k, polygon_start[size > k + 1] + k + 1], 1) for k in range(1, size.max() - 1)]
+    t = at[np.concatenate(fans)]
+    t = t[(t >= 0).all(1) & (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
+    ends, pull = [], []
+    for k in range(3):
+        o, i, j = t[:, k], t[:, (k + 1) % 3], t[:, (k + 2) % 3]
+        u, v = cm[i] - cm[o], cm[j] - cm[o]
+        ends.append(np.sort(np.stack([i, j], 1), 1))
+        pull.append((u * v).sum(1) / np.maximum(np.linalg.norm(np.cross(u, v), axis=1), 1e-6) / 2.0)
+    edges, name = np.unique(np.concatenate(ends), axis=0, return_inverse=True)
+    return edges[:, 0], edges[:, 1], np.clip(np.bincount(name.reshape(-1), np.concatenate(pull)), 0.02, 20.0)
+
+
 def middle_of_neighbours(a, b, pull, free, x, rounds=4000, exact=1e-4):
     """moves the free points until each lies in the pulled middle of its neighbours (conjugate gradients)"""
     n = len(x)
-    total = np.bincount(a, pull, n) + np.bincount(b, pull, n)
+    total = np.maximum(np.bincount(a, pull, n) + np.bincount(b, pull, n), 1e-9)     # points that hang on nothing stay
 
     def tension(v):
         return np.stack([total * v[:, k] - np.bincount(a, pull * v[b, k], n) - np.bincount(b, pull * v[a, k], n) for k in range(v.shape[1])], 1)
@@ -68,6 +95,19 @@ def middle_of_neighbours(a, b, pull, free, x, rounds=4000, exact=1e-4):
         way = step + way * (new / np.maximum(size, 1e-30))
         size = new
     return out, turn + 1
+
+
+def seam_by_row(seam, step=6.0, pick=np.min):
+    """where a piece ends at the arm hole for each row of the picture: rows, columns from the middle"""
+    rows = np.arange(seam[:, 1].min(), seam[:, 1].max() + step, step)
+    column = np.abs(seam[:, 0] - 512.0)
+    near = [column[np.abs(seam[:, 1] - r) <= step] for r in rows]
+    known = np.array([len(c) > 0 for c in near])
+    begin = np.array([pick(c) if len(c) else 0.0 for c in near])
+    begin = np.interp(rows, rows[known], begin[known])
+    for _ in range(3):
+        begin = np.convolve(np.pad(begin, 1, mode="edge"), (0.25, 0.5, 0.25), "valid")
+    return rows, begin
 
 
 def spread(places, first, px, weld_cm, polygon_start):
@@ -91,50 +131,94 @@ def spread(places, first, px, weld_cm, polygon_start):
 
     px = px.copy()
     px[kind == ARM] = first[kind == ARM]     # lay_kit_print.py takes the inner strip of the sleeves for a part of the back
-    use = np.isin(kind, (FRONT, BACK, ARM))
+    trunk = np.isin(kind, (FRONT, BACK))
+    use = trunk | (kind == ARM)
     high = places[:, 2] > weld_cm
-    whole = np.where(high, 9, kind)          # above the armpit front, back and sleeves are one cloth
+    whole = np.where(high & trunk, 9, kind)  # above the armpit front and back are one cloth
+    # Under the arm chest, back and the two cut ends of the sleeve meet: front and back stay apart there
+    name = same(spot)
+    low, top = np.full(n, 1e9), np.full(n, -1e9)
+    np.minimum.at(low, name[use], first[use, 1])
+    np.maximum.at(top, name[use], first[use, 1])
+    end = np.where((top - low)[name] > CUT, np.where(first[:, 1] > MIDDLE_ROW, 1, 2), 0)
     at = np.full(n, -1)
-    at[use] = same(np.c_[spot, whole, np.where(high, 0, np.sign(spot[:, 0]))][use])
+    at[use] = same(np.c_[spot, whole, end][use])
     m = at.max() + 1
     where = at[use]
     count = np.bincount(where, minlength=m)
     mean = lambda v: np.stack([np.bincount(where, v[use, k], m) / count for k in range(v.shape[1])], 1)
+    # Above the armpit the back is narrower than in the picture: make each row as wide as there, or prints reach the sleeves
+    arms = np.bincount(name[kind == ARM], minlength=n)
+    for side in (-1.0, 1.0):
+        c = np.nonzero((kind == BACK) & (side * (px[:, 0] - 512.0) > 0) & (px[:, 1] > HOLE_ENDS[0]))[0]
+        seam = c[(arms[name[c]] > 0) & high[c]]
+        wide = np.interp(px[c, 1], HOLE_ROWS, HOLE_COLUMNS) / np.interp(px[c, 1], *seam_by_row(px[seam], pick=np.max))
+        begun = np.clip((px[c, 1] - HOLE_ENDS[0]) / BEGIN, 0.0, 1.0)
+        begun = begun * begun * (3.0 - 2.0 * begun)
+        px[c, 0] = 512.0 + (px[c, 0] - 512.0) * (1.0 + (np.clip(wide, 1.0, 1.4) - 1.0) * begun)
     x, cm = mean(px), mean(places)
-    row_front, row_back, sleeve = np.full(m, -1e9), np.full(m, 1e9), np.zeros(m)
+    corner = np.nonzero(use)[0]
+    trunk_at = np.zeros(m, bool)
+    trunk_at[at[trunk]] = True
+
+    # what stays: chest, back, the edge of the collar, and the edge of the arm hole below the line
+    row_front, row_back = np.full(m, -1e9), np.full(m, 1e9)
     np.maximum.at(row_front, at[kind == FRONT], px[kind == FRONT, 1])
     np.minimum.at(row_back, at[kind == BACK], px[kind == BACK, 1])
-    np.maximum.at(sleeve, at[kind == ARM], np.abs(px[kind == ARM, 0] - 512.0))
     inner = np.abs(x[:, 0] - 512.0) < NEAR
-    fixed = ((row_front > FRONT_ROW) & (inner | (row_front > FRONT_LOW))) | ((row_back < BACK_ROW) & (inner | (row_back < BACK_LOW))) | (sleeve > SLEEVE)
-
-    # the edge of the collar, and both sides of the arm hole below the line
-    name = same(spot)
-    of_collar = np.full(name.max() + 1, -1)
+    fixed = trunk_at & (((row_front > FRONT_ROW) & (inner | (row_front > FRONT_LOW))) | ((row_back < BACK_ROW) & (inner | (row_back < BACK_LOW))))
+    of_collar = np.full(n, -1)
     of_collar[name[kind == COLLAR]] = np.nonzero(kind == COLLAR)[0]
-    arm, body = np.zeros(name.max() + 1, bool), np.zeros(name.max() + 1, bool)
-    arm[name[kind == ARM]] = True
-    body[name[np.isin(kind, (FRONT, BACK))]] = True
-    corner = np.nonzero(use)[0]
-    edge = corner[(of_collar[name[corner]] >= 0) & ~fixed[at[corner]]]
+    edge = corner[(of_collar[name[corner]] >= 0) & trunk[corner] & ~fixed[at[corner]]]
     x[at[edge]] = outside_ring(px[of_collar[name[edge]]])
     fixed[at[edge]] = True
-    hole = corner[arm[name[corner]] & body[name[corner]] & (places[corner, 2] < weld_cm - GIVE)]
-    fixed[at[hole]] = True
+    arm_row = np.bincount(name[kind == ARM], first[kind == ARM, 1], n) / np.maximum(arms, 1)
+    on_seam = corner[trunk[corner] & (arms[name[corner]] > 0)]
+    fixed[at[on_seam[places[on_seam, 2] < weld_cm - GIVE]]] = True
 
-    both = np.nonzero(use & use[after])[0]
-    a, b = np.sort(np.stack([at[both], at[after[both]]], 1), 1).T
-    a, b = np.unique(np.stack([a, b], 1)[a != b], axis=0).T
+    # Chest, shoulder and back end on the arm hole of the picture. On the shoulder they take the rows of the sleeve, so stripes run through.
+    placed = fixed.copy()
+    for side in (FRONT, BACK):
+        c = on_seam[(kind[on_seam] == side) & high[on_seam] & (px[on_seam, 1] > HOLE_ENDS[0]) & (px[on_seam, 1] < HOLE_ENDS[1])]
+        c = c[~placed[at[c]]]
+        if side == FRONT:
+            row = arm_row[name[c]]
+            until = max(np.median(row[np.argsort(np.abs(px[c, 1] - FRONT_HOLE))[:20]]), STRIPES + 12.0)
+            share = np.clip((row - STRIPES) / (until - STRIPES), 0.0, 1.0)
+        else:
+            share = np.clip((px[c, 1] - BACK_HOLE[1]) / (BACK_HOLE[0] - BACK_HOLE[1]), 0.0, 1.0)
+        share = share * share * (3.0 - 2.0 * share)
+        rows = arm_row[name[c]] * (1.0 - share) + px[c, 1] * share
+        # it begins at the armpit with the column it has below, and goes over to the line
+        begun = np.clip(np.abs(px[c, 1] - HOLE_ENDS[side == FRONT]) / BEGIN, 0.0, 1.0)
+        begun = begun * begun * (3.0 - 2.0 * begun)
+        columns = np.abs(px[c, 0] - 512.0) * (1.0 - begun) + (np.interp(rows, HOLE_ROWS, HOLE_COLUMNS) - TRUNK_OFF) * begun
+        x[at[c]] = np.c_[512.0 + np.sign(px[c, 0] - 512.0) * columns, rows]
+        fixed[at[c]] = True
+
+    a, b, pull = pulls_of_cloth(np.where(trunk, at, -1), cm, polygon_start, n)
     held = connected(a, b, m)
     has = np.zeros(m, bool)
     has[held[fixed]] = True
-    free = ~fixed & has[held]
-    pull = 1.0 / np.maximum(np.linalg.norm(cm[a] - cm[b], axis=1), 0.05)
+    free = trunk_at & ~fixed & has[held]
     x, turns = middle_of_neighbours(a, b, pull, free, x)
+
+    # The sleeve lies evenly in the first layer, only its upper end reaches over the arm hole, by about 9 cm: our sleeve is that much longer than the one
+    # in the picture. All of that takes the thin strip beside the line, which is plain on most kits, so that signs and sponsors keep their shape.
+    trunks = np.bincount(name[trunk], minlength=n)
     out = px.copy()
-    moving = free.copy()
+    for side in (-1.0, 1.0):
+        c = np.nonzero((kind == ARM) & (side * (first[:, 0] - 512.0) > 0))[0]
+        begins = seam_by_row(first[c][trunks[name[c]] > 0])
+        column, row = np.abs(first[c, 0] - 512.0), first[c, 1]
+        begin, line = np.interp(row, *begins), np.interp(row, HOLE_ROWS, HOLE_COLUMNS)
+        natural = line + SIGNS
+        press = (column < natural) & (begin < line)
+        column[press] = (natural - (natural - column) * ((SIGNS - SLEEVE_OFF) / (natural - begin)))[press]
+        out[c, 0] = 512.0 + side * np.where(press, np.maximum(column, line + SLEEVE_OFF), column)
+    moving = fixed & ~placed | free
     moving[at[edge]] = True
-    c = corner[moving[at[corner]]]
+    c = corner[moving[at[corner]] & trunk[corner]]
     out[c] = x[at[c]]
     return out, dict(corners=found, points=int(m), free=int(free.sum()), collar=int(len(np.unique(at[edge]))), turns=turns)
 

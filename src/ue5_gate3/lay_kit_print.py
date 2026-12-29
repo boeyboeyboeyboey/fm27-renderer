@@ -120,6 +120,7 @@ def lay_kit_print(obj, armpit_z: float, metres: float = 1.0) -> dict:
     zi_all = np.arange(len(levels), dtype=float)
     to_seam = np.stack([lookup(right, zi_all, seam_ang[:, 0]), lookup(left, zi_all, seam_ang[:, 1])], 1)
     half = np.stack([right[:, -1], left[:, -1]], 1)
+    around = half.copy()           # up to the middle of the back at every level, also above the armpit
     pit = int(np.clip((armpit_z - 0.02 - z0) / Z_STEP, 0, len(levels) - 1))
     for t in (to_seam, half):      # above the armpit the arm holes cut the panels, their scale stays
         t[pit:] = t[pit]
@@ -157,7 +158,7 @@ def lay_kit_print(obj, armpit_z: float, metres: float = 1.0) -> dict:
         k = np.where(ang >= 0, 0, 1)
         at_level = lambda table: np.where(k == 0, np.interp(zi, zi_all, table[:, 0]), np.interp(zi, zi_all, table[:, 1]))
         width = at_level(reach[panel[i]])
-        d = s if panel[i] == 1 else at_level(half) - s
+        d = s if panel[i] == 1 else at_level(around) - s
         flat = np.abs(c[:, 0])           # near the shoulders the cloth lies flat, there the distance to the side counts
         up = smooth((c[:, 2] - armpit_z - 0.06) / 0.06)
         d = d * (1 - up) + flat * up
