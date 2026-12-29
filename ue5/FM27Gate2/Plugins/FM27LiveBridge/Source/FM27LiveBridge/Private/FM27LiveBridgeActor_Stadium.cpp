@@ -418,14 +418,6 @@ void AFM27LiveBridgeActor::RefreshSkyAndReflections()
 	{
 		USkyLightComponent::UpdateSkyCaptureContents(World);
 	}
-	if (PitchReflectionCaptureActor)
-	{
-		if (UReflectionCaptureComponent* CapComp = PitchReflectionCaptureActor->GetCaptureComponent())
-		{
-			CapComp->bRuntimeCapture = true;
-			CapComp->RefreshCapture(true, false);
-		}
-	}
 }
 
 int32 AFM27LiveBridgeActor::CalibrateLoadedStadiumMaterials(UStaticMeshComponent* Smc) const

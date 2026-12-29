@@ -381,11 +381,6 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 			}
 		}
 	}
-	UReflectionCaptureComponent* Mirror = PitchReflectionCaptureActor ? PitchReflectionCaptureActor->GetCaptureComponent() : nullptr;
-	if (Mirror && (bLoaded || bHad))
-	{
-		Mirror->RefreshCapture(true, false);	// it was taken in the light before
-	}
 	UE_LOG(LogFM27LiveBridge, Log, TEXT("Stored light: %s"), bLoaded ? *StoredLightPath : *FString::Printf(TEXT("none for '%s' %s"), *ActiveStadiumLabel, *FileKind));
 }
 

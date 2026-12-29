@@ -460,6 +460,13 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 		else if (!PitchReflectionCaptureActor && (Label == TEXT("Env_PitchReflectionCapture") || Act->IsA<ASphereReflectionCapture>()))
 		{
 			PitchReflectionCaptureActor = Cast<ASphereReflectionCapture>(Act);
+			if (PitchReflectionCaptureActor)
+			{
+				// Never drawn. The engine measures the average brightness of baked captures only and takes 0 for one made while running, so with it
+				// reflections get up to 10,000 times too strong (ComputeMixingWeight) and the whole picture turns white. In tests that began only
+				// after several changes of bodies in one start (30 Dec 2026). Until then the picture was the same as without the capture.
+				PitchReflectionCaptureActor->GetCaptureComponent()->SetVisibility(false);
+			}
 		}
 		else if (Label.StartsWith(TEXT("Goal_Net")))
 		{
