@@ -3058,6 +3058,7 @@ void AFM27LiveBridgeActor::Tick(float DeltaTime)
 	UpdateDrone();
 	UpdateLampGlow();
 	UpdateSunFlare();
+	UpdateSnowLight();
 	RecordReplayPicture();
 	PauseOffscreenPoses();
 	ChoosePlayerLods();
