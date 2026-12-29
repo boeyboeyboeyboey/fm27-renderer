@@ -1153,7 +1153,8 @@ def _mowing_stripe_hlsl(pos_expr: str = "p", dirt: bool = False) -> str:
 
 def _stripe_gain_hlsl(amp_expr: str) -> str:
     """Stripe brightness: grass leaning away from the camera shows its lit blade sides, grass leaning towards it shows
-    tips and shade. Seen along the mowing lines (camera behind the goal) most of the contrast goes, as on TV."""
+    tips and shade. Seen along the mowing lines (camera behind the goal) most of the contrast goes, as on TV. At night the plugin sets
+    StripeTint below 1 (r.FM27.NightStripes), because the picture of the night has more contrast and stretched the bands."""
     return f"""
         float stripeFlat = lerp(0.45, 1.0, saturate(1.0 - abs(CamVecWS.z)));
         float stripeGain = 1.0 - ({amp_expr}) * (0.85 * viewDotMow * stripeFlat - 0.15 * (stripe * 2.0 - 1.0));
@@ -1953,6 +1954,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             "RainWater",
             "WetGrass",
             "Spots",
+            "StripeTint",
         ],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
@@ -1991,7 +1993,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.2);
 
         {TIRED_HLSL}
-        {_stripe_gain_hlsl("lerp(0.19, 0.07, is3G) * (1.0 - is4G * 0.75)")}
+        {_stripe_gain_hlsl("StripeTint * lerp(0.19, 0.07, is3G) * (1.0 - is4G * 0.75)")}
         bladeCol *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.35);
         bladeCol += grazing * h * 0.008 * float3(0.40, 0.50, 0.24);
 
@@ -2078,6 +2080,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
     p_wet_grass = make_scalar_param(mat, "WetGrass", 0.0, -300, 220)
     mel.connect_material_expressions(p_wet_grass, "", shell_col, "WetGrass")
     mel.connect_material_expressions(make_scalar_param(mat, "Spots", 1.0, -300, 300), "", shell_col, "Spots")
+    mel.connect_material_expressions(make_scalar_param(mat, "StripeTint", 1.0, -300, 380), "", shell_col, "StripeTint")
     mel.connect_material_expressions(s_dirt, "", shell_col, "Dirt")
 
     shell_col = add_grass_warmth(mat, shell_col, 360, -240)
@@ -2369,7 +2372,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
         -240,
         20,
         unreal.CustomMaterialOutputType.CMOT_FLOAT3,
-        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt", "SnowAround", "WetGrass", "Spots"],
+        ["UV", "WorldXY", "CamVecWS", "G4Col", "WearRGB", "SurfAggRGB", "LiveWearRGB", "LiveWearA", "Wetness", "Pattern", "TurfDesat", "TurfBright", "SnowCov", "PitchCond", "SurfType", "Dirt", "SnowAround", "WetGrass", "Spots", "StripeTint"],
         f"""
         float is3G = step(1.5, SurfType) * step(SurfType, 2.5);
         float isHybrid = step(7.5, SurfType);
@@ -2399,7 +2402,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
         float grazing = pow(1.0 - saturate(abs(CamVecWS.z)), 2.2);
 
         {TIRED_HLSL}
-        {_stripe_gain_hlsl("lerp(0.13, 0.05, is3G)")}
+        {_stripe_gain_hlsl("StripeTint * lerp(0.13, 0.05, is3G)")}
         col *= lerp(1.0, stripeGain, insidePitch + (1.0 - insidePitch) * 0.35);
         col += grazing * tip * 0.008 * float3(0.40, 0.50, 0.24);
 
@@ -2466,6 +2469,7 @@ def build_turf_clump_material(tex: dict[str, unreal.Texture2D], path: str = f"{M
     p_wet_grass = make_scalar_param(mat, "WetGrass", 0.0, -680, 820)
     mel.connect_material_expressions(p_wet_grass, "", clump_col, "WetGrass")
     mel.connect_material_expressions(make_scalar_param(mat, "Spots", 1.0, -680, 900), "", clump_col, "Spots")
+    mel.connect_material_expressions(make_scalar_param(mat, "StripeTint", 1.0, -680, 980), "", clump_col, "StripeTint")
     mel.connect_material_expressions(p_pat, "", clump_col, "Pattern")
     mel.connect_material_expressions(p_desat, "", clump_col, "TurfDesat")
     mel.connect_material_expressions(p_bright, "", clump_col, "TurfBright")
