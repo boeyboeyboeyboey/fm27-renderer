@@ -492,7 +492,8 @@ def _wear_fbm_hlsl(pos_expr: str = "WorldXY") -> str:
 def _rain_water_hlsl() -> str:
     """Water in the rain: short waves and the rings of the drops. RainWater is their strength (1 = normal, 0 = the still mirror before).
     waterSlope: the part a pixel can show. waterLost: the rest, as the variance of the slope, for the roughness, so that a lamp in the
-    water becomes a soft sheen from far away instead of flickering."""
+    water becomes a soft sheen from far away instead of flickering. SoftWater 1: from the match camera (2.5 cm per pixel and more) no
+    single wave is drawn any more. Each one was a white flake there, and a puddle under floodlights looked like foam."""
     waves = ((0.92, 0.39, 26.0, 0.050), (-0.57, 0.82, 19.0, 0.055), (0.21, -0.98, 13.0, 0.060), (-0.88, -0.47, 9.0, 0.060),
              (0.64, 0.77, 6.0, 0.055), (0.98, -0.19, 4.2, 0.050))       # direction, length in cm, slope
     drops = ((17.0, 2.3), (23.0, 1.9), (31.0, 1.6))                      # one drop per square of this many cm, times per second
@@ -500,6 +501,7 @@ def _rain_water_hlsl() -> str:
         float2 waterSlope = float2(0.0, 0.0);
         float waterLost = 0.0;
         float waterFoot = max(length(ddx(WorldXY)), length(ddy(WorldXY)));       // cm per pixel, along its longer side
+        float waveNear = lerp(1.0, saturate((2.5 - waterFoot) / 1.5), SoftWater);
         if (RainWater > 0.0 && Masks.x > 0.02) {{
             static const float4 WAVES[6] = {{ {", ".join("float4(%s)" % ", ".join(f"{v:.3f}" for v in w) for w in waves)} }};
             static const float2 DROPS[3] = {{ {", ".join("float2(%.1f, %.1f)" % d for d in drops)} }};
@@ -514,9 +516,12 @@ def _rain_water_hlsl() -> str:
                 float along = dot(WorldXY, dir) * k;
                 float bend = 2.6 * sin(across * 0.31 + along * 0.13 + i * 2.1 + TimeSec * 0.9) + 1.7 * sin(across * 0.73 - along * 0.21 + i * 4.3 - TimeSec * 1.7);
                 float amp = WAVES[i].w * chop * (0.95 + 0.75 * sin(across * 0.17 - along * 0.27 + i * 1.3 + TimeSec * 0.6));
-                float keep = saturate(1.5 - 3.0 * waterFoot / WAVES[i].z);
+                float keep = saturate(1.5 - 3.0 * waterFoot / WAVES[i].z) * waveNear;
                 waterSlope += dir * (amp * keep * cos(along - k * speed * TimeSec + bend));
-                waterLost += 0.5 * amp * amp * (1.0 - keep * keep);
+                // Of a wave that is too far away to draw only its mean strength counts (1.18 = the mean of the bracket above squared). With the
+                // strength of the place, the gloss of the water got a grid of pale dots.
+                float lost = lerp(amp * amp, 1.18 * WAVES[i].w * WAVES[i].w * chop * chop, 1.0 - waveNear);
+                waterLost += 0.5 * lost * (1.0 - keep * keep);
             }}
             float keepRing = saturate(1.5 - 3.0 * waterFoot / 2.9);
             if (rain > 0.01 && keepRing > 0.0) {{
@@ -669,8 +674,8 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
     ]
     col_inputs = hlsl_inputs + ["WearA", "SurfAggRGB", "SurfAggA", "TurfDesat", "TurfBright", "SnowCov", "Masks", "LiveWearA", "BladeNoise",
                                 "TuftAmount", "Dirt", "TurfDrift", "RainWater", "Spots"]
-    rgh_inputs = hlsl_inputs + ["SurfAggA", "Masks", "LiveWearA", "Dirt", "TimeSec", "RainRipples", "RainWater"]
-    nrm_inputs = hlsl_inputs + ["SurfAggNrm", "Masks", "TimeSec", "RainRipples", "LiveWearA", "RainWater"]
+    rgh_inputs = hlsl_inputs + ["SurfAggA", "Masks", "LiveWearA", "Dirt", "TimeSec", "RainRipples", "RainWater", "SoftWater"]
+    nrm_inputs = hlsl_inputs + ["SurfAggNrm", "Masks", "TimeSec", "RainRipples", "LiveWearA", "RainWater", "SoftWater"]
 
     turf_masks = make_custom_node(
         mat,
@@ -1058,7 +1063,7 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
         80,
         540,
         unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-        ["Wetness", "Masks", "WearRGB", "PitchCond", "SurfType", "LiveWearA", "RainWater", "WaterGloss"],
+        ["Wetness", "Masks", "WearRGB", "PitchCond", "SurfType", "LiveWearA", "RainWater", "WaterGloss", "SoftWater"],
         f"""
         float effSev = (1.0 - saturate(PitchCond)) * lerp(1.0, 0.34, step(7.5, SurfType));
         float baldThresh = {BALD_THRESH};
@@ -1067,7 +1072,9 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
         if (RainWater > 0.0) {{
             // Water reflects 2 % when seen from above, that is WaterGloss 0.255. 0.92 was nearly four times as much. Under floodlights the
             // plugin sends less: each of our lamps stands for many that hang apart, so in a mirror it is several times too bright.
-            wetSpec = lerp(lerp(0.24, 0.92, saturate(Wetness) * 0.22), WaterGloss, Masks.x * (1.0 - soil));
+            // Thin water is water too. With SoftWater 0 it is as smooth as water there but still shines like wet soil, twice as much.
+            float cover = lerp(Masks.x, smoothstep(0.0, 0.30, Masks.x), SoftWater);
+            wetSpec = lerp(lerp(0.24, 0.92, saturate(Wetness) * 0.22), WaterGloss, cover * (1.0 - soil));
         }}
         wetSpec *= 1.0 - 0.6 * {LIVE_BARE} * saturate(Wetness);
         return lerp(wetSpec, 0.38, Masks.y);
@@ -1083,6 +1090,10 @@ def build_broadcast_turf_material(tex: dict[str, unreal.Texture2D], path: str = 
     mel.connect_material_expressions(make_scalar_param(mat, "WaterGloss", 0.255, -240, 1320), "", turf_spec, "WaterGloss")
     for node in (turf_col, turf_rgh, turf_nrm, turf_spec):
         mel.connect_material_expressions(p_water, "", node, "RainWater")
+    p_soft = make_scalar_param(mat, "SoftWater", 1.0, -240, 1420)
+    for node in (turf_rgh, turf_nrm, turf_spec):
+        if not mel.connect_material_expressions(p_soft, "", node, "SoftWater"):
+            raise RuntimeError("SoftWater was not connected")
     mel.connect_material_expressions(n_time, "", turf_rgh, "TimeSec")
     mel.connect_material_expressions(p_ripples, "", turf_rgh, "RainRipples")
 
@@ -1521,7 +1532,7 @@ def _pitch_chalk_sdf_hlsl() -> str:
 
 def _turf_march_hlsl() -> str:
     """The blade layers of build_turf_grass_material, looked through by one pixel from the top down. Same heights, same blades and same
-    rules as TurfShellShearedXY and TurfShellOpacity there: change both together."""
+    rules as TurfShellShearedXY and TurfShellOpacity there: change both together. Only the fine grain of water from afar (SoftWater) is not in them."""
     return f"""
         Hit = 0.0;
         Depth = 0.0;
@@ -1579,6 +1590,15 @@ def _turf_march_hlsl() -> str:
         float outside = length(max(abs(Mid) - float2(5250.0, 3400.0), 0.0));
         // Whole tufts stand out of the water. Single blades alone average out at a few metres, then none reached above it.
         float tufts = (1.0 - distMix) * shallow * smoothstep(0.15, 0.55, puddleSub);
+        // From the match camera the blades in a puddle broke it up into flakes as large as a tuft, with hard edges, like foam. On photos of
+        // flooded pitches they are fine glints that get fewer towards the edge. So there the blades follow a noise about as fine as the picture,
+        // from 26 m on, because close shots of the match come from there with a long lens.
+        float waterFar = waterH > 0.0 ? SoftWater * shallow * smoothstep(600.0, 2600.0, length(ray)) : 0.0;
+        float grain = 0.5;
+        [branch] if (waterFar > 0.0) {{
+            grain = Texture2DSampleGrad(Noise, NoiseSampler, (Mid + wander) / 130.0, dxClump / 130.0, dyClump / 130.0).a;
+            grain = saturate((grain - 0.5) * 2.2 + 0.5);
+        }}
 
         // Below zero: look at half as many heights, then work out which one of the full set the blade reaches.
         // Not in puddles, where the water hides every height below its own.
@@ -1600,6 +1620,7 @@ def _turf_march_hlsl() -> str:
             float3 clump = Texture2DSampleGrad(Noise, NoiseSampler, (Mid + wander + mul(pull, blade - Mid)) / 105.0, dxClump / 105.0, dyClump / 105.0).rgb;
             float bladeField = lerp(fine.r, lerp(clump.g, max(clump.g, fine.r * 0.90), 0.42), distMix);
             bladeField = lerp(bladeField, clump.g * 0.55 + fine.r * 0.60, tufts);
+            bladeField = lerp(bladeField, clump.g * 0.35 + grain * 0.65, waterFar);
             bladeField = lerp(bladeField, saturate(bladeField * 0.55 + 0.48), is4G);
             bladeField *= lerp(1.0, 0.88, is3G * smoothstep(0.60, 0.05, h));
             float breakNoise = wearFbm * 0.62 + (fine.r - 0.5) * 0.24 + (clump.g - 0.5) * 0.18;
@@ -1780,7 +1801,7 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
             -120,
             unreal.CustomMaterialOutputType.CMOT_FLOAT3,
             ["Top", "CamPosWS", "Mid", "Noise", "Pattern", "LiveWearRGB", "LiveWearA", "WearRGB", "TimeSec", "Wind", "Masks", "PitchCond",
-             "SurfType", "Layers", "RainWater"],
+             "SurfType", "Layers", "RainWater", "SoftWater"],
             _turf_march_hlsl(),
             "TurfMarch",
         )
@@ -1795,7 +1816,8 @@ def build_turf_grass_material(tex: dict[str, unreal.Texture2D], one_pass: bool) 
                                    (live_wear["RGB"], "", "LiveWearRGB"), (live_wear["A"], "", "LiveWearA"), (s_wear, "", "WearRGB"), (n_time, "", "TimeSec"),
                                    (p_wind, "", "Wind"), (shell_masks, "", "Masks"), (p_cond, "", "PitchCond"), (p_surf, "", "SurfType"),
                                    (make_scalar_param(mat, "ShellLayers", 16.0, -560, 740), "", "Layers"),
-                                   (make_scalar_param(mat, "RainWater", 1.0, -560, 820), "", "RainWater")):
+                                   (make_scalar_param(mat, "RainWater", 1.0, -560, 820), "", "RainWater"),
+                                   (make_scalar_param(mat, "SoftWater", 1.0, -560, 900), "", "SoftWater")):
             if not mel.connect_material_expressions(node, output, march, name):
                 raise RuntimeError(f"TurfMarch input {name} was not connected")
         blade_fine, blade_fine_a, blade_clump = (march, "Fine"), (march, "FineA"), (march, "Clump")

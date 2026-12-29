@@ -109,6 +109,10 @@ static TAutoConsoleVariable<float> CVarFM27WaterGloss(
 	TEXT("r.FM27.WaterGloss"), 0.08f,
 	TEXT("How much the water on the pitch mirrors at night, 0.255 = like real water. Only with r.FM27.RainWater above 0."));
 
+static TAutoConsoleVariable<float> CVarFM27SoftWater(
+	TEXT("r.FM27.SoftWater"), 1.0f,
+	TEXT("Puddles in rain under floodlights, on every kind of pitch: 1 = fine glints and a soft rim from the match camera, 0 = white flakes that looked like foam, as before 30 Dec 2026. Nothing changes by day. Only with r.FM27.RainWater above 0. Can be changed during a match."));
+
 void AFM27LiveBridgeActor::InitializeLiveWearTexture()
 {
 	if (!LiveWearTex)
@@ -967,12 +971,15 @@ void AFM27LiveBridgeActor::UpdateTurfShellLayers()
 	// How much water mirrors: 0.255 is real water. Each of our floodlights stands for many that hang apart, so its mirror image is
 	// several times too bright.
 	const float WaterGloss = EffectiveLightingMode == 3 ? CVarFM27WaterGloss.GetValueOnGameThread() : (EffectiveLightingMode == 2 ? 0.15f : 0.255f);
+	// Only where lamps light the water. By day it has no lamp to mirror, and more open water would show as dark patches.
+	const float SoftWater = EffectiveLightingMode >= 2 ? FMath::Clamp(CVarFM27SoftWater.GetValueOnGameThread(), 0.0f, 1.0f) : 0.0f;
 	for (UMaterialInstanceDynamic* Mid : { PitchSurfaceMid.Get(), TurfShellsMid.Get() })
 	{
 		if (IsValid(Mid))
 		{
 			Mid->SetScalarParameterValue(TEXT("RainWater"), CVarFM27RainWater.GetValueOnGameThread());
 			Mid->SetScalarParameterValue(TEXT("WaterGloss"), WaterGloss);
+			Mid->SetScalarParameterValue(TEXT("SoftWater"), SoftWater);
 			Mid->SetScalarParameterValue(TEXT("SnowAround"), SnowAroundSwitch());
 		}
 	}
