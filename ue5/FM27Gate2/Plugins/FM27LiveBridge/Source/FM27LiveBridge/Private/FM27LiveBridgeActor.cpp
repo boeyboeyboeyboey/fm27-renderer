@@ -715,8 +715,8 @@ void AFM27LiveBridgeActor::EnsureSceneActorsBound()
 }
 
 static TAutoConsoleVariable<int32> CVarFM27PlayerBodies(
-	TEXT("r.FM27.PlayerBodies"), 6,
-	TEXT("6 = everything repaired, 5 = arms end just inside the sleeves, 4 = with black triangles in some creases, 3 = and the picture of the kit is smeared over the shoulders, 2 = and the shorts come through the shirt when a leg is raised, ")
+	TEXT("r.FM27.PlayerBodies"), 7,
+	TEXT("7 = everything repaired, 6 = the back of the shirt follows the groove of the spine, as before 29 Dec 2026, 5 = arms end just inside the sleeves, 4 = with black triangles in some creases, 3 = and the picture of the kit is smeared over the shoulders, 2 = and the shorts come through the shirt when a leg is raised, ")
 	TEXT("1 = shorts with two separate legs only, 0 = the bodies before 25 Dec 2026. Can be changed during a match."));
 
 static TAutoConsoleVariable<int32> CVarFM27EvenMotion(
@@ -771,7 +771,7 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	{
 		return;
 	}
-	const TPair<const TCHAR*, int32> Folders[] = { { TEXT("/FM27LiveBridge/Players8/"), 6 }, { TEXT("/FM27LiveBridge/Players7/"), 5 }, { TEXT("/FM27LiveBridge/Players6/"), 4 }, { TEXT("/FM27LiveBridge/Players5/"), 3 }, { TEXT("/FM27LiveBridge/Players4/"), 2 }, { TEXT("/FM27LiveBridge/Players3/"), 1 }, { TEXT("/FM27LiveBridge/Players2/"), 1 }, { TEXT("/FM27LiveBridge/Players/"), 0 } };
+	const TPair<const TCHAR*, int32> Folders[] = { { TEXT("/FM27LiveBridge/Players9/"), 7 }, { TEXT("/FM27LiveBridge/Players8/"), 6 }, { TEXT("/FM27LiveBridge/Players7/"), 5 }, { TEXT("/FM27LiveBridge/Players6/"), 4 }, { TEXT("/FM27LiveBridge/Players5/"), 3 }, { TEXT("/FM27LiveBridge/Players4/"), 2 }, { TEXT("/FM27LiveBridge/Players3/"), 1 }, { TEXT("/FM27LiveBridge/Players2/"), 1 }, { TEXT("/FM27LiveBridge/Players/"), 0 } };
 	for (const TPair<const TCHAR*, int32>& Folder : Folders)
 	{
 		const FString Copy = Folder.Key + Name;
@@ -797,7 +797,7 @@ static void UseBodyWithLods(TObjectPtr<USkeletalMesh>& Body)
 	}
 }
 
-/** Tells the kits which layout of the picture to use. Only the bodies in Players3 to Players8 and the sleeves in Keepers2 have the one that goes around the
+/** Tells the kits which layout of the picture to use. Only the bodies in Players3 to Players9 and the sleeves in Keepers2 have the one that goes around the
  *  shirt. All players share the kit materials, so one part without it keeps everybody on the old layout. */
 void AFM27LiveBridgeActor::UpdateKitPrint()
 {
@@ -805,17 +805,21 @@ void AFM27LiveBridgeActor::UpdateKitPrint()
 	{
 		const FString Package = Body ? Body->GetOutermost()->GetName() : FString();
 		return !Body || Package.StartsWith(TEXT("/FM27LiveBridge/Players3/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players4/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players5/"))
-			|| Package.StartsWith(TEXT("/FM27LiveBridge/Players6/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players7/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players8/"));
+			|| Package.StartsWith(TEXT("/FM27LiveBridge/Players6/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players7/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players8/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players9/"));
 	};
 	bool bBodiesHaveIt = PlayerMeshAsset && HasIt(PlayerMeshAsset) && HasIt(FemalePlayerMeshAsset);
 	const auto HasRoom = [](const USkeletalMesh* Body)
 	{
 		const FString Package = Body ? Body->GetOutermost()->GetName() : FString();
 		return !Body || Package.StartsWith(TEXT("/FM27LiveBridge/Players5/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players6/"))
-			|| Package.StartsWith(TEXT("/FM27LiveBridge/Players7/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players8/"));
+			|| Package.StartsWith(TEXT("/FM27LiveBridge/Players7/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players8/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players9/"));
 	};
 	bool bRoomUnderShirt = PlayerMeshAsset && HasRoom(PlayerMeshAsset) && HasRoom(FemalePlayerMeshAsset);
-	const auto HasLongSkin = [](const USkeletalMesh* Body) { return Body && Body->GetOutermost()->GetName().StartsWith(TEXT("/FM27LiveBridge/Players8/")); };
+	const auto HasLongSkin = [](const USkeletalMesh* Body)
+	{
+		const FString Package = Body ? Body->GetOutermost()->GetName() : FString();
+		return Package.StartsWith(TEXT("/FM27LiveBridge/Players8/")) || Package.StartsWith(TEXT("/FM27LiveBridge/Players9/"));
+	};
 	bool bLongSkin = HasLongSkin(PlayerMeshAsset) || HasLongSkin(FemalePlayerMeshAsset);	// one is enough: on the short arms of older bodies it does next to nothing
 	for (const TArray<TObjectPtr<USkeletalMesh>>* Bodies : { &MaleBodyTypeMeshes, &FemaleBodyTypeMeshes })
 	{
