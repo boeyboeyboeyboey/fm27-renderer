@@ -929,6 +929,9 @@ private:
 	double BreakShotWantedSec = -1.0e9;	// real time
 	bool ChooseSweep();
 	void DrawHeldBall();
+	TSharedPtr<struct FFM27Apart> BodiesApart;
+	void UpdatePlayersApart(const FFM27FrameSlot& Slot, double Dt, bool bCut);
+	FVector PlayerApartShift(int32 Entity) const;
 	TSharedPtr<struct FFM27Tactics> Tactics;
 	void UpdateTacticLines();
 	TSharedPtr<struct FFM27Drone> Drone;

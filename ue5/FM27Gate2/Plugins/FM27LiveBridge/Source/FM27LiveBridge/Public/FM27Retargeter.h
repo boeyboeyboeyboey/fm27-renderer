@@ -35,6 +35,7 @@ struct FFM27MotionPolishConfig
 	FVector GlancePointCm = FVector::ZeroVector;
 	float   GlanceSide = 1.0f;				// the shoulder it goes over, kept when the point passes behind the back
 	float   MaxGlanceYawDeg = 65.0f;		// against the chest
+	FVector RootShiftCm = FVector::ZeroVector;	// he is drawn this far from where FM27 has him (UpdatePlayersApart). Not part of his speed, or he would lean into it
 };
 
 struct FFM27EntityPoseState

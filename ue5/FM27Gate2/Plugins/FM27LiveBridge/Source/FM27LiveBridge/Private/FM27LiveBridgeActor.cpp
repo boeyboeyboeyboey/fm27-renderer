@@ -2144,6 +2144,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 
 	UpdateBallCarrier((Slot.FrameFlags & EFM27FrameFlags::BallValid) != 0u, Slot.MatchTime);
 	const bool bMatchStands = bDuplicateFrameSeq || (Slot.FrameFlags & EFM27FrameFlags::IsPaused) != 0u;
+	UpdatePlayersApart(Slot, bMatchStands ? 0.0 : FMath::Clamp(static_cast<double>(MatchDt), 0.0, 0.1), bGlobalTimeCut);
 	FTransform LocalTransforms[FM27_MANNY_BODY_BONE_COUNT];
 	int32 NewVisibleCount = 0;
 
@@ -2208,6 +2209,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 
 		const bool bWasHidden = Act->IsHidden();
 		const FVector RawRootPosBeforePolish = RootPosCm;
+		RootPosCm += PlayerApartShift(static_cast<int32>(i));	// everything from here on follows, his measured speed does not
 		const bool bBallValidNow = (Slot.FrameFlags & EFM27FrameFlags::BallValid) != 0u;
 		const bool bForceSnap = bGlobalTimeCut || bWasHidden || !bHasEntityPrevPos[i];
 
@@ -2219,6 +2221,7 @@ void AFM27LiveBridgeActor::ApplyFrame(const FFM27FrameSlot& Slot, const FFM27Mat
 		PolishCfg.bEnableHeadBallTracking = bEnableMotionPolish && bEnableHeadBallTracking;
 		// Goalkeepers track long plays across the half (55 m vs 38 m for outfielders)
 		PolishCfg.MaxHeadLookDistCm = EntityIsGoalkeeper[i] ? 5500.0f : 3800.0f;
+		PolishCfg.RootShiftCm = PlayerApartShift(static_cast<int32>(i));
 
 		UpdateHeadGlance(static_cast<int32>(i), bMatchStands ? 0.0f : PoseDt, bForceSnap, RootPosCm, RootRot, bBallValidNow, PolishCfg);
 
