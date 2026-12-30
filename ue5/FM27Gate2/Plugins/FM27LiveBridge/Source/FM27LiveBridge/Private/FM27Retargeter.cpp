@@ -491,10 +491,11 @@ void FFM27Retargeter::ApplyMotionPolish(
 	const double SafeDt = FMath::Clamp(static_cast<double>(DeltaTime), 0.001, 0.25);
 
 	const FVector RawRootPosCm = InOutRootPosCm;
+	const FVector OwnRootPosCm = RawRootPosCm - Config.RootShiftCm;		// where FM27 has him, for speed and lean
 	const FQuat RawRootRot = InOutRootRot.GetNormalized();
 
 	// 1. Teleport / cut / first-frame detection
-	const double RawDispCm = InOutState.bHasFilteredPose ? FVector::Dist(RawRootPosCm, InOutState.PrevRawRootPosCm) : 0.0;
+	const double RawDispCm = InOutState.bHasFilteredPose ? FVector::Dist(OwnRootPosCm, InOutState.PrevRawRootPosCm) : 0.0;
 	const bool bTeleportReset = bForceTeleportSnap || !InOutState.bHasFilteredPose || (RawDispCm > 180.0);
 	InOutState.bWasTeleportReset = bTeleportReset;
 
@@ -507,7 +508,7 @@ void FFM27Retargeter::ApplyMotionPolish(
 		{
 			InOutState.FilteredLocalRot[b] = InOutLocalTransforms[b].GetRotation().GetNormalized();
 		}
-		InOutState.PrevRawRootPosCm = RawRootPosCm;
+		InOutState.PrevRawRootPosCm = OwnRootPosCm;
 		InOutState.SmoothedVelCmPerSec = FVector::ZeroVector;
 		InOutState.SmoothedAccelCmPerSec2 = FVector::ZeroVector;
 		InOutState.FilteredPelvisDropCm = 0.0f;
@@ -534,7 +535,7 @@ void FFM27Retargeter::ApplyMotionPolish(
 	else
 	{
 		// 2. Smooth velocity & horizontal acceleration (clamped to physically plausible athletics bounds)
-		FVector RawVel = (RawRootPosCm - InOutState.PrevRawRootPosCm) / SafeDt;
+		FVector RawVel = (OwnRootPosCm - InOutState.PrevRawRootPosCm) / SafeDt;
 		const double RawSpeed = RawVel.Size();
 		if (RawSpeed > 1250.0)
 		{
@@ -553,7 +554,7 @@ void FFM27Retargeter::ApplyMotionPolish(
 		}
 		const double AccelAlpha = 1.0 - FMath::Exp(-SafeDt / 0.085);
 		InOutState.SmoothedAccelCmPerSec2 = FMath::Lerp(InOutState.SmoothedAccelCmPerSec2, RawAccel, AccelAlpha);
-		InOutState.PrevRawRootPosCm = RawRootPosCm;
+		InOutState.PrevRawRootPosCm = OwnRootPosCm;
 
 		// 3. Velocity-aware temporal pose smoothing (smooths 22-27 Hz tick jitter; tightens on kicks/turns)
 		if (Config.bEnableTemporalSmoothing)
