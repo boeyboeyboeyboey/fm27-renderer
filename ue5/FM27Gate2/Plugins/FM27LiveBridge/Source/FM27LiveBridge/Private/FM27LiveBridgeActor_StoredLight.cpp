@@ -49,12 +49,12 @@ static TAutoConsoleVariable<int32> CVarFM27QuickLight(
 	TEXT("At a ground without stored light: 1 = a rough one is calculated first and shown until the full one is there, 0 = the same sky light everywhere until then."),
 	ECVF_Default);
 
-/** Share of a lamp's stored power that is its direct light: none for lamps with shadows, none in rain, because the wet pitch mirrors
- *  the lamps, and on clear days and evenings only for the four far lamps (r.FM27.DayFloodlights 0). */
 static TAutoConsoleVariable<float> CVarFM27StandShade(
 	TEXT("r.FM27.StandShade"), 2.5f,
-	TEXT("Light in the shade of the stands on a clear day: 2.5 = two and a half times as much, as in match videos, 1 = as before 29 Dec 2026. Rows in the sun, pitch and players hardly change. Can be changed during a match."));
+	TEXT("Light in the shade of the stands on a clear day: 2.5 = two and a half times as much, as in match videos, 1 = as before 29 Dec 2026. Rows in the sun hardly change, pitch and players not at all. Can be changed during a match."));
 
+/** Share of a lamp's stored power that is its direct light: none for lamps with shadows, none in rain, because the wet pitch mirrors
+ *  the lamps, and on clear days and evenings only for the four far lamps (r.FM27.DayFloodlights 0). */
 static float StoredLampShare(const FString& Kind, const ULightComponent* Lamp)
 {
 	const USpotLightComponent* Spot = Cast<USpotLightComponent>(Lamp);
@@ -263,13 +263,11 @@ void AFM27LiveBridgeActor::RemoveStoredLight()
 	StoredLightRegistry = nullptr;
 }
 
-/** Sky light, bounce light and the lamps of the stands, worked out beforehand for one stadium and one kind of light, handed to the engine as its volumetric lightmap:
- *  every movable part then reads per pixel how much light reaches that place from each direction. The file holds the engine's own
- *  layout. */
 /** More of the stored light where the stands are. The file holds the light of sky, bounce and lamps, not of the sun, so rows in the sun hardly
-	change. Over the pitch and up to the boards the factor is 1. No place gets more than 60% of the light there is in the open over the pitch:
-	a mast or the front of a roof stand under the open sky and keep what they have. */
-static void LiftStands(FPrecomputedVolumetricLightmapData& Data, const FBox& Room, float Factor)
+	change. Over the pitch and up to the boards the factor is 1. No place is raised above 60% of the light in the open:
+	a mast or the front of a roof stand under the open sky and keep what they have. False if the file
+	has no light over the pitch to compare with: then nothing changes. */
+static bool LiftStands(FPrecomputedVolumetricLightmapData& Data, const FBox& Room, float Factor)
 {
 	constexpr int32 Points = 5;		// a brick has 4 steps and one more point on its far side
 	const FIntVector Cells = Data.IndirectionTextureDimensions, Texels = Data.BrickDataDimensions, Slots = Texels / Points;
@@ -298,23 +296,36 @@ static void LiftStands(FPrecomputedVolumetricLightmapData& Data, const FBox& Roo
 		}
 	}
 	auto Brightness = [](const FFloat3Packed& Point) { return Point.ToLinearColor().GetLuminance(); };
-	double Open = 0.0;
+	// The light in the open: the mean over the pitch or, in a nearly closed bowl whose pitch lies in the shade, nearly the brightest above the roofs.
+	double Pitch = 0.0;
 	int32 Places = 0;
+	TArray<float> Above;
 	for (const FBrick& Brick : Bricks)
 	{
 		const FVector Middle = Room.Min + (FVector(Brick.Cell) + Brick.Size * 0.5) * CellSize;
-		if (FMath::Abs(Middle.X) < 4500.0 && FMath::Abs(Middle.Y) < 2800.0 && Middle.Z > 500.0 && Middle.Z < 2500.0)
+		const bool bPitch = FMath::Abs(Middle.X) < 4500.0 && FMath::Abs(Middle.Y) < 2800.0 && Middle.Z > 500.0 && Middle.Z < 2500.0;
+		const bool bAbove = FMath::Max(FMath::Abs(Middle.X) - 5900.0, FMath::Abs(Middle.Y) - 4000.0) > 500.0 && Middle.Z > Room.Min.Z + 0.8 * Room.GetSize().Z;
+		if (bPitch || bAbove)
 		{
 			const FIntVector At = Brick.Slot * Points + FIntVector(2);
-			Open += Brightness(Light[At.X + int64(Texels.X) * (At.Y + int64(Texels.Y) * At.Z)]);
-			++Places;
+			const float Here = Brightness(Light[At.X + int64(Texels.X) * (At.Y + int64(Texels.Y) * At.Z)]);
+			if (bAbove)
+			{
+				Above.Add(Here);
+			}
+			else
+			{
+				Pitch += Here;
+				++Places;
+			}
 		}
 	}
 	if (Places == 0)
 	{
-		return;
+		return false;
 	}
-	const float Most = static_cast<float>(0.6 * Open / Places);
+	Above.Sort();
+	const float Most = 0.6f * FMath::Max(static_cast<float>(Pitch / Places), Above.IsEmpty() ? 0.0f : Above[Above.Num() * 9 / 10]);
 	ParallelFor(Bricks.Num(), [&](int32 BrickIndex)
 	{
 		const FBrick& Brick = Bricks[BrickIndex];
@@ -336,8 +347,12 @@ static void LiftStands(FPrecomputedVolumetricLightmapData& Data, const FBox& Roo
 			}
 		}
 	}, EParallelForFlags::Unbalanced);
+	return true;
 }
 
+/** Sky light, bounce light and the lamps of the stands, worked out beforehand for one stadium and one kind of light, handed to the engine as its volumetric lightmap:
+ *  every movable part then reads per pixel how much light reaches that place from each direction. The file holds the engine's own
+ *  layout. */
 void AFM27LiveBridgeActor::UpdateStoredLight()
 {
 	UWorld* World = GetWorld();
@@ -442,8 +457,8 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 			if (Shade > 1.0f && StoredLightKind == TEXT("day1") && !bStadiumRoofClosed && !bStadiumIndoorLighting)
 			{
 				const double Started = FPlatformTime::Seconds();
-				LiftStands(Data, FBox(FVector(Head.Min), FVector(Head.Max)), Shade);
-				UE_LOG(LogFM27LiveBridge, Display, TEXT("[StandShade] %s: %.1f times the light in the stands, %.1f ms"), *ActiveStadiumLabel, Shade, (FPlatformTime::Seconds() - Started) * 1000.0);
+				const bool bLifted = LiftStands(Data, FBox(FVector(Head.Min), FVector(Head.Max)), Shade);
+				UE_LOG(LogFM27LiveBridge, Display, TEXT("[StandShade] %s: %.1f times the light in the stands, %.1f ms"), *ActiveStadiumLabel, bLifted ? Shade : 1.0f, (FPlatformTime::Seconds() - Started) * 1000.0);
 			}
 			Data.FinalizeImport();
 			StoredLight = MakeShared<FPrecomputedVolumetricLightmap>();
