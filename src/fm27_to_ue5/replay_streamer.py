@@ -501,7 +501,7 @@ def build_frame_slot(
     slot.clock_minutes = int(clip.clock_minutes[frame_idx]) + CLOCK_ADD_MINUTES
     slot.clock_seconds = int(clip.clock_seconds[frame_idx])
     slot.injury_time = 0
-    slot.match_period = 6  # FirstHalf
+    slot.match_period = 6 if int(clip.clock_minutes[0]) + CLOCK_ADD_MINUTES < 45 else 7  # first or second half by the clip's first frame, recordings don't say
     slot.match_state_flags = 1
     slot.playback_mode = 3
     slot.playback_speed = 1.0

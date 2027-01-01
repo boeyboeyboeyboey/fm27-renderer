@@ -160,7 +160,7 @@ void AFM27LiveBridgeActor::BeginGoalGraphic(int32 Side)
 	{
 		G.Name = Club(TeamId, false, TEXT("GOAL"));
 	}
-	const FString Minute = FString::Printf(TEXT("%d'"), BoardClockMin + 1);	// no 45+2: how FM27 counts stoppage time is not known
+	const FString Minute = GetMinuteText();
 	NoteGoal(Side, Scorer, Minute);
 	G.Detail = TEXT("GOAL   ") + Minute;
 	if (bStrike)

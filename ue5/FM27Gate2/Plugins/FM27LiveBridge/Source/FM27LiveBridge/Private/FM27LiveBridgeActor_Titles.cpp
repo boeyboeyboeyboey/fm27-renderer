@@ -17,7 +17,8 @@ static TAutoConsoleVariable<int32> CVarFM27MatchTitles(
 struct FFM27MatchTitles
 {
 	// SI.Match.MatchPeriod, as FM27 sends it
-	enum EPeriod { KickOff = 0, HalfTime = 1, ExtraTimeKickOff = 2, ExtraTimeHalfTime = 3, FullTime = 5 };
+	enum EPeriod { KickOff = 0, HalfTime = 1, ExtraTimeKickOff = 2, ExtraTimeHalfTime = 3, Penalties = 4, FullTime = 5,
+		FirstHalf = 6, SecondHalf = 7, ExtraTimeFirstHalf = 8, ExtraTimeSecondHalf = 9 };
 
 	struct FGoalNote
 	{
@@ -72,6 +73,33 @@ FFM27MatchTitles& AFM27LiveBridgeActor::GetMatchTitles()
 void AFM27LiveBridgeActor::NoteGoal(int32 Side, const FString& Name, const FString& Minute)
 {
 	GetMatchTitles().Goals.Add({ Side, Side == 0 ? BoardHomeScore : BoardAwayScore, Name, Minute });
+}
+
+/** The minute as TV writes it: 13', in stoppage time 45+2' or 90+3'. FM27's clock runs on there (92:38 with (+8) beside it, clip_20261218_023131),
+    and 46:10 can be both halves, so the match period decides. */
+FString AFM27LiveBridgeActor::GetMinuteText()
+{
+	const int32 Minute = BoardClockMin + 1;		// 12:22 is the 13th
+	int32 Last = Minute > 120 ? 120 : 90;		// period not sent, or the goal came with the whistle
+	bool bSure = false;
+	switch (GetMatchTitles().Period)
+	{
+	case FFM27MatchTitles::FirstHalf: Last = 45; bSure = true; break;
+	case FFM27MatchTitles::SecondHalf: Last = 90; bSure = true; break;
+	case FFM27MatchTitles::ExtraTimeFirstHalf: Last = 105; bSure = true; break;
+	case FFM27MatchTitles::ExtraTimeSecondHalf: Last = 120; bSure = true; break;
+	// Not seen in a running match yet whether these stay on after the restart. Then the added time has to be announced as well,
+	// and a clock far past the half belongs to the next one.
+	case FFM27MatchTitles::KickOff: Last = Minute > 65 ? 90 : 45; break;
+	case FFM27MatchTitles::HalfTime: Last = 90; break;
+	case FFM27MatchTitles::ExtraTimeKickOff: Last = Minute > 115 ? 120 : 105; break;
+	case FFM27MatchTitles::ExtraTimeHalfTime: Last = 120; break;
+	case FFM27MatchTitles::Penalties: Last = Minute; break;
+	default: bSure = true; break;
+	}
+	const FString Text = Minute > Last && (bSure || BoardAddedMin > 0) ? FString::Printf(TEXT("%d+%d'"), Last, Minute - Last) : FString::Printf(TEXT("%d'"), Minute);
+	UE_LOG(LogFM27LiveBridge, Log, TEXT("[Graphic] minute %s: clock %d:%02d, period %d, added time %d"), *Text, BoardClockMin, BoardClockSec, static_cast<int32>(GetMatchTitles().Period), BoardAddedMin);
+	return Text;
 }
 
 void AFM27LiveBridgeActor::TakeBackGoals()

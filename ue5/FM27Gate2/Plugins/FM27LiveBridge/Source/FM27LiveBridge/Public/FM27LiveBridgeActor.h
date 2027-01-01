@@ -922,6 +922,7 @@ private:
 	struct FFM27MatchTitles& GetMatchTitles();
 	void NoteGoal(int32 Side, const FString& Name, const FString& Minute);
 	void TakeBackGoals();
+	FString GetMinuteText();
 	void WatchMatchPeriod(const FFM27FrameSlot& Slot, int64 Generation, bool bReplay);
 	bool AreMatchTitlesOn() const;
 	void ShowMatchTitle(const FString& Heading, double WaitSec, double LongestSec);
