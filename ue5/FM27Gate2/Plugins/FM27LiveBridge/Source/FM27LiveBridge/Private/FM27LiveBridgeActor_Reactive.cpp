@@ -362,6 +362,10 @@ void AFM27LiveBridgeActor::UpdateReactiveStadiumSystems(float DeltaTime)
 		LedPerimeterMid->SetScalarParameterValue(TEXT("LedEventMode"), static_cast<float>(ActiveBoardEventMode));
 		LedPerimeterMid->SetScalarParameterValue(TEXT("LedEventTimer"), ActiveBoardEventTimer);
 		LedPerimeterMid->SetScalarParameterValue(TEXT("LedIntensity"), LedEmissive);
+		// Under clouds the camera is white-balanced (r.FM27.GreyClouds). The boards shine by themselves and are white already: this takes it back
+		static const auto* GreyClouds = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.FM27.GreyClouds"));
+		const float Balance = GreyClouds && EffectiveLightingMode == 1 && EffectiveWeatherMode == 2 ? FMath::Clamp(GreyClouds->GetValueOnGameThread(), 0.0f, 1.5f) : 0.0f;
+		LedPerimeterMid->SetVectorParameterValue(TEXT("LedTint"), FLinearColor(1.0f + 0.108f * Balance, 1.0f - 0.025f * Balance, 1.0f + 0.002f * Balance, 1.0f));
 		LedPerimeterMid->SetVectorParameterValue(TEXT("HomeColor"), LedMain);
 		LedPerimeterMid->SetVectorParameterValue(TEXT("HomeSecColor"), LedSecond);
 		LedPerimeterMid->SetVectorParameterValue(TEXT("AwayColor"), LedOther);
