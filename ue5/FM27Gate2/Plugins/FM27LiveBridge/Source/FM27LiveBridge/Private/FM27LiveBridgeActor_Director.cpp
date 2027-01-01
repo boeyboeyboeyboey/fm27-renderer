@@ -15,6 +15,10 @@ static TAutoConsoleVariable<int32> CVarFM27Director(
 	TEXT("r.FM27.Director"), 1,
 	TEXT("1 = the TV cameras show the taker of a set piece and the shooter after a miss, 2 = FM27's own camera too, 0 = never."));
 
+static TAutoConsoleVariable<float> CVarFM27ManagerHeight(
+	TEXT("r.FM27.ManagerHeight"), 0.0f,
+	TEXT("Height of the manager whose eyes the manager's view uses, in cm. 0 = as FM27 sends it for the manager of that bench, 183 if it sends none."));
+
 /** Everything the two cameras and the director remember. Kept outside the actor, whose size is limited. Places in cm. */
 struct FFM27MoreCameras
 {
@@ -90,7 +94,7 @@ namespace FM27Bridge_Director
 
 	// Manager's view: his eyes, not a camera, so it hardly zooms. FM27 has both managers 2 m behind the near touchline and 6 to 12 m beside the
 	// halfway line, but its plugin does not send where they are.
-	constexpr double ManagerEyeCm = 174.0;
+	constexpr double ManagerHeightCm = 183.0;	// if FM27 does not send his height
 	constexpr double ManagerPlaceX = 850.0;
 	constexpr double ManagerDriftCm = 260.0;	// walks along with the play that far
 	constexpr double ManagerPlaceY = -3610.0;
@@ -407,6 +411,30 @@ void AFM27LiveBridgeActor::ResetManagerView()
 	C.ManagerZoom = 1.0;
 }
 
+/** How high the eyes of the manager on this bench are. FM27 sends the height of both managers, the home one stands on the -X side (both halves of two
+    matches). Eyes sit at about 93% of a person's height, the shoes add 2.5 cm. */
+double AFM27LiveBridgeActor::GetManagerEyeCm(int32 Bench) const
+{
+	double HeightCm = CVarFM27ManagerHeight.GetValueOnGameThread();
+	if (HeightCm <= 0.0)
+	{
+		HeightCm = ManagerHeightCm;
+		if (Reader.HasValidMeta())
+		{
+			const FFM27MatchMetaBlock& Meta = Reader.GetCachedMeta();
+			for (uint32 n = 0; n < FMath::Min(Meta.EntityDescriptorCount, FM27_MAX_ENTITIES); ++n)
+			{
+				const FFM27EntityDescriptor& Person = Meta.Entities[n];
+				if (Person.Kind == EFM27EntityKindCode::Manager && Person.TeamIndex == (Bench == 0 ? 1 : 0) && Person.HeightMetres > 1.4f && Person.HeightMetres < 2.2f)
+				{
+					HeightCm = 100.0 * Person.HeightMetres;
+				}
+			}
+		}
+	}
+	return 0.93 * FMath::Clamp(HeightCm, 140.0, 220.0) + 2.5;
+}
+
 /** Through the eyes of a manager in his technical area. He follows the ball with his head. */
 void AFM27LiveBridgeActor::UpdateManagerView(const FVector& BallPosCm)
 {
@@ -416,7 +444,7 @@ void AFM27LiveBridgeActor::UpdateManagerView(const FVector& BallPosCm)
 	const bool bFresh = C.bManagerFresh || PlaySec - C.ManagerSec > 0.5 || FVector::Dist2D(BallPosCm, C.ManagerBall) > 1000.0;	// another highlight: a cut
 	const double Drift = ManagerDriftCm * FMath::Clamp(BallPosCm.X / 4000.0, -1.0, 1.0);
 	C.Drift = bFresh ? Drift : C.Drift + (1.0 - FMath::Exp(-0.4 * Dt)) * (Drift - C.Drift);
-	FVector Wanted(End * ManagerPlaceX + C.Drift + C.Steps.X, FMath::Min(ManagerPlaceY + C.Steps.Y, -3450.0), ManagerEyeCm);
+	FVector Wanted(End * ManagerPlaceX + C.Drift + C.Steps.X, FMath::Min(ManagerPlaceY + C.Steps.Y, -3450.0), GetManagerEyeCm(C.Bench));
 	const FVector2D Sight = FVector2D(BallPosCm.X - Wanted.X, BallPosCm.Y - Wanted.Y).GetSafeNormal();
 	const FVector2D ToRight(-Sight.Y, Sight.X);
 	int32 Official = INDEX_NONE;

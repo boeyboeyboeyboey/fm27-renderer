@@ -891,6 +891,7 @@ private:
 	void ChooseFollowedPlayer(int32 Step);
 	bool UpdatePlayerCamera(const FVector& BallPosCm);
 	void UpdateManagerView(const FVector& BallPosCm);
+	double GetManagerEyeCm(int32 Bench) const;
 	FString GetFollowedPlayerLabel() const;
 	void UpdateDirector(const FFM27FrameSlot& Slot, double NowSec, bool bMayCut);
 	bool StartDirectedShot(EFM27Shot Kind, int32 Person, double NowSec);
