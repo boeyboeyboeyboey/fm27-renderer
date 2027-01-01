@@ -2,6 +2,7 @@
 #include "FM27LiveBridgeActorInternal.h"
 #include "FM27LiveBridgeModule.h"
 
+#include "Async/ParallelFor.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -21,6 +22,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "Math/PackedVector.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PrecomputedVolumetricLightmap.h"
@@ -49,6 +51,10 @@ static TAutoConsoleVariable<int32> CVarFM27QuickLight(
 
 /** Share of a lamp's stored power that is its direct light: none for lamps with shadows, none in rain, because the wet pitch mirrors
  *  the lamps, and on clear days and evenings only for the four far lamps (r.FM27.DayFloodlights 0). */
+static TAutoConsoleVariable<float> CVarFM27StandShade(
+	TEXT("r.FM27.StandShade"), 2.5f,
+	TEXT("Light in the shade of the stands on a clear day: 2.5 = two and a half times as much, as in match videos, 1 = as before 29 Dec 2026. Rows in the sun, pitch and players hardly change. Can be changed during a match."));
+
 static float StoredLampShare(const FString& Kind, const ULightComponent* Lamp)
 {
 	const USpotLightComponent* Spot = Cast<USpotLightComponent>(Lamp);
@@ -115,6 +121,13 @@ void AFM27LiveBridgeActor::UpdateStoredLightIfDue()
 		}
 	}
 	static int32 LampSetting = 1, QuickSetting = 1;
+	static float ShadeSetting = CVarFM27StandShade.GetValueOnGameThread();
+	if (CVarFM27StandShade.GetValueOnGameThread() != ShadeSetting)
+	{
+		ShadeSetting = CVarFM27StandShade.GetValueOnGameThread();
+		StoredLightPath.Reset();	// the file is read again
+		bStoredLightDue = true;
+	}
 	if (bStoredLightDue || CVarFM27StoredLight.GetValueOnGameThread() != StoredLightSetting || CVarFM27StoredLamps.GetValueOnGameThread() != LampSetting
 		|| CVarFM27QuickLight.GetValueOnGameThread() != QuickSetting)
 	{
@@ -253,6 +266,78 @@ void AFM27LiveBridgeActor::RemoveStoredLight()
 /** Sky light, bounce light and the lamps of the stands, worked out beforehand for one stadium and one kind of light, handed to the engine as its volumetric lightmap:
  *  every movable part then reads per pixel how much light reaches that place from each direction. The file holds the engine's own
  *  layout. */
+/** More of the stored light where the stands are. The file holds the light of sky, bounce and lamps, not of the sun, so rows in the sun hardly
+	change. Over the pitch and up to the boards the factor is 1. No place gets more than 60% of the light there is in the open over the pitch:
+	a mast or the front of a roof stand under the open sky and keep what they have. */
+static void LiftStands(FPrecomputedVolumetricLightmapData& Data, const FBox& Room, float Factor)
+{
+	constexpr int32 Points = 5;		// a brick has 4 steps and one more point on its far side
+	const FIntVector Cells = Data.IndirectionTextureDimensions, Texels = Data.BrickDataDimensions, Slots = Texels / Points;
+	const FVector CellSize = Room.GetSize() / FVector(Cells);
+	const uint8* Read = Data.IndirectionTexture.Data.GetData();
+	FFloat3Packed* Light = reinterpret_cast<FFloat3Packed*>(Data.BrickData.AmbientVector.Data.GetData());
+	// Every brick once, whichever of its cells still shows it: small bricks lie over parts of the large ones, often over their first cell.
+	struct FBrick { FIntVector Slot; FIntVector Cell; int32 Size; };
+	TArray<FBrick> Bricks;
+	TBitArray<> Known(false, Slots.X * Slots.Y * Slots.Z);
+	for (int32 Z = 0; Z < Cells.Z; ++Z)
+	{
+		for (int32 Y = 0; Y < Cells.Y; ++Y)
+		{
+			for (int32 X = 0; X < Cells.X; ++X, Read += 4)
+			{
+				const int32 Size = Read[3];		// in cells
+				const int32 Index = Read[0] + Slots.X * (Read[1] + Slots.Y * Read[2]);
+				if (Size == 0 || Read[0] >= Slots.X || Read[1] >= Slots.Y || Read[2] >= Slots.Z || Known[Index])
+				{
+					continue;
+				}
+				Known[Index] = true;
+				Bricks.Add({ FIntVector(Read[0], Read[1], Read[2]), FIntVector(X / Size, Y / Size, Z / Size) * Size, Size });
+			}
+		}
+	}
+	auto Brightness = [](const FFloat3Packed& Point) { return Point.ToLinearColor().GetLuminance(); };
+	double Open = 0.0;
+	int32 Places = 0;
+	for (const FBrick& Brick : Bricks)
+	{
+		const FVector Middle = Room.Min + (FVector(Brick.Cell) + Brick.Size * 0.5) * CellSize;
+		if (FMath::Abs(Middle.X) < 4500.0 && FMath::Abs(Middle.Y) < 2800.0 && Middle.Z > 500.0 && Middle.Z < 2500.0)
+		{
+			const FIntVector At = Brick.Slot * Points + FIntVector(2);
+			Open += Brightness(Light[At.X + int64(Texels.X) * (At.Y + int64(Texels.Y) * At.Z)]);
+			++Places;
+		}
+	}
+	if (Places == 0)
+	{
+		return;
+	}
+	const float Most = static_cast<float>(0.6 * Open / Places);
+	ParallelFor(Bricks.Num(), [&](int32 BrickIndex)
+	{
+		const FBrick& Brick = Bricks[BrickIndex];
+		const FIntVector First = Brick.Slot * Points;
+		for (int32 PY = 0; PY < Points; ++PY)
+		{
+			const double WorldY = Room.Min.Y + (Brick.Cell.Y + Brick.Size * PY / double(Points - 1)) * CellSize.Y;
+			for (int32 PX = 0; PX < Points; ++PX)
+			{
+				const double WorldX = Room.Min.X + (Brick.Cell.X + Brick.Size * PX / double(Points - 1)) * CellSize.X;
+				const double Outside = FMath::Max(FMath::Abs(WorldX) - 5900.0, FMath::Abs(WorldY) - 4000.0);
+				const float Stand = static_cast<float>(FMath::SmoothStep(0.0, 500.0, Outside));
+				for (int32 PZ = 0; Stand > 0.0f && PZ < Points; ++PZ)
+				{
+					FFloat3Packed& Point = Light[(First.X + PX) + int64(Texels.X) * ((First.Y + PY) + int64(Texels.Y) * (First.Z + PZ))];
+					const float Gain = FMath::Clamp(Most / FMath::Max(Brightness(Point), 1.0e-6f), 1.0f, Factor);
+					Point = FFloat3Packed(Point.ToLinearColor() * FMath::Lerp(1.0f, Gain, Stand));
+				}
+			}
+		}
+	}, EParallelForFlags::Unbalanced);
+}
+
 void AFM27LiveBridgeActor::UpdateStoredLight()
 {
 	UWorld* World = GetWorld();
@@ -352,6 +437,13 @@ void AFM27LiveBridgeActor::UpdateStoredLight()
 			{
 				FMemory::Memcpy(&StoredLampShareOnGrass, Read, sizeof(float));
 				StoredLampShareOnGrass = FMath::Clamp(StoredLampShareOnGrass, 0.0f, 1.0f);
+			}
+			const float Shade = FMath::Clamp(CVarFM27StandShade.GetValueOnGameThread(), 1.0f, 4.0f);
+			if (Shade > 1.0f && StoredLightKind == TEXT("day1") && !bStadiumRoofClosed && !bStadiumIndoorLighting)
+			{
+				const double Started = FPlatformTime::Seconds();
+				LiftStands(Data, FBox(FVector(Head.Min), FVector(Head.Max)), Shade);
+				UE_LOG(LogFM27LiveBridge, Display, TEXT("[StandShade] %s: %.1f times the light in the stands, %.1f ms"), *ActiveStadiumLabel, Shade, (FPlatformTime::Seconds() - Started) * 1000.0);
 			}
 			Data.FinalizeImport();
 			StoredLight = MakeShared<FPrecomputedVolumetricLightmap>();
