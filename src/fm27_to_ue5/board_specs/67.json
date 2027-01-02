@@ -1,151 +1,1230 @@
 {
- "id": "67",
- "stadium": "Estadio La Cartuja (Sevilla)",
- "evidence": "none",
- "confidence": "low",
- "sources": [],
- "notes": "Two DuckDuckGo contact sheets (La Cartuja marcador; Copa del Rey final scoreboard) showed pitch, stands and trophy shots, no readable board. Layout is a guess: neutral cup-final style board, deep green-black body with a red accent (Copa del Rey colours), home panel left, away panel right, clock in the middle. Shared ground, so names come from the live match.",
- "size": [
-  1024,
-  683
- ],
- "home_name": "",
- "home_code": "",
- "away_word": "VISITANTE",
- "sample": {
-  "home_name": "Real Betis",
-  "away_name": "Sevilla",
-  "away_code": "SEV",
-  "hs": 1,
-  "as": 0,
-  "min": 58,
-  "sec": 20,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#0E1A22",
-   "fill2": "#050A0E"
+  "id": "67",
+  "stadium": "Estadio La Cartuja (Sevilla)",
+  "evidence": "match_photo",
+  "confidence": "medium",
+  "sources": [
+    "https://www.youtube.com/watch?v=UDYR8RlTAlg&t=297s",
+    "https://www.youtube.com/watch?v=t0JMxKjSA6A&t=730s",
+    "https://www.gettyimages.com/detail/1252798911",
+    "https://www.gettyimages.com/detail/1252800448"
+  ],
+  "notes": "Upgraded from the 2026/27 domestic LaLiga scoreboard photo at Estadio La Cartuja (full_time_1.jpg: Real Betis 1-0 Getafe, stopped clock 90:00). full_time is a direct vector replica of full_time_1.jpg: emerald-teal gradient background with faint translucent geometric triangles, thin white inner frame, dark teal-slate clock bar above twin white vertical score cards with bright emerald digits, flanking crests, and LALIGA wordmark below. Shared ground, so club-specific green/blue squares behind the Betis/Getafe crests in the photo are omitted so any live club crest reads cleanly; matchday-specific headers (TEMPORADA 26/27, JORNADA 6) are replaced with neutral state labels. normal, half_time, goal, and goal_away extrapolate the same 2026/27 La Cartuja visual system; live_1.jpg shows a broadcast TV feed with a green +6 stoppage-time badge (used as inspiration for {ADD}), live_2.jpg/live_3.jpg show the older 2022/23 Copa del Rey final red layout (not mixed with 2026/27), and half_time_1.jpg (UEFA Euro 2020) is excluded as a guest design.",
+  "size": [
+    1024,
+    683
+  ],
+  "home_name": "",
+  "home_code": "",
+  "away_word": "VISITANTE",
+  "sample": {
+    "home_name": "Real Betis",
+    "away_name": "Getafe",
+    "away_code": "GET",
+    "hs": 1,
+    "as": 0,
+    "min": 58,
+    "sec": 20,
+    "add": 0
   },
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    0.16
-   ],
-   "fill": "#C8102E"
+  "sample_states": {
+    "normal": {
+      "home_name": "Real Betis",
+      "away_name": "Getafe",
+      "away_code": "GET",
+      "hs": 1,
+      "as": 0,
+      "min": 58,
+      "sec": 20,
+      "add": 0
+    },
+    "goal": {
+      "home_name": "Real Betis",
+      "away_name": "Getafe",
+      "away_code": "GET",
+      "hs": 1,
+      "as": 0,
+      "min": 64,
+      "sec": 12,
+      "add": 0
+    },
+    "goal_away": {
+      "home_name": "Real Betis",
+      "away_name": "Getafe",
+      "away_code": "GET",
+      "hs": 1,
+      "as": 1,
+      "min": 77,
+      "sec": 41,
+      "add": 0
+    },
+    "half_time": {
+      "home_name": "Real Betis",
+      "away_name": "Getafe",
+      "away_code": "GET",
+      "hs": 0,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "full_time": {
+      "home_name": "Real Betis",
+      "away_name": "Getafe",
+      "away_code": "GET",
+      "hs": 1,
+      "as": 0,
+      "min": 90,
+      "sec": 0,
+      "add": 0
+    }
   },
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0.84,
-    1,
-    0.16
-   ],
-   "fill": "#C8102E"
+  "state_source": {
+    "normal": "extrapolation",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "replica"
   },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.05,
-    0.26,
-    0.22,
-    0.46
-   ]
+  "state_photos": {
+    "normal": [
+      "full_time_1.jpg",
+      "live_1.jpg"
+    ],
+    "goal": "full_time_1.jpg",
+    "goal_away": "full_time_1.jpg",
+    "half_time": "full_time_1.jpg",
+    "full_time": "full_time_1.jpg"
   },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.73,
-    0.26,
-    0.22,
-    0.46
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.04,
-    0.05,
-    0.92,
-    0.07
-   ],
-   "s": "{HN}  -  {AN}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.3,
-    0.3,
-    0.4,
-    0.36
-   ],
-   "s": "{HS} - {AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.3,
-    0.885,
-    0.4,
-    0.07
-   ],
-   "s": "{MM2}:{SS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#C8102E",
-   "fill2": "#7A0A1C"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.15,
-    0.9,
-    0.5
-   ],
-   "s": "GOOOL!",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.1,
-    0.74,
-    0.8,
-    0.1
-   ],
-   "s": "{HN} {HS} - {AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  }
- ]
+  "normal": [
+    {
+      "t": "rect",
+      "box": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "fill": "#008E80",
+      "fill2": "#17545C",
+      "dir": "d"
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.64,
+          0.02
+        ],
+        [
+          0.8,
+          0.07
+        ],
+        [
+          0.68,
+          0.25
+        ]
+      ],
+      "fill": "#01B984",
+      "alpha": 0.22
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.82,
+          0.26
+        ],
+        [
+          0.95,
+          0.34
+        ],
+        [
+          0.84,
+          0.42
+        ]
+      ],
+      "fill": "#0D3F47",
+      "alpha": 0.3
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.76,
+          0.78
+        ],
+        [
+          0.88,
+          0.88
+        ],
+        [
+          0.74,
+          0.94
+        ]
+      ],
+      "fill": "#02B07E",
+      "alpha": 0.16
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.03,
+          0.62
+        ],
+        [
+          0.16,
+          0.74
+        ],
+        [
+          0.02,
+          0.9
+        ]
+      ],
+      "fill": "#00B889",
+      "alpha": 0.15
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.18,
+          0.04
+        ],
+        [
+          0.31,
+          0.12
+        ],
+        [
+          0.22,
+          0.24
+        ]
+      ],
+      "fill": "#095A5E",
+      "alpha": 0.2
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.014,
+        0.018,
+        0.972,
+        0.964
+      ],
+      "stroke": "#E6F2F2",
+      "stroke_w": 0.004,
+      "alpha": 0.88
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.335,
+        0.162,
+        0.33,
+        0.14
+      ],
+      "fill": "#22434C",
+      "fill2": "#183037",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.338,
+        0.332,
+        0.154,
+        0.456
+      ],
+      "fill": "#063D38",
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.514,
+        0.332,
+        0.154,
+        0.456
+      ],
+      "fill": "#063D38",
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.335,
+        0.324,
+        0.154,
+        0.456
+      ],
+      "fill": "#F4F7FA",
+      "fill2": "#E4EBF2",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.511,
+        0.324,
+        0.154,
+        0.456
+      ],
+      "fill": "#F4F7FA",
+      "fill2": "#E4EBF2",
+      "dir": "v"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.865,
+        0.4,
+        0.056
+      ],
+      "s": "LALIGA",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [
+        0.095,
+        0.375,
+        0.195,
+        0.355
+      ]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [
+        0.71,
+        0.375,
+        0.195,
+        0.355
+      ]
+    },
+    {
+      "t": "text",
+      "box": [
+        0.1,
+        0.068,
+        0.8,
+        0.05
+      ],
+      "s": "{HN}  -  {AN}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.345,
+        0.18,
+        0.31,
+        0.104
+      ],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.68,
+        0.196,
+        0.12,
+        0.07
+      ],
+      "s": "{ADD}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.345,
+        0.382,
+        0.134,
+        0.34
+      ],
+      "s": "{HS}",
+      "font": "din_cond",
+      "color": "#00BF7C"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.521,
+        0.382,
+        0.134,
+        0.34
+      ],
+      "s": "{AS}",
+      "font": "din_cond",
+      "color": "#00BF7C"
+    }
+  ],
+  "goal": [
+    {
+      "t": "rect",
+      "box": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "fill": "#00C982",
+      "fill2": "#005E52",
+      "dir": "d"
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.38,
+          0.0
+        ],
+        [
+          0.18,
+          0.56
+        ]
+      ],
+      "fill": "#30F2AC",
+      "alpha": 0.24
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.62,
+          0.0
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.8,
+          0.5
+        ]
+      ],
+      "fill": "#30F2AC",
+      "alpha": 0.1
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.56,
+          0.72
+        ],
+        [
+          0.92,
+          0.56
+        ],
+        [
+          0.84,
+          1.0
+        ]
+      ],
+      "fill": "#00463E",
+      "alpha": 0.28
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.08,
+          0.68
+        ],
+        [
+          0.28,
+          1.0
+        ],
+        [
+          0.0,
+          0.96
+        ]
+      ],
+      "fill": "#00463E",
+      "alpha": 0.25
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.014,
+        0.018,
+        0.972,
+        0.964
+      ],
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.006,
+      "alpha": 0.92
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.1,
+        0.655,
+        0.8,
+        0.165
+      ],
+      "fill": "#F4F7FA",
+      "fill2": "#E4EBF2",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.415,
+        0.655,
+        0.17,
+        0.165
+      ],
+      "fill": "#18363D"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.305,
+        0.24,
+        0.62,
+        0.255
+      ],
+      "s": "¡GOL!",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.875,
+        0.4,
+        0.052
+      ],
+      "s": "LALIGA",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [
+        0.068,
+        0.195,
+        0.195,
+        0.35
+      ]
+    },
+    {
+      "t": "text",
+      "box": [
+        0.115,
+        0.706,
+        0.28,
+        0.064
+      ],
+      "s": "{HN}",
+      "font": "din_bold",
+      "color": "#00694A"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.425,
+        0.688,
+        0.15,
+        0.102
+      ],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.605,
+        0.706,
+        0.28,
+        0.064
+      ],
+      "s": "{AN}",
+      "font": "din_bold",
+      "color": "#18363D"
+    }
+  ],
+  "goal_away": [
+    {
+      "t": "rect",
+      "box": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "fill": "#17343C",
+      "fill2": "#0C1C22",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.64,
+          0.02
+        ],
+        [
+          0.88,
+          0.08
+        ],
+        [
+          0.72,
+          0.32
+        ]
+      ],
+      "fill": "#009E84",
+      "alpha": 0.14
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.04,
+          0.66
+        ],
+        [
+          0.22,
+          0.78
+        ],
+        [
+          0.06,
+          0.96
+        ]
+      ],
+      "fill": "#009E84",
+      "alpha": 0.12
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.014,
+        0.018,
+        0.972,
+        0.964
+      ],
+      "stroke": "#C6D8DC",
+      "stroke_w": 0.004,
+      "alpha": 0.8
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.1,
+        0.655,
+        0.8,
+        0.165
+      ],
+      "fill": "#22434C"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.415,
+        0.655,
+        0.17,
+        0.165
+      ],
+      "fill": "#F4F7FA"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.08,
+        0.245,
+        0.58,
+        0.24
+      ],
+      "s": "GOL",
+      "font": "din_bold",
+      "color": "#E6F0F2"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.875,
+        0.4,
+        0.052
+      ],
+      "s": "LALIGA",
+      "font": "din_bold",
+      "color": "#BBD0D4"
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [
+        0.72,
+        0.19,
+        0.2,
+        0.36
+      ]
+    },
+    {
+      "t": "text",
+      "box": [
+        0.115,
+        0.706,
+        0.28,
+        0.064
+      ],
+      "s": "{HN}",
+      "font": "din_bold",
+      "color": "#DCE8EA"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.425,
+        0.688,
+        0.15,
+        0.102
+      ],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#00A36D"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.605,
+        0.706,
+        0.28,
+        0.064
+      ],
+      "s": "{AN}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    }
+  ],
+  "half_time": [
+    {
+      "t": "rect",
+      "box": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "fill": "#008E80",
+      "fill2": "#17545C",
+      "dir": "d"
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.64,
+          0.02
+        ],
+        [
+          0.8,
+          0.07
+        ],
+        [
+          0.68,
+          0.25
+        ]
+      ],
+      "fill": "#01B984",
+      "alpha": 0.22
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.82,
+          0.26
+        ],
+        [
+          0.95,
+          0.34
+        ],
+        [
+          0.84,
+          0.42
+        ]
+      ],
+      "fill": "#0D3F47",
+      "alpha": 0.3
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.76,
+          0.78
+        ],
+        [
+          0.88,
+          0.88
+        ],
+        [
+          0.74,
+          0.94
+        ]
+      ],
+      "fill": "#02B07E",
+      "alpha": 0.16
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.03,
+          0.62
+        ],
+        [
+          0.16,
+          0.74
+        ],
+        [
+          0.02,
+          0.9
+        ]
+      ],
+      "fill": "#00B889",
+      "alpha": 0.15
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.014,
+        0.018,
+        0.972,
+        0.964
+      ],
+      "stroke": "#E6F2F2",
+      "stroke_w": 0.004,
+      "alpha": 0.88
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.335,
+        0.162,
+        0.33,
+        0.14
+      ],
+      "fill": "#22434C",
+      "fill2": "#183037",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.338,
+        0.332,
+        0.154,
+        0.456
+      ],
+      "fill": "#063D38",
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.514,
+        0.332,
+        0.154,
+        0.456
+      ],
+      "fill": "#063D38",
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.335,
+        0.324,
+        0.154,
+        0.456
+      ],
+      "fill": "#F4F7FA",
+      "fill2": "#E4EBF2",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.511,
+        0.324,
+        0.154,
+        0.456
+      ],
+      "fill": "#F4F7FA",
+      "fill2": "#E4EBF2",
+      "dir": "v"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.072,
+        0.4,
+        0.052
+      ],
+      "s": "DESCANSO",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.345,
+        0.18,
+        0.31,
+        0.104
+      ],
+      "s": "45:00",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.865,
+        0.4,
+        0.056
+      ],
+      "s": "LALIGA",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [
+        0.095,
+        0.375,
+        0.195,
+        0.355
+      ]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [
+        0.71,
+        0.375,
+        0.195,
+        0.355
+      ]
+    },
+    {
+      "t": "text",
+      "box": [
+        0.345,
+        0.382,
+        0.134,
+        0.34
+      ],
+      "s": "{HS}",
+      "font": "din_cond",
+      "color": "#00BF7C"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.521,
+        0.382,
+        0.134,
+        0.34
+      ],
+      "s": "{AS}",
+      "font": "din_cond",
+      "color": "#00BF7C"
+    }
+  ],
+  "full_time": [
+    {
+      "t": "rect",
+      "box": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "fill": "#008E80",
+      "fill2": "#17545C",
+      "dir": "d"
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.64,
+          0.02
+        ],
+        [
+          0.8,
+          0.07
+        ],
+        [
+          0.68,
+          0.25
+        ]
+      ],
+      "fill": "#01B984",
+      "alpha": 0.22
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.82,
+          0.26
+        ],
+        [
+          0.95,
+          0.34
+        ],
+        [
+          0.84,
+          0.42
+        ]
+      ],
+      "fill": "#0D3F47",
+      "alpha": 0.3
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.76,
+          0.78
+        ],
+        [
+          0.88,
+          0.88
+        ],
+        [
+          0.74,
+          0.94
+        ]
+      ],
+      "fill": "#02B07E",
+      "alpha": 0.16
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.03,
+          0.62
+        ],
+        [
+          0.16,
+          0.74
+        ],
+        [
+          0.02,
+          0.9
+        ]
+      ],
+      "fill": "#00B889",
+      "alpha": 0.15
+    },
+    {
+      "t": "poly",
+      "points": [
+        [
+          0.18,
+          0.04
+        ],
+        [
+          0.31,
+          0.12
+        ],
+        [
+          0.22,
+          0.24
+        ]
+      ],
+      "fill": "#095A5E",
+      "alpha": 0.2
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.014,
+        0.018,
+        0.972,
+        0.964
+      ],
+      "stroke": "#E6F2F2",
+      "stroke_w": 0.004,
+      "alpha": 0.88
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.335,
+        0.162,
+        0.33,
+        0.14
+      ],
+      "fill": "#22434C",
+      "fill2": "#183037",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.338,
+        0.332,
+        0.154,
+        0.456
+      ],
+      "fill": "#063D38",
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.514,
+        0.332,
+        0.154,
+        0.456
+      ],
+      "fill": "#063D38",
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.335,
+        0.324,
+        0.154,
+        0.456
+      ],
+      "fill": "#F4F7FA",
+      "fill2": "#E4EBF2",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [
+        0.511,
+        0.324,
+        0.154,
+        0.456
+      ],
+      "fill": "#F4F7FA",
+      "fill2": "#E4EBF2",
+      "dir": "v"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.048,
+        0.4,
+        0.032
+      ],
+      "s": "FINAL DEL PARTIDO",
+      "font": "din_bold",
+      "color": "#D9FFED"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.095,
+        0.4,
+        0.044
+      ],
+      "s": "ESTADIO LA CARTUJA",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.345,
+        0.18,
+        0.31,
+        0.104
+      ],
+      "s": "90:00",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.3,
+        0.865,
+        0.4,
+        0.056
+      ],
+      "s": "LALIGA",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [
+        0.095,
+        0.375,
+        0.195,
+        0.355
+      ]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [
+        0.71,
+        0.375,
+        0.195,
+        0.355
+      ]
+    },
+    {
+      "t": "text",
+      "box": [
+        0.345,
+        0.382,
+        0.134,
+        0.34
+      ],
+      "s": "{HS}",
+      "font": "din_cond",
+      "color": "#00BF7C"
+    },
+    {
+      "t": "text",
+      "box": [
+        0.521,
+        0.382,
+        0.134,
+        0.34
+      ],
+      "s": "{AS}",
+      "font": "din_cond",
+      "color": "#00BF7C"
+    }
+  ]
 }

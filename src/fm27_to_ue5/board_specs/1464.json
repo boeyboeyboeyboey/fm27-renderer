@@ -1,10 +1,13 @@
 {
  "id": "1464",
  "stadium": "Estadio Cidade de Barcelos",
- "evidence": "none",
- "confidence": "low",
- "sources": [],
- "notes": "Two DuckDuckGo contact sheets showed stands, aerials and a Flashscore result card, no readable photo of the stadium board. Layout is a guess in the Portuguese placar style: red board with a white centre score block, clock bar underneath. Not seen.",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "https://www.youtube.com/watch?v=9n19wy_eVWk&t=1221s",
+  "https://www.youtube.com/watch?v=8ykKc_0z-mg&t=950s"
+ ],
+ "notes": "Upgraded from two clear domestic league photos: live_1.jpg (2022/23 vs FC Porto, 54:51, 2a PARTE, 0-2) and full_time_1.jpg (2023/24 vs Benfica, final score 2-3, no clock or FT text). Red LED screen (#C10303 median, subtle darker tonal pattern #8A0101), large flanking club crests, top-centre white Liga Portugal Betclic pill badge (drawn as plain text per FORMAT.md), and large white condensed score numerals with open spacing and no colon/dash. Live mode adds the period label and running clock above the score. goal, goal_away, and half_time are extrapolations from the same red/white visual language; no reference photos for those three states were found.",
  "size": [
   1024,
   548
@@ -12,154 +15,551 @@
  "home_name": "GIL VICENTE",
  "home_code": "GIL",
  "away_word": "VISITANTE",
+ "away_code_word": "VIS",
  "sample": {
-  "away_name": "Boavista",
-  "away_code": "BOA",
-  "hs": 2,
-  "as": 1,
-  "min": 77,
-  "sec": 9,
+  "away_name": "FC Porto",
+  "away_code": "POR",
+  "hs": 0,
+  "as": 2,
+  "min": 54,
+  "sec": 51,
   "add": 0
+ },
+ "sample_states": {
+  "normal": {
+   "away_name": "FC Porto",
+   "away_code": "POR",
+   "hs": 0,
+   "as": 2,
+   "min": 54,
+   "sec": 51,
+   "add": 0
+  },
+  "goal": {
+   "away_name": "FC Porto",
+   "away_code": "POR",
+   "hs": 1,
+   "as": 2,
+   "min": 67,
+   "sec": 12,
+   "add": 0
+  },
+  "goal_away": {
+   "away_name": "FC Porto",
+   "away_code": "POR",
+   "hs": 0,
+   "as": 2,
+   "min": 51,
+   "sec": 30,
+   "add": 0
+  },
+  "half_time": {
+   "away_name": "FC Porto",
+   "away_code": "POR",
+   "hs": 0,
+   "as": 2,
+   "min": 45,
+   "sec": 0,
+   "add": 0
+  },
+  "full_time": {
+   "away_name": "Benfica",
+   "away_code": "SLB",
+   "hs": 2,
+   "as": 3,
+   "min": 90,
+   "sec": 0,
+   "add": 0
+  }
+ },
+ "state_source": {
+  "normal": "replica",
+  "goal": "extrapolation",
+  "goal_away": "extrapolation",
+  "half_time": "extrapolation",
+  "full_time": "replica"
+ },
+ "state_photos": {
+  "normal": "live_1.jpg",
+  "full_time": "full_time_1.jpg"
  },
  "normal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#C4161C",
-   "fill2": "#8E0E14"
+   "box": [0, 0, 1, 1],
+   "fill": "#CE0505",
+   "fill2": "#9B0202",
+   "dir": "r",
+   "center": [0.5, 0.48],
+   "radius_frac": 0.72
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#7F0001",
+   "angle": -28,
+   "pitch": 0.16,
+   "width": 0.18,
+   "alpha": 0.08
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#7F0001",
+   "angle": 34,
+   "pitch": 0.22,
+   "width": 0.10,
+   "alpha": 0.06
   },
   {
    "t": "rect",
-   "box": [
-    0.3,
-    0.2,
-    0.4,
-    0.5
-   ],
-   "fill": "#FFFFFF",
-   "radius": 0.02
-  },
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0.82,
-    1,
-    0.18
-   ],
-   "fill": "#0F2C6B"
+   "box": [0.392, 0.105, 0.216, 0.078],
+   "fill": "#F3F2F8",
+   "radius": 0.01
   },
   {
    "t": "text",
-   "box": [
-    0.04,
-    0.06,
-    0.44,
-    0.08
-   ],
-   "s": "{HN}",
-   "font": "arial_bold",
-   "color": "#FFFFFF",
-   "align": "l"
+   "box": [0.402, 0.123, 0.118, 0.042],
+   "s": "LIGA PORTUGAL",
+   "font": "din_cond",
+   "color": "#0F2C6B",
+   "align": "c"
+  },
+  {
+   "t": "line",
+   "points": [[0.525, 0.116], [0.531, 0.172]],
+   "stroke": "#0F2C6B",
+   "stroke_w": 0.003,
+   "alpha": 0.85
   },
   {
    "t": "text",
-   "box": [
-    0.52,
-    0.06,
-    0.44,
-    0.08
-   ],
-   "s": "{AN}",
-   "font": "arial_bold",
-   "color": "#FFFFFF",
-   "align": "r"
+   "box": [0.536, 0.124, 0.064, 0.040],
+   "s": "Betclic",
+   "font": "arial_bold_italic",
+   "color": "#D10A11",
+   "align": "c",
+   "upper": false
   },
   {
    "t": "crest",
    "side": "home",
-   "box": [
-    0.05,
-    0.25,
-    0.2,
-    0.4
-   ]
+   "box": [0.065, 0.135, 0.275, 0.68]
   },
   {
    "t": "crest",
    "side": "away",
-   "box": [
-    0.75,
-    0.25,
-    0.2,
-    0.4
-   ]
+   "box": [0.66, 0.135, 0.275, 0.68]
   },
   {
    "t": "text",
-   "box": [
-    0.32,
-    0.27,
-    0.36,
-    0.36
-   ],
-   "s": "{HS} : {AS}",
-   "font": "arial_bold",
-   "color": "#C4161C"
+   "box": [0.39, 0.268, 0.22, 0.058],
+   "s": "{P}ª PARTE",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c",
+   "upper": false
   },
   {
    "t": "text",
-   "box": [
-    0.3,
-    0.86,
-    0.4,
-    0.09
-   ],
+   "box": [0.385, 0.41, 0.23, 0.115],
    "s": "{MM2}:{SS}",
-   "font": "arial_bold",
-   "color": "#FFFFFF"
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.36, 0.59, 0.115, 0.215],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.525, 0.59, 0.115, 0.215],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
   }
  ],
  "goal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#C4161C",
-   "fill2": "#0F2C6B"
+   "box": [0, 0, 1, 1],
+   "fill": "#DF0708",
+   "fill2": "#9A0202",
+   "dir": "r",
+   "center": [0.55, 0.44],
+   "radius_frac": 0.72
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#FFFFFF",
+   "angle": -24,
+   "pitch": 0.18,
+   "width": 0.14,
+   "alpha": 0.06
+  },
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 0.025],
+   "fill": "#FFFFFF",
+   "alpha": 0.92
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.975, 1, 0.025],
+   "fill": "#FFFFFF",
+   "alpha": 0.92
+  },
+  {
+   "t": "rect",
+   "box": [0.392, 0.08, 0.216, 0.078],
+   "fill": "#F3F2F8",
+   "radius": 0.01
   },
   {
    "t": "text",
-   "box": [
-    0.05,
-    0.15,
-    0.9,
-    0.5
-   ],
+   "box": [0.402, 0.098, 0.118, 0.042],
+   "s": "LIGA PORTUGAL",
+   "font": "din_cond",
+   "color": "#0F2C6B",
+   "align": "c"
+  },
+  {
+   "t": "line",
+   "points": [[0.525, 0.091], [0.531, 0.147]],
+   "stroke": "#0F2C6B",
+   "stroke_w": 0.003,
+   "alpha": 0.85
+  },
+  {
+   "t": "text",
+   "box": [0.536, 0.099, 0.064, 0.040],
+   "s": "Betclic",
+   "font": "arial_bold_italic",
+   "color": "#D10A11",
+   "align": "c",
+   "upper": false
+  },
+  {
+   "t": "text",
+   "box": [0.31, 0.26, 0.62, 0.25],
    "s": "GOLO!",
-   "font": "arial_black",
-   "color": "#FFFFFF"
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c",
+   "shadow": {
+    "dx": 0.004,
+    "dy": 0.008,
+    "blur": 0.01,
+    "color": "#5C0001",
+    "alpha": 0.55
+   }
+  },
+  {
+   "t": "rect",
+   "box": [0.42, 0.68, 0.40, 0.155],
+   "fill": "#FFFFFF",
+   "radius": 0.02
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.055, 0.21, 0.23, 0.57]
   },
   {
    "t": "text",
-   "box": [
-    0.15,
-    0.74,
-    0.7,
-    0.12
-   ],
-   "s": "{HN} {HS}-{AS}",
-   "font": "arial_bold",
-   "color": "#FFFFFF"
+   "box": [0.31, 0.545, 0.62, 0.08],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.45, 0.708, 0.34, 0.10],
+   "s": "{HC}  {HS} - {AS}  {AC}",
+   "font": "din_bold",
+   "color": "#C10303",
+   "align": "c"
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#8A0304",
+   "fill2": "#4D0102",
+   "dir": "r",
+   "center": [0.45, 0.46],
+   "radius_frac": 0.74
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#2A0001",
+   "angle": -24,
+   "pitch": 0.18,
+   "width": 0.16,
+   "alpha": 0.14
+  },
+  {
+   "t": "rect",
+   "box": [0.392, 0.08, 0.216, 0.078],
+   "fill": "#F3F2F8",
+   "radius": 0.01
+  },
+  {
+   "t": "text",
+   "box": [0.402, 0.098, 0.118, 0.042],
+   "s": "LIGA PORTUGAL",
+   "font": "din_cond",
+   "color": "#0F2C6B",
+   "align": "c"
+  },
+  {
+   "t": "line",
+   "points": [[0.525, 0.091], [0.531, 0.147]],
+   "stroke": "#0F2C6B",
+   "stroke_w": 0.003,
+   "alpha": 0.85
+  },
+  {
+   "t": "text",
+   "box": [0.536, 0.099, 0.064, 0.040],
+   "s": "Betclic",
+   "font": "arial_bold_italic",
+   "color": "#D10A11",
+   "align": "c",
+   "upper": false
+  },
+  {
+   "t": "text",
+   "box": [0.07, 0.27, 0.62, 0.22],
+   "s": "GOLO",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "rect",
+   "box": [0.18, 0.68, 0.40, 0.155],
+   "fill": "#4D0102",
+   "stroke": "#FFFFFF",
+   "stroke_w": 0.005,
+   "radius": 0.02
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.715, 0.21, 0.23, 0.57]
+  },
+  {
+   "t": "text",
+   "box": [0.07, 0.535, 0.62, 0.085],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.21, 0.708, 0.34, 0.10],
+   "s": "{HC}  {HS} - {AS}  {AC}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#CE0505",
+   "fill2": "#9B0202",
+   "dir": "r",
+   "center": [0.5, 0.48],
+   "radius_frac": 0.72
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#7F0001",
+   "angle": -28,
+   "pitch": 0.16,
+   "width": 0.18,
+   "alpha": 0.08
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#7F0001",
+   "angle": 34,
+   "pitch": 0.22,
+   "width": 0.10,
+   "alpha": 0.06
+  },
+  {
+   "t": "rect",
+   "box": [0.392, 0.105, 0.216, 0.078],
+   "fill": "#F3F2F8",
+   "radius": 0.01
+  },
+  {
+   "t": "text",
+   "box": [0.402, 0.123, 0.118, 0.042],
+   "s": "LIGA PORTUGAL",
+   "font": "din_cond",
+   "color": "#0F2C6B",
+   "align": "c"
+  },
+  {
+   "t": "line",
+   "points": [[0.525, 0.116], [0.531, 0.172]],
+   "stroke": "#0F2C6B",
+   "stroke_w": 0.003,
+   "alpha": 0.85
+  },
+  {
+   "t": "text",
+   "box": [0.536, 0.124, 0.064, 0.040],
+   "s": "Betclic",
+   "font": "arial_bold_italic",
+   "color": "#D10A11",
+   "align": "c",
+   "upper": false
+  },
+  {
+   "t": "text",
+   "box": [0.36, 0.268, 0.28, 0.062],
+   "s": "INTERVALO",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.385, 0.41, 0.23, 0.115],
+   "s": "45:00",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.065, 0.135, 0.275, 0.68]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.66, 0.135, 0.275, 0.68]
+  },
+  {
+   "t": "text",
+   "box": [0.36, 0.59, 0.115, 0.215],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.525, 0.59, 0.115, 0.215],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#CE0505",
+   "fill2": "#9B0202",
+   "dir": "r",
+   "center": [0.5, 0.48],
+   "radius_frac": 0.72
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#7F0001",
+   "angle": -28,
+   "pitch": 0.16,
+   "width": 0.18,
+   "alpha": 0.08
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#7F0001",
+   "angle": 34,
+   "pitch": 0.22,
+   "width": 0.10,
+   "alpha": 0.06
+  },
+  {
+   "t": "rect",
+   "box": [0.392, 0.105, 0.216, 0.078],
+   "fill": "#F3F2F8",
+   "radius": 0.01
+  },
+  {
+   "t": "text",
+   "box": [0.402, 0.123, 0.118, 0.042],
+   "s": "LIGA PORTUGAL",
+   "font": "din_cond",
+   "color": "#0F2C6B",
+   "align": "c"
+  },
+  {
+   "t": "line",
+   "points": [[0.525, 0.116], [0.531, 0.172]],
+   "stroke": "#0F2C6B",
+   "stroke_w": 0.003,
+   "alpha": 0.85
+  },
+  {
+   "t": "text",
+   "box": [0.536, 0.124, 0.064, 0.040],
+   "s": "Betclic",
+   "font": "arial_bold_italic",
+   "color": "#D10A11",
+   "align": "c",
+   "upper": false
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.065, 0.135, 0.275, 0.68]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.66, 0.135, 0.275, 0.68]
+  },
+  {
+   "t": "text",
+   "box": [0.34, 0.525, 0.13, 0.24],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.53, 0.525, 0.13, 0.24],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
   }
  ]
 }

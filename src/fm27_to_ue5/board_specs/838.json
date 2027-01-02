@@ -1,24 +1,222 @@
 {
-  "id": "838", "stadium": "Parken",
-  "evidence": "match_photo", "confidence": "medium",
-  "sources": ["https://duckduckgo.com/?q=Parken+Copenhagen+scoreboard+shows+score+Champions+League+alamy&iax=images&ia=images (Getty, Copenhagen 4:3 Manchester United, UEFA Champions League, Nov 2023; Alamy thumbnail Copenhagen 2:2 Leverkusen, Sept 2025, same look)"],
-  "notes": "Seen large (Champions League night, two seasons): dark navy header bar with the home club name in grey condensed capitals, indigo-blue body, home crest left, away crest right, thin white clock 90:00 above a bold white 4:3 (colon) in the centre, scorer lists and a stats line (ATTEMPTS) below. Scorers and stats left empty. Domestic-match look not seen; this is the UCL graphic shown on the Parken screen.",
+  "id": "838",
+  "stadium": "Parken",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.youtube.com/watch?v=kW1CQZRs044&t=1228s (FCK 2-1 FC Nordsjaelland, domestic league night match, live_2.jpg)",
+    "https://www.gettyimages.com/detail/2269445717 (FCK 7-0 Silkeborg, 2025/26 Superliga full-time, full_time_2.jpg)",
+    "https://www.youtube.com/watch?v=FIdbBwU-ZIU&t=752s (FCK vs Brondby, Aug 2022 Superliga added-time card 'EKSTRA TID +3', other_1.jpg)"
+  ],
+  "notes": "5-state domestic Superliga spec for Parken (FC Kobenhavn). Guest/UEFA photos in the reference folder are explicitly EXCLUDED and NOT copied: live_1.jpg (UEFA Champions League, 2025/26), full_time_1.jpg (UEFA Conference League, 2026/27), and half_time_1.jpg (UEFA Conference League, 2024/25). The white 'PARKEN connected by 3' header visible in the photos is a physical static lightbox mounted above the LED screen (confirmed by its fixed width, weathered frame, camera mount in other_1.jpg, and bottom edge sitting above the bezel in full_time_2.jpg), so the 1024x569 (1.80:1) canvas represents the LED display itself. normal (replica of live_2.jpg, palette confirmed by other_1.jpg) reproduces the pale lilac screen with royal-blue top-left and bottom-right corner glows, subtle diagonal 'KØBENHAVN' watermark, dark-plum trapezoid clock tab at top-center, '3F SUPERLIGA' corner label, large dark-purple condensed score with horizontal dash, left/right crests, and bottom sponsor strip (Carlsberg, adidas, UNIBET, 3). full_time (replica of full_time_2.jpg, 2025/26 Superliga) reproduces the hard blue/black vertical split, huge pale-pink condensed score, white knockout crests (mono: true), stopped clock below center, and pale-pink bottom sponsor strip (Carlsberg, adidas, UNIBET, 3, andel); scorer lines are omitted because live data has none, and the 3F bird mark above the clock is omitted. goal (extrapolation) uses FCK royal blue, white, and lilac with Danish 'MÅL!' headline, matching top-center clock tab, crests, and score bar. goal_away (extrapolation) uses a restrained dark panel matching the black away half of full_time_2.jpg with muted silver/lilac typography. half_time (extrapolation from domestic live_2.jpg palette, NOT UEFA half_time_1.jpg) shows 'PAUSE' in the dark-plum top-center tab over the lilac/blue layout with stopped '45:00' clock pill below the score.",
   "size": [1024, 569],
-  "home_name": "FC København", "home_code": "FCK", "away_word": "Gæster",
-  "sample": {"away_name": "Manchester United", "away_code": "MUN", "hs": 4, "as": 3, "min": 90, "sec": 0, "add": 0},
+  "home_name": "FC København",
+  "home_code": "FCK",
+  "away_word": "Gæster",
+  "away_code_word": "GÆS",
+  "sample": {
+    "away_id": 496,
+    "away_name": "Brøndby",
+    "away_code": "BIF",
+    "hs": 2,
+    "as": 1,
+    "min": 84,
+    "sec": 11,
+    "add": 0
+  },
+  "sample_states": {
+    "normal": {
+      "away_id": 496,
+      "away_name": "Brøndby",
+      "away_code": "BIF",
+      "hs": 2,
+      "as": 1,
+      "min": 84,
+      "sec": 11,
+      "add": 0
+    },
+    "goal": {
+      "away_id": 496,
+      "away_name": "Brøndby",
+      "away_code": "BIF",
+      "hs": 3,
+      "as": 1,
+      "min": 90,
+      "sec": 18,
+      "add": 4
+    },
+    "goal_away": {
+      "away_id": 526,
+      "away_name": "FC Midtjylland",
+      "away_code": "FCM",
+      "hs": 1,
+      "as": 2,
+      "min": 67,
+      "sec": 42,
+      "add": 0
+    },
+    "half_time": {
+      "away_id": 482,
+      "away_name": "AGF",
+      "away_code": "AGF",
+      "hs": 1,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 3
+    },
+    "full_time": {
+      "away_id": 551,
+      "away_name": "Silkeborg",
+      "away_code": "SIF",
+      "hs": 7,
+      "as": 0,
+      "min": 93,
+      "sec": 0,
+      "add": 0
+    }
+  },
+  "state_source": {
+    "normal": "replica",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "replica"
+  },
+  "state_photos": {
+    "normal": "live_2.jpg",
+    "full_time": "full_time_2.jpg"
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#3C3F9C", "fill2": "#2B2D80"},
-    {"t": "rect", "box": [0, 0, 1, 0.17], "fill": "#1A2142"},
-    {"t": "text", "box": [0.2, 0.04, 0.6, 0.09], "s": "{HN}", "font": "din_cond", "color": "#8D93A8"},
-    {"t": "crest", "side": "home", "box": [0.07, 0.25, 0.2, 0.36]},
-    {"t": "crest", "side": "away", "box": [0.73, 0.25, 0.2, 0.36]},
-    {"t": "text", "box": [0.38, 0.25, 0.24, 0.08], "s": "{MM2}:{SS}", "font": "din", "color": "#D6D9F0"},
-    {"t": "text", "box": [0.33, 0.38, 0.34, 0.22], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.4, 0.84, 0.2, 0.06], "s": "{ADD}", "font": "din", "color": "#D6D9F0"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#E8D1F2", "fill2": "#ECD6F6", "dir": "d2"},
+    {"t": "ellipse", "box": [-0.22, -0.38, 0.56, 0.92], "fill": "#3B67E8", "blur": 0.19, "alpha": 0.88},
+    {"t": "ellipse", "box": [-0.16, -0.28, 0.34, 0.60], "fill": "#2752DF", "blur": 0.13, "alpha": 0.58},
+    {"t": "ellipse", "box": [0.70, 0.48, 0.54, 0.88], "fill": "#4B73EE", "blur": 0.20, "alpha": 0.84},
+    {"t": "ellipse", "box": [0.22, 0.16, 0.56, 0.64], "fill": "#F5E4FA", "blur": 0.16, "alpha": 0.45},
+    {"t": "poly", "points": [[0.84, 1.0], [1.0, 0.58], [1.0, 1.0]], "fill": "#8AA2F6", "alpha": 0.22},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#AC96C4", "angle": 90, "pitch": 0.22, "width": 0.022, "alpha": 0.10},
+    {"t": "text", "box": [-0.02, 0.075, 0.32, 0.11], "s": "KØBENHAVN", "font": "din_bold", "color": "#264BC2", "angle": -35, "alpha": 0.22},
+
+    {"t": "poly", "points": [[0.375, 0.0], [0.625, 0.0], [0.592, 0.128], [0.408, 0.128]], "fill": "#2C1B27", "fill2": "#1C1019", "dir": "v", "stroke": "#F2DEF6", "stroke_w": 0.004},
+    {"t": "rect", "box": [0.470, 0.440, 0.060, 0.040], "fill": "#3A2336", "radius": 0.004},
+    {"t": "text", "box": [0.76, 0.048, 0.185, 0.036], "s": "3F SUPERLIGA", "font": "din_bold", "color": "#4A344D", "align": "r", "alpha": 0.78},
+
+    {"t": "text", "box": [0.289, 0.880, 0.140, 0.046], "s": "Carlsberg", "font": "georgia_bold", "color": "#3A2336", "align": "c"},
+    {"t": "image", "box": [0.446, 0.875, 0.062, 0.056], "src": "adidas_white.png", "tint": "#3A2336"},
+    {"t": "text", "box": [0.528, 0.884, 0.120, 0.038], "s": "UNIBET", "font": "din_bold", "color": "#3A2336", "align": "c"},
+    {"t": "text", "box": [0.662, 0.874, 0.050, 0.058], "s": "3", "font": "gothic_bold", "color": "#3A2336", "align": "c"},
+
+    {"t": "crest", "side": "home", "box": [0.065, 0.300, 0.180, 0.320]},
+    {"t": "crest", "side": "away", "box": [0.755, 0.300, 0.180, 0.320]},
+    {"t": "text", "box": [0.422, 0.030, 0.156, 0.068], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F7E9FA"},
+    {"t": "text", "box": [0.440, 0.148, 0.120, 0.046], "s": "{ADD}", "font": "din_cond", "color": "#3A2336"},
+    {"t": "text", "box": [0.278, 0.220, 0.172, 0.480], "s": "{HS}", "font": "din_cond", "color": "#3A2336", "align": "r", "stretch": 0.84},
+    {"t": "text", "box": [0.550, 0.220, 0.172, 0.480], "s": "{AS}", "font": "din_cond", "color": "#3A2336", "align": "l", "stretch": 0.84}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#3C3F9C", "fill2": "#1A2142"},
-    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "MÅL!", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#D6D9F0"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#193EA6", "fill2": "#0D2468", "dir": "v"},
+    {"t": "ellipse", "box": [-0.20, -0.34, 0.62, 0.90], "fill": "#3767F0", "blur": 0.20, "alpha": 0.72},
+    {"t": "ellipse", "box": [0.62, 0.36, 0.60, 0.92], "fill": "#DC96EB", "blur": 0.22, "alpha": 0.48},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#FFFFFF", "angle": -28, "pitch": 0.16, "width": 0.18, "alpha": 0.055},
+    {"t": "poly", "points": [[0.0, 0.64], [0.28, 0.0], [0.39, 0.0], [0.11, 0.64]], "fill": "#F3DDF8", "alpha": 0.10},
+    {"t": "poly", "points": [[0.69, 0.74], [0.94, 0.0], [1.0, 0.0], [0.76, 0.74]], "fill": "#7AA0FF", "alpha": 0.16},
+
+    {"t": "poly", "points": [[0.375, 0.0], [0.625, 0.0], [0.592, 0.128], [0.408, 0.128]], "fill": "#2C1B27", "fill2": "#1C1019", "dir": "v", "stroke": "#F5E2FA", "stroke_w": 0.004},
+    {"t": "text", "box": [0.09, 0.295, 0.82, 0.350], "s": "MÅL!", "font": "din_cond", "color": "#FFFFFF", "shadow": {"dx": 0.0, "dy": 0.012, "blur": 0.018, "color": "#091847", "alpha": 0.65}},
+
+    {"t": "rect", "box": [0.0, 0.735, 1.0, 0.175], "fill": "#F5E6F7", "fill2": "#ECD9F2", "dir": "h"},
+    {"t": "rect", "box": [0.0, 0.910, 1.0, 0.090], "fill": "#0E1D52"},
+    {"t": "rect", "box": [0.478, 0.818, 0.044, 0.024], "fill": "#193EA6", "radius": 0.003},
+
+    {"t": "text", "box": [0.234, 0.935, 0.120, 0.040], "s": "Carlsberg", "font": "georgia_bold", "color": "#B8C7F0", "align": "c"},
+    {"t": "image", "box": [0.379, 0.931, 0.052, 0.048], "src": "adidas_white.png", "tint": "#B8C7F0"},
+    {"t": "text", "box": [0.454, 0.938, 0.110, 0.034], "s": "UNIBET", "font": "din_bold", "color": "#B8C7F0", "align": "c"},
+    {"t": "text", "box": [0.588, 0.931, 0.044, 0.048], "s": "3", "font": "gothic_bold", "color": "#B8C7F0", "align": "c"},
+    {"t": "text", "box": [0.656, 0.936, 0.110, 0.038], "s": "andel", "font": "gothic_bold", "color": "#B8C7F0", "align": "c"},
+
+    {"t": "crest", "side": "home", "box": [0.085, 0.752, 0.080, 0.142]},
+    {"t": "crest", "side": "away", "box": [0.835, 0.752, 0.080, 0.142]},
+    {"t": "text", "box": [0.422, 0.030, 0.156, 0.068], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F7E9FA"},
+    {"t": "text", "box": [0.642, 0.040, 0.080, 0.048], "s": "{ADD}", "font": "din_cond", "color": "#F5DDFB", "align": "l"},
+    {"t": "text", "box": [0.180, 0.790, 0.185, 0.064], "s": "{HN}", "font": "din_bold", "color": "#193EA6", "align": "l"},
+    {"t": "text", "box": [0.382, 0.766, 0.082, 0.114], "s": "{HS}", "font": "din_cond", "color": "#193EA6", "align": "r"},
+    {"t": "text", "box": [0.536, 0.766, 0.082, 0.114], "s": "{AS}", "font": "din_cond", "color": "#193EA6", "align": "l"},
+    {"t": "text", "box": [0.635, 0.790, 0.185, 0.064], "s": "{AN}", "font": "din_bold", "color": "#38344B", "align": "r"}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0E1117", "fill2": "#07090D", "dir": "v"},
+    {"t": "rect", "box": [0.50, 0.0, 0.50, 0.89], "fill": "#151A24", "fill2": "#0C0F16", "dir": "v"},
+    {"t": "rect", "box": [0.0, 0.0, 1.0, 0.010], "fill": "#3B4254"},
+    {"t": "line", "points": [[0.50, 0.15], [0.50, 0.86]], "stroke": "#2A3040", "stroke_w": 0.003},
+
+    {"t": "poly", "points": [[0.375, 0.0], [0.625, 0.0], [0.592, 0.128], [0.408, 0.128]], "fill": "#1E222E", "fill2": "#13161E", "dir": "v", "stroke": "#4B5266", "stroke_w": 0.004},
+    {"t": "rect", "box": [0.770, 0.205, 0.145, 0.074], "fill": "#262C3B", "stroke": "#565F76", "stroke_w": 0.003, "radius": 0.008},
+    {"t": "text", "box": [0.780, 0.230, 0.125, 0.036], "s": "MÅL", "font": "din_bold", "color": "#D4D8E4", "align": "c"},
+    {"t": "rect", "box": [0.476, 0.482, 0.048, 0.026], "fill": "#9EA5B8", "radius": 0.003},
+
+    {"t": "rect", "box": [0.0, 0.890, 1.0, 0.110], "fill": "#141820"},
+    {"t": "line", "points": [[0.0, 0.890], [1.0, 0.890]], "stroke": "#2A3040", "stroke_w": 0.003},
+    {"t": "text", "box": [0.234, 0.924, 0.120, 0.042], "s": "Carlsberg", "font": "georgia_bold", "color": "#8A92A6", "align": "c"},
+    {"t": "image", "box": [0.379, 0.920, 0.052, 0.050], "src": "adidas_white.png", "tint": "#8A92A6"},
+    {"t": "text", "box": [0.454, 0.927, 0.110, 0.036], "s": "UNIBET", "font": "din_bold", "color": "#8A92A6", "align": "c"},
+    {"t": "text", "box": [0.588, 0.920, 0.044, 0.050], "s": "3", "font": "gothic_bold", "color": "#8A92A6", "align": "c"},
+    {"t": "text", "box": [0.656, 0.925, 0.110, 0.040], "s": "andel", "font": "gothic_bold", "color": "#8A92A6", "align": "c"},
+
+    {"t": "crest", "side": "home", "box": [0.085, 0.340, 0.145, 0.258]},
+    {"t": "crest", "side": "away", "box": [0.770, 0.340, 0.145, 0.258]},
+    {"t": "text", "box": [0.422, 0.030, 0.156, 0.068], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#CFD3E0"},
+    {"t": "text", "box": [0.440, 0.146, 0.120, 0.042], "s": "{ADD}", "font": "din_cond", "color": "#8E96AA"},
+    {"t": "text", "box": [0.065, 0.655, 0.380, 0.060], "s": "{HN}", "font": "din_cond", "color": "#8C93A6", "align": "c"},
+    {"t": "text", "box": [0.555, 0.655, 0.380, 0.060], "s": "{AN}", "font": "din_cond", "color": "#E2E5EE", "align": "c"},
+    {"t": "text", "box": [0.270, 0.340, 0.175, 0.290], "s": "{HS}", "font": "din_cond", "color": "#A6ADBF", "align": "r"},
+    {"t": "text", "box": [0.555, 0.340, 0.175, 0.290], "s": "{AS}", "font": "din_cond", "color": "#ECEFF7", "align": "l"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#E8D1F2", "fill2": "#ECD6F6", "dir": "d2"},
+    {"t": "ellipse", "box": [-0.22, -0.38, 0.56, 0.92], "fill": "#3B67E8", "blur": 0.19, "alpha": 0.88},
+    {"t": "ellipse", "box": [-0.16, -0.28, 0.34, 0.60], "fill": "#2752DF", "blur": 0.13, "alpha": 0.58},
+    {"t": "ellipse", "box": [0.70, 0.48, 0.54, 0.88], "fill": "#4B73EE", "blur": 0.20, "alpha": 0.84},
+    {"t": "ellipse", "box": [0.22, 0.16, 0.56, 0.64], "fill": "#F5E4FA", "blur": 0.16, "alpha": 0.45},
+    {"t": "poly", "points": [[0.84, 1.0], [1.0, 0.58], [1.0, 1.0]], "fill": "#8AA2F6", "alpha": 0.22},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#AC96C4", "angle": 90, "pitch": 0.22, "width": 0.022, "alpha": 0.10},
+    {"t": "text", "box": [-0.04, 0.06, 0.30, 0.105], "s": "KØBENHAVN", "font": "din_bold", "color": "#264BC2", "angle": -35, "alpha": 0.16},
+
+    {"t": "poly", "points": [[0.355, 0.0], [0.645, 0.0], [0.610, 0.128], [0.390, 0.128]], "fill": "#2C1B27", "fill2": "#1C1019", "dir": "v", "stroke": "#F2DEF6", "stroke_w": 0.004},
+    {"t": "text", "box": [0.395, 0.030, 0.210, 0.068], "s": "PAUSE", "font": "din_bold", "color": "#F7E9FA", "align": "c"},
+    {"t": "rect", "box": [0.472, 0.395, 0.056, 0.036], "fill": "#3A2336", "radius": 0.004},
+
+    {"t": "rect", "box": [0.380, 0.665, 0.240, 0.118], "fill": "#2C1B27", "fill2": "#1C1019", "dir": "v", "radius": 0.012, "stroke": "#F2DEF6", "stroke_w": 0.003},
+
+    {"t": "text", "box": [0.232, 0.880, 0.125, 0.046], "s": "Carlsberg", "font": "georgia_bold", "color": "#3A2336", "align": "c"},
+    {"t": "image", "box": [0.377, 0.875, 0.056, 0.054], "src": "adidas_white.png", "tint": "#3A2336"},
+    {"t": "text", "box": [0.452, 0.884, 0.115, 0.038], "s": "UNIBET", "font": "din_bold", "color": "#3A2336", "align": "c"},
+    {"t": "text", "box": [0.588, 0.874, 0.048, 0.056], "s": "3", "font": "gothic_bold", "color": "#3A2336", "align": "c"},
+    {"t": "text", "box": [0.658, 0.882, 0.110, 0.042], "s": "andel", "font": "gothic_bold", "color": "#3A2336", "align": "c"},
+
+    {"t": "crest", "side": "home", "box": [0.068, 0.268, 0.175, 0.312]},
+    {"t": "crest", "side": "away", "box": [0.757, 0.268, 0.175, 0.312]},
+    {"t": "text", "box": [0.278, 0.205, 0.172, 0.420], "s": "{HS}", "font": "din_cond", "color": "#3A2336", "align": "r", "stretch": 0.84},
+    {"t": "text", "box": [0.550, 0.205, 0.172, 0.420], "s": "{AS}", "font": "din_cond", "color": "#3A2336", "align": "l", "stretch": 0.84},
+    {"t": "text", "box": [0.402, 0.688, 0.196, 0.072], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F7E9FA", "align": "c"},
+    {"t": "text", "box": [0.638, 0.700, 0.095, 0.048], "s": "{ADD}", "font": "din_cond", "color": "#3A2336", "align": "l"}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0.0, 0.0, 0.50, 0.89], "fill": "#2252C2", "fill2": "#1840A0", "dir": "v"},
+    {"t": "ellipse", "box": [-0.15, -0.25, 0.52, 0.75], "fill": "#3E70E8", "blur": 0.22, "alpha": 0.35},
+    {"t": "rect", "box": [0.50, 0.0, 0.50, 0.89], "fill": "#090B10", "fill2": "#050609", "dir": "v"},
+    {"t": "rect", "box": [0.472, 0.282, 0.056, 0.032], "fill": "#F8EAF8", "radius": 0.003},
+
+    {"t": "rect", "box": [0.0, 0.89, 1.0, 0.11], "fill": "#F6E7F6", "fill2": "#F0DFF2", "dir": "v"},
+    {"t": "text", "box": [0.206, 0.920, 0.145, 0.052], "s": "Carlsberg", "font": "georgia_bold", "color": "#1E44A8", "align": "c"},
+    {"t": "image", "box": [0.369, 0.916, 0.062, 0.058], "src": "adidas_white.png", "tint": "#1E44A8"},
+    {"t": "text", "box": [0.451, 0.925, 0.125, 0.042], "s": "UNIBET", "font": "din_bold", "color": "#1E44A8", "align": "c"},
+    {"t": "text", "box": [0.596, 0.914, 0.052, 0.062], "s": "3", "font": "gothic_bold", "color": "#1E44A8", "align": "c"},
+    {"t": "text", "box": [0.669, 0.921, 0.125, 0.048], "s": "andel", "font": "gothic_bold", "color": "#1E44A8", "align": "c"},
+
+    {"t": "crest", "side": "home", "box": [0.075, 0.095, 0.195, 0.348], "mono": true},
+    {"t": "crest", "side": "away", "box": [0.730, 0.095, 0.195, 0.348], "mono": true},
+    {"t": "text", "box": [0.295, 0.105, 0.160, 0.375], "s": "{HS}", "font": "din_cond", "color": "#F8EAF8", "align": "r", "stretch": 0.86},
+    {"t": "text", "box": [0.545, 0.105, 0.160, 0.375], "s": "{AS}", "font": "din_cond", "color": "#F8EAF8", "align": "l", "stretch": 0.86},
+    {"t": "text", "box": [0.380, 0.635, 0.240, 0.155], "s": "{MM2}:{SS}", "font": "din_cond", "color": "#F8EAF8", "align": "c"}
   ]
 }

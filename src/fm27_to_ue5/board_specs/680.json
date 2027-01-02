@@ -1,0 +1,140 @@
+{
+  "id": "680",
+  "stadium": "Old Trafford",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.youtube.com/watch?v=w1HgSbwVwwM&t=1120s",
+    "https://www.youtube.com/watch?v=Ugtr7HWp9aA&t=584s",
+    "https://www.youtube.com/watch?v=Ugtr7HWp9aA&t=592s",
+    "https://www.gettyimages.com/detail/2270744415",
+    "https://www.gettyimages.com/detail/1246225050"
+  ],
+  "notes": "Old Trafford corner LED scoreboard (8.93x3.26m, 2.74:1). Normal (live_1.jpg, 2025/26 PL Man Utd 0-1 Everton), half_time (half_time_1.jpg, Man Utd 0-2 Leeds) and full_time (full_time_1.jpg, 2022/23 PL Man Utd 2-1 Man City) all share the same black/charcoal strip (#0C1116) with three flush red-white vertical accent bar pairs (left red+white, divider red+white, right white+red), stacked condensed white uppercase team names (uniform stretch 0.72) and scores, and right-hand clock box. Real photos show time-of-day above match clock (21:48/87:52, 20:47/47:06, 14:27/90:00); time-of-day is omitted because live data has none, leaving a single centred match clock ({MM2}:{SS} for normal/goal_away, 45:00 for half_time, 90:00 for full_time). Goal (goal_home_1.jpg, 2026/27 PL Man Utd 4-4 Aston Villa) shows solid red with oversized GOAL; the saved vlog frame was likely caught mid-transition with muted grey text (~1.3:1 contrast), so the spec uses crisp white #FFFFFF on #C80A18 for legibility. The follow-up scorer name frame (goal_home_2.jpg, YOURI TIELEMANS) is omitted because live data has no player names. Goal_away has no reference photo and extrapolates the normal dark LED panel with a restrained dark-red highlight band behind the away row.",
+  "size": [1024, 374],
+  "home_name": "Manchester United",
+  "home_code": "MUN",
+  "away_word": "Away",
+  "state_source": {
+    "normal": "replica",
+    "goal": "replica",
+    "goal_away": "extrapolation",
+    "half_time": "replica",
+    "full_time": "replica"
+  },
+  "state_photos": {
+    "normal": "live_1.jpg",
+    "goal": ["goal_home_1.jpg", "goal_home_2.jpg"],
+    "half_time": "half_time_1.jpg",
+    "full_time": "full_time_1.jpg"
+  },
+  "sample": {
+    "away_name": "Everton",
+    "away_code": "EVE",
+    "hs": 0,
+    "as": 1,
+    "min": 87,
+    "sec": 52,
+    "add": 0
+  },
+  "sample_states": {
+    "goal": {
+      "away_name": "Aston Villa",
+      "away_code": "AVL",
+      "hs": 2,
+      "as": 2,
+      "min": 58,
+      "sec": 0,
+      "add": 0
+    },
+    "goal_away": {
+      "away_name": "Everton",
+      "away_code": "EVE",
+      "hs": 0,
+      "as": 1,
+      "min": 29,
+      "sec": 0,
+      "add": 0
+    },
+    "half_time": {
+      "away_name": "Leeds United",
+      "away_code": "LEE",
+      "hs": 0,
+      "as": 2,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "full_time": {
+      "away_name": "Manchester City",
+      "away_code": "MCI",
+      "hs": 2,
+      "as": 1,
+      "min": 90,
+      "sec": 0,
+      "add": 0
+    }
+  },
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0C1116"},
+    {"t": "rect", "box": [0.014, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.030, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.720, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.736, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.955, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.970, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "text", "box": [0.068, 0.17, 0.520, 0.24], "s": "MANCHESTER UNITED", "font": "din_cond", "color": "#F8FAFC", "align": "l", "stretch": 0.72},
+    {"t": "text", "box": [0.618, 0.17, 0.080, 0.24], "s": "{HS}", "font": "din_cond", "color": "#F8FAFC", "align": "r"},
+    {"t": "text", "box": [0.068, 0.58, 0.520, 0.24], "s": "{AN}", "font": "din_cond", "color": "#F8FAFC", "align": "l", "upper": true, "stretch": 0.72},
+    {"t": "text", "box": [0.618, 0.58, 0.080, 0.24], "s": "{AS}", "font": "din_cond", "color": "#F8FAFC", "align": "r"},
+    {"t": "text", "box": [0.768, 0.39, 0.172, 0.22], "s": "{MM2}:{SS}", "font": "din_cond", "color": "#F8FAFC", "align": "c"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#C80A18"},
+    {"t": "text", "box": [0.05, 0.12, 0.90, 0.76], "s": "GOAL", "font": "arial_black", "color": "#FFFFFF", "align": "c", "stretch": 1.35}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0C1116"},
+    {"t": "rect", "box": [0.045, 0.49, 0.675, 0.42], "fill": "#2C1014"},
+    {"t": "rect", "box": [0.045, 0.49, 0.008, 0.42], "fill": "#C81E2B"},
+    {"t": "rect", "box": [0.014, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.030, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.720, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.736, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.955, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.970, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "text", "box": [0.068, 0.17, 0.520, 0.24], "s": "MANCHESTER UNITED", "font": "din_cond", "color": "#D4D7DC", "align": "l", "stretch": 0.72},
+    {"t": "text", "box": [0.068, 0.58, 0.520, 0.24], "s": "{AN}", "font": "din_cond", "color": "#FFFFFF", "align": "l", "upper": true, "stretch": 0.72},
+    {"t": "text", "box": [0.618, 0.17, 0.080, 0.24], "s": "{HS}", "font": "din_cond", "color": "#D4D7DC", "align": "r"},
+    {"t": "text", "box": [0.618, 0.58, 0.080, 0.24], "s": "{AS}", "font": "din_cond", "color": "#FFFFFF", "align": "r"},
+    {"t": "text", "box": [0.768, 0.39, 0.172, 0.22], "s": "{MM2}:{SS}", "font": "din_cond", "color": "#F8FAFC", "align": "c"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0C1116"},
+    {"t": "rect", "box": [0.014, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.030, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.720, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.736, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.955, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.970, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "text", "box": [0.068, 0.17, 0.520, 0.24], "s": "MANCHESTER UNITED", "font": "din_cond", "color": "#F8FBFF", "align": "l", "stretch": 0.72},
+    {"t": "text", "box": [0.768, 0.39, 0.172, 0.22], "s": "45:00", "font": "din_cond", "color": "#F8FBFF", "align": "c"},
+    {"t": "text", "box": [0.618, 0.17, 0.080, 0.24], "s": "{HS}", "font": "din_cond", "color": "#F8FBFF", "align": "r"},
+    {"t": "text", "box": [0.068, 0.58, 0.520, 0.24], "s": "{AN}", "font": "din_cond", "color": "#F8FBFF", "align": "l", "upper": true, "stretch": 0.72},
+    {"t": "text", "box": [0.618, 0.58, 0.080, 0.24], "s": "{AS}", "font": "din_cond", "color": "#F8FBFF", "align": "r"}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0C1116"},
+    {"t": "rect", "box": [0.014, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.030, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.720, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "rect", "box": [0.736, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.955, 0.05, 0.015, 0.90], "fill": "#F8F8FA"},
+    {"t": "rect", "box": [0.970, 0.05, 0.016, 0.90], "fill": "#EE0A1C"},
+    {"t": "text", "box": [0.068, 0.17, 0.520, 0.24], "s": "MANCHESTER UNITED", "font": "din_cond", "color": "#F8FBFF", "align": "l", "stretch": 0.72},
+    {"t": "text", "box": [0.768, 0.39, 0.172, 0.22], "s": "90:00", "font": "din_cond", "color": "#F8FBFF", "align": "c"},
+    {"t": "text", "box": [0.618, 0.17, 0.080, 0.24], "s": "{HS}", "font": "din_cond", "color": "#F8FBFF", "align": "r"},
+    {"t": "text", "box": [0.068, 0.58, 0.520, 0.24], "s": "{AN}", "font": "din_cond", "color": "#F8FBFF", "align": "l", "upper": true, "stretch": 0.72},
+    {"t": "text", "box": [0.618, 0.58, 0.080, 0.24], "s": "{AS}", "font": "din_cond", "color": "#F8FBFF", "align": "r"}
+  ]
+}

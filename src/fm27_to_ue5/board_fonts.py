@@ -188,8 +188,12 @@ def _draw_mancity(ch: str) -> tuple[Image.Image, float] | None:
         im, d, ox, oy = _canvas(w, pad)
         _ellipse(d, 2, 0, w - 2, 62, ox, oy)
         _ellipse(d, t, 16, w - t, 48, ox, oy, fill=0)
-        _rect(d, 0, 32, 34, 65, ox, oy, fill=0)
-        _poly(d, [(w - 4, 38), (w - 20, 28), (0, 86), (0, 100), (w, 100), (w, 83), (24, 83)], ox, oy)
+        _rect(d, 0, 31, 34, 65, ox, oy, fill=0)
+        _poly(d, [(w - 5, 42), (w - 19, 32), (2, 85), (2, 100), (w - 2, 100), (w - 2, 83), (24, 83)], ox, oy)
+        # Re-carve upper counter slightly so the diagonal joins the arch seamlessly without a bulge
+        _ellipse(d, t, 16, w - t, 44, ox, oy, fill=0)
+        _rect(d, 0, 31, 32, 50, ox, oy, fill=0)
+        _poly(d, [(w - 2, 31), (w - 1, 52), (68, 52), (68, 31)], ox, oy, fill=0)
         return im, adv
     if ch == "3":
         w, adv = 66.0, 74.0

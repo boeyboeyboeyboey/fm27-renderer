@@ -2,11 +2,16 @@
  "id": "4000723",
  "stadium": "Swansea.com Stadium",
  "evidence": "match_photo",
- "confidence": "medium",
+ "confidence": "high",
  "sources": [
-  "Alamy image 2WNFWTA, Swansea 0-3 West Ham, Swansea.com Stadium, via DuckDuckGo image results"
+  "https://www.gettyimages.com/detail/2307524045",
+  "https://www.youtube.com/watch?v=aU_qH0EjMTU&t=390s",
+  "https://www.youtube.com/watch?v=J_NfY7Cw0ac&t=226s",
+  "https://www.youtube.com/watch?v=J_NfY7Cw0ac&t=396s",
+  "https://www.gettyimages.com/detail/915053860",
+  "https://www.gettyimages.com/detail/464038898"
  ],
- "notes": "Large photo (Alamy 2WNFWTA, Swansea 0-3 West Ham, clock 90:00): dark slate board with a faint stadium picture behind, clock top centre, two columns with the crest above each score digit (home left, away right), pale strip along the bottom with sponsor marks (left plain here) and adi.tv underneath. No dash between scores. Photo is near-square at an angle; re-fitted to 1.48. Goal graphic not seen.",
+ "notes": "Refitted to 1024x692 (1.48:1) from the current 2026/27 Swansea.com Stadium widescreen LED design (live_2.jpg, Getty 2307524045, 2.34:1, Swansea v Cardiff 1-0 at 44:30; confirmed by goal_away_1.jpg, Dec 2026, Swansea 1-1 Preston at 53:44). Normal is a faithful vector replica of the dark charcoal left scoreboard column (#1B1E20) with white knockout crests (mono: true), bold white digits, overlapping cyan/teal Dawsons diamonds, and bold white clock, paired with the crisp light grey/off-white right panel (#E4E7EC to #CFD4DC). Charity message text and adverts from live_2.jpg are omitted and replaced with clean match fixture typography. Goal (home) extrapolates the 2023/24 home goal big-score striped light panel (goal_home_1.jpg, Swansea 1-0 Bristol City at 13:21, mislabelled 2025/26 in info.json despite 2023-09-02 upload date) into the 2026/27 column+panel language. Goal (away) extrapolates from goal_away_1.jpg (which only shows the post-equaliser score column, not an away goal graphic) using a dark charcoal right panel with a muted red accent echo from live_1.jpg. Half-time and full-time are fresh designs in the 2026/27 visual language; no 2026/27 HT or FT photos exist (full_time_1.jpg is 2018 FA Cup and full_time_2.jpg is 2015 Premier League).",
  "size": [
   1024,
   692
@@ -14,201 +19,694 @@
  "home_name": "Swansea City",
  "home_code": "SWA",
  "away_word": "Away",
+ "away_code_word": "AWY",
  "sample": {
-  "away_name": "West Ham United",
-  "away_code": "WHU",
-  "hs": 0,
-  "as": 3,
-  "min": 90,
-  "sec": 0,
+  "away_name": "Cardiff City",
+  "away_code": "CAR",
+  "hs": 1,
+  "as": 0,
+  "min": 44,
+  "sec": 30,
   "add": 0
+ },
+ "sample_states": {
+  "goal": {
+   "away_name": "Bristol City",
+   "away_code": "BRC",
+   "hs": 1,
+   "as": 0,
+   "min": 13,
+   "sec": 21,
+   "add": 0
+  },
+  "goal_away": {
+   "away_name": "Preston North End",
+   "away_code": "PNE",
+   "hs": 1,
+   "as": 1,
+   "min": 53,
+   "sec": 44,
+   "add": 0
+  },
+  "half_time": {
+   "away_name": "Cardiff City",
+   "away_code": "CAR",
+   "hs": 1,
+   "as": 0,
+   "min": 45,
+   "sec": 0,
+   "add": 0
+  },
+  "full_time": {
+   "away_name": "Cardiff City",
+   "away_code": "CAR",
+   "hs": 2,
+   "as": 0,
+   "min": 90,
+   "sec": 0,
+   "add": 0
+  }
+ },
+ "state_source": {
+  "normal": "replica",
+  "goal": "extrapolation",
+  "goal_away": "extrapolation",
+  "half_time": "fresh",
+  "full_time": "fresh"
+ },
+ "state_photos": {
+  "normal": [
+   "live_2.jpg",
+   "goal_away_1.jpg"
+  ],
+  "goal": "goal_home_1.jpg",
+  "goal_away": "goal_away_1.jpg"
  },
  "normal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#2B323C",
-   "fill2": "#1A1F27"
+   "box": [0, 0, 1, 1],
+   "fill": "#1B1E20"
+  },
+  {
+   "t": "rect",
+   "box": [0.42, 0.015, 0.568, 0.97],
+   "fill": "#E4E7EC",
+   "fill2": "#CFD4DC",
+   "dir": "v",
+   "stroke": "#F4F6FA",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "rect",
+   "box": [0.04, 0.635, 0.34, 0.003],
+   "fill": "#32373C"
   },
   {
    "t": "poly",
    "points": [
-    [
-     0,
-     0.5
-    ],
-    [
-     0.4,
-     0.35
-    ],
-    [
-     0.7,
-     0.6
-    ],
-    [
-     1,
-     0.45
-    ],
-    [
-     1,
-     0.9
-    ],
-    [
-     0,
-     0.9
-    ]
+    [0.068, 0.678],
+    [0.095, 0.718],
+    [0.068, 0.758],
+    [0.041, 0.718]
    ],
-   "fill": "#FFFFFF",
-   "alpha": 0.05
+   "fill": "#1DAAB8"
   },
   {
-   "t": "rect",
-   "box": [
-    0,
-    0.87,
-    1,
-    0.1
+   "t": "poly",
+   "points": [
+    [0.091, 0.678],
+    [0.118, 0.718],
+    [0.091, 0.758],
+    [0.064, 0.718]
    ],
-   "fill": "#E9EEF3"
+   "fill": "#43DDE5",
+   "alpha": 0.88
   },
   {
    "t": "text",
-   "box": [
-    0.34,
-    0.05,
-    0.32,
-    0.1
-   ],
-   "s": "{MM2}:{SS} {ADD}",
+   "box": [0.132, 0.686, 0.25, 0.048],
+   "s": "DAWSONS",
+   "font": "gothic_bold",
+   "color": "#F4F6FA",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.132, 0.742, 0.25, 0.018],
+   "s": "ALL THINGS PROPERTY",
+   "font": "din_semi",
+   "color": "#9BA3AC",
+   "align": "l"
+  },
+  {
+   "t": "rect",
+   "box": [0.47, 0.23, 0.08, 0.01],
+   "fill": "#2CCAD4"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.145, 0.47, 0.036],
+   "s": "SWANSEA.COM STADIUM",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "color": "#55606A",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.465, 0.08, 0.055],
+   "s": "V",
+   "font": "din_bold",
+   "color": "#6B747E",
+   "align": "l"
+  },
+  {
+   "t": "rect",
+   "box": [0.47, 0.77, 0.47, 0.004],
+   "fill": "#B8C0CA"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.815, 0.47, 0.032],
+   "s": "LIVE MATCH COVERAGE",
+   "font": "din_semi",
+   "color": "#55606A",
+   "align": "l"
   },
   {
    "t": "crest",
    "side": "home",
-   "box": [
-    0.08,
-    0.2,
-    0.3,
-    0.38
-   ]
+   "mono": true,
+   "box": [0.04, 0.075, 0.19, 0.245]
   },
   {
    "t": "crest",
    "side": "away",
-   "box": [
-    0.62,
-    0.2,
-    0.3,
-    0.38
-   ]
+   "mono": true,
+   "box": [0.04, 0.355, 0.19, 0.245]
   },
   {
    "t": "text",
-   "box": [
-    0.15,
-    0.64,
-    0.16,
-    0.18
-   ],
+   "box": [0.24, 0.095, 0.145, 0.205],
    "s": "{HS}",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "color": "#F4F6FA",
+   "align": "c"
   },
   {
    "t": "text",
-   "box": [
-    0.69,
-    0.64,
-    0.16,
-    0.18
-   ],
+   "box": [0.24, 0.375, 0.145, 0.205],
    "s": "{AS}",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.055, 0.815, 0.275, 0.105],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.335, 0.825, 0.065, 0.042],
+   "s": "{ADD}",
+   "font": "din_bold",
+   "color": "#43DDE5",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.32, 0.47, 0.095],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#141B1D",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.565, 0.47, 0.095],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#141B1D",
+   "align": "l"
   }
  ],
  "goal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#2B323C",
-   "fill2": "#1A1F27"
+   "box": [0, 0, 1, 1],
+   "fill": "#1B1E20"
+  },
+  {
+   "t": "rect",
+   "box": [0.32, 0.015, 0.668, 0.97],
+   "fill": "#E6E9EF",
+   "fill2": "#CFD4DE",
+   "dir": "v",
+   "stroke": "#F4F6FA",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "stripes",
+   "box": [0.325, 0.025, 0.658, 0.95],
+   "color": "#141B1D",
+   "angle": 0,
+   "pitch": 0.055,
+   "width": 0.16,
+   "alpha": 0.12
+  },
+  {
+   "t": "rect",
+   "box": [0.36, 0.18, 0.588, 0.014],
+   "fill": "#2CCAD4"
+  },
+  {
+   "t": "rect",
+   "box": [0.36, 0.805, 0.588, 0.014],
+   "fill": "#141B1D"
+  },
+  {
+   "t": "text",
+   "box": [0.36, 0.245, 0.588, 0.095],
+   "s": "GOAL!",
+   "font": "din_bold",
+   "color": "#141B1D",
+   "align": "c"
+  },
+  {
+   "t": "rect",
+   "box": [0.035, 0.635, 0.25, 0.003],
+   "fill": "#32373C"
   },
   {
    "t": "poly",
    "points": [
-    [
-     0,
-     0.5
-    ],
-    [
-     0.4,
-     0.35
-    ],
-    [
-     0.7,
-     0.6
-    ],
-    [
-     1,
-     0.45
-    ],
-    [
-     1,
-     0.9
-    ],
-    [
-     0,
-     0.9
-    ]
+    [0.06, 0.69],
+    [0.082, 0.722],
+    [0.06, 0.754],
+    [0.038, 0.722]
    ],
-   "fill": "#FFFFFF",
-   "alpha": 0.05
+   "fill": "#1DAAB8"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.079, 0.69],
+    [0.101, 0.722],
+    [0.079, 0.754],
+    [0.057, 0.722]
+   ],
+   "fill": "#43DDE5",
+   "alpha": 0.88
+  },
+  {
+   "t": "text",
+   "box": [0.112, 0.70, 0.18, 0.04],
+   "s": "DAWSONS",
+   "font": "gothic_bold",
+   "color": "#F4F6FA",
+   "align": "l"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "mono": true,
+   "box": [0.05, 0.26, 0.22, 0.30]
+  },
+  {
+   "t": "text",
+   "box": [0.055, 0.085, 0.21, 0.08],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.268, 0.095, 0.045, 0.036],
+   "s": "{ADD}",
+   "font": "din_bold",
+   "color": "#43DDE5",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.36, 0.39, 0.588, 0.275],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#141B1D",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.36, 0.705, 0.588, 0.062],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#141B1D",
+   "align": "c"
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#1B1E20"
   },
   {
    "t": "rect",
-   "box": [
-    0,
-    0.87,
-    1,
-    0.1
-   ],
-   "fill": "#E9EEF3"
+   "box": [0.32, 0.015, 0.668, 0.97],
+   "fill": "#22272B",
+   "fill2": "#14171A",
+   "dir": "v",
+   "stroke": "#F4F6FA",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "rect",
+   "box": [0.322, 0.017, 0.016, 0.966],
+   "fill": "#B0323E"
+  },
+  {
+   "t": "rect",
+   "box": [0.365, 0.18, 0.585, 0.012],
+   "fill": "#B0323E"
+  },
+  {
+   "t": "rect",
+   "box": [0.365, 0.805, 0.585, 0.006],
+   "fill": "#3A4248"
   },
   {
    "t": "text",
-   "box": [
-    0.08,
-    0.2,
-    0.84,
-    0.34
-   ],
-   "s": "GOAL!",
+   "box": [0.365, 0.245, 0.585, 0.088],
+   "s": "GOAL",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "rect",
+   "box": [0.035, 0.635, 0.25, 0.003],
+   "fill": "#32373C"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.06, 0.69],
+    [0.082, 0.722],
+    [0.06, 0.754],
+    [0.038, 0.722]
+   ],
+   "fill": "#1DAAB8"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.079, 0.69],
+    [0.101, 0.722],
+    [0.079, 0.754],
+    [0.057, 0.722]
+   ],
+   "fill": "#43DDE5",
+   "alpha": 0.88
   },
   {
    "t": "text",
-   "box": [
-    0.2,
-    0.66,
-    0.6,
-    0.1
-   ],
-   "s": "{HN} {HS}-{AS}",
+   "box": [0.112, 0.70, 0.18, 0.04],
+   "s": "DAWSONS",
+   "font": "gothic_bold",
+   "color": "#F4F6FA",
+   "align": "l"
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "mono": true,
+   "box": [0.05, 0.26, 0.22, 0.30]
+  },
+  {
+   "t": "text",
+   "box": [0.055, 0.085, 0.21, 0.08],
+   "s": "{MM2}:{SS}",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.268, 0.095, 0.045, 0.036],
+   "s": "{ADD}",
+   "font": "din_bold",
+   "color": "#43DDE5",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.365, 0.39, 0.585, 0.275],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.38, 0.708, 0.555, 0.054],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#D4D9DF",
+   "align": "c"
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#1B1E20"
+  },
+  {
+   "t": "rect",
+   "box": [0.42, 0.015, 0.568, 0.97],
+   "fill": "#E4E7EC",
+   "fill2": "#CFD4DC",
+   "dir": "v",
+   "stroke": "#F4F6FA",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "rect",
+   "box": [0.04, 0.635, 0.34, 0.003],
+   "fill": "#32373C"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.068, 0.678],
+    [0.095, 0.718],
+    [0.068, 0.758],
+    [0.041, 0.718]
+   ],
+   "fill": "#1DAAB8"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.091, 0.678],
+    [0.118, 0.718],
+    [0.091, 0.758],
+    [0.064, 0.718]
+   ],
+   "fill": "#43DDE5",
+   "alpha": 0.88
+  },
+  {
+   "t": "text",
+   "box": [0.132, 0.686, 0.25, 0.048],
+   "s": "DAWSONS",
+   "font": "gothic_bold",
+   "color": "#F4F6FA",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.132, 0.742, 0.25, 0.018],
+   "s": "ALL THINGS PROPERTY",
+   "font": "din_semi",
+   "color": "#9BA3AC",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.04, 0.82, 0.34, 0.095],
+   "s": "HT",
+   "font": "din_bold",
+   "color": "#43DDE5",
+   "align": "c"
+  },
+  {
+   "t": "rect",
+   "box": [0.47, 0.25, 0.08, 0.01],
+   "fill": "#2CCAD4"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.14, 0.47, 0.078],
+   "s": "HALF TIME",
+   "font": "din_bold",
+   "color": "#141B1D",
+   "align": "l"
+  },
+  {
+   "t": "rect",
+   "box": [0.47, 0.75, 0.47, 0.004],
+   "fill": "#B8C0CA"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.805, 0.47, 0.032],
+   "s": "SWANSEA.COM STADIUM",
+   "font": "din_semi",
+   "color": "#55606A",
+   "align": "l"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "mono": true,
+   "box": [0.04, 0.075, 0.19, 0.245]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "mono": true,
+   "box": [0.04, 0.355, 0.19, 0.245]
+  },
+  {
+   "t": "text",
+   "box": [0.24, 0.095, 0.145, 0.205],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.24, 0.375, 0.145, 0.205],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.34, 0.47, 0.22],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#141B1D",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.47, 0.62, 0.47, 0.06],
+   "s": "{HC}  V  {AC}",
+   "font": "din_bold",
+   "color": "#4C555E",
+   "align": "l"
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#1B1E20"
+  },
+  {
+   "t": "rect",
+   "box": [0.025, 0.03, 0.95, 0.94],
+   "fill": "#171A1C",
+   "stroke": "#F4F6FA",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "rect",
+   "box": [0.39, 0.19, 0.22, 0.01],
+   "fill": "#2CCAD4"
+  },
+  {
+   "t": "text",
+   "box": [0.20, 0.085, 0.60, 0.08],
+   "s": "FULL TIME",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "rect",
+   "box": [0.07, 0.785, 0.86, 0.003],
+   "fill": "#32373C"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.415, 0.835],
+    [0.435, 0.867],
+    [0.415, 0.899],
+    [0.395, 0.867]
+   ],
+   "fill": "#1DAAB8"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.432, 0.835],
+    [0.452, 0.867],
+    [0.432, 0.899],
+    [0.412, 0.867]
+   ],
+   "fill": "#43DDE5",
+   "alpha": 0.88
+  },
+  {
+   "t": "text",
+   "box": [0.464, 0.848, 0.18, 0.038],
+   "s": "DAWSONS",
+   "font": "gothic_bold",
+   "color": "#F4F6FA",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.07, 0.85, 0.18, 0.032],
+   "s": "90:00",
+   "font": "din_bold",
+   "color": "#9BA3AC",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.75, 0.85, 0.18, 0.028],
+   "s": "SWANSEA.COM STADIUM",
+   "font": "din_semi",
+   "color": "#9BA3AC",
+   "align": "r"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "mono": true,
+   "box": [0.08, 0.28, 0.23, 0.30]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "mono": true,
+   "box": [0.69, 0.28, 0.23, 0.30]
+  },
+  {
+   "t": "text",
+   "box": [0.32, 0.315, 0.36, 0.23],
+   "s": "{HS}-{AS}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.05, 0.655, 0.31, 0.052],
+   "s": "{HN}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.64, 0.655, 0.31, 0.052],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#F4F6FA",
+   "align": "c"
   }
  ]
 }

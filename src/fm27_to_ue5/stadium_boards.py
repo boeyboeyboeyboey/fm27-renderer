@@ -38,6 +38,17 @@ WIN_FONTS = Path("C:/Windows/Fonts")
 
 TOKEN = re.compile(r"\{(HN|AN|HC|AC|HS|AS|MM2|MM|SS|ADD|P)\}")
 NAME_TOKENS = {"HN", "AN", "HC", "AC"}
+REQUIRED_STATES = ("normal", "goal")
+OPTIONAL_STATES = ("goal_away", "half_time", "full_time")
+ALL_STATES = REQUIRED_STATES + OPTIONAL_STATES
+STATE_SOURCES = {"replica", "extrapolation", "fresh"}
+STATE_PHOTO_KEYS = {
+    "normal": "live",
+    "goal": "goal_home",
+    "goal_away": "goal_away",
+    "half_time": "half_time",
+    "full_time": "full_time",
+}
 DIGIT_CHARS = "0123456789:'+-.| "
 NAME_CHARS = DIGIT_CHARS + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz&/()!?,’" + "".join(
     chr(c) for c in range(0xC0, 0x180) if c not in (0xD7, 0xF7))
@@ -242,7 +253,11 @@ def validate(spec: dict) -> None:
         raise SpecError("size must be [width_px, height_px], each 16..2048")
     if spec.get("dots") and max(size) * DOT_CELL_PX > 2048:
         raise SpecError(f"a dot board is at most {2048 // DOT_CELL_PX} LEDs wide or tall")
-    for state in ("normal", "goal"):
+    for state in ALL_STATES:
+        if state not in spec:
+            if state in REQUIRED_STATES:
+                raise SpecError(f"{state} must be a non-empty list of layers")
+            continue
         layers = spec.get(state)
         if not isinstance(layers, list) or not layers:
             raise SpecError(f"{state} must be a non-empty list of layers")
@@ -313,6 +328,34 @@ def validate(spec: dict) -> None:
     for key in ("home_name", "home_code", "away_word"):
         if not isinstance(spec.get(key), str) or (key == "away_word" and not spec[key]):
             raise SpecError(f"{key} is required")
+    if "state_source" in spec:
+        ss = spec["state_source"]
+        if not isinstance(ss, dict):
+            raise SpecError("state_source must be a dict mapping state names to replica/extrapolation/fresh")
+        for st, src in ss.items():
+            if st not in ALL_STATES:
+                raise SpecError(f"state_source: unknown state {st!r}")
+            if src not in STATE_SOURCES:
+                raise SpecError(f"state_source[{st!r}]: must be one of {sorted(STATE_SOURCES)}, got {src!r}")
+    if "state_photos" in spec:
+        sp = spec["state_photos"]
+        if not isinstance(sp, dict):
+            raise SpecError("state_photos must be a dict mapping state names to filename(s)")
+        for st, val in sp.items():
+            if st not in ALL_STATES:
+                raise SpecError(f"state_photos: unknown state {st!r}")
+            if isinstance(val, str):
+                continue
+            if isinstance(val, list) and all(isinstance(v, str) for v in val):
+                continue
+            raise SpecError(f"state_photos[{st!r}]: must be a filename string or list of strings")
+    if "sample_states" in spec:
+        sd = spec["sample_states"]
+        if not isinstance(sd, dict):
+            raise SpecError("sample_states must be a dict mapping state names to sample value dicts")
+        for st, val in sd.items():
+            if st not in ALL_STATES or not isinstance(val, dict):
+                raise SpecError(f"sample_states[{st!r}]: key must be a valid state and value must be a dict")
 
 
 def _is_dynamic(layer: dict) -> bool:
@@ -380,8 +423,8 @@ def _apply_blur(im: Image.Image, layer: dict, size: tuple[int, int]) -> Image.Im
 def _paste_alpha(dst: Image.Image, paint: Image.Image, mask: Image.Image, alpha: float = 1.0) -> None:
     if alpha < 1.0:
         mask = mask.point(lambda v: round(v * alpha))
-    layer_img = Image.new("RGBA", dst.size, (0, 0, 0, 0))
-    layer_img.paste(paint, (0, 0), mask)
+    layer_img = paint.copy()
+    layer_img.putalpha(mask)
     dst.alpha_composite(layer_img)
 
 
@@ -462,10 +505,10 @@ def _draw_static(dst: Image.Image, layer: dict, crisp: bool) -> None:
         if ss > 1:
             mask = mask.resize(size, Image.BOX)
         paint = Image.new("RGBA", size, _rgba(layer["stroke"]))
-        layer_img = Image.new("RGBA", size, (0, 0, 0, 0))
         if alpha < 1.0:
             mask = mask.point(lambda v: round(v * alpha))
-        layer_img.paste(paint, (0, 0), mask)
+        layer_img = paint.copy()
+        layer_img.putalpha(mask)
         if blur > 0.0:
             layer_img = _apply_blur(layer_img, layer, size)
         dst.alpha_composite(layer_img)
@@ -496,8 +539,8 @@ def _draw_static(dst: Image.Image, layer: dict, crisp: bool) -> None:
         if alpha < 1.0:
             mask = mask.point(lambda v: round(v * alpha))
         paint = Image.new("RGBA", size, _rgba(layer["color"]))
-        layer_img = Image.new("RGBA", size, (0, 0, 0, 0))
-        layer_img.paste(paint, (0, 0), mask)
+        layer_img = paint.copy()
+        layer_img.putalpha(mask)
         if blur > 0.0:
             layer_img = _apply_blur(layer_img, layer, size)
         dst.alpha_composite(layer_img)
@@ -561,11 +604,8 @@ def _draw_static(dst: Image.Image, layer: dict, crisp: bool) -> None:
         else:
             paint = Image.new("RGBA", size, _rgba(layer["fill"]))
         if blur > 0.0:
-            layer_img = Image.new("RGBA", size, (0, 0, 0, 0))
-            m = fill_mask.point(lambda v: round(v * alpha)) if alpha < 1.0 else fill_mask
-            layer_img.paste(paint, (0, 0), m)
-            layer_img = _apply_blur(layer_img, layer, size)
-            dst.alpha_composite(layer_img)
+            m = fill_mask.filter(ImageFilter.GaussianBlur(radius=blur * size[1]))
+            _paste_alpha(dst, paint, m, alpha)
         else:
             _paste_alpha(dst, paint, fill_mask, alpha)
     if "stroke" in layer:
@@ -616,7 +656,8 @@ def bake(spec: dict, out_dir: Path, screens: list[dict] | None = None) -> dict:
         "home_name": spec["home_name"], "home_code": spec["home_code"], "away_word": spec["away_word"],
         "away_code_word": spec.get("away_code_word", spec["away_word"]), "club_id": int(spec.get("club_id") or 0), "screens": screens or [], "states": {}, "glyph_sets": [],
     }
-    for state in ("normal", "goal"):
+    active_states = [s for s in ALL_STATES if s in spec]
+    for state in active_states:
         canvas = Image.new("RGBA", size, (0, 0, 0, 255))
         dynamic = []
         for layer in spec[state]:
@@ -640,7 +681,7 @@ def bake(spec: dict, out_dir: Path, screens: list[dict] | None = None) -> dict:
                             "upper": bool(layer.get("upper", True)), "glyphs": index})
         canvas.convert("RGB").save(out_dir / f"{state}.png")
         doc["states"][state] = {"bg": f"{state}.png", "dynamic": dynamic}
-    extra = "".join(sorted({c for state in ("normal", "goal") for layer in spec[state] if _is_dynamic(layer) and layer["t"] == "text"
+    extra = "".join(sorted({c for state in active_states for layer in spec[state] if _is_dynamic(layer) and layer["t"] == "text"
                             for c in TOKEN.sub("", layer["s"])} | set(spec["home_name"] + spec["home_code"] + spec["away_word"])))
     rendered = []
     for (font, cap, names, stretch, slant), _ in sorted(sets.items(), key=lambda kv: kv[1]):
@@ -759,8 +800,19 @@ def _expand_dots(im: Image.Image, cell: int) -> Image.Image:
     return out
 
 
-def sample_values(spec: dict) -> tuple[dict, int, int]:
-    s = spec.get("sample", {})
+def sample_values(spec: dict, state: str = "normal") -> tuple[dict, int, int]:
+    s = dict(spec.get("sample", {}))
+    if state == "half_time":
+        s.setdefault("min", 45)
+        s.setdefault("sec", 0)
+        s.setdefault("add", 0)
+    elif state == "full_time":
+        s.setdefault("min", 90)
+        s.setdefault("sec", 0)
+        s.setdefault("add", 0)
+    overrides = spec.get("sample_states", {}).get(state, {})
+    if overrides:
+        s.update(overrides)
     table = clubs()
     away_id = int(s.get("away_id") or 0)
     away = table.get(str(away_id), {})
@@ -772,24 +824,134 @@ def sample_values(spec: dict) -> tuple[dict, int, int]:
     }, int(spec.get("club_id") or 0), away_id)
 
 
-def preview(stadium_id: str, out: Path, photo: Path | None, work: Path) -> Path:
-    """Side by side sheet: reference photo (if given), normal state, goal state."""
+def _pick_state_photo(spec: dict, state: str, photos_dir: Path | None) -> tuple[Path | None, str]:
+    if not photos_dir or not photos_dir.is_dir():
+        return None, "NO PHOTOS DIR"
+    info_path = photos_dir / "info.json"
+    info_images = []
+    if info_path.is_file():
+        info_images = json.loads(info_path.read_text(encoding="utf-8")).get("images", [])
+    by_file = {im.get("file"): im for im in info_images if isinstance(im, dict) and im.get("file")}
+    declared = spec.get("state_photos", {}).get(state)
+    if declared:
+        names = [declared] if isinstance(declared, str) else list(declared)
+        for name in names:
+            cand = photos_dir / name
+            if cand.is_file():
+                meta = by_file.get(name, {})
+                season = meta.get("season", "")
+                comp = meta.get("competition", "")
+                tag = f"{name}" + (f" ({season})" if season else "") + (f" [{comp}]" if comp else "")
+                return cand, tag
+    photo_key = STATE_PHOTO_KEYS[state]
+    candidates = [
+        im for im in info_images
+        if im.get("state") == photo_key and im.get("competition") not in ("UEFA", "FIFA", "cup_final")
+    ]
+    candidates.sort(key=lambda im: (not bool(im.get("clear", False)), -(im.get("board_px", [0, 0])[0])))
+    for meta in candidates:
+        name = meta.get("file", "")
+        cand = photos_dir / name
+        if name and cand.is_file():
+            season = meta.get("season", "")
+            return cand, f"{name}" + (f" ({season})" if season else "")
+    return None, "NO NON-GUEST PHOTO"
+
+
+def _label_bar(im: Image.Image, text: str, bg: tuple[int, int, int]) -> Image.Image:
+    bar_h = 26
+    out = Image.new("RGB", (im.width, im.height + bar_h), bg)
+    out.paste(im, (0, bar_h))
+    d = ImageDraw.Draw(out)
+    try:
+        font = ImageFont.truetype(str(WIN_FONTS / "consolab.ttf"), 14)
+    except OSError:
+        font = ImageFont.load_default()
+    d.text((8, 5), text, fill=(245, 245, 245), font=font)
+    return out
+
+
+def preview(
+    stadium_id: str,
+    out: Path,
+    photo: Path | None,
+    work: Path,
+    photos_dir: Path | None = None,
+    dump_dir: Path | None = None,
+) -> Path:
+    """Side by side sheet: single-row legacy preview, or multi-row 5-state comparison sheet."""
     spec = load_spec(stadium_id)
     baked = work / stadium_id.replace("/", "~")
     bake(spec, baked)
-    values, home_id, away_id = sample_values(spec)
-    images = [composite(baked, state, values, home_id, away_id) for state in ("normal", "goal")]
-    if photo:
-        images.insert(0, Image.open(photo).convert("RGB"))
-    height = 420
-    images = [im.resize((max(1, round(im.width * height / im.height)), height), Image.LANCZOS) for im in images]
-    sheet = Image.new("RGB", (sum(im.width + 10 for im in images), height), (60, 60, 60))
-    x = 0
-    for im in images:
-        sheet.paste(im, (x, 0))
-        x += im.width + 10
+    active_states = [s for s in ALL_STATES if s in spec]
+    rendered_full = {}
+    for state in active_states:
+        values, home_id, away_id = sample_values(spec, state)
+        im = composite(baked, state, values, home_id, away_id)
+        rendered_full[state] = im
+        if dump_dir is not None:
+            dump_dir.mkdir(parents=True, exist_ok=True)
+            im.save(dump_dir / f"{state}.png")
+
+    if photos_dir is None and len(active_states) <= 2:
+        images = [rendered_full[s] for s in active_states]
+        if photo:
+            images.insert(0, Image.open(photo).convert("RGB"))
+        height = 420
+        images = [im.resize((max(1, round(im.width * height / im.height)), height), Image.LANCZOS) for im in images]
+        sheet = Image.new("RGB", (sum(im.width + 10 for im in images), height), (60, 60, 60))
+        x = 0
+        for im in images:
+            sheet.paste(im, (x, 0))
+            x += im.width + 10
+        out.parent.mkdir(parents=True, exist_ok=True)
+        sheet.save(out, quality=88)
+        return out
+
+    row_h = 360
+    pad = 12
+    state_sources = spec.get("state_source", {})
+    rows = []
+    max_left_w = 1
+    max_right_w = 1
+    for state in active_states:
+        ren = rendered_full[state]
+        ren_r = ren.resize((max(1, round(ren.width * row_h / ren.height)), row_h), Image.LANCZOS)
+        src_tag = state_sources.get(state, "unspecified").upper()
+        badge_bg = {"REPLICA": (24, 108, 60), "EXTRAPOLATION": (160, 108, 20), "FRESH": (110, 56, 148)}.get(src_tag, (60, 60, 60))
+        right_tile = _label_bar(ren_r, f"{state} [{src_tag}]", badge_bg)
+
+        ref_path, ref_label = _pick_state_photo(spec, state, photos_dir)
+        if ref_path is not None:
+            ref_im = Image.open(ref_path).convert("RGB")
+            ref_r = ref_im.resize((max(1, round(ref_im.width * row_h / ref_im.height)), row_h), Image.LANCZOS)
+            left_tile = _label_bar(ref_r, f"{state} ref: {ref_label}", (40, 48, 64))
+        else:
+            blank = Image.new("RGB", (ren_r.width, row_h), (78, 78, 84))
+            d = ImageDraw.Draw(blank)
+            try:
+                font = ImageFont.truetype(str(WIN_FONTS / "consolab.ttf"), 18)
+            except OSError:
+                font = ImageFont.load_default()
+            d.text((24, row_h // 2 - 10), ref_label, fill=(210, 210, 215), font=font)
+            left_tile = _label_bar(blank, f"{state} ref: {ref_label}", (64, 64, 70))
+
+        max_left_w = max(max_left_w, left_tile.width)
+        max_right_w = max(max_right_w, right_tile.width)
+        rows.append((left_tile, right_tile))
+
+    sheet_w = max_left_w + max_right_w + pad * 3
+    sheet_h = sum(max(lt.height, rt.height) for lt, rt in rows) + pad * (len(rows) + 1)
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (34, 34, 38))
+    y = pad
+    for left_tile, right_tile in rows:
+        lx = pad + (max_left_w - left_tile.width) // 2
+        rx = pad * 2 + max_left_w + (max_right_w - right_tile.width) // 2
+        sheet.paste(left_tile, (lx, y))
+        sheet.paste(right_tile, (rx, y))
+        y += max(left_tile.height, right_tile.height) + pad
     out.parent.mkdir(parents=True, exist_ok=True)
-    sheet.save(out, quality=88)
+    sheet.save(out, quality=90)
     return out
 
 
@@ -813,15 +975,17 @@ def bake_all(ids: list[str] | None = None) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("preview", help="render one spec next to a reference photo")
+    p = sub.add_parser("preview", help="render one spec next to a reference photo or photos directory")
     p.add_argument("id")
     p.add_argument("--photo", type=Path)
+    p.add_argument("--photos-dir", type=Path, help="directory of reference photos with info.json for multi-state sheet")
+    p.add_argument("--dump-dir", type=Path, help="optional directory to save full-resolution per-state PNGs")
     p.add_argument("--out", type=Path, required=True)
     b = sub.add_parser("bake", help="write stadiums/<id>/board/ for the given ids, or every spec")
     b.add_argument("ids", nargs="*")
     args = parser.parse_args()
     if args.cmd == "preview":
-        print(preview(args.id, args.out, args.photo, args.out.parent / "_baked"))
+        print(preview(args.id, args.out, args.photo, args.out.parent / "_baked", photos_dir=args.photos_dir, dump_dir=args.dump_dir))
         return
     print(bake_all(args.ids))
 

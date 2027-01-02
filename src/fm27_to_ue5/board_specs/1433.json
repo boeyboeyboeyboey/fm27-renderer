@@ -1,103 +1,152 @@
 {
- "id": "1433",
- "stadium": "De Adelaarshorst",
- "evidence": "none",
- "confidence": "low",
- "sources": [],
- "notes": "No photo found; small dot-matrix board in yellow and red guessed for a small ground.",
- "size": [
-  112,
-  64
- ],
- "dots": true,
- "home_name": "Go Ahead Eagles",
- "home_code": "GAE",
- "away_word": "Gast",
- "sample": {
-  "away_name": "FC Utrecht",
-  "away_code": "UTR",
-  "hs": 1,
-  "as": 1,
-  "min": 70,
-  "sec": 20,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "text",
-   "box": [
-    0.04,
-    0.07,
-    0.92,
-    0.11
-   ],
-   "s": "{HN}",
-   "font": "dot",
-   "color": "#FFD000",
-   "align": "l"
+  "id": "1433",
+  "stadium": "De Adelaarshorst",
+  "evidence": "match_photo",
+  "confidence": "medium",
+  "sources": [
+    "https://www.youtube.com/watch?v=4oxkRod6hfs&t=690s (live_1.jpg, Go Ahead Eagles 0-1 PEC Zwolle, 86:56, 2023/24 Eredivisie)"
+  ],
+  "notes": "5-state upgrade replacing the guessed [112, 64] dot-matrix spec. 3D screen is 2.6x1.5m (1.76:1), so canvas is upgraded to [1024, 582] full-colour LED with dots removed. normal is a faithful replica of domestic live_1.jpg (2023/24 Eredivisie, Go Ahead Eagles 0-1 PEC Zwolle at 86:56): matte dark charcoal panel, Go Ahead Eagles crest top-left, PEC Zwolle crest top-right, white score digits below each crest, white MM2:SS clock centered between the scores, and plain white 'Salland' sponsor word below. Excluded UEFA Europa League guest photos: full_time_1.jpg (2025/26 vs Aston Villa, grey-framed dark board with 90:00 and no FT label) and goal_home_1.jpg (2025/26 vs Aston Villa, UEL orange-red/ball GOAL graphic) were NOT copied. goal, goal_away, half_time, and full_time have no domestic photos, so they are extrapolated from the normal layout using Go Ahead Eagles red/yellow/dark house palette (#D71920, #FFD200, #121417) and Dutch labels (DOELPUNT!, RUST, EINDE). Salland is rendered as plain text only (heart logo omitted per board spec rules).",
+  "size": [1024, 582],
+  "home_name": "Go Ahead Eagles",
+  "home_code": "GAE",
+  "away_word": "Gast",
+  "state_source": {
+    "normal": "replica",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "extrapolation"
   },
-  {
-   "t": "text",
-   "box": [
-    0.04,
-    0.82,
-    0.92,
-    0.11
-   ],
-   "s": "{AN}",
-   "font": "dot",
-   "color": "#FF2020",
-   "align": "l"
+  "state_photos": {
+    "normal": "live_1.jpg"
   },
-  {
-   "t": "text",
-   "box": [
-    0.2,
-    0.28,
-    0.6,
-    0.33
-   ],
-   "s": "{HS}-{AS}",
-   "font": "dot",
-   "color": "#FFFFFF"
+  "sample": {
+    "away_id": 1012,
+    "away_name": "PEC Zwolle",
+    "away_code": "PEC",
+    "hs": 0,
+    "as": 1,
+    "min": 86,
+    "sec": 56,
+    "add": 0
   },
-  {
-   "t": "text",
-   "box": [
-    0.35,
-    0.66,
-    0.3,
-    0.11
-   ],
-   "s": "{MM}'",
-   "font": "dot",
-   "color": "#00E060"
-  }
- ],
- "goal": [
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.25,
-    0.9,
-    0.33
-   ],
-   "s": "GOAL!",
-   "font": "dot",
-   "color": "#FFD000"
+  "sample_states": {
+    "normal": {
+      "away_id": 1012,
+      "away_name": "PEC Zwolle",
+      "away_code": "PEC",
+      "hs": 0,
+      "as": 1,
+      "min": 86,
+      "sec": 56,
+      "add": 0
+    },
+    "goal": {
+      "away_id": 1012,
+      "away_name": "PEC Zwolle",
+      "away_code": "PEC",
+      "hs": 1,
+      "as": 1,
+      "min": 88,
+      "sec": 12,
+      "add": 0
+    },
+    "goal_away": {
+      "away_id": 1012,
+      "away_name": "PEC Zwolle",
+      "away_code": "PEC",
+      "hs": 0,
+      "as": 1,
+      "min": 86,
+      "sec": 20,
+      "add": 0
+    },
+    "half_time": {
+      "away_id": 1012,
+      "away_name": "PEC Zwolle",
+      "away_code": "PEC",
+      "hs": 0,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "full_time": {
+      "away_id": 1012,
+      "away_name": "PEC Zwolle",
+      "away_code": "PEC",
+      "hs": 2,
+      "as": 1,
+      "min": 90,
+      "sec": 0,
+      "add": 0
+    }
   },
-  {
-   "t": "text",
-   "box": [
-    0.25,
-    0.68,
-    0.5,
-    0.14
-   ],
-   "s": "{HS}-{AS}",
-   "font": "dot",
-   "color": "#FF2020"
-  }
- ]
+  "normal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#22262A", "fill2": "#121417", "dir": "v"},
+    {"t": "text", "box": [0.26, 0.805, 0.48, 0.105], "s": "Salland", "font": "segoe_bold", "color": "#FFFFFF"},
+
+    {"t": "crest", "side": "home", "box": [0.135, 0.10, 0.1705, 0.30]},
+    {"t": "crest", "side": "away", "box": [0.6945, 0.10, 0.1705, 0.30]},
+    {"t": "text", "box": [0.10, 0.455, 0.24, 0.22], "s": "{HS}", "font": "tahoma_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.35, 0.46, 0.30, 0.115], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.66, 0.455, 0.24, 0.22], "s": "{AS}", "font": "tahoma_bold", "color": "#FFFFFF"}
+  ],
+  "goal": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D71920", "fill2": "#8F0E13", "dir": "d"},
+    {"t": "stripes", "box": [0, 0, 1, 0.71], "color": "#FFD200", "angle": -22, "pitch": 0.16, "width": 0.22, "alpha": 0.08},
+    {"t": "ellipse", "box": [0.12, 0.12, 0.76, 0.52], "fill": "#FFD200", "alpha": 0.18, "blur": 0.09},
+    {"t": "rect", "box": [0, 0, 1, 0.032], "fill": "#FFD200"},
+    {"t": "rect", "box": [0, 0.708, 1, 0.018], "fill": "#FFD200"},
+    {"t": "rect", "box": [0, 0.726, 1, 0.274], "fill": "#121417"},
+    {"t": "text", "box": [0.18, 0.12, 0.64, 0.068], "s": "GO AHEAD EAGLES", "font": "din_bold", "color": "#FFD200"},
+    {"t": "text", "box": [0.07, 0.25, 0.86, 0.29], "s": "DOELPUNT!", "font": "segoe_black", "color": "#FFFFFF", "shadow": {"dx": 0.004, "dy": 0.012, "blur": 0.016, "color": "#121417", "alpha": 0.6}},
+    {"t": "text", "box": [0.34, 0.60, 0.32, 0.056], "s": "Salland", "font": "segoe_bold", "color": "#FFFFFF"},
+
+    {"t": "crest", "side": "home", "box": [0.165, 0.77, 0.1023, 0.18]},
+    {"t": "crest", "side": "away", "box": [0.7327, 0.77, 0.1023, 0.18]},
+    {"t": "text", "box": [0.30, 0.79, 0.40, 0.145], "s": "{HS} - {AS}", "font": "tahoma_bold", "color": "#FFFFFF"}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#22262A", "fill2": "#121417", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 1, 0.115], "fill": "#2B3036"},
+    {"t": "rect", "box": [0, 0.115, 1, 0.012], "fill": "#606870"},
+    {"t": "text", "box": [0.26, 0.828, 0.48, 0.095], "s": "Salland", "font": "segoe_bold", "color": "#D8DDE2"},
+
+    {"t": "text", "box": [0.08, 0.032, 0.84, 0.056], "s": "DOELPUNT  {AC}", "font": "din_bold", "color": "#DCE1E6"},
+    {"t": "crest", "side": "home", "box": [0.135, 0.175, 0.1705, 0.30]},
+    {"t": "crest", "side": "away", "box": [0.6945, 0.175, 0.1705, 0.30]},
+    {"t": "text", "box": [0.10, 0.52, 0.24, 0.21], "s": "{HS}", "font": "tahoma_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.35, 0.525, 0.30, 0.11], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#C8CFD6"},
+    {"t": "text", "box": [0.66, 0.52, 0.24, 0.21], "s": "{AS}", "font": "tahoma_bold", "color": "#FFFFFF"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#22262A", "fill2": "#121417", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 1, 0.158], "fill": "#D71920", "fill2": "#B01218", "dir": "h"},
+    {"t": "rect", "box": [0, 0.158, 1, 0.022], "fill": "#FFD200"},
+    {"t": "text", "box": [0.22, 0.038, 0.56, 0.092], "s": "RUST", "font": "tahoma_bold", "color": "#FFFFFF"},
+    {"t": "rect", "box": [0.34, 0.785, 0.32, 0.006], "fill": "#FFD200", "alpha": 0.45},
+    {"t": "text", "box": [0.26, 0.828, 0.48, 0.095], "s": "Salland", "font": "segoe_bold", "color": "#FFFFFF"},
+
+    {"t": "crest", "side": "home", "box": [0.135, 0.225, 0.1705, 0.30]},
+    {"t": "crest", "side": "away", "box": [0.6945, 0.225, 0.1705, 0.30]},
+    {"t": "text", "box": [0.10, 0.545, 0.24, 0.20], "s": "{HS}", "font": "tahoma_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.35, 0.555, 0.30, 0.108], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#FFD200"},
+    {"t": "text", "box": [0.66, 0.545, 0.24, 0.20], "s": "{AS}", "font": "tahoma_bold", "color": "#FFFFFF"}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1D2124", "fill2": "#121417", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 1, 0.158], "fill": "#FFD200", "fill2": "#E5BC00", "dir": "h"},
+    {"t": "rect", "box": [0, 0.158, 1, 0.024], "fill": "#D71920"},
+    {"t": "text", "box": [0.22, 0.038, 0.56, 0.092], "s": "EINDE", "font": "tahoma_bold", "color": "#121417"},
+    {"t": "text", "box": [0.26, 0.822, 0.48, 0.095], "s": "Salland", "font": "segoe_bold", "color": "#FFFFFF"},
+    {"t": "rect", "box": [0, 0.968, 1, 0.032], "fill": "#D71920"},
+
+    {"t": "crest", "side": "home", "box": [0.135, 0.225, 0.1705, 0.30]},
+    {"t": "crest", "side": "away", "box": [0.6945, 0.225, 0.1705, 0.30]},
+    {"t": "text", "box": [0.10, 0.545, 0.24, 0.20], "s": "{HS}", "font": "tahoma_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.35, 0.555, 0.30, 0.108], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#D4D9DF"},
+    {"t": "text", "box": [0.66, 0.545, 0.24, 0.20], "s": "{AS}", "font": "tahoma_bold", "color": "#FFFFFF"}
+  ]
 }

@@ -1,26 +1,241 @@
 {
-  "id": "68016967", "stadium": "Strawberry Arena",
-  "evidence": "none", "confidence": "low",
-  "sources": [],
-  "notes": "LAYOUT IS A GUESS. Two searches (Swedish jumbotron resultat, English cube scoreboard shows score) returned roof views with the cube from far away (green pitch graphics on its faces) but no readable score face. Designed from AIK colours: black face, yellow score, a yellow clock bar on top, crests flanking the score, club codes under the crests.",
+  "id": "68016967",
+  "stadium": "Strawberry Arena",
+  "evidence": "match_photo",
+  "confidence": "medium",
+  "sources": [
+    "https://www.youtube.com/watch?v=sSjcqDTm0s4&t=192s (AIK vs BP 2026 league ribbon live_1.jpg)",
+    "https://www.youtube.com/watch?v=sSjcqDTm0s4&t=85s (AIK pre-match cube other_1.jpg, 2026 league)",
+    "https://www.youtube.com/watch?v=wG_bqLmjjD8&t=1300s (Friends Arena cube attendance other_2.jpg, 2022 league)",
+    "https://www.gettyimages.com/detail/1228171049 (AIK 2-0 Helsingborg 2020 Allsvenskan ribbon full_time_1.jpg)"
+  ],
+  "notes": "5-state domestic rebuild adapted to the 4x ~12.5x7.1m (1.77:1) hanging cube screens at Strawberry Arena. Guest design exclusion: full_time_2.jpg (AIK 1-4 Celtic, competition: UEFA) was strictly excluded and not copied. Domestic sources combined: other_1.jpg (2026 league main cube) establishes the near-black panel, white serif 'Å VI É AIK' motto, and glowing thin yellow bottom edge line; other_2.jpg (2022 league hanging cube) confirms black panel, gold accent headings, crisp white numerals, and bottom gold underline (outdated 2022 Friends Arena sponsor strip omitted); live_1.jpg (2026 league lower-ring ribbon, AIK v BP) and full_time_1.jpg (2020 Allsvenskan fascia ribbon, AIK 2-0 HIF, note info.json doubt that 94:01 +4 may still be running) establish the black panel, white clock with stoppage indicator, orange/amber scores (#F59B1A), flanking crests, and club codes. No direct domestic cube photo exists for live score, goal, away goal, half-time, or full-time, so all 5 states are labelled extrapolation. Added time {ADD} is rendered in amber/yellow beside the clock without a static white backing pill so no empty white box appears at runtime when add=0. goal uses a bold black-and-gold MÅL! celebration extrapolated from AIK colours; goal_away stays deliberately restrained with a muted grey BORTAMÅL tag and dimmed bottom bar; half_time uses Swedish PAUS; full_time uses Swedish SLUT.",
   "size": [1024, 575],
-  "home_name": "", "home_code": "", "away_word": "Borta",
-  "sample": {"home_name": "AIK", "away_name": "Djurgårdens IF", "away_code": "DIF", "hs": 1, "as": 0, "min": 78, "sec": 9, "add": 0},
+  "home_name": "",
+  "home_code": "",
+  "away_word": "Borta",
+  "away_code_word": "BOR",
+  "state_source": {
+    "normal": "extrapolation",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "extrapolation"
+  },
+  "state_photos": {
+    "normal": ["live_1.jpg", "other_1.jpg"],
+    "full_time": "full_time_1.jpg"
+  },
+  "sample": {
+    "home_name": "AIK",
+    "home_code": "AIK",
+    "away_id": 2157,
+    "away_name": "Brommapojkarna",
+    "away_code": "BP",
+    "hs": 1,
+    "as": 1,
+    "min": 56,
+    "sec": 12,
+    "add": 0
+  },
+  "sample_states": {
+    "normal": {
+      "away_id": 2157,
+      "away_name": "Brommapojkarna",
+      "away_code": "BP",
+      "hs": 1,
+      "as": 1,
+      "min": 56,
+      "sec": 12,
+      "add": 0
+    },
+    "goal": {
+      "away_id": 1787,
+      "away_name": "Djurgården",
+      "away_code": "DIF",
+      "hs": 2,
+      "as": 1,
+      "min": 78,
+      "sec": 9,
+      "add": 0
+    },
+    "goal_away": {
+      "away_id": 1787,
+      "away_name": "Djurgården",
+      "away_code": "DIF",
+      "hs": 1,
+      "as": 1,
+      "min": 64,
+      "sec": 22,
+      "add": 0
+    },
+    "half_time": {
+      "away_id": 1787,
+      "away_name": "Djurgården",
+      "away_code": "DIF",
+      "hs": 1,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 2
+    },
+    "full_time": {
+      "away_id": 1798,
+      "away_name": "Helsingborg",
+      "away_code": "HIF",
+      "hs": 2,
+      "as": 0,
+      "min": 94,
+      "sec": 1,
+      "add": 4
+    }
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#060606"},
-    {"t": "rect", "box": [0, 0, 1, 0.16], "fill": "#FFD500"},
-    {"t": "rect", "box": [0, 0.94, 1, 0.06], "fill": "#FFD500"},
-    {"t": "text", "box": [0.3, 0.04, 0.4, 0.08], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#060606"},
-    {"t": "text", "box": [0.72, 0.04, 0.14, 0.08], "s": "{ADD}", "font": "din_bold", "color": "#060606", "align": "l"},
-    {"t": "crest", "side": "home", "box": [0.05, 0.26, 0.18, 0.32]},
-    {"t": "crest", "side": "away", "box": [0.77, 0.26, 0.18, 0.32]},
-    {"t": "text", "box": [0.28, 0.24, 0.44, 0.38], "s": "{HS}-{AS}", "font": "din_bold", "color": "#FFD500"},
-    {"t": "text", "box": [0.04, 0.68, 0.28, 0.1], "s": "{HN}", "font": "din_bold", "color": "#FFFFFF", "align": "l"},
-    {"t": "text", "box": [0.68, 0.68, 0.28, 0.1], "s": "{AN}", "font": "din_bold", "color": "#FFFFFF", "align": "r"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0B0B0D", "fill2": "#050506", "dir": "v"},
+    {"t": "ellipse", "box": [0.10, 0.08, 0.80, 0.72], "fill": "#1A1A1E", "alpha": 0.50, "blur": 0.08},
+    {"t": "stripes", "box": [0, 0, 1, 0.175], "color": "#F7D43C", "alpha": 0.03, "angle": -18, "pitch": 0.07, "width": 0.18},
+    {"t": "rect", "box": [0, 0, 1, 0.008], "fill": "#F7D43C", "alpha": 0.70},
+    {"t": "rect", "box": [0, 0.008, 1, 0.168], "fill": "#0E0E11", "alpha": 0.78},
+    {"t": "rect", "box": [0.05, 0.176, 0.90, 0.003], "fill": "#2E2E34"},
+
+    {"t": "rect", "box": [0.245, 0.260, 0.200, 0.365], "fill": "#111114", "stroke": "#2C2C32", "stroke_w": 0.003, "radius": 0.022},
+    {"t": "rect", "box": [0.555, 0.260, 0.200, 0.365], "fill": "#111114", "stroke": "#2C2C32", "stroke_w": 0.003, "radius": 0.022},
+    {"t": "rect", "box": [0.474, 0.435, 0.052, 0.018], "fill": "#F7D43C", "alpha": 0.85, "radius": 0.004},
+
+    {"t": "rect", "box": [0.05, 0.884, 0.26, 0.002], "fill": "#3B3624"},
+    {"t": "rect", "box": [0.69, 0.884, 0.26, 0.002], "fill": "#3B3624"},
+    {"t": "text", "box": [0.32, 0.856, 0.36, 0.054], "s": "Å VI É AIK", "font": "palatino_bold", "color": "#DBD7CA"},
+
+    {"t": "rect", "box": [0, 0.946, 1, 0.046], "fill": "#F5C518", "alpha": 0.20, "blur": 0.022},
+    {"t": "rect", "box": [0, 0.978, 1, 0.022], "fill": "#F7D43C"},
+
+    {"t": "text", "box": [0.34, 0.048, 0.32, 0.094], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.668, 0.064, 0.12, 0.060], "s": "{ADD}", "font": "din_bold", "color": "#FFD200", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.052, 0.280, 0.166, 0.310]},
+    {"t": "crest", "side": "away", "box": [0.782, 0.280, 0.166, 0.310]},
+    {"t": "text", "box": [0.258, 0.307, 0.174, 0.270], "s": "{HS}", "font": "din_bold", "color": "#F59B1A"},
+    {"t": "text", "box": [0.568, 0.307, 0.174, 0.270], "s": "{AS}", "font": "din_bold", "color": "#F59B1A"},
+    {"t": "text", "box": [0.042, 0.628, 0.186, 0.080], "s": "{HC}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.772, 0.628, 0.186, 0.080], "s": "{AC}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.025, 0.740, 0.220, 0.032], "s": "{HN}", "font": "din_semi", "color": "#94949C"},
+    {"t": "text", "box": [0.735, 0.740, 0.260, 0.032], "s": "{AN}", "font": "din_semi", "color": "#94949C"}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#FFD500"},
-    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "MÅL!", "font": "din_bold", "color": "#060606"},
-    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#060606"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F7D02C", "fill2": "#D9A408", "dir": "v"},
+    {"t": "stripes", "box": [0, 0, 1, 0.76], "color": "#0A0A0C", "alpha": 0.07, "angle": -22, "pitch": 0.10, "width": 0.30},
+    {"t": "ellipse", "box": [0.12, 0.06, 0.76, 0.64], "fill": "#FFE86B", "alpha": 0.45, "blur": 0.08},
+
+    {"t": "rect", "box": [0, 0, 1, 0.028], "fill": "#09090B"},
+    {"t": "rect", "box": [0.040, 0.265, 0.048, 0.380], "fill": "#09090B", "alpha": 0.90},
+    {"t": "rect", "box": [0.912, 0.265, 0.048, 0.380], "fill": "#09090B", "alpha": 0.90},
+    {"t": "rect", "box": [0.836, 0.054, 0.124, 0.068], "fill": "#09090B", "radius": 0.012},
+    {"t": "rect", "box": [0.040, 0.086, 0.285, 0.004], "fill": "#09090B", "alpha": 0.35},
+    {"t": "rect", "box": [0.675, 0.086, 0.145, 0.004], "fill": "#09090B", "alpha": 0.35},
+    {"t": "text", "box": [0.34, 0.062, 0.32, 0.050], "s": "Å VI É AIK", "font": "palatino_bold", "color": "#0D0D10"},
+    {"t": "text", "box": [0.11, 0.305, 0.78, 0.345], "s": "MÅL!", "font": "arial_black", "color": "#09090B", "stretch": 1.06},
+
+    {"t": "rect", "box": [0, 0.745, 1, 0.255], "fill": "#08080A"},
+    {"t": "rect", "box": [0, 0.740, 1, 0.008], "fill": "#1A1A1F"},
+    {"t": "rect", "box": [0, 0.952, 1, 0.040], "fill": "#F5C518", "alpha": 0.22, "blur": 0.020},
+    {"t": "rect", "box": [0, 0.978, 1, 0.022], "fill": "#F7D43C"},
+
+    {"t": "text", "box": [0.848, 0.068, 0.100, 0.042], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFD200"},
+    {"t": "crest", "side": "home", "box": [0.052, 0.778, 0.095, 0.168]},
+    {"t": "crest", "side": "away", "box": [0.853, 0.778, 0.095, 0.168]},
+    {"t": "text", "box": [0.164, 0.818, 0.140, 0.088], "s": "{HC}", "font": "din_bold", "color": "#F7F7F4", "align": "l"},
+    {"t": "text", "box": [0.365, 0.798, 0.270, 0.126], "s": "{HS} - {AS}", "font": "din_bold", "color": "#F59B1A"},
+    {"t": "text", "box": [0.696, 0.818, 0.140, 0.088], "s": "{AC}", "font": "din_bold", "color": "#F7F7F4", "align": "r"}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#09090B", "fill2": "#050506", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 1, 0.006], "fill": "#4B4B52"},
+    {"t": "rect", "box": [0, 0.006, 1, 0.170], "fill": "#111114"},
+    {"t": "rect", "box": [0.05, 0.176, 0.90, 0.003], "fill": "#2E2E34"},
+
+    {"t": "rect", "box": [0.052, 0.046, 0.220, 0.092], "fill": "#1B1B20", "stroke": "#44444C", "stroke_w": 0.002, "radius": 0.012},
+    {"t": "text", "box": [0.066, 0.072, 0.192, 0.042], "s": "BORTAMÅL", "font": "din_bold", "color": "#C4C4CC"},
+
+    {"t": "rect", "box": [0.245, 0.260, 0.200, 0.365], "fill": "#0F0F12", "stroke": "#242429", "stroke_w": 0.003, "radius": 0.022},
+    {"t": "rect", "box": [0.555, 0.260, 0.200, 0.365], "fill": "#131317", "stroke": "#5A5A64", "stroke_w": 0.004, "radius": 0.022},
+    {"t": "rect", "box": [0.474, 0.435, 0.052, 0.018], "fill": "#5A5A64", "radius": 0.004},
+
+    {"t": "rect", "box": [0.05, 0.884, 0.26, 0.002], "fill": "#2D2D32"},
+    {"t": "rect", "box": [0.69, 0.884, 0.26, 0.002], "fill": "#2D2D32"},
+    {"t": "text", "box": [0.32, 0.856, 0.36, 0.054], "s": "Å VI É AIK", "font": "palatino_bold", "color": "#8E8D86"},
+    {"t": "rect", "box": [0, 0.980, 1, 0.020], "fill": "#9A8732"},
+
+    {"t": "text", "box": [0.34, 0.048, 0.32, 0.094], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#DCDCD8"},
+    {"t": "text", "box": [0.668, 0.064, 0.12, 0.060], "s": "{ADD}", "font": "din_bold", "color": "#C4C4CC", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.052, 0.280, 0.166, 0.310]},
+    {"t": "crest", "side": "away", "box": [0.782, 0.280, 0.166, 0.310]},
+    {"t": "text", "box": [0.258, 0.307, 0.174, 0.270], "s": "{HS}", "font": "din_bold", "color": "#9E9EA6"},
+    {"t": "text", "box": [0.568, 0.307, 0.174, 0.270], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.042, 0.628, 0.186, 0.080], "s": "{HC}", "font": "din_bold", "color": "#B8B8C0"},
+    {"t": "text", "box": [0.772, 0.628, 0.186, 0.080], "s": "{AC}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.025, 0.740, 0.220, 0.032], "s": "{HN}", "font": "din_semi", "color": "#7E7E86"},
+    {"t": "text", "box": [0.735, 0.740, 0.260, 0.032], "s": "{AN}", "font": "din_semi", "color": "#C4C4CC"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0B0B0D", "fill2": "#050506", "dir": "v"},
+    {"t": "ellipse", "box": [0.12, 0.10, 0.76, 0.70], "fill": "#1A1916", "alpha": 0.55, "blur": 0.08},
+    {"t": "rect", "box": [0, 0, 1, 0.010], "fill": "#F7D43C", "alpha": 0.85},
+
+    {"t": "rect", "box": [0.05, 0.118, 0.28, 0.004], "fill": "#F7D43C", "alpha": 0.45},
+    {"t": "rect", "box": [0.67, 0.118, 0.28, 0.004], "fill": "#F7D43C", "alpha": 0.45},
+    {"t": "rect", "box": [0.35, 0.064, 0.30, 0.112], "fill": "#141418", "stroke": "#F7D43C", "stroke_w": 0.004, "radius": 0.016},
+    {"t": "text", "box": [0.375, 0.082, 0.25, 0.076], "s": "PAUS", "font": "din_bold", "color": "#FFD200"},
+
+    {"t": "rect", "box": [0.245, 0.255, 0.200, 0.355], "fill": "#111114", "stroke": "#2E2E34", "stroke_w": 0.003, "radius": 0.022},
+    {"t": "rect", "box": [0.555, 0.255, 0.200, 0.355], "fill": "#111114", "stroke": "#2E2E34", "stroke_w": 0.003, "radius": 0.022},
+    {"t": "rect", "box": [0.474, 0.425, 0.052, 0.018], "fill": "#F7D43C", "alpha": 0.85, "radius": 0.004},
+
+    {"t": "rect", "box": [0.05, 0.884, 0.26, 0.002], "fill": "#3B3624"},
+    {"t": "rect", "box": [0.69, 0.884, 0.26, 0.002], "fill": "#3B3624"},
+    {"t": "text", "box": [0.32, 0.856, 0.36, 0.054], "s": "Å VI É AIK", "font": "palatino_bold", "color": "#DBD7CA"},
+    {"t": "rect", "box": [0, 0.946, 1, 0.046], "fill": "#F5C518", "alpha": 0.22, "blur": 0.022},
+    {"t": "rect", "box": [0, 0.978, 1, 0.022], "fill": "#F7D43C"},
+
+    {"t": "crest", "side": "home", "box": [0.052, 0.275, 0.166, 0.305]},
+    {"t": "crest", "side": "away", "box": [0.782, 0.275, 0.166, 0.305]},
+    {"t": "text", "box": [0.258, 0.300, 0.174, 0.265], "s": "{HS}", "font": "din_bold", "color": "#F59B1A"},
+    {"t": "text", "box": [0.568, 0.300, 0.174, 0.265], "s": "{AS}", "font": "din_bold", "color": "#F59B1A"},
+    {"t": "text", "box": [0.042, 0.625, 0.186, 0.080], "s": "{HC}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.772, 0.625, 0.186, 0.080], "s": "{AC}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.380, 0.678, 0.240, 0.066], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.595, 0.686, 0.080, 0.050], "s": "{ADD}", "font": "din_bold", "color": "#FFD200", "align": "l"},
+    {"t": "text", "box": [0.025, 0.738, 0.220, 0.032], "s": "{HN}", "font": "din_semi", "color": "#94949C"},
+    {"t": "text", "box": [0.735, 0.738, 0.260, 0.032], "s": "{AN}", "font": "din_semi", "color": "#94949C"}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#09090B", "fill2": "#040405", "dir": "v"},
+    {"t": "ellipse", "box": [0.08, 0.08, 0.84, 0.76], "fill": "#1D190E", "alpha": 0.60, "blur": 0.09},
+    {"t": "stripes", "box": [0, 0, 1, 0.18], "color": "#F7D43C", "alpha": 0.035, "angle": -18, "pitch": 0.07, "width": 0.18},
+    {"t": "rect", "box": [0, 0, 1, 0.012], "fill": "#F7D43C"},
+
+    {"t": "rect", "box": [0.05, 0.118, 0.28, 0.004], "fill": "#F7D43C", "alpha": 0.55},
+    {"t": "rect", "box": [0.67, 0.118, 0.28, 0.004], "fill": "#F7D43C", "alpha": 0.55},
+    {"t": "rect", "box": [0.35, 0.062, 0.30, 0.116], "fill": "#F7D43C", "radius": 0.016},
+    {"t": "text", "box": [0.375, 0.082, 0.25, 0.076], "s": "SLUT", "font": "din_bold", "color": "#09090B"},
+
+    {"t": "rect", "box": [0.238, 0.245, 0.208, 0.375], "fill": "#101013", "stroke": "#3C351E", "stroke_w": 0.003, "radius": 0.022},
+    {"t": "rect", "box": [0.554, 0.245, 0.208, 0.375], "fill": "#101013", "stroke": "#3C351E", "stroke_w": 0.003, "radius": 0.022},
+    {"t": "rect", "box": [0.474, 0.425, 0.052, 0.018], "fill": "#F7D43C", "radius": 0.004},
+
+    {"t": "rect", "box": [0.05, 0.884, 0.26, 0.002], "fill": "#4B442A"},
+    {"t": "rect", "box": [0.69, 0.884, 0.26, 0.002], "fill": "#4B442A"},
+    {"t": "text", "box": [0.32, 0.856, 0.36, 0.054], "s": "Å VI É AIK", "font": "palatino_bold", "color": "#ECE8DC"},
+    {"t": "rect", "box": [0, 0.942, 1, 0.050], "fill": "#F5C518", "alpha": 0.28, "blur": 0.024},
+    {"t": "rect", "box": [0, 0.976, 1, 0.024], "fill": "#F7D43C"},
+
+    {"t": "crest", "side": "home", "box": [0.048, 0.270, 0.168, 0.315]},
+    {"t": "crest", "side": "away", "box": [0.784, 0.270, 0.168, 0.315]},
+    {"t": "text", "box": [0.252, 0.292, 0.180, 0.280], "s": "{HS}", "font": "din_bold", "color": "#F59B1A"},
+    {"t": "text", "box": [0.568, 0.292, 0.180, 0.280], "s": "{AS}", "font": "din_bold", "color": "#F59B1A"},
+    {"t": "text", "box": [0.040, 0.625, 0.186, 0.080], "s": "{HC}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.774, 0.625, 0.186, 0.080], "s": "{AC}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.380, 0.678, 0.240, 0.068], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F7F7F4"},
+    {"t": "text", "box": [0.595, 0.686, 0.080, 0.052], "s": "{ADD}", "font": "din_bold", "color": "#FFD200", "align": "l"},
+    {"t": "text", "box": [0.023, 0.738, 0.220, 0.032], "s": "{HN}", "font": "din_semi", "color": "#A4A4AE"},
+    {"t": "text", "box": [0.738, 0.738, 0.260, 0.032], "s": "{AN}", "font": "din_semi", "color": "#A4A4AE"}
   ]
 }

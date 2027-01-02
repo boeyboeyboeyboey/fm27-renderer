@@ -2,11 +2,16 @@
  "id": "612",
  "stadium": "Ewood Park",
  "evidence": "match_photo",
- "confidence": "medium",
+ "confidence": "high",
  "sources": [
-  "Alamy image 2H4MW98, Blackburn Rovers 0-7 Fulham, Ewood Park (fascia ribbon), via DuckDuckGo image results"
+  "https://www.youtube.com/watch?v=qbl_MgkX84A&t=981s",
+  "https://www.youtube.com/watch?v=FQU2ZiRwzt0&t=1160s",
+  "https://www.youtube.com/watch?v=NYpeomD06bE&t=583s",
+  "https://www.youtube.com/watch?v=qbl_MgkX84A&t=980s",
+  "https://www.gettyimages.com/detail/839384586",
+  "https://www.gettyimages.com/detail/1236327865"
  ],
- "notes": "Large photo (Alamy 2H4MW98, Rovers 0-7 Fulham, clock 90:00): the real board is a thin ribbon (about 7:1) in sky-to-royal blue: 'ROVERS' in big white caps, home crest, white '0 - 7', away crest, 'FUL' (three-letter code), then a pink-red box with the white clock. Our 3D screen is 1.69:1, so the same pieces are stacked: clock box on top, crest-score-crest in the middle, 'ROVERS' and the away code along the bottom. Goal graphic not seen.",
+ "notes": "All 5 domestic states covered from real Ewood Park photos. Live strip (2026/27, live_2.jpg 1-1 QPR 50:55 and live_1.jpg 2-1 CAR 69:10): vivid cyan-to-blue gradient with white bold 'ROVERS', crests, score, away code, and seamless blue clock, adapted from the ~11:1 Darwen End ribbon to the 1.69:1 3D screen. Home goal (2026/27, goal_home_1.jpg v Wrexham): Daktronics big screen graphic with alternating 3x2 staggered grid of white 'GOAL!' and glowing red Lancashire rose emblems on #006BEC blue (vector rose approximation; top edge of photo cropped by uploader overlay). Away goal (2026/27, goal_away_1.jpg v QPR): dark charcoal strip with white 'Goal' + away crest at left, plain center area (no scorer names in live data), and bright #0CBBFC cyan clock box on right. Half-time (2009/10 old board, half_time_1.jpg 3-1 Wolves at 45): #5071C7 royal blue, stacked 'ROVERS'/'WOLVES' and '3'/'1' flanked by crests, white-framed '45' box (no HT text; only HT photo available). Full-time (2021/22, full_time_1.jpg 0-7 Fulham 90:00): sky-to-royal blue gradient, slanted bold white 'ROVERS'/score/away code, and vivid #FA3B63 pink-red '90:00' clock box.",
  "size": [
   1024,
   606
@@ -15,46 +20,92 @@
  "home_code": "BLB",
  "away_word": "Away",
  "sample": {
-  "away_name": "Fulham",
-  "away_code": "FUL",
-  "hs": 0,
-  "as": 7,
-  "min": 90,
-  "sec": 0,
+  "away_name": "QPR",
+  "away_code": "QPR",
+  "hs": 1,
+  "as": 1,
+  "min": 50,
+  "sec": 55,
   "add": 0
+ },
+ "sample_states": {
+  "goal": {
+   "away_name": "Wrexham",
+   "away_code": "WRX",
+   "hs": 1,
+   "as": 0,
+   "min": 58,
+   "sec": 0,
+   "add": 0
+  },
+  "goal_away": {
+   "away_name": "QPR",
+   "away_code": "QPR",
+   "hs": 1,
+   "as": 1,
+   "min": 50,
+   "sec": 55,
+   "add": 0
+  },
+  "half_time": {
+   "away_name": "Wolves",
+   "away_code": "WOL",
+   "hs": 3,
+   "as": 1,
+   "min": 45,
+   "sec": 0,
+   "add": 0
+  },
+  "full_time": {
+   "away_name": "Fulham",
+   "away_code": "FUL",
+   "hs": 0,
+   "as": 7,
+   "min": 90,
+   "sec": 0,
+   "add": 0
+  }
+ },
+ "state_source": {
+  "normal": "replica",
+  "goal": "replica",
+  "goal_away": "replica",
+  "half_time": "replica",
+  "full_time": "replica"
+ },
+ "state_photos": {
+  "normal": [
+   "live_2.jpg",
+   "live_1.jpg"
+  ],
+  "goal": "goal_home_1.jpg",
+  "goal_away": "goal_away_1.jpg",
+  "half_time": "half_time_1.jpg",
+  "full_time": "full_time_1.jpg"
  },
  "normal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#3E97F2",
-   "fill2": "#1B62C8",
-   "dir": "h"
+   "box": [0, 0, 1, 1],
+   "fill": "#03BBFB",
+   "fill2": "#0880F2",
+   "dir": "v"
   },
   {
    "t": "rect",
-   "box": [
-    0.34,
-    0.05,
-    0.32,
-    0.2
-   ],
-   "fill": "#E43E5B",
-   "radius": 0.02
+   "box": [0, 0, 1, 0.24],
+   "fill": "#0468D4",
+   "alpha": 0.18
+  },
+  {
+   "t": "rect",
+   "box": [0.06, 0.24, 0.88, 0.004],
+   "fill": "#FFFFFF",
+   "alpha": 0.35
   },
   {
    "t": "text",
-   "box": [
-    0.05,
-    0.78,
-    0.42,
-    0.13
-   ],
+   "box": [0.06, 0.78, 0.38, 0.13],
    "s": "ROVERS",
    "font": "din_bold",
    "color": "#FFFFFF",
@@ -62,12 +113,7 @@
   },
   {
    "t": "text",
-   "box": [
-    0.38,
-    0.09,
-    0.24,
-    0.12
-   ],
+   "box": [0.28, 0.06, 0.44, 0.13],
    "s": "{MM2}:{SS} {ADD}",
    "font": "din_bold",
    "color": "#FFFFFF"
@@ -75,43 +121,23 @@
   {
    "t": "crest",
    "side": "home",
-   "box": [
-    0.04,
-    0.3,
-    0.2,
-    0.34
-   ]
+   "box": [0.06, 0.33, 0.20, 0.35]
   },
   {
    "t": "crest",
    "side": "away",
-   "box": [
-    0.76,
-    0.3,
-    0.2,
-    0.34
-   ]
+   "box": [0.74, 0.33, 0.20, 0.35]
   },
   {
    "t": "text",
-   "box": [
-    0.28,
-    0.32,
-    0.44,
-    0.3
-   ],
+   "box": [0.30, 0.38, 0.40, 0.24],
    "s": "{HS} - {AS}",
    "font": "din_bold",
    "color": "#FFFFFF"
   },
   {
    "t": "text",
-   "box": [
-    0.6,
-    0.78,
-    0.35,
-    0.13
-   ],
+   "box": [0.58, 0.78, 0.36, 0.13],
    "s": "{AC}",
    "font": "din_bold",
    "color": "#FFFFFF",
@@ -121,39 +147,369 @@
  "goal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#3E97F2",
-   "fill2": "#1B62C8",
+   "box": [0, 0, 1, 1],
+   "fill": "#006BEC",
+   "fill2": "#005CD4",
+   "dir": "v"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.072, 0.085, 0.196, 0.33],
+   "fill": "#DC70BE",
+   "alpha": 0.42,
+   "blur": 0.028
+  },
+  {
+   "t": "ellipse",
+   "box": [0.098, 0.130, 0.144, 0.244],
+   "fill": "#FF9BD5",
+   "alpha": 0.72,
+   "blur": 0.010
+  },
+  {
+   "t": "ellipse",
+   "box": [0.136, 0.150, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.165, 0.186, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.154, 0.242, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.118, 0.242, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.107, 0.186, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.143, 0.205, 0.054, 0.092],
+   "fill": "#FF2460"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.160, 0.234, 0.020, 0.034],
+   "fill": "#A80636"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.732, 0.085, 0.196, 0.33],
+   "fill": "#DC70BE",
+   "alpha": 0.42,
+   "blur": 0.028
+  },
+  {
+   "t": "ellipse",
+   "box": [0.758, 0.130, 0.144, 0.244],
+   "fill": "#FF9BD5",
+   "alpha": 0.72,
+   "blur": 0.010
+  },
+  {
+   "t": "ellipse",
+   "box": [0.796, 0.150, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.825, 0.186, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.814, 0.242, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.778, 0.242, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.767, 0.186, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.803, 0.205, 0.054, 0.092],
+   "fill": "#FF2460"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.820, 0.234, 0.020, 0.034],
+   "fill": "#A80636"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.402, 0.565, 0.196, 0.33],
+   "fill": "#DC70BE",
+   "alpha": 0.42,
+   "blur": 0.028
+  },
+  {
+   "t": "ellipse",
+   "box": [0.428, 0.610, 0.144, 0.244],
+   "fill": "#FF9BD5",
+   "alpha": 0.72,
+   "blur": 0.010
+  },
+  {
+   "t": "ellipse",
+   "box": [0.466, 0.630, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.495, 0.666, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.484, 0.722, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.448, 0.722, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.437, 0.666, 0.068, 0.115],
+   "fill": "#E40848"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.473, 0.685, 0.054, 0.092],
+   "fill": "#FF2460"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.490, 0.714, 0.020, 0.034],
+   "fill": "#A80636"
+  },
+  {
+   "t": "text",
+   "box": [0.33, 0.16, 0.34, 0.18],
+   "s": "GOAL!",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "shadow": {
+    "dx": 0.0,
+    "dy": 0.0,
+    "blur": 0.012,
+    "color": "#73B8FF",
+    "alpha": 0.65
+   }
+  },
+  {
+   "t": "text",
+   "box": [0.02, 0.64, 0.31, 0.18],
+   "s": "GOAL!",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "shadow": {
+    "dx": 0.0,
+    "dy": 0.0,
+    "blur": 0.012,
+    "color": "#73B8FF",
+    "alpha": 0.65
+   }
+  },
+  {
+   "t": "text",
+   "box": [0.67, 0.64, 0.31, 0.18],
+   "s": "GOAL!",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "shadow": {
+    "dx": 0.0,
+    "dy": 0.0,
+    "blur": 0.012,
+    "color": "#73B8FF",
+    "alpha": 0.65
+   }
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#5A5D5E",
+   "fill2": "#707271",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [0.62, 0.0, 0.38, 0.32],
+   "fill": "#0CBBFC",
+   "fill2": "#049CE8",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.965, 1, 0.035],
+   "fill": "#0CBBFC"
+  },
+  {
+   "t": "text",
+   "box": [0.06, 0.085, 0.36, 0.17],
+   "s": "Goal",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "align": "l",
+   "upper": false
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.08, 0.39, 0.25, 0.43]
+  },
+  {
+   "t": "text",
+   "box": [0.65, 0.095, 0.32, 0.135],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#5071C7",
+   "fill2": "#4664B4",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [0.36, 0.08, 0.28, 0.24],
+   "stroke": "#FFFFFF",
+   "stroke_w": 0.014
+  },
+  {
+   "t": "rect",
+   "box": [0.23, 0.618, 0.54, 0.004],
+   "fill": "#FFFFFF",
+   "alpha": 0.30
+  },
+  {
+   "t": "text",
+   "box": [0.24, 0.43, 0.34, 0.13],
+   "s": "ROVERS",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.39, 0.12, 0.22, 0.16],
+   "s": "{MM}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.04, 0.465, 0.17, 0.30]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.79, 0.465, 0.17, 0.30]
+  },
+  {
+   "t": "text",
+   "box": [0.64, 0.43, 0.11, 0.13],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.24, 0.67, 0.34, 0.13],
+   "s": "{AN}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.64, 0.67, 0.11, 0.13],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#63B2FB",
+   "fill2": "#2F8AF5",
+   "dir": "h"
+  },
+  {
+   "t": "rect",
+   "box": [0.30, 0.05, 0.40, 0.21],
+   "fill": "#FA3B63",
+   "fill2": "#E82D54",
    "dir": "h"
   },
   {
    "t": "text",
-   "box": [
-    0.06,
-    0.2,
-    0.88,
-    0.4
-   ],
-   "s": "GOAL!",
+   "box": [0.05, 0.77, 0.42, 0.14],
+   "s": "ROVERS",
    "font": "din_bold",
+   "slant": 0.18,
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [0.33, 0.09, 0.34, 0.13],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "slant": 0.18,
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.06, 0.33, 0.20, 0.35]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.74, 0.33, 0.20, 0.35]
+  },
+  {
+   "t": "text",
+   "box": [0.30, 0.38, 0.40, 0.24],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "slant": 0.18,
    "color": "#FFFFFF"
   },
   {
    "t": "text",
-   "box": [
-    0.2,
-    0.72,
-    0.6,
-    0.12
-   ],
-   "s": "{HN} {HS}-{AS}",
+   "box": [0.58, 0.77, 0.37, 0.14],
+   "s": "{AC}",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "slant": 0.18,
+   "color": "#FFFFFF",
+   "align": "r"
   }
  ]
 }

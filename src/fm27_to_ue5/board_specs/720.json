@@ -2,11 +2,14 @@
  "id": "720",
  "stadium": "Edgeley Park",
  "evidence": "match_photo",
- "confidence": "medium",
+ "confidence": "high",
  "sources": [
-  "Photo of Edgeley Park Railway End scoreboard, Stockport County v Gillingham (41:03, 0-0), from a Stockport County ground guide page found via DuckDuckGo image results"
+  "https://www.youtube.com/watch?v=DQIlVsUAX9c&t=207s",
+  "https://www.youtube.com/watch?v=DQIlVsUAX9c&t=250s",
+  "https://www.youtube.com/watch?v=fAni5WmAHMg&t=521s",
+  "https://www.gettyimages.com/detail/1236628671"
  ],
- "notes": "Large but small-resolution night photo (Stockport v Gillingham, clock 41:03): bright royal-blue LED board, white pill at top, home crest top-left, away crest top-right, digit under each crest, white clock between, a row of small sponsor logos and a pale-pink band along the bottom (both left plain). Photo is taken at an angle and soft; colours are estimates. Goal graphic not seen.",
+ "notes": "2025/26 EFL League One board design from Stockport County v Wigan Athletic (21 Feb 2026): dark navy-slate canvas with diagonal royal-blue and muted mauve-pink graphic bands behind the left-centre (abstracted from the animated kit backdrop), white rounded competition pill at top centre, large circular crests far left and far right, tall condensed white scores inside the crests beside a big central clock, and a clean dark bottom edge (sponsor logos omitted). Goal celebration (goal_home_1.jpg, 40:38, 2-2) shifts crests and scores stacked to the far left, pill and clock beside them, and shows a vivid electric-blue panel (#0A7CF5-#1E52D4) on the right with large slanted white 'GOAL'. goal_away_1.jpg is a 2023/24 League Two score-change-only frame (2-1, 45:28), so goal_away extrapolates the 2025/26 split-panel layout with a neutral dark slate right panel and away code label. half_time is fresh in the 2025/26 palette. full_time extrapolates the centred 'HS - AS' composition from full_time_1.jpg (2021/22 FA Cup 5-3 replay) into the 2025/26 dark/electric-blue style. Note: live_1.jpg and goal_home_1.jpg blacks appear lifted by daylight sky glare, so dark base values are calibrated back to LED black/navy.",
  "size": [
   1024,
   437
@@ -15,149 +18,524 @@
  "home_code": "STK",
  "away_word": "Away",
  "sample": {
-  "away_name": "Gillingham",
-  "away_code": "GIL",
-  "hs": 0,
-  "as": 0,
-  "min": 41,
-  "sec": 3,
+  "away_name": "Wigan Athletic",
+  "away_code": "WIG",
+  "hs": 1,
+  "as": 2,
+  "min": 18,
+  "sec": 33,
   "add": 0
+ },
+ "sample_states": {
+  "goal": {
+   "hs": 2,
+   "as": 2,
+   "min": 40,
+   "sec": 38
+  },
+  "goal_away": {
+   "away_name": "Grimsby Town",
+   "away_code": "GRI",
+   "hs": 2,
+   "as": 1,
+   "min": 45,
+   "sec": 28
+  },
+  "half_time": {
+   "hs": 2,
+   "as": 2,
+   "min": 45,
+   "sec": 0
+  },
+  "full_time": {
+   "away_name": "Bolton Wanderers",
+   "away_code": "BOL",
+   "hs": 5,
+   "as": 3,
+   "min": 90,
+   "sec": 0
+  }
+ },
+ "state_source": {
+  "normal": "replica",
+  "goal": "replica",
+  "goal_away": "extrapolation",
+  "half_time": "fresh",
+  "full_time": "extrapolation"
+ },
+ "state_photos": {
+  "normal": "live_1.jpg",
+  "goal": "goal_home_1.jpg",
+  "goal_away": "goal_away_1.jpg",
+  "full_time": "full_time_1.jpg"
  },
  "normal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#1A4FD0",
-   "fill2": "#0F2F9C"
+   "box": [0, 0, 1, 1],
+   "fill": "#1A1926",
+   "fill2": "#12111B",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.0], [0.46, 0.0], [0.16, 1.0], [0.0, 1.0]],
+   "fill": "#2B253A",
+   "alpha": 0.85
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.66], [0.34, 0.0], [0.44, 0.0], [0.09, 0.88]],
+   "fill": "#2A4A8A",
+   "fill2": "#1B2E5E",
+   "dir": "v",
+   "alpha": 0.72
+  },
+  {
+   "t": "poly",
+   "points": [[0.14, 0.90], [0.45, 0.0], [0.56, 0.0], [0.25, 0.90]],
+   "fill": "#6E5278",
+   "fill2": "#3B2D48",
+   "dir": "v",
+   "alpha": 0.42
+  },
+  {
+   "t": "poly",
+   "points": [[0.26, 1.0], [0.58, 0.0], [0.66, 0.0], [0.36, 1.0]],
+   "fill": "#223D72",
+   "alpha": 0.32
   },
   {
    "t": "rect",
-   "box": [
-    0.35,
-    0.05,
-    0.3,
-    0.045
-   ],
-   "fill": "#FFFFFF",
-   "radius": 0.02
+   "box": [0.0, 0.0, 0.72, 1.0],
+   "fill": "#141320",
+   "alpha": 0.18
   },
   {
    "t": "rect",
-   "box": [
-    0.04,
-    0.88,
-    0.92,
-    0.08
-   ],
-   "fill": "#F4BFCC"
+   "box": [0.0, 0.0, 1.0, 1.0],
+   "fill": "#0D0C14",
+   "fill2": "#14131E",
+   "dir": "h",
+   "alpha": 0.25
+  },
+  {
+   "t": "rect",
+   "box": [0.0, 0.88, 1.0, 0.12],
+   "fill": "#111019",
+   "alpha": 0.72
+  },
+  {
+   "t": "line",
+   "points": [[0.0, 0.88], [1.0, 0.88]],
+   "stroke": "#2E2B42",
+   "stroke_w": 0.004,
+   "alpha": 0.6
+  },
+  {
+   "t": "rect",
+   "box": [0.365, 0.045, 0.27, 0.095],
+   "fill": "#F4F5F8",
+   "radius": 0.045
   },
   {
    "t": "crest",
    "side": "home",
-   "box": [
-    0.08,
-    0.12,
-    0.26,
-    0.42
-   ]
+   "box": [0.032, 0.24, 0.213, 0.50]
   },
   {
    "t": "crest",
    "side": "away",
-   "box": [
-    0.66,
-    0.12,
-    0.26,
-    0.42
-   ]
+   "box": [0.755, 0.24, 0.213, 0.50]
   },
   {
    "t": "text",
-   "box": [
-    0.36,
-    0.38,
-    0.28,
-    0.13
-   ],
-   "s": "{MM2}:{SS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.17,
-    0.6,
-    0.1,
-    0.2
-   ],
+   "box": [0.258, 0.35, 0.068, 0.28],
    "s": "{HS}",
-   "font": "din_semi",
+   "font": "din_cond",
    "color": "#FFFFFF"
   },
   {
    "t": "text",
-   "box": [
-    0.73,
-    0.6,
-    0.1,
-    0.2
-   ],
+   "box": [0.375, 0.31, 0.25, 0.36],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.674, 0.35, 0.068, 0.28],
    "s": "{AS}",
-   "font": "din_semi",
+   "font": "din_cond",
    "color": "#FFFFFF"
   }
  ],
  "goal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#1A4FD0",
-   "fill2": "#0F2F9C"
+   "box": [0, 0, 1, 1],
+   "fill": "#1A1926",
+   "fill2": "#12111B",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.0], [0.48, 0.0], [0.20, 1.0], [0.0, 1.0]],
+   "fill": "#2B253A",
+   "alpha": 0.85
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.72], [0.36, 0.0], [0.48, 0.0], [0.14, 0.92]],
+   "fill": "#6E5278",
+   "fill2": "#2A4A8A",
+   "dir": "v",
+   "alpha": 0.50
   },
   {
    "t": "rect",
-   "box": [
-    0.35,
-    0.05,
-    0.3,
-    0.045
-   ],
-   "fill": "#FFFFFF",
-   "radius": 0.02
+   "box": [0.0, 0.78, 1.0, 0.22],
+   "fill": "#181722",
+   "fill2": "#111018",
+   "dir": "v",
+   "alpha": 0.92
+  },
+  {
+   "t": "rect",
+   "box": [0.475, 0.0, 0.525, 0.78],
+   "fill": "#0A6CE0",
+   "fill2": "#1E54D4",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [[0.475, 0.0], [0.76, 0.0], [0.60, 0.78], [0.475, 0.78]],
+   "fill": "#1994FF",
+   "fill2": "#0A74EC",
+   "dir": "v",
+   "alpha": 0.30
+  },
+  {
+   "t": "line",
+   "points": [[0.475, 0.0], [0.475, 0.78]],
+   "stroke": "#58B4FF",
+   "stroke_w": 0.004,
+   "alpha": 0.45
+  },
+  {
+   "t": "rect",
+   "box": [0.245, 0.125, 0.20, 0.08],
+   "fill": "#F4F5F8",
+   "radius": 0.04
   },
   {
    "t": "text",
-   "box": [
-    0.06,
-    0.2,
-    0.88,
-    0.38
-   ],
-   "s": "GOAL!",
-   "font": "din_bold",
+   "box": [0.515, 0.16, 0.445, 0.46],
+   "s": "GOAL",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "slant": 0.18,
+   "shadow": {"dx": 0.006, "dy": 0.012, "blur": 0.01, "color": "#062A6E", "alpha": 0.45}
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.025, 0.09, 0.128, 0.30]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.025, 0.43, 0.128, 0.30]
+  },
+  {
+   "t": "text",
+   "box": [0.16, 0.125, 0.052, 0.23],
+   "s": "{HS}",
+   "font": "din_cond",
    "color": "#FFFFFF"
   },
   {
    "t": "text",
-   "box": [
-    0.2,
-    0.68,
-    0.6,
-    0.1
-   ],
-   "s": "{HN} {HS}-{AS}",
+   "box": [0.16, 0.465, 0.052, 0.23],
+   "s": "{AS}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.238, 0.25, 0.214, 0.36],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#1A1926",
+   "fill2": "#12111B",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.0], [0.48, 0.0], [0.20, 1.0], [0.0, 1.0]],
+   "fill": "#2B253A",
+   "alpha": 0.85
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.72], [0.36, 0.0], [0.48, 0.0], [0.14, 0.92]],
+   "fill": "#6E5278",
+   "fill2": "#2A4A8A",
+   "dir": "v",
+   "alpha": 0.50
+  },
+  {
+   "t": "rect",
+   "box": [0.0, 0.78, 1.0, 0.22],
+   "fill": "#181722",
+   "fill2": "#111018",
+   "dir": "v",
+   "alpha": 0.92
+  },
+  {
+   "t": "rect",
+   "box": [0.475, 0.0, 0.525, 0.78],
+   "fill": "#2A2B3D",
+   "fill2": "#181924",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [[0.475, 0.0], [0.76, 0.0], [0.60, 0.78], [0.475, 0.78]],
+   "fill": "#373950",
+   "fill2": "#222333",
+   "dir": "v",
+   "alpha": 0.55
+  },
+  {
+   "t": "line",
+   "points": [[0.475, 0.0], [0.475, 0.78]],
+   "stroke": "#8A96B2",
+   "stroke_w": 0.004,
+   "alpha": 0.55
+  },
+  {
+   "t": "rect",
+   "box": [0.245, 0.125, 0.20, 0.08],
+   "fill": "#F4F5F8",
+   "radius": 0.04
+  },
+  {
+   "t": "text",
+   "box": [0.515, 0.24, 0.445, 0.41],
+   "s": "GOAL",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "slant": 0.18,
+   "shadow": {"dx": 0.006, "dy": 0.012, "blur": 0.01, "color": "#0A0A12", "alpha": 0.55}
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.025, 0.09, 0.128, 0.30]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.025, 0.43, 0.128, 0.30]
+  },
+  {
+   "t": "text",
+   "box": [0.16, 0.125, 0.052, 0.23],
+   "s": "{HS}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.16, 0.465, 0.052, 0.23],
+   "s": "{AS}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.242, 0.30, 0.206, 0.27],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.58, 0.095, 0.315, 0.09],
+   "s": "{AC}",
    "font": "din_bold",
+   "color": "#C8D0E0"
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#1A1926",
+   "fill2": "#12111B",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.0], [0.46, 0.0], [0.16, 1.0], [0.0, 1.0]],
+   "fill": "#2B253A",
+   "alpha": 0.85
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.66], [0.34, 0.0], [0.44, 0.0], [0.09, 0.88]],
+   "fill": "#2A4A8A",
+   "fill2": "#1B2E5E",
+   "dir": "v",
+   "alpha": 0.72
+  },
+  {
+   "t": "poly",
+   "points": [[0.14, 0.90], [0.45, 0.0], [0.56, 0.0], [0.25, 0.90]],
+   "fill": "#6E5278",
+   "fill2": "#3B2D48",
+   "dir": "v",
+   "alpha": 0.42
+  },
+  {
+   "t": "rect",
+   "box": [0.0, 0.88, 1.0, 0.12],
+   "fill": "#111019",
+   "alpha": 0.72
+  },
+  {
+   "t": "line",
+   "points": [[0.0, 0.88], [1.0, 0.88]],
+   "stroke": "#2E2B42",
+   "stroke_w": 0.004,
+   "alpha": 0.6
+  },
+  {
+   "t": "rect",
+   "box": [0.365, 0.045, 0.27, 0.095],
+   "fill": "#F4F5F8",
+   "radius": 0.045
+  },
+  {
+   "t": "rect",
+   "box": [0.35, 0.65, 0.30, 0.135],
+   "fill": "#0A6CE0",
+   "fill2": "#1E54D4",
+   "dir": "h",
+   "radius": 0.032
+  },
+  {
+   "t": "text",
+   "box": [0.375, 0.682, 0.25, 0.072],
+   "s": "HALF TIME",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.032, 0.24, 0.213, 0.50]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.755, 0.24, 0.213, 0.50]
+  },
+  {
+   "t": "text",
+   "box": [0.28, 0.245, 0.44, 0.33],
+   "s": "{HS} - {AS}",
+   "font": "din_cond",
+   "color": "#FFFFFF"
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "fill": "#1A1926",
+   "fill2": "#12111B",
+   "dir": "h"
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.0], [0.46, 0.0], [0.16, 1.0], [0.0, 1.0]],
+   "fill": "#2B253A",
+   "alpha": 0.85
+  },
+  {
+   "t": "poly",
+   "points": [[0.0, 0.66], [0.34, 0.0], [0.44, 0.0], [0.09, 0.88]],
+   "fill": "#2A4A8A",
+   "fill2": "#1B2E5E",
+   "dir": "v",
+   "alpha": 0.72
+  },
+  {
+   "t": "poly",
+   "points": [[0.14, 0.90], [0.45, 0.0], [0.56, 0.0], [0.25, 0.90]],
+   "fill": "#6E5278",
+   "fill2": "#3B2D48",
+   "dir": "v",
+   "alpha": 0.42
+  },
+  {
+   "t": "rect",
+   "box": [0.0, 0.88, 1.0, 0.12],
+   "fill": "#111019",
+   "alpha": 0.72
+  },
+  {
+   "t": "line",
+   "points": [[0.0, 0.88], [1.0, 0.88]],
+   "stroke": "#2E2B42",
+   "stroke_w": 0.004,
+   "alpha": 0.6
+  },
+  {
+   "t": "rect",
+   "box": [0.365, 0.045, 0.27, 0.095],
+   "fill": "#F4F5F8",
+   "radius": 0.045
+  },
+  {
+   "t": "rect",
+   "box": [0.35, 0.65, 0.30, 0.135],
+   "fill": "#0A6CE0",
+   "fill2": "#1E54D4",
+   "dir": "h",
+   "radius": 0.032
+  },
+  {
+   "t": "text",
+   "box": [0.375, 0.682, 0.25, 0.072],
+   "s": "FULL TIME",
+   "font": "din_bold",
+   "color": "#FFFFFF"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.032, 0.24, 0.213, 0.50]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.755, 0.24, 0.213, 0.50]
+  },
+  {
+   "t": "text",
+   "box": [0.28, 0.245, 0.44, 0.33],
+   "s": "{HS} - {AS}",
+   "font": "din_cond",
    "color": "#FFFFFF"
   }
  ]

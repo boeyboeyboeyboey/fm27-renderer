@@ -1,120 +1,313 @@
 {
- "id": "708",
- "stadium": "Bramall Lane",
- "evidence": "match_photo",
- "confidence": "high",
- "sources": [
-  "Alamy image 2WK376D, Sheffield United v Brighton, Bramall Lane (fascia ribbon, 00:00), via DuckDuckGo image results"
- ],
- "notes": "Large photo (Alamy 2WK376D, pre-match 0-0, clock 00:00): red LED ribbon, home crest left, pale-cream '0 - 0' with a dash, away crest, big pale clock '00:00' on the right with a colon. Other thumbnails of the same ribbon show '0-5 58:56' and '0-5 95:14'. No team names on the ribbon. Goal graphic not seen.",
- "size": [
-  2048,
-  317
- ],
- "home_name": "Sheffield United",
- "home_code": "SHU",
- "away_word": "Away",
- "sample": {
-  "away_name": "Brighton",
-  "away_code": "BHA",
-  "hs": 0,
-  "as": 0,
-  "min": 58,
-  "sec": 56,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#D4222E",
-   "fill2": "#B5161F"
+  "id": "708",
+  "stadium": "Bramall Lane",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.youtube.com/watch?v=rsdLBjJNfaY&t=1000s",
+    "https://www.youtube.com/watch?v=mqcXd8h21jY&t=195s",
+    "https://www.youtube.com/watch?v=6L57qe7qCaw&t=355s",
+    "https://www.youtube.com/watch?v=6L57qe7qCaw&t=283s",
+    "https://www.youtube.com/watch?v=Kz_h31TZThk&t=96s",
+    "Alamy image 2WK376D, Sheffield United v Brighton, Bramall Lane (fascia ribbon, 00:00)"
+  ],
+  "notes": "Size 2048x317 matches the ultrawide 9.0x1.4m 3D fascia ribbon. live_1.jpg (2025/26 Championship vs Birmingham, 3-0 52:08; digits slightly blurred) and full_time_1.jpg (2025/26 Championship vs Middlesbrough, 1-2 90:00, sharp close-up) show the exact ultrawide red LED ribbon: vivid Blades red (#F00F14 median), white mono home crest left, bold white score '{HS} - {AS}', white mono away crest middle, large white clock '{MM2}:{SS}' right, no team names and no FT label. Note that goal_home_1.jpg (2022/23 Championship vs Millwall, 1-0 08:34), goal_away_1.jpg (2020/21 PL vs Liverpool, 0-1 48:43), and half_time_1.jpg (2020/21 PL vs Liverpool, 0-0 45:00) show the older near-square adi.tv corner/stand video board rather than the ultrawide ribbon, and none shows a dedicated GOAL or HT banner; those three states are marked extrapolation onto the 2048x317 ribbon using the stand screen's darker crimson (#921712 / #7D1010) and white triple-stripe motifs.",
+  "size": [
+    2048,
+    317
+  ],
+  "home_name": "Sheffield United",
+  "home_code": "SHU",
+  "away_word": "Away",
+  "state_source": {
+    "normal": "replica",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "replica"
   },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.045,
-    0.14,
-    0.1,
-    0.72
-   ]
+  "state_photos": {
+    "normal": "live_1.jpg",
+    "goal": "goal_home_1.jpg",
+    "goal_away": "goal_away_1.jpg",
+    "half_time": "half_time_1.jpg",
+    "full_time": "full_time_1.jpg"
   },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.44,
-    0.14,
-    0.1,
-    0.72
-   ]
+  "sample": {
+    "away_name": "Birmingham City",
+    "away_code": "BIR",
+    "hs": 3,
+    "as": 0,
+    "min": 52,
+    "sec": 8,
+    "add": 0
   },
-  {
-   "t": "text",
-   "box": [
-    0.18,
-    0.24,
-    0.24,
-    0.52
-   ],
-   "s": "{HS} - {AS}",
-   "font": "din_semi",
-   "color": "#EADFCF"
+  "sample_states": {
+    "normal": {
+      "away_name": "Birmingham City",
+      "away_code": "BIR",
+      "hs": 3,
+      "as": 0,
+      "min": 52,
+      "sec": 8,
+      "add": 0
+    },
+    "goal": {
+      "away_name": "Millwall",
+      "away_code": "MIL",
+      "hs": 1,
+      "as": 0,
+      "min": 8,
+      "sec": 34,
+      "add": 0
+    },
+    "goal_away": {
+      "away_name": "Liverpool",
+      "away_code": "LIV",
+      "hs": 0,
+      "as": 1,
+      "min": 48,
+      "sec": 43,
+      "add": 0
+    },
+    "half_time": {
+      "away_name": "Liverpool",
+      "away_code": "LIV",
+      "hs": 0,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "full_time": {
+      "away_name": "Middlesbrough",
+      "away_code": "MID",
+      "hs": 1,
+      "as": 2,
+      "min": 90,
+      "sec": 0,
+      "add": 0
+    }
   },
-  {
-   "t": "text",
-   "box": [
-    0.62,
-    0.22,
-    0.3,
-    0.54
-   ],
-   "s": "{MM2}:{SS}",
-   "font": "din_semi",
-   "color": "#EADFCF"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#D4222E",
-   "fill2": "#B5161F"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.1,
-    0.2,
-    0.4,
-    0.6
-   ],
-   "s": "GOAL!",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.54,
-    0.26,
-    0.4,
-    0.48
-   ],
-   "s": "{HS} - {AS}",
-   "font": "din_semi",
-   "color": "#EADFCF"
-  }
- ]
+  "normal": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#F00F14",
+      "fill2": "#DC0C12",
+      "dir": "v"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "mono": true,
+      "box": [0.022, 0.05, 0.128, 0.90]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "mono": true,
+      "box": [0.466, 0.06, 0.124, 0.88]
+    },
+    {
+      "t": "text",
+      "box": [0.185, 0.165, 0.255, 0.66],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    },
+    {
+      "t": "text",
+      "box": [0.620, 0.165, 0.335, 0.66],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    }
+  ],
+  "goal": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#EE0E14",
+      "fill2": "#B80A0F",
+      "dir": "v"
+    },
+    {
+      "t": "rect",
+      "box": [0, 0.84, 1, 0.16],
+      "fill": "#FFFFFF",
+      "alpha": 0.14
+    },
+    {
+      "t": "rect",
+      "box": [0.478, 0.0, 0.011, 1.0],
+      "fill": "#FFFFFF",
+      "alpha": 0.18
+    },
+    {
+      "t": "rect",
+      "box": [0.495, 0.0, 0.011, 1.0],
+      "fill": "#FFFFFF",
+      "alpha": 0.18
+    },
+    {
+      "t": "rect",
+      "box": [0.512, 0.0, 0.011, 1.0],
+      "fill": "#FFFFFF",
+      "alpha": 0.18
+    },
+    {
+      "t": "text",
+      "box": [0.175, 0.145, 0.290, 0.62],
+      "s": "GOAL!",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "mono": true,
+      "box": [0.025, 0.06, 0.125, 0.84]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "mono": true,
+      "box": [0.850, 0.06, 0.125, 0.84]
+    },
+    {
+      "t": "text",
+      "box": [0.545, 0.145, 0.285, 0.62],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    }
+  ],
+  "goal_away": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#E61217",
+      "fill2": "#921712",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0, 0.72], [1, 0.56], [1, 1], [0, 1]],
+      "fill": "#7D1010",
+      "alpha": 0.55
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "mono": true,
+      "box": [0.022, 0.05, 0.128, 0.90]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "mono": true,
+      "box": [0.466, 0.06, 0.124, 0.88]
+    },
+    {
+      "t": "text",
+      "box": [0.185, 0.165, 0.255, 0.66],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    },
+    {
+      "t": "text",
+      "box": [0.620, 0.165, 0.335, 0.66],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    }
+  ],
+  "half_time": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#EA1418",
+      "fill2": "#9B1215",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0, 0.68], [1, 0.54], [1, 1], [0, 1]],
+      "fill": "#7D1010",
+      "alpha": 0.50
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "mono": true,
+      "box": [0.022, 0.05, 0.128, 0.90]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "mono": true,
+      "box": [0.466, 0.06, 0.124, 0.88]
+    },
+    {
+      "t": "text",
+      "box": [0.185, 0.165, 0.255, 0.66],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    },
+    {
+      "t": "text",
+      "box": [0.620, 0.165, 0.335, 0.66],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    }
+  ],
+  "full_time": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#F00F14",
+      "fill2": "#DC0C12",
+      "dir": "v"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "mono": true,
+      "box": [0.022, 0.05, 0.128, 0.90]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "mono": true,
+      "box": [0.466, 0.06, 0.124, 0.88]
+    },
+    {
+      "t": "text",
+      "box": [0.185, 0.165, 0.255, 0.66],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    },
+    {
+      "t": "text",
+      "box": [0.620, 0.165, 0.335, 0.66],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "c"
+    }
+  ]
 }

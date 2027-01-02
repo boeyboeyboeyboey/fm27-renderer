@@ -4,9 +4,13 @@
  "evidence": "match_photo",
  "confidence": "high",
  "sources": [
-  "Alamy image 2GAMY9B, Fulham 1-0 Charlton, Craven Cottage (alamy.com) via DuckDuckGo image results"
+  "https://www.youtube.com/watch?v=VFAnFic5UBc&t=881s",
+  "https://www.youtube.com/watch?v=_8vn8-P0LYA&t=900s",
+  "https://www.youtube.com/watch?v=_8vn8-P0LYA&t=570s",
+  "https://www.gettyimages.com/detail/2208820437",
+  "https://www.gettyimages.com/detail/1230701577"
  ],
- "notes": "Large photo (Alamy 2GAMY9B, Fulham 1-0 Charlton, clock 31:30): white LED board, home crest left, dark-grey '1 - 0' with a short dash centre, away crest right, dark grey strip along the bottom with the white clock centred. Earlier thumbnails also show a pale-pink variant and an older blue text list; this white layout is the one drawn. Added-time and goal graphics not seen.",
+ "notes": "5-state replica from non-guest domestic photos. normal (live_1.jpg, 2026/27 PL Fulham 2-2 Crystal Palace, 60:32): 50/50 split board with clean white left panel (#F0ECEB, camera-sampled #D7CCC8) holding Fulham crest and wide dark score (#2D343D, sampled #50606E), blue away right panel (#2B62AA, sampled #396CAB) with white score and away crest, dark top-centre Premier League tab (#2E343D, sampled #59606D), and dark bottom clock bar (#2A343E, sampled #475E74) with white MM2:SS. goal (goal_home_1.jpg, 2025/26 FA Cup Fulham vs Middlesbrough): full light-grey/white field (#ECEEF2, sampled #DFDEE1) with huge bold black GOAL (#0E1222); top/bottom slate bars (#98A1BD) seen in the photo are screen letterboxing on the taller hanging panel (confirmed by goal_away_1.jpg on the same screen) so the 3.32:1 board uses the white band full-height. goal_away (goal_away_1.jpg, 2025/26 FA Cup Fulham 0-1 Middlesbrough, 30:07): no GOAL graphic observed; shows the updated post-goal split score with red away panel (#DE162C, sampled #FC1630) and dark clock bar (#24222D, sampled #282432). Top tab normalized from FA Cup to Premier League so it matches normal, half_time, and full_time mid-match. half_time (half_time_1.jpg, 2024/25 PL Fulham 3-1 Liverpool): same split layout with crimson away panel (#C41226, sampled #940F1C in dim frame), white knockout away crest, dark tab (#181B21), and black bottom strip (#161920) with white HALF-TIME. full_time (full_time_1.jpg, 2020/21 PL Fulham 1-2 Man United, 90:00 +4): full white field (#F0EFF5, sampled #CAC7DD) with Premier League wordmark top-centre (plain text, no logo file), Fulham crest left, dark 1 - 2 centre (#2C2C31, sampled #37373D), away crest right, and dark bottom bar (#1F201E) with white 90:00 +4; no FT label on the 2020/21 board. Away panel colours are fixed per state photo because board specs do not have a dynamic away-colour token.",
  "size": [
   1024,
   308
@@ -15,126 +19,334 @@
  "home_code": "FUL",
  "away_word": "Away",
  "sample": {
-  "away_name": "Charlton Athletic",
-  "away_code": "CHA",
-  "hs": 1,
-  "as": 0,
-  "min": 31,
-  "sec": 30,
+  "away_name": "Crystal Palace",
+  "away_code": "CRY",
+  "hs": 2,
+  "as": 2,
+  "min": 60,
+  "sec": 32,
   "add": 0
+ },
+ "sample_states": {
+  "goal": {
+   "away_name": "Middlesbrough",
+   "away_code": "MID",
+   "hs": 1,
+   "as": 1,
+   "min": 56,
+   "sec": 0,
+   "add": 0
+  },
+  "goal_away": {
+   "away_name": "Middlesbrough",
+   "away_code": "MID",
+   "hs": 0,
+   "as": 1,
+   "min": 30,
+   "sec": 7,
+   "add": 0
+  },
+  "half_time": {
+   "away_name": "Liverpool",
+   "away_code": "LIV",
+   "hs": 3,
+   "as": 1,
+   "min": 45,
+   "sec": 0,
+   "add": 0
+  },
+  "full_time": {
+   "away_name": "Manchester United",
+   "away_code": "MUN",
+   "hs": 1,
+   "as": 2,
+   "min": 90,
+   "sec": 0,
+   "add": 4
+  }
+ },
+ "state_source": {
+  "normal": "replica",
+  "goal": "replica",
+  "goal_away": "replica",
+  "half_time": "replica",
+  "full_time": "replica"
+ },
+ "state_photos": {
+  "normal": "live_1.jpg",
+  "goal": "goal_home_1.jpg",
+  "goal_away": "goal_away_1.jpg",
+  "half_time": "half_time_1.jpg",
+  "full_time": "full_time_1.jpg"
  },
  "normal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#F6F7F9",
-   "fill2": "#E4E7EB"
+   "box": [0, 0, 0.5, 0.805],
+   "fill": "#F1EEED"
   },
   {
    "t": "rect",
-   "box": [
-    0,
-    0.82,
-    1,
-    0.18
-   ],
-   "fill": "#3B3E42"
+   "box": [0.5, 0, 0.5, 0.805],
+   "fill": "#2B62AA"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.805, 1, 0.195],
+   "fill": "#2E3945"
+  },
+  {
+   "t": "rect",
+   "box": [0.422, 0, 0.156, 0.215],
+   "fill": "#353B45"
+  },
+  {
+   "t": "text",
+   "box": [0.442, 0.042, 0.116, 0.056],
+   "s": "Premier",
+   "font": "gothic_bold",
+   "color": "#ECEFF3",
+   "upper": false
+  },
+  {
+   "t": "text",
+   "box": [0.442, 0.114, 0.116, 0.056],
+   "s": "League",
+   "font": "gothic_bold",
+   "color": "#ECEFF3",
+   "upper": false
   },
   {
    "t": "crest",
    "side": "home",
-   "box": [
-    0.1,
-    0.1,
-    0.2,
-    0.62
-   ]
+   "box": [0.045, 0.09, 0.155, 0.625]
   },
   {
    "t": "crest",
    "side": "away",
-   "box": [
-    0.7,
-    0.1,
-    0.2,
-    0.62
-   ]
+   "box": [0.8, 0.09, 0.155, 0.625]
   },
   {
    "t": "text",
-   "box": [
-    0.36,
-    0.27,
-    0.28,
-    0.36
-   ],
-   "s": "{HS}-{AS}",
-   "font": "din_semi",
-   "color": "#2C2E31"
+   "box": [0.245, 0.215, 0.175, 0.39],
+   "s": "{HS}",
+   "font": "arial_black",
+   "color": "#2E353E",
+   "stretch": 1.3
   },
   {
    "t": "text",
-   "box": [
-    0.4,
-    0.865,
-    0.2,
-    0.1
-   ],
+   "box": [0.58, 0.215, 0.175, 0.39],
+   "s": "{AS}",
+   "font": "arial_black",
+   "color": "#F3F1F5",
+   "stretch": 1.3
+  },
+  {
+   "t": "text",
+   "box": [0.405, 0.858, 0.19, 0.092],
    "s": "{MM2}:{SS} {ADD}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
+   "font": "gothic_bold",
+   "color": "#F0F2F5",
+   "stretch": 1.15
   }
  ],
  "goal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#F6F7F9",
-   "fill2": "#E4E7EB"
+   "box": [0, 0, 1, 1],
+   "fill": "#ECEEF2"
+  },
+  {
+   "t": "text",
+   "box": [0.08, 0.09, 0.84, 0.82],
+   "s": "GOAL",
+   "font": "arial_black",
+   "color": "#0E1222",
+   "stretch": 0.9
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [0, 0, 0.5, 0.8],
+   "fill": "#F0F1F6"
   },
   {
    "t": "rect",
-   "box": [
-    0,
-    0.82,
-    1,
-    0.18
-   ],
-   "fill": "#3B3E42"
+   "box": [0.5, 0, 0.5, 0.8],
+   "fill": "#E2172C"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.8, 1, 0.2],
+   "fill": "#222029"
+  },
+  {
+   "t": "rect",
+   "box": [0.422, 0, 0.156, 0.215],
+   "fill": "#23212B"
   },
   {
    "t": "text",
-   "box": [
-    0.2,
-    0.14,
-    0.6,
-    0.46
-   ],
-   "s": "GOAL!",
+   "box": [0.442, 0.042, 0.116, 0.056],
+   "s": "Premier",
+   "font": "gothic_bold",
+   "color": "#F0F1F5",
+   "upper": false
+  },
+  {
+   "t": "text",
+   "box": [0.442, 0.114, 0.116, 0.056],
+   "s": "League",
+   "font": "gothic_bold",
+   "color": "#F0F1F5",
+   "upper": false
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.045, 0.09, 0.155, 0.62]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.8, 0.09, 0.155, 0.62]
+  },
+  {
+   "t": "text",
+   "box": [0.255, 0.205, 0.155, 0.41],
+   "s": "{HS}",
    "font": "din_bold",
-   "color": "#CC1F2D"
+   "color": "#2D2B31"
   },
   {
    "t": "text",
-   "box": [
-    0.3,
-    0.866,
-    0.4,
-    0.1
-   ],
-   "s": "{HN} {HS}-{AS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
+   "box": [0.59, 0.205, 0.155, 0.41],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#F5F5F7"
+  },
+  {
+   "t": "text",
+   "box": [0.405, 0.856, 0.19, 0.092],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "gothic_bold",
+   "color": "#F2F3F6"
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 0.5, 0.79],
+   "fill": "#EFF0F5"
+  },
+  {
+   "t": "rect",
+   "box": [0.5, 0, 0.5, 0.79],
+   "fill": "#C41226"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.79, 1, 0.21],
+   "fill": "#161920"
+  },
+  {
+   "t": "rect",
+   "box": [0.422, 0, 0.156, 0.215],
+   "fill": "#181B21"
+  },
+  {
+   "t": "text",
+   "box": [0.442, 0.042, 0.116, 0.056],
+   "s": "Premier",
+   "font": "gothic_bold",
+   "color": "#E6E7EE",
+   "upper": false
+  },
+  {
+   "t": "text",
+   "box": [0.442, 0.114, 0.116, 0.056],
+   "s": "League",
+   "font": "gothic_bold",
+   "color": "#E6E7EE",
+   "upper": false
+  },
+  {
+   "t": "text",
+   "box": [0.35, 0.848, 0.3, 0.096],
+   "s": "HALF-TIME",
+   "font": "gothic_bold",
+   "color": "#ECEDF2"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.045, 0.085, 0.155, 0.62]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.8, 0.085, 0.155, 0.62],
+   "mono": true
+  },
+  {
+   "t": "text",
+   "box": [0.255, 0.2, 0.155, 0.41],
+   "s": "{HS}",
+   "font": "gothic_bold",
+   "color": "#14161D"
+  },
+  {
+   "t": "text",
+   "box": [0.59, 0.2, 0.155, 0.41],
+   "s": "{AS}",
+   "font": "gothic_bold",
+   "color": "#F1EDF3"
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 0.775],
+   "fill": "#EEEFF5"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.775, 1, 0.225],
+   "fill": "#1F201E"
+  },
+  {
+   "t": "text",
+   "box": [0.37, 0.055, 0.26, 0.068],
+   "s": "Premier League",
+   "font": "gothic_bold",
+   "color": "#382748",
+   "upper": false
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.115, 0.135, 0.17, 0.56]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.715, 0.135, 0.17, 0.56]
+  },
+  {
+   "t": "text",
+   "box": [0.34, 0.215, 0.32, 0.41],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#2E2E33"
+  },
+  {
+   "t": "text",
+   "box": [0.38, 0.835, 0.24, 0.105],
+   "s": "{MM2}:{SS} {ADD}",
+   "font": "gothic_bold",
+   "color": "#EFEFF3"
   }
  ]
 }

@@ -1,10 +1,13 @@
 {
  "id": "1226",
  "stadium": "Stadio Alberto Braglia",
- "evidence": "none",
- "confidence": "low",
- "sources": [],
- "notes": "One Bing and one DuckDuckGo search found only stadium and crowd shots, no readable score layout (one photo shows a small board on the stand end with no score). Layout is a guess: gialloblu board, yellow header with club names, black score block, blue footer with clock.",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "https://www.youtube.com/watch?v=guxOqyEvIPA&t=686s",
+  "https://www.gettyimages.com/detail/2209931741"
+ ],
+ "notes": "normal is a 1-to-1 vector replica of live_1.jpg (2026/27 league match vs Padova, 1-0 at 44:59, Corriere dello Sport, 2 Dec 2026): dark teal-green BPER: sponsor panel occupying upper 80% with Modena yellow strip along lower 20% carrying score (left-of-centre), pale centre crest, and running clock (far right); the bird outline at the far left is represented by the runtime home crest. half_time and full_time extrapolate Modena's real 2-row royal-blue scoreboard with white left sidebar from other_2.jpg (2024/25 vs Sassuolo, pre-match 00:00, Getty Images, left edge slightly cropped in source). No photos exist for goal, goal_away, half_time, or full_time, so all four are marked extrapolation.",
  "size": [
   1024,
   592
@@ -13,13 +16,78 @@
  "home_code": "MOD",
  "away_word": "OSPITI",
  "sample": {
-  "away_name": "Palermo",
-  "away_code": "PAL",
+  "away_name": "Padova",
+  "away_code": "PAD",
   "hs": 1,
-  "as": 1,
-  "min": 38,
-  "sec": 40,
+  "as": 0,
+  "min": 44,
+  "sec": 59,
   "add": 0
+ },
+ "sample_states": {
+  "normal": {
+   "away_name": "Padova",
+   "away_code": "PAD",
+   "hs": 1,
+   "as": 0,
+   "min": 44,
+   "sec": 59,
+   "add": 0
+  },
+  "goal": {
+   "away_name": "Padova",
+   "away_code": "PAD",
+   "hs": 2,
+   "as": 0,
+   "min": 61,
+   "sec": 14,
+   "add": 0
+  },
+  "goal_away": {
+   "away_name": "Padova",
+   "away_code": "PAD",
+   "hs": 1,
+   "as": 1,
+   "min": 67,
+   "sec": 22,
+   "add": 0
+  },
+  "half_time": {
+   "away_name": "Sassuolo",
+   "away_code": "SAS",
+   "hs": 0,
+   "as": 0,
+   "min": 45,
+   "sec": 0,
+   "add": 0
+  },
+  "full_time": {
+   "away_name": "Sassuolo",
+   "away_code": "SAS",
+   "hs": 2,
+   "as": 1,
+   "min": 90,
+   "sec": 0,
+   "add": 0
+  }
+ },
+ "state_source": {
+  "normal": "replica",
+  "goal": "extrapolation",
+  "goal_away": "extrapolation",
+  "half_time": "extrapolation",
+  "full_time": "extrapolation"
+ },
+ "state_photos": {
+  "normal": [
+   "live_1.jpg"
+  ],
+  "half_time": [
+   "other_2.jpg"
+  ],
+  "full_time": [
+   "other_2.jpg"
+  ]
  },
  "normal": [
   {
@@ -28,19 +96,21 @@
     0,
     0,
     1,
-    1
+    0.8
    ],
-   "fill": "#0A0A14"
+   "fill": "#1B3335",
+   "fill2": "#213A3C",
+   "dir": "v"
   },
   {
    "t": "rect",
    "box": [
     0,
-    0,
+    0.794,
     1,
-    0.2
+    0.008
    ],
-   "fill": "#FFD21E"
+   "fill": "#0D1A1B"
   },
   {
    "t": "rect",
@@ -50,77 +120,72 @@
     1,
     0.2
    ],
-   "fill": "#0B3A8F"
+   "fill": "#EEAF13",
+   "fill2": "#F6BA20",
+   "dir": "v"
   },
   {
    "t": "text",
    "box": [
-    0.04,
-    0.055,
-    0.44,
-    0.09
+    0.13,
+    0.19,
+    0.74,
+    0.45
    ],
-   "s": "{HN}",
-   "font": "din_bold",
-   "color": "#0A0A14",
-   "align": "l"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.52,
-    0.055,
-    0.44,
-    0.09
-   ],
-   "s": "{AN}",
-   "font": "din_bold",
-   "color": "#0A0A14",
-   "align": "r"
+   "s": "BPER:",
+   "font": "gothic_bold",
+   "color": "#F4F0F2",
+   "align": "c",
+   "stretch": 0.78
   },
   {
    "t": "crest",
    "side": "home",
    "box": [
-    0.04,
-    0.27,
-    0.2,
-    0.46
+    0.025,
+    0.822,
+    0.085,
+    0.156
    ]
   },
   {
    "t": "crest",
    "side": "away",
    "box": [
-    0.76,
-    0.27,
-    0.2,
-    0.46
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.27,
-    0.28,
-    0.46,
-    0.4
+    0.455,
+    0.822,
+    0.09,
+    0.156
    ],
-   "s": "{HS} {AS}",
-   "font": "din_bold",
-   "color": "#FFD21E"
+   "mono": true
   },
   {
    "t": "text",
    "box": [
-    0.3,
-    0.855,
-    0.4,
-    0.09
+    0.19,
+    0.835,
+    0.17,
+    0.13
+   ],
+   "s": "{HS}-{AS}",
+   "font": "din_cond",
+   "color": "#351500",
+   "align": "c",
+   "stretch": 0.78
+  },
+  {
+   "t": "text",
+   "box": [
+    0.785,
+    0.84,
+    0.19,
+    0.122
    ],
    "s": "{MM2}:{SS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
+   "font": "din_cond",
+   "color": "#351500",
+   "align": "r",
+   "stretch": 0.78
   }
  ],
  "goal": [
@@ -130,34 +195,495 @@
     0,
     0,
     1,
-    1
+    0.78
    ],
-   "fill": "#FFD21E",
-   "fill2": "#E8B800"
+   "fill": "#F8BE24",
+   "fill2": "#E8A60A",
+   "dir": "v"
+  },
+  {
+   "t": "stripes",
+   "box": [
+    0,
+    0,
+    1,
+    0.78
+   ],
+   "color": "#0243EC",
+   "angle": -24,
+   "pitch": 0.16,
+   "width": 0.28,
+   "alpha": 0.08
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.774,
+    1,
+    0.008
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.78,
+    1,
+    0.22
+   ],
+   "fill": "#0243EC",
+   "fill2": "#0338C2",
+   "dir": "v"
   },
   {
    "t": "text",
    "box": [
-    0.05,
-    0.15,
-    0.9,
-    0.5
+    0.22,
+    0.13,
+    0.71,
+    0.43
    ],
    "s": "GOL!",
    "font": "din_bold",
-   "color": "#0B3A8F"
+   "color": "#0243EC",
+   "align": "c"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.04,
+    0.2,
+    0.16,
+    0.34
+   ]
   },
   {
    "t": "text",
    "box": [
-    0.2,
-    0.74,
+    0.22,
     0.6,
-    0.12
+    0.71,
+    0.095
    ],
-   "s": "{HN} {HS}-{AS}",
+   "s": "{HN}",
    "font": "din_bold",
-   "color": "#0B3A8F"
+   "color": "#181C45",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.04,
+    0.84,
+    0.28,
+    0.095
+   ],
+   "s": "{HC} - {AC}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.822,
+    0.28,
+    0.132
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.72,
+    0.84,
+    0.24,
+    0.095
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#F8BE24",
+   "align": "r"
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.78
+   ],
+   "fill": "#09236E",
+   "fill2": "#181C45",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    0.024
+   ],
+   "fill": "#EEAF13"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.774,
+    1,
+    0.008
+   ],
+   "fill": "#EEAF13"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0.78,
+    1,
+    0.22
+   ],
+   "fill": "#F7F7F9"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.16,
+    0.4,
+    0.18
+   ],
+   "s": "GOL",
+   "font": "din_bold",
+   "color": "#EEAF13",
+   "align": "l"
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [
+    0.06,
+    0.21,
+    0.19,
+    0.36
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.3,
+    0.39,
+    0.64,
+    0.19
+   ],
+   "s": "{AN}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.04,
+    0.84,
+    0.28,
+    0.095
+   ],
+   "s": "{HC} - {AC}",
+   "font": "din_cond",
+   "color": "#181C45",
+   "align": "l"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.36,
+    0.822,
+    0.28,
+    0.132
+   ],
+   "s": "{HS} - {AS}",
+   "font": "din_bold",
+   "color": "#0243EC",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.72,
+    0.84,
+    0.24,
+    0.095
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#181C45",
+   "align": "r"
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0243EC",
+   "fill2": "#033FD6",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.235,
+    1
+   ],
+   "fill": "#F7F7F9"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.235,
+    0.495,
+    0.765,
+    0.01
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.03,
+    0.56,
+    0.175,
+    0.072
+   ],
+   "s": "INT",
+   "font": "din_bold",
+   "color": "#0243EC",
+   "align": "c"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.03,
+    0.08,
+    0.175,
+    0.36
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.025,
+    0.68,
+    0.185,
+    0.165
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#181C45",
+   "align": "c",
+   "stretch": 0.72
+  },
+  {
+   "t": "text",
+   "box": [
+    0.27,
+    0.1,
+    0.53,
+    0.3
+   ],
+   "s": "{HN}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "l",
+   "stretch": 0.66
+  },
+  {
+   "t": "text",
+   "box": [
+    0.815,
+    0.08,
+    0.15,
+    0.34
+   ],
+   "s": "{HS}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "r",
+   "stretch": 0.66
+  },
+  {
+   "t": "text",
+   "box": [
+    0.27,
+    0.6,
+    0.53,
+    0.3
+   ],
+   "s": "{AN}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "l",
+   "stretch": 0.66
+  },
+  {
+   "t": "text",
+   "box": [
+    0.815,
+    0.58,
+    0.15,
+    0.34
+   ],
+   "s": "{AS}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "r",
+   "stretch": 0.66
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "fill": "#0243EC",
+   "fill2": "#033FD6",
+   "dir": "v"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0,
+    0,
+    0.235,
+    1
+   ],
+   "fill": "#F7F7F9"
+  },
+  {
+   "t": "rect",
+   "box": [
+    0.235,
+    0.495,
+    0.765,
+    0.01
+   ],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [
+    0.025,
+    0.56,
+    0.185,
+    0.072
+   ],
+   "s": "FINALE",
+   "font": "din_bold",
+   "color": "#0243EC",
+   "align": "c"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [
+    0.03,
+    0.08,
+    0.175,
+    0.36
+   ]
+  },
+  {
+   "t": "text",
+   "box": [
+    0.025,
+    0.68,
+    0.185,
+    0.165
+   ],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#181C45",
+   "align": "c",
+   "stretch": 0.72
+  },
+  {
+   "t": "text",
+   "box": [
+    0.27,
+    0.1,
+    0.53,
+    0.3
+   ],
+   "s": "{HN}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "l",
+   "stretch": 0.66
+  },
+  {
+   "t": "text",
+   "box": [
+    0.815,
+    0.08,
+    0.15,
+    0.34
+   ],
+   "s": "{HS}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "r",
+   "stretch": 0.66
+  },
+  {
+   "t": "text",
+   "box": [
+    0.27,
+    0.6,
+    0.53,
+    0.3
+   ],
+   "s": "{AN}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "l",
+   "stretch": 0.66
+  },
+  {
+   "t": "text",
+   "box": [
+    0.815,
+    0.58,
+    0.15,
+    0.34
+   ],
+   "s": "{AS}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "r",
+   "stretch": 0.66
   }
  ]
 }

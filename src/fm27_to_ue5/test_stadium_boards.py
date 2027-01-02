@@ -36,6 +36,28 @@ class SpecTests(unittest.TestCase):
         with self.assertRaises(boards.SpecError):
             boards.validate(spec)
 
+    def test_five_state_spec_validation_and_errors(self):
+        spec = copy.deepcopy(boards.load_spec("8700726"))
+        spec["goal_away"] = copy.deepcopy(spec["normal"])
+        spec["half_time"] = [{"t": "rect", "box": [0, 0, 1, 1], "fill": "#111111"},
+                             {"t": "text", "box": [0.1, 0.3, 0.8, 0.4], "s": "HT", "font": "din_bold", "color": "#FFFFFF"}]
+        spec["full_time"] = [{"t": "rect", "box": [0, 0, 1, 1], "fill": "#111111"},
+                             {"t": "text", "box": [0.1, 0.3, 0.8, 0.4], "s": "FT", "font": "din_bold", "color": "#FFFFFF"}]
+        spec["state_source"] = {"normal": "replica", "goal": "replica", "goal_away": "extrapolation", "half_time": "fresh", "full_time": "extrapolation"}
+        spec["state_photos"] = {"normal": "live_1.jpg", "goal": ["goal_home_1.jpg"]}
+        spec["sample_states"] = {"full_time": {"hs": 4, "as": 1, "min": 90, "sec": 0}}
+        boards.validate(spec)
+
+        bad_src = copy.deepcopy(spec)
+        bad_src["state_source"]["half_time"] = "guessed"
+        with self.assertRaises(boards.SpecError):
+            boards.validate(bad_src)
+
+        bad_layer = copy.deepcopy(spec)
+        bad_layer["half_time"] = [{"t": "rect", "box": [0, 0, 1, 1], "fill": "not-a-color"}]
+        with self.assertRaises(boards.SpecError):
+            boards.validate(bad_layer)
+
 
 class BakeTests(unittest.TestCase):
     @classmethod
@@ -70,6 +92,38 @@ class BakeTests(unittest.TestCase):
         self.assertLessEqual(xs.max(), box[0] + box[2] + 2)
         self.assertGreaterEqual(ys.min(), box[1] - 2)
         self.assertLessEqual(ys.max(), box[1] + box[3] + 2)
+
+    def test_five_state_bake_and_sample_overrides(self):
+        spec = copy.deepcopy(boards.load_spec("8700726"))
+        spec["goal_away"] = copy.deepcopy(spec["normal"])
+        spec["half_time"] = [{"t": "rect", "box": [0, 0, 1, 1], "fill": "#222222"},
+                             {"t": "text", "box": [0.1, 0.3, 0.8, 0.4], "s": "HT {HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"}]
+        spec["full_time"] = [{"t": "rect", "box": [0, 0, 1, 1], "fill": "#333333"},
+                             {"t": "text", "box": [0.1, 0.3, 0.8, 0.4], "s": "FT {MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"}]
+        spec["sample_states"] = {"full_time": {"hs": 3, "as": 2, "min": 90, "sec": 0}}
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            doc = boards.bake(spec, out_dir)
+            self.assertEqual(set(doc["states"].keys()), set(boards.ALL_STATES))
+            for st in boards.ALL_STATES:
+                self.assertTrue((out_dir / f"{st}.png").is_file())
+                vals, hid, aid = boards.sample_values(spec, st)
+                im = boards.composite(out_dir, st, vals, hid, aid)
+                self.assertEqual(im.size, tuple(spec["size"]))
+            ft_vals, _, _ = boards.sample_values(spec, "full_time")
+            self.assertEqual((ft_vals["HS"], ft_vals["AS"], ft_vals["MM2"], ft_vals["SS"]), (3, 2, "90", "00"))
+
+    def test_multistate_preview_writes_sheet_and_dumps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            out_jpg = tmp_path / "sheet.jpg"
+            dump_dir = tmp_path / "states"
+            photos_dir = boards.REPO / "recordings/reference_photos/board_states/28096287"
+            boards.preview("8700726", out_jpg, None, tmp_path / "_baked", photos_dir=photos_dir if photos_dir.is_dir() else None, dump_dir=dump_dir)
+            self.assertTrue(out_jpg.is_file())
+            self.assertGreater(out_jpg.stat().st_size, 1000)
+            self.assertTrue((dump_dir / "normal.png").is_file())
+            self.assertTrue((dump_dir / "goal.png").is_file())
 
 
 class ScreenTests(unittest.TestCase):

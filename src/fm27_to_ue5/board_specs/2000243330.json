@@ -1,10 +1,13 @@
 {
  "id": "2000243330",
  "stadium": "Campus De Braak",
- "evidence": "none",
- "confidence": "low",
- "sources": [],
- "notes": "New stadium; no photo of any board. Red/black plain board is a guess.",
+ "evidence": "match_photo",
+ "confidence": "high",
+ "sources": [
+  "https://www.youtube.com/watch?v=nuRNw0UXACI&t=680s (IK GING NAAR HELMOND SPORT TEGEN ADO DEN HAAG IN HET NIEUWE STADION - VLOG, 2026-02-21, live_1.jpg)",
+  "https://www.youtube.com/watch?v=WsvPqGJi_As&t=548s (Helmond Sport - VVV-Venlo Matchday Vlog, 2026-04-17, goal_home_1.jpg)"
+ ],
+ "notes": "Upgraded to 5-state spec from two domestic 2025/26 match photos. normal replicates live_1.jpg (Helmond Sport v ADO Den Haag, 86:55, 1-3): dark maroon LED background with diagonal red stripes clustering across the left and centre, bright red flush top-centre clock box (86:55), flanking home/away crests, large white italic score (1-3), and plain-text bottom sponsor line ('VAN DEN BROEK LOGISTICS', pink 'Een logische keuze!' flanked by white rules, and 'Helmond - Holland' bottom left; the red swirl logo behind the sponsor text is omitted). Adapted from the near-square physical board photo to the 2.06:1 (1024x497) 3D screen. goal replicates goal_home_1.jpg (Helmond Sport v VVV-Venlo, after 1-0): vivid red LED background with tightly stacked rows of heavy white italic uppercase 'HELMOND,'; goal_home_1.jpg is cropped to the lower portion of the screen showing two stacked rows, extrapolated cleanly across three full-height rows with no score/clock overlay. goal_away (restrained dark palette with 'DOELPUNT' label), half_time ('RUST' / 45:00), and full_time ('EINDE' / 90:00) are extrapolated from the live_1.jpg design system.",
  "size": [
   1024,
   497
@@ -12,157 +15,824 @@
  "home_name": "Helmond Sport",
  "home_code": "HEL",
  "away_word": "Gast",
+ "away_code_word": "GAS",
+ "state_source": {
+  "normal": "replica",
+  "goal": "replica",
+  "goal_away": "extrapolation",
+  "half_time": "extrapolation",
+  "full_time": "extrapolation"
+ },
+ "state_photos": {
+  "normal": "live_1.jpg",
+  "goal": "goal_home_1.jpg"
+ },
  "sample": {
-  "away_name": "Roda JC",
-  "away_code": "ROD",
-  "hs": 2,
-  "as": 0,
-  "min": 41,
-  "sec": 0,
+  "away_id": 986,
+  "away_name": "ADO Den Haag",
+  "away_code": "ADO",
+  "hs": 1,
+  "as": 3,
+  "min": 86,
+  "sec": 55,
   "add": 0
+ },
+ "sample_states": {
+  "normal": {
+   "away_id": 986,
+   "away_name": "ADO Den Haag",
+   "away_code": "ADO",
+   "hs": 1,
+   "as": 3,
+   "min": 86,
+   "sec": 55,
+   "add": 0
+  },
+  "goal": {
+   "away_id": 1044,
+   "away_name": "VVV-Venlo",
+   "away_code": "VVV",
+   "hs": 1,
+   "as": 0,
+   "min": 22,
+   "sec": 15,
+   "add": 0
+  },
+  "goal_away": {
+   "away_id": 986,
+   "away_name": "ADO Den Haag",
+   "away_code": "ADO",
+   "hs": 1,
+   "as": 3,
+   "min": 74,
+   "sec": 18,
+   "add": 0
+  },
+  "half_time": {
+   "away_id": 986,
+   "away_name": "ADO Den Haag",
+   "away_code": "ADO",
+   "hs": 1,
+   "as": 1,
+   "min": 45,
+   "sec": 0,
+   "add": 0
+  },
+  "full_time": {
+   "away_id": 986,
+   "away_name": "ADO Den Haag",
+   "away_code": "ADO",
+   "hs": 1,
+   "as": 3,
+   "min": 90,
+   "sec": 0,
+   "add": 0
+  }
  },
  "normal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#B20F1E",
-   "fill2": "#6E0912"
+   "box": [0, 0, 1, 1],
+   "stops": [[0.0, "#31151B"], [0.46, "#3C1B22"], [1.0, "#210F14"]],
+   "angle": 118
+  },
+  {
+   "t": "ellipse",
+   "box": [-0.08, -0.18, 0.56, 0.72],
+   "fill": "#A81626",
+   "alpha": 0.24,
+   "blur": 0.14
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#7E1420",
+   "angle": 50,
+   "pitch": 0.135,
+   "width": 0.44,
+   "alpha": 0.34,
+   "blur": 0.004
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 0.72, 1],
+   "clip_poly": [[0.0, 0.0], [0.68, 0.0], [0.34, 1.0], [0.0, 1.0]],
+   "color": "#CE1A2B",
+   "angle": 50,
+   "pitch": 0.088,
+   "width": 0.44,
+   "alpha": 0.36,
+   "blur": 0.005
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#380A11",
+   "angle": 50,
+   "pitch": 0.088,
+   "width": 0.24,
+   "alpha": 0.26
+  },
+  {
+   "t": "ellipse",
+   "box": [0.22, -0.18, 0.56, 0.56],
+   "fill": "#B80F20",
+   "alpha": 0.28,
+   "blur": 0.1
+  },
+  {
+   "t": "ellipse",
+   "box": [0.76, 0.22, 0.34, 0.78],
+   "fill": "#14080B",
+   "alpha": 0.38,
+   "blur": 0.09
+  },
+  {
+   "t": "ellipse",
+   "box": [0.28, 0.18, 0.44, 0.52],
+   "fill": "#14060A",
+   "alpha": 0.34,
+   "blur": 0.06
+  },
+  {
+   "t": "rect",
+   "box": [0.405, -0.04, 0.19, 0.212],
+   "fill": "#FF1624",
+   "fill2": "#E00012",
+   "dir": "v",
+   "radius": 0.032,
+   "blur": 0.018,
+   "alpha": 0.58
+  },
+  {
+   "t": "rect",
+   "box": [0.407, -0.04, 0.186, 0.2],
+   "fill": "#FF1422",
+   "fill2": "#EC0214",
+   "dir": "v",
+   "radius": 0.028
+  },
+  {
+   "t": "rect",
+   "box": [0.0, 0.73, 1.0, 0.27],
+   "fill": "#1A0A0E",
+   "alpha": 0.18,
+   "blur": 0.035
   },
   {
    "t": "poly",
-   "points": [
-    [
-     0.62,
-     0
-    ],
-    [
-     1,
-     0
-    ],
-    [
-     1,
-     1
-    ],
-    [
-     0.5,
-     1
-    ]
-   ],
-   "fill": "#000000",
-   "alpha": 0.55
+   "points": [[0.486, 0.446], [0.525, 0.446], [0.519, 0.486], [0.48, 0.486]],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.05, 0.766, 0.9, 0.092],
+   "s": "VAN DEN BROEK LOGISTICS",
+   "font": "impact",
+   "color": "#FFFFFF",
+   "align": "c",
+   "stretch": 1.32,
+   "slant": 0.16,
+   "shadow": {"dx": 0.003, "dy": 0.007, "blur": 0.01, "color": "#0F0306", "alpha": 0.6}
+  },
+  {
+   "t": "line",
+   "points": [[0.06, 0.903], [0.518, 0.903]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0055,
+   "alpha": 0.92
+  },
+  {
+   "t": "line",
+   "points": [[0.785, 0.903], [0.94, 0.903]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0055,
+   "alpha": 0.92
+  },
+  {
+   "t": "text",
+   "box": [0.532, 0.881, 0.24, 0.044],
+   "s": "Een logische keuze!",
+   "font": "georgia_bold",
+   "color": "#F06E8D",
+   "align": "c",
+   "slant": 0.18
+  },
+  {
+   "t": "text",
+   "box": [0.06, 0.925, 0.18, 0.036],
+   "s": "Helmond - Holland",
+   "font": "georgia",
+   "color": "#E6DCE0",
+   "align": "l",
+   "slant": 0.12
   },
   {
    "t": "crest",
    "side": "home",
-   "box": [
-    0.05,
-    0.25,
-    0.2,
-    0.46
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.29,
-    0.24,
-    0.42,
-    0.46
-   ],
-   "s": "{HS}-{AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
+   "box": [0.045, 0.22, 0.24, 0.47]
   },
   {
    "t": "crest",
    "side": "away",
-   "box": [
-    0.75,
-    0.25,
-    0.2,
-    0.46
-   ]
+   "box": [0.715, 0.22, 0.24, 0.47]
   },
   {
    "t": "text",
-   "box": [
-    0.3,
-    0.78,
-    0.4,
-    0.12
-   ],
+   "box": [0.422, 0.036, 0.156, 0.095],
    "s": "{MM2}:{SS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "c",
+   "slant": 0.12
   },
   {
    "t": "text",
-   "box": [
-    0.05,
-    0.06,
-    0.4,
-    0.1
-   ],
-   "s": "{HN}",
-   "font": "din_semi",
+   "box": [0.295, 0.275, 0.152, 0.36],
+   "s": "{HS}",
+   "font": "din_bold",
    "color": "#FFFFFF",
-   "align": "l"
+   "align": "r",
+   "stretch": 1.04,
+   "slant": 0.16
   },
   {
    "t": "text",
-   "box": [
-    0.55,
-    0.06,
-    0.4,
-    0.1
-   ],
-   "s": "{AN}",
-   "font": "din_semi",
+   "box": [0.54, 0.275, 0.16, 0.36],
+   "s": "{AS}",
+   "font": "din_bold",
    "color": "#FFFFFF",
-   "align": "r"
+   "align": "l",
+   "stretch": 1.04,
+   "slant": 0.16
   }
  ],
  "goal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#000000",
-   "fill2": "#B20F1E",
-   "dir": "h"
+   "box": [0, 0, 1, 1],
+   "stops": [[0.0, "#FF2633"], [0.5, "#F21926"], [1.0, "#DA101D"]],
+   "dir": "v"
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#FF5662",
+   "angle": 50,
+   "pitch": 0.18,
+   "width": 0.35,
+   "alpha": 0.11,
+   "blur": 0.008
   },
   {
    "t": "text",
-   "box": [
-    0.05,
-    0.14,
-    0.9,
-    0.5
-   ],
-   "s": "GOAL!",
+   "box": [0.024, 0.026, 0.96, 0.258],
+   "s": "HELMOND,",
+   "font": "segoe_black_italic",
+   "color": "#FFFFFF",
+   "align": "c",
+   "stretch": 1.03
+  },
+  {
+   "t": "text",
+   "box": [0.024, 0.345, 0.96, 0.258],
+   "s": "HELMOND,",
+   "font": "segoe_black_italic",
+   "color": "#FFFFFF",
+   "align": "c",
+   "stretch": 1.03
+  },
+  {
+   "t": "text",
+   "box": [0.024, 0.664, 0.96, 0.258],
+   "s": "HELMOND,",
+   "font": "segoe_black_italic",
+   "color": "#FFFFFF",
+   "align": "c",
+   "stretch": 1.03
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "stops": [[0.0, "#1D1013"], [0.5, "#261318"], [1.0, "#130A0D"]],
+   "angle": 118
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#5C1620",
+   "angle": 50,
+   "pitch": 0.135,
+   "width": 0.38,
+   "alpha": 0.2,
+   "blur": 0.006
+  },
+  {
+   "t": "ellipse",
+   "box": [0.28, 0.22, 0.44, 0.5],
+   "fill": "#0E0507",
+   "alpha": 0.42,
+   "blur": 0.07
+  },
+  {
+   "t": "rect",
+   "box": [0.407, -0.04, 0.186, 0.182],
+   "fill": "#38181F",
+   "fill2": "#251015",
+   "dir": "v",
+   "radius": 0.026,
+   "stroke": "#7C3442",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "line",
+   "points": [[0.295, 0.222], [0.415, 0.222]],
+   "stroke": "#8A5E68",
+   "stroke_w": 0.004,
+   "alpha": 0.72
+  },
+  {
+   "t": "line",
+   "points": [[0.585, 0.222], [0.705, 0.222]],
+   "stroke": "#8A5E68",
+   "stroke_w": 0.004,
+   "alpha": 0.72
+  },
+  {
+   "t": "text",
+   "box": [0.425, 0.194, 0.15, 0.056],
+   "s": "DOELPUNT",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "color": "#D6C4CA",
+   "align": "c",
+   "slant": 0.12
+  },
+  {
+   "t": "poly",
+   "points": [[0.488, 0.478], [0.523, 0.478], [0.518, 0.514], [0.483, 0.514]],
+   "fill": "#B8AEB1"
   },
   {
    "t": "text",
-   "box": [
-    0.2,
-    0.76,
-    0.6,
-    0.14
-   ],
-   "s": "{HN} {HS}-{AS}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
+   "box": [0.05, 0.766, 0.9, 0.092],
+   "s": "VAN DEN BROEK LOGISTICS",
+   "font": "impact",
+   "color": "#96878C",
+   "align": "c",
+   "stretch": 1.32,
+   "slant": 0.16
+  },
+  {
+   "t": "line",
+   "points": [[0.06, 0.903], [0.518, 0.903]],
+   "stroke": "#96878C",
+   "stroke_w": 0.0045,
+   "alpha": 0.8
+  },
+  {
+   "t": "line",
+   "points": [[0.785, 0.903], [0.94, 0.903]],
+   "stroke": "#96878C",
+   "stroke_w": 0.0045,
+   "alpha": 0.8
+  },
+  {
+   "t": "text",
+   "box": [0.532, 0.881, 0.24, 0.044],
+   "s": "Een logische keuze!",
+   "font": "georgia_bold",
+   "color": "#BE7085",
+   "align": "c",
+   "slant": 0.18
+  },
+  {
+   "t": "text",
+   "box": [0.06, 0.925, 0.18, 0.036],
+   "s": "Helmond - Holland",
+   "font": "georgia",
+   "color": "#96878C",
+   "align": "l",
+   "slant": 0.12
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.045, 0.245, 0.23, 0.45]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.715, 0.235, 0.24, 0.47]
+  },
+  {
+   "t": "text",
+   "box": [0.425, 0.034, 0.15, 0.088],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#D9CFD2",
+   "align": "c",
+   "slant": 0.12
+  },
+  {
+   "t": "text",
+   "box": [0.295, 0.33, 0.152, 0.32],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#A3959B",
+   "align": "r",
+   "stretch": 1.04,
+   "slant": 0.16
+  },
+  {
+   "t": "text",
+   "box": [0.54, 0.315, 0.16, 0.345],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l",
+   "stretch": 1.04,
+   "slant": 0.16
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "stops": [[0.0, "#2A1217"], [0.46, "#36181F"], [1.0, "#1D0D11"]],
+   "angle": 118
+  },
+  {
+   "t": "ellipse",
+   "box": [-0.08, -0.18, 0.56, 0.72],
+   "fill": "#A01524",
+   "alpha": 0.2,
+   "blur": 0.14
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#78141E",
+   "angle": 50,
+   "pitch": 0.135,
+   "width": 0.44,
+   "alpha": 0.3,
+   "blur": 0.004
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 0.72, 1],
+   "clip_poly": [[0.0, 0.0], [0.68, 0.0], [0.34, 1.0], [0.0, 1.0]],
+   "color": "#BE1828",
+   "angle": 50,
+   "pitch": 0.088,
+   "width": 0.44,
+   "alpha": 0.3,
+   "blur": 0.005
+  },
+  {
+   "t": "ellipse",
+   "box": [0.22, -0.18, 0.56, 0.54],
+   "fill": "#A80E1E",
+   "alpha": 0.24,
+   "blur": 0.1
+  },
+  {
+   "t": "ellipse",
+   "box": [0.28, 0.22, 0.44, 0.5],
+   "fill": "#14060A",
+   "alpha": 0.34,
+   "blur": 0.06
+  },
+  {
+   "t": "rect",
+   "box": [0.405, -0.04, 0.19, 0.198],
+   "fill": "#FF1624",
+   "fill2": "#E00012",
+   "dir": "v",
+   "radius": 0.032,
+   "blur": 0.018,
+   "alpha": 0.5
+  },
+  {
+   "t": "rect",
+   "box": [0.407, -0.04, 0.186, 0.186],
+   "fill": "#FF1422",
+   "fill2": "#EC0214",
+   "dir": "v",
+   "radius": 0.028
+  },
+  {
+   "t": "line",
+   "points": [[0.315, 0.22], [0.425, 0.22]],
+   "stroke": "#E61928",
+   "stroke_w": 0.006,
+   "alpha": 0.85
+  },
+  {
+   "t": "line",
+   "points": [[0.575, 0.22], [0.685, 0.22]],
+   "stroke": "#E61928",
+   "stroke_w": 0.006,
+   "alpha": 0.85
+  },
+  {
+   "t": "text",
+   "box": [0.44, 0.188, 0.12, 0.066],
+   "s": "RUST",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c",
+   "slant": 0.14,
+   "shadow": {"dx": 0.003, "dy": 0.006, "blur": 0.008, "color": "#120408", "alpha": 0.6}
+  },
+  {
+   "t": "rect",
+   "box": [0.0, 0.73, 1.0, 0.27],
+   "fill": "#1A0A0E",
+   "alpha": 0.18,
+   "blur": 0.035
+  },
+  {
+   "t": "poly",
+   "points": [[0.486, 0.47], [0.525, 0.47], [0.519, 0.508], [0.48, 0.508]],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.05, 0.766, 0.9, 0.092],
+   "s": "VAN DEN BROEK LOGISTICS",
+   "font": "impact",
+   "color": "#FFFFFF",
+   "align": "c",
+   "stretch": 1.32,
+   "slant": 0.16,
+   "shadow": {"dx": 0.003, "dy": 0.007, "blur": 0.01, "color": "#0F0306", "alpha": 0.6}
+  },
+  {
+   "t": "line",
+   "points": [[0.06, 0.903], [0.518, 0.903]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0055,
+   "alpha": 0.92
+  },
+  {
+   "t": "line",
+   "points": [[0.785, 0.903], [0.94, 0.903]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0055,
+   "alpha": 0.92
+  },
+  {
+   "t": "text",
+   "box": [0.532, 0.881, 0.24, 0.044],
+   "s": "Een logische keuze!",
+   "font": "georgia_bold",
+   "color": "#F06E8D",
+   "align": "c",
+   "slant": 0.18
+  },
+  {
+   "t": "text",
+   "box": [0.06, 0.925, 0.18, 0.036],
+   "s": "Helmond - Holland",
+   "font": "georgia",
+   "color": "#E6DCE0",
+   "align": "l",
+   "slant": 0.12
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.045, 0.23, 0.24, 0.46]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.715, 0.23, 0.24, 0.46]
+  },
+  {
+   "t": "text",
+   "box": [0.422, 0.032, 0.156, 0.092],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "c",
+   "slant": 0.12
+  },
+  {
+   "t": "text",
+   "box": [0.295, 0.315, 0.152, 0.335],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r",
+   "stretch": 1.04,
+   "slant": 0.16
+  },
+  {
+   "t": "text",
+   "box": [0.54, 0.315, 0.16, 0.335],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l",
+   "stretch": 1.04,
+   "slant": 0.16
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "stops": [[0.0, "#311318"], [0.46, "#421B23"], [1.0, "#1E0C10"]],
+   "angle": 118
+  },
+  {
+   "t": "ellipse",
+   "box": [-0.08, -0.18, 0.56, 0.72],
+   "fill": "#B81828",
+   "alpha": 0.24,
+   "blur": 0.14
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "color": "#8E1622",
+   "angle": 50,
+   "pitch": 0.135,
+   "width": 0.46,
+   "alpha": 0.35,
+   "blur": 0.004
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 0.72, 1],
+   "clip_poly": [[0.0, 0.0], [0.68, 0.0], [0.34, 1.0], [0.0, 1.0]],
+   "color": "#D41A2A",
+   "angle": 50,
+   "pitch": 0.088,
+   "width": 0.46,
+   "alpha": 0.36,
+   "blur": 0.005
+  },
+  {
+   "t": "ellipse",
+   "box": [0.22, -0.18, 0.56, 0.54],
+   "fill": "#B80E20",
+   "alpha": 0.28,
+   "blur": 0.1
+  },
+  {
+   "t": "ellipse",
+   "box": [0.28, 0.22, 0.44, 0.5],
+   "fill": "#14060A",
+   "alpha": 0.34,
+   "blur": 0.06
+  },
+  {
+   "t": "rect",
+   "box": [0.405, -0.04, 0.19, 0.198],
+   "fill": "#FF1624",
+   "fill2": "#E00012",
+   "dir": "v",
+   "radius": 0.032,
+   "blur": 0.018,
+   "alpha": 0.55
+  },
+  {
+   "t": "rect",
+   "box": [0.407, -0.04, 0.186, 0.186],
+   "fill": "#FF1422",
+   "fill2": "#EC0214",
+   "dir": "v",
+   "radius": 0.028
+  },
+  {
+   "t": "rect",
+   "box": [0.415, 0.178, 0.17, 0.084],
+   "fill": "#C81020",
+   "fill2": "#9A0B18",
+   "dir": "v",
+   "radius": 0.016
+  },
+  {
+   "t": "line",
+   "points": [[0.30, 0.22], [0.405, 0.22]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0045,
+   "alpha": 0.78
+  },
+  {
+   "t": "line",
+   "points": [[0.595, 0.22], [0.70, 0.22]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0045,
+   "alpha": 0.78
+  },
+  {
+   "t": "text",
+   "box": [0.432, 0.192, 0.136, 0.058],
+   "s": "EINDE",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "c",
+   "slant": 0.14
+  },
+  {
+   "t": "rect",
+   "box": [0.0, 0.73, 1.0, 0.27],
+   "fill": "#1A0A0E",
+   "alpha": 0.18,
+   "blur": 0.035
+  },
+  {
+   "t": "poly",
+   "points": [[0.486, 0.47], [0.525, 0.47], [0.519, 0.508], [0.48, 0.508]],
+   "fill": "#FFFFFF"
+  },
+  {
+   "t": "text",
+   "box": [0.05, 0.766, 0.9, 0.092],
+   "s": "VAN DEN BROEK LOGISTICS",
+   "font": "impact",
+   "color": "#FFFFFF",
+   "align": "c",
+   "stretch": 1.32,
+   "slant": 0.16,
+   "shadow": {"dx": 0.003, "dy": 0.007, "blur": 0.01, "color": "#0F0306", "alpha": 0.6}
+  },
+  {
+   "t": "line",
+   "points": [[0.06, 0.903], [0.518, 0.903]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0055,
+   "alpha": 0.92
+  },
+  {
+   "t": "line",
+   "points": [[0.785, 0.903], [0.94, 0.903]],
+   "stroke": "#F2ECEE",
+   "stroke_w": 0.0055,
+   "alpha": 0.92
+  },
+  {
+   "t": "text",
+   "box": [0.532, 0.881, 0.24, 0.044],
+   "s": "Een logische keuze!",
+   "font": "georgia_bold",
+   "color": "#F06E8D",
+   "align": "c",
+   "slant": 0.18
+  },
+  {
+   "t": "text",
+   "box": [0.06, 0.925, 0.18, 0.036],
+   "s": "Helmond - Holland",
+   "font": "georgia",
+   "color": "#E6DCE0",
+   "align": "l",
+   "slant": 0.12
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.045, 0.23, 0.24, 0.46]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.715, 0.23, 0.24, 0.46]
+  },
+  {
+   "t": "text",
+   "box": [0.422, 0.032, 0.156, 0.092],
+   "s": "{MM2}:{SS}",
+   "font": "din_cond",
+   "color": "#FFFFFF",
+   "align": "c",
+   "slant": 0.12
+  },
+  {
+   "t": "text",
+   "box": [0.295, 0.315, 0.152, 0.335],
+   "s": "{HS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "r",
+   "stretch": 1.04,
+   "slant": 0.16
+  },
+  {
+   "t": "text",
+   "box": [0.54, 0.315, 0.16, 0.335],
+   "s": "{AS}",
+   "font": "din_bold",
+   "color": "#FFFFFF",
+   "align": "l",
+   "stretch": 1.04,
+   "slant": 0.16
   }
  ]
 }

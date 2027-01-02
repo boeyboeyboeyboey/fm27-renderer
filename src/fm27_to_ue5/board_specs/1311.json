@@ -4,55 +4,203 @@
   "evidence": "match_photo",
   "confidence": "high",
   "sources": [
-    "https://duckduckgo.com/?q=Veltins-Arena+W%C3%BCrfel+Anzeige+Endstand+Schalke+Spielstand&iax=images&ia=images (Alamy, Schalke 0:1 Holstein Kiel, 2. Bundesliga, 90:00 +7)"
+    "https://www.youtube.com/watch?v=X5PTPxGrEJU&t=1380s (2026/27 Schalke 04 vs FC Bayern München, 0:0, 31:15 — live_1.jpg)",
+    "https://www.youtube.com/watch?v=-esWPTLYGkw&t=380s (2022/23 Schalke 04 vs VfB Stuttgart, TOR!, 09:55 — goal_home_1.jpg)",
+    "https://www.youtube.com/watch?v=RHiWc0kOJcM&t=1019s (2026/27 Schalke 04 vs Borussia Dortmund, 0:1, 18:57 — goal_away_1.jpg)",
+    "https://www.gettyimages.com/detail/2308581670 (2026/27 Schalke 04 vs Borussia Dortmund, 0:1, 19:01 — goal_away_2.jpg)",
+    "https://www.youtube.com/watch?v=nw0he3uQn8A&t=545s (2021/22 Schalke 04 vs St. Pauli, half-time stopped clock 45:00 — half_time_1.jpg)",
+    "https://www.gettyimages.com/detail/2213842642 (2024/25 Schalke 04 vs SC Paderborn, 0:2, 90:00 +5 — full_time_2.jpg)"
   ],
-  "notes": "1-to-1 rebuild from Schalke 0:1 Holstein Kiel ref.jpg: deepened royal navy cube with tight high-contrast angled repeating S04 background text (-9 deg), clean solid dark-navy corner blocks drawn on top of the pattern behind FC SCHALKE 04 (top-left) and HOLSTEIN KIEL (bottom-right), ultra-tall condensed white '0:1' center, home crest top-left with big cyan S04 underneath, away cyan code KSV top-right with away crest underneath, pure black bottom clock bar with monochrome white Schalke crest bottom-left, white '90:00 +7' centered, and 2. Bundesliga logo bottom-right.",
+  "notes": "5-state vector rebuild from domestic Veltins-Arena reference photos. normal (replica, live_1.jpg, 2026/27): royal blue cube (#0159CB-#0163DC) with left dark-navy/white swirl edge, right white vertical edge bar, huge white club_schalke score, crests overlapping the edges, dark bottom clock bar with full-colour Schalke crest, white clock, and white analog dial. Right edge accent stripe adapts to the away club in photos (red vs Bayern, black vs BVB); rendered neutral here. goal (replica, goal_home_1.jpg, 2022/23): electric blue (#006BFE) panel with subtle angled linework, huge white condensed TOR!, ELE text mark bottom-left, black bar with mono white crest, clock, and analog dial. goal_away (replica, goal_away_1.jpg/goal_away_2.jpg, 2026/27): no special away-goal graphic exists; matches the 2026/27 live score layout with dark charcoal curved slash inside the right white bar. half_time (extrapolation; half_time_1.jpg shows only a green sponsor advert on the main panel with stopped 45:00 on the black bar): keeps the 2026/27 blue scoreboard layout with a HALBZEIT header and stopped 45:00 clock. full_time (replica, full_time_2.jpg, 2024/25): bright blue center panel (#0A89F2), dark navy (#10307E) header ({HN} vs {AN}), sidebars with giant bright-blue S/04 and dynamic {AC} code, bottom KÄMPFEN & SIEGEN ribbon, overlapping crests, club_schalke score, and black clock bar with 90:00 +5 and analog dial.",
   "size": [1024, 683],
   "home_name": "FC Schalke 04",
   "home_code": "S04",
   "away_word": "Gast",
+  "state_source": {
+    "normal": "replica",
+    "goal": "replica",
+    "goal_away": "replica",
+    "half_time": "extrapolation",
+    "full_time": "replica"
+  },
+  "state_photos": {
+    "normal": "live_1.jpg",
+    "goal": "goal_home_1.jpg",
+    "goal_away": "goal_away_1.jpg",
+    "half_time": "half_time_1.jpg",
+    "full_time": "full_time_2.jpg"
+  },
   "sample": {
-    "away_id": 2245,
-    "away_name": "Holstein Kiel",
-    "away_code": "KSV",
+    "away_name": "FC Bayern München",
+    "away_code": "FCB",
     "hs": 0,
-    "as": 1,
-    "min": 90,
-    "sec": 0,
-    "add": 7
+    "as": 0,
+    "min": 31,
+    "sec": 15,
+    "add": 0
+  },
+  "sample_states": {
+    "normal": {
+      "away_name": "FC Bayern München",
+      "away_code": "FCB",
+      "hs": 0,
+      "as": 0,
+      "min": 31,
+      "sec": 15,
+      "add": 0
+    },
+    "goal": {
+      "away_name": "VfB Stuttgart",
+      "away_code": "VFB",
+      "hs": 1,
+      "as": 0,
+      "min": 9,
+      "sec": 55,
+      "add": 0
+    },
+    "goal_away": {
+      "away_name": "Borussia Dortmund",
+      "away_code": "BVB",
+      "hs": 0,
+      "as": 1,
+      "min": 18,
+      "sec": 57,
+      "add": 0
+    },
+    "half_time": {
+      "away_name": "FC St. Pauli",
+      "away_code": "STP",
+      "hs": 0,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "full_time": {
+      "away_name": "SC Paderborn",
+      "away_code": "SCP",
+      "hs": 0,
+      "as": 2,
+      "min": 90,
+      "sec": 0,
+      "add": 5
+    }
   },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#061E8C", "fill2": "#041569", "dir": "d"},
-    {"t": "text_pattern", "box": [0, 0, 1, 0.80], "s": "S04", "font": "impact", "color": "#1E5EFF", "alpha": 0.84, "size": 0.25, "angle": -9, "step_x": 0.26, "step_y": 0.22, "stagger": 0.5},
-    {"t": "rect", "box": [0, 0, 0.34, 0.135], "fill": "#061A78"},
-    {"t": "rect", "box": [0.63, 0.65, 0.37, 0.15], "fill": "#061A78"},
-    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#050609"},
-    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#1E5EFF", "stroke_w": 0.004, "alpha": 0.70},
-    {"t": "image", "box": [0.895, 0.830, 0.078, 0.135], "src": "bundesliga_white.png"},
+    {"t": "rect", "box": [0, 0, 1, 0.80], "fill": "#0156C6", "fill2": "#0163DC", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 0.135, 0.80], "fill": "#041C58", "fill2": "#01358C", "dir": "v"},
+    {"t": "poly", "points": [[0.0, 0.0], [0.135, 0.0], [0.135, 0.25], [0.0, 0.16]], "fill": "#DCE8FA", "alpha": 0.90, "blur": 0.012},
+    {"t": "poly", "points": [[0.0, 0.18], [0.135, 0.27], [0.135, 0.34], [0.0, 0.24]], "fill": "#021138", "alpha": 0.85, "blur": 0.008},
+    {"t": "poly", "points": [[0.0, 0.32], [0.125, 0.38], [0.105, 0.49], [0.0, 0.44]], "fill": "#1A6BF0", "alpha": 0.72, "blur": 0.014},
+    {"t": "poly", "points": [[0.0, 0.53], [0.135, 0.48], [0.135, 0.56], [0.0, 0.61]], "fill": "#B8D6FF", "alpha": 0.42, "blur": 0.010},
+    {"t": "poly", "points": [[0.0, 0.66], [0.135, 0.59], [0.135, 0.66], [0.0, 0.74]], "fill": "#012873", "alpha": 0.75, "blur": 0.008},
+    {"t": "rect", "box": [0.888, 0, 0.112, 0.80], "fill": "#F2F3F7", "fill2": "#E5E7EE", "dir": "h"},
+    {"t": "poly", "points": [[0.922, 0.0], [0.975, 0.0], [1.0, 0.32], [0.960, 0.38]], "fill": "#B8C0D0", "alpha": 0.42, "blur": 0.014},
+    {"t": "poly", "points": [[0.945, 0.0], [0.965, 0.0], [1.0, 0.48], [0.980, 0.50]], "fill": "#D4D8E2", "alpha": 0.35, "blur": 0.010},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#14161B", "fill2": "#1A1D23", "dir": "v"},
+    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#0B46A8", "stroke_w": 0.003, "alpha": 0.60},
+    {"t": "dial", "box": [0.893, 0.823, 0.078, 0.154], "fill": "#14161B", "color": "#FFFFFF"},
 
-    {"t": "text", "box": [0.055, 0.060, 0.265, 0.036], "s": "{HN}", "font": "din_bold", "color": "#F0F5FF", "align": "l", "stretch": 1.02},
-    {"t": "text", "box": [0.66, 0.700, 0.29, 0.036], "s": "{AN}", "font": "din_bold", "color": "#F0F5FF", "align": "c", "stretch": 1.02},
+    {"t": "crest", "side": "home", "box": [0.064, 0.258, 0.152, 0.228]},
+    {"t": "text", "box": [0.258, 0.155, 0.435, 0.490], "s": "{HS}:{AS}", "font": "club_schalke", "color": "#FFFFFF", "align": "c"},
+    {"t": "crest", "side": "away", "box": [0.718, 0.335, 0.145, 0.218]},
 
-    {"t": "crest", "side": "home", "box": [0.068, 0.155, 0.160, 0.230]},
-    {"t": "text", "box": [0.028, 0.435, 0.235, 0.220], "s": "{HC}", "font": "impact", "color": "#3DF2FF", "align": "c", "stretch": 0.82},
-
-    {"t": "text", "box": [0.737, 0.155, 0.235, 0.215], "s": "{AC}", "font": "impact", "color": "#3DF2FF", "align": "c", "stretch": 0.82},
-    {"t": "crest", "side": "away", "box": [0.765, 0.415, 0.160, 0.230]},
-
-    {"t": "text", "box": [0.305, 0.125, 0.390, 0.585], "s": "{HS}:{AS}", "font": "club_schalke", "color": "#FFFFFF"},
-
-    {"t": "crest", "side": "home", "box": [0.032, 0.825, 0.095, 0.145], "mono": true},
-    {"t": "text", "box": [0.365, 0.865, 0.195, 0.075], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "r"},
-    {"t": "text", "box": [0.578, 0.876, 0.085, 0.052], "s": "{ADD}", "font": "din_bold", "color": "#FFFFFF", "align": "l"}
+    {"t": "crest", "side": "home", "box": [0.025, 0.828, 0.095, 0.142]},
+    {"t": "text", "box": [0.430, 0.862, 0.140, 0.076], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "c", "stretch": 0.78}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#062FFF", "fill2": "#041BB5", "dir": "d"},
-    {"t": "poly", "points": [[0.78, 0.0], [1.0, 0.0], [1.0, 0.80], [0.64, 0.80]], "fill": "#041684", "alpha": 0.45},
-    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#050609"},
-    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#1E5EFF", "stroke_w": 0.004, "alpha": 0.70},
-    {"t": "image", "box": [0.895, 0.830, 0.078, 0.135], "src": "bundesliga_white.png"},
-    {"t": "text", "box": [0.10, 0.18, 0.80, 0.44], "s": "TOR!", "font": "arial_black", "color": "#FFFFFF", "stretch": 1.05},
-    {"t": "crest", "side": "home", "box": [0.032, 0.825, 0.095, 0.145], "mono": true},
-    {"t": "text", "box": [0.365, 0.865, 0.270, 0.075], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "c"}
+    {"t": "rect", "box": [0, 0, 1, 0.80], "fill": "#006BFE", "fill2": "#0058DA", "dir": "v"},
+    {"t": "poly", "points": [[0.0, 0.0], [0.26, 0.0], [0.16, 0.38], [0.0, 0.28]], "fill": "#0052C7", "alpha": 0.26},
+    {"t": "poly", "points": [[0.76, 0.0], [1.0, 0.0], [1.0, 0.44], [0.82, 0.26]], "fill": "#004BB8", "alpha": 0.28},
+    {"t": "poly", "points": [[0.14, 0.42], [0.36, 0.78], [0.0, 0.80], [0.0, 0.55]], "fill": "#0048B0", "alpha": 0.22},
+    {"t": "line", "points": [[0.03, 0.05], [0.18, 0.40], [0.10, 0.68]], "stroke": "#003999", "stroke_w": 0.004, "alpha": 0.32},
+    {"t": "line", "points": [[0.84, 0.12], [0.95, 0.46], [0.78, 0.76]], "stroke": "#003999", "stroke_w": 0.004, "alpha": 0.32},
+    {"t": "text", "box": [0.165, 0.095, 0.670, 0.590], "s": "TOR!", "font": "impact", "color": "#FFFFFF", "align": "c", "stretch": 0.92},
+    {"t": "text", "box": [0.032, 0.700, 0.095, 0.052], "s": "ELE", "font": "arial_black", "color": "#FFFFFF", "align": "l"},
+    {"t": "rect", "box": [0.138, 0.704, 0.015, 0.021], "fill": "#FFFFFF", "radius": 0.003},
+    {"t": "rect", "box": [0.157, 0.704, 0.015, 0.021], "fill": "#FFFFFF", "radius": 0.003},
+    {"t": "rect", "box": [0.176, 0.704, 0.015, 0.021], "fill": "#FFFFFF", "radius": 0.003},
+    {"t": "rect", "box": [0.148, 0.731, 0.015, 0.021], "fill": "#FFFFFF", "radius": 0.003},
+    {"t": "rect", "box": [0.167, 0.731, 0.015, 0.021], "fill": "#FFFFFF", "radius": 0.003},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#14161B", "fill2": "#1A1D23", "dir": "v"},
+    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#0B46A8", "stroke_w": 0.003, "alpha": 0.50},
+    {"t": "dial", "box": [0.893, 0.823, 0.078, 0.154], "fill": "#14161B", "color": "#FFFFFF"},
+
+    {"t": "crest", "side": "home", "box": [0.025, 0.828, 0.095, 0.142], "mono": true},
+    {"t": "text", "box": [0.418, 0.864, 0.164, 0.072], "s": "{MM2}:{SS}", "font": "arial_black", "color": "#FFFFFF", "align": "c"}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 0.80], "fill": "#0D5CC9", "fill2": "#0662DA", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 0.135, 0.80], "fill": "#041C58", "fill2": "#01358C", "dir": "v"},
+    {"t": "poly", "points": [[0.0, 0.0], [0.135, 0.0], [0.135, 0.25], [0.0, 0.16]], "fill": "#DCE8FA", "alpha": 0.90, "blur": 0.012},
+    {"t": "poly", "points": [[0.0, 0.18], [0.135, 0.27], [0.135, 0.34], [0.0, 0.24]], "fill": "#021138", "alpha": 0.85, "blur": 0.008},
+    {"t": "poly", "points": [[0.0, 0.32], [0.125, 0.38], [0.105, 0.49], [0.0, 0.44]], "fill": "#1A6BF0", "alpha": 0.72, "blur": 0.014},
+    {"t": "poly", "points": [[0.0, 0.53], [0.135, 0.48], [0.135, 0.56], [0.0, 0.61]], "fill": "#B8D6FF", "alpha": 0.42, "blur": 0.010},
+    {"t": "poly", "points": [[0.0, 0.66], [0.135, 0.59], [0.135, 0.66], [0.0, 0.74]], "fill": "#012873", "alpha": 0.75, "blur": 0.008},
+    {"t": "rect", "box": [0.888, 0, 0.112, 0.80], "fill": "#F2F3F7", "fill2": "#E5E7EE", "dir": "h"},
+    {"t": "poly", "points": [[0.985, 0.32], [1.0, 0.30], [0.955, 0.78], [0.922, 0.78]], "fill": "#181C24", "alpha": 0.82, "blur": 0.006},
+    {"t": "poly", "points": [[0.972, 0.46], [0.996, 0.45], [0.960, 0.78], [0.942, 0.78]], "fill": "#4B5260", "alpha": 0.45, "blur": 0.008},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#14161B", "fill2": "#1A1D23", "dir": "v"},
+    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#0B46A8", "stroke_w": 0.003, "alpha": 0.60},
+    {"t": "dial", "box": [0.893, 0.823, 0.078, 0.154], "fill": "#14161B", "color": "#FFFFFF"},
+
+    {"t": "crest", "side": "home", "box": [0.064, 0.258, 0.152, 0.228]},
+    {"t": "text", "box": [0.258, 0.155, 0.435, 0.490], "s": "{HS}:{AS}", "font": "club_schalke", "color": "#FFFFFF", "align": "c"},
+    {"t": "crest", "side": "away", "box": [0.718, 0.335, 0.145, 0.218]},
+
+    {"t": "crest", "side": "home", "box": [0.025, 0.828, 0.095, 0.142]},
+    {"t": "text", "box": [0.430, 0.862, 0.140, 0.076], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "c", "stretch": 0.78}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 0.80], "fill": "#0156C6", "fill2": "#0163DC", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 0.135, 0.80], "fill": "#041C58", "fill2": "#01358C", "dir": "v"},
+    {"t": "poly", "points": [[0.0, 0.0], [0.135, 0.0], [0.135, 0.25], [0.0, 0.16]], "fill": "#DCE8FA", "alpha": 0.90, "blur": 0.012},
+    {"t": "poly", "points": [[0.0, 0.18], [0.135, 0.27], [0.135, 0.34], [0.0, 0.24]], "fill": "#021138", "alpha": 0.85, "blur": 0.008},
+    {"t": "poly", "points": [[0.0, 0.32], [0.125, 0.38], [0.105, 0.49], [0.0, 0.44]], "fill": "#1A6BF0", "alpha": 0.72, "blur": 0.014},
+    {"t": "poly", "points": [[0.0, 0.53], [0.135, 0.48], [0.135, 0.56], [0.0, 0.61]], "fill": "#B8D6FF", "alpha": 0.42, "blur": 0.010},
+    {"t": "poly", "points": [[0.0, 0.66], [0.135, 0.59], [0.135, 0.66], [0.0, 0.74]], "fill": "#012873", "alpha": 0.75, "blur": 0.008},
+    {"t": "rect", "box": [0.888, 0, 0.112, 0.80], "fill": "#F2F3F7", "fill2": "#E5E7EE", "dir": "h"},
+    {"t": "poly", "points": [[0.922, 0.0], [0.975, 0.0], [1.0, 0.32], [0.960, 0.38]], "fill": "#B8C0D0", "alpha": 0.42, "blur": 0.014},
+    {"t": "poly", "points": [[0.945, 0.0], [0.965, 0.0], [1.0, 0.48], [0.980, 0.50]], "fill": "#D4D8E2", "alpha": 0.35, "blur": 0.010},
+    {"t": "rect", "box": [0.335, 0.068, 0.330, 0.095], "fill": "#041C58", "radius": 0.008},
+    {"t": "text", "box": [0.355, 0.088, 0.290, 0.056], "s": "HALBZEIT", "font": "impact", "color": "#FFFFFF", "align": "c", "stretch": 1.05},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#14161B", "fill2": "#1A1D23", "dir": "v"},
+    {"t": "line", "points": [[0, 0.80], [1, 0.80]], "stroke": "#0B46A8", "stroke_w": 0.003, "alpha": 0.60},
+    {"t": "dial", "box": [0.893, 0.823, 0.078, 0.154], "fill": "#14161B", "color": "#FFFFFF"},
+
+    {"t": "crest", "side": "home", "box": [0.064, 0.300, 0.152, 0.228]},
+    {"t": "text", "box": [0.265, 0.215, 0.435, 0.465], "s": "{HS}:{AS}", "font": "club_schalke", "color": "#FFFFFF", "align": "c"},
+    {"t": "crest", "side": "away", "box": [0.716, 0.330, 0.150, 0.225]},
+
+    {"t": "crest", "side": "home", "box": [0.025, 0.828, 0.095, 0.142]},
+    {"t": "text", "box": [0.430, 0.862, 0.140, 0.076], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "c", "stretch": 0.78}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 0.80], "fill": "#0989F1", "fill2": "#0F8DF5", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 0.195, 0.80], "fill": "#10307E", "fill2": "#0D296E", "dir": "v"},
+    {"t": "text", "box": [0.005, 0.045, 0.185, 0.355], "s": "S", "font": "impact", "color": "#068AF3", "align": "c", "stretch": 0.92},
+    {"t": "text", "box": [0.005, 0.560, 0.185, 0.205], "s": "04", "font": "impact", "color": "#068AF3", "align": "c", "stretch": 0.85},
+    {"t": "rect", "box": [0.805, 0, 0.195, 0.80], "fill": "#10307E", "fill2": "#0D296E", "dir": "v"},
+    {"t": "rect", "box": [0.805, 0.485, 0.195, 0.012], "fill": "#068AF3"},
+    {"t": "text", "box": [0.818, 0.585, 0.170, 0.072], "s": "ENDSTAND", "font": "impact", "color": "#068AF3", "align": "c", "stretch": 0.82},
+    {"t": "rect", "box": [0.195, 0.0, 0.610, 0.095], "fill": "#10307E"},
+    {"t": "rect", "box": [0.195, 0.715, 0.610, 0.085], "fill": "#10307E"},
+    {"t": "text", "box": [0.205, 0.730, 0.590, 0.022], "s": "KÄMPFEN & SIEGEN  KÄMPFEN & SIEGEN  KÄMPFEN & SIEGEN  KÄMPFEN & SIEGEN", "font": "din_cond", "color": "#5CAEFF", "align": "c"},
+    {"t": "text", "box": [0.205, 0.760, 0.590, 0.022], "s": "KÄMPFEN & SIEGEN  KÄMPFEN & SIEGEN  KÄMPFEN & SIEGEN  KÄMPFEN & SIEGEN", "font": "din_cond", "color": "#5CAEFF", "align": "c"},
+    {"t": "line", "points": [[0.195, 0.0], [0.195, 0.80]], "stroke": "#068AF3", "stroke_w": 0.004},
+    {"t": "line", "points": [[0.805, 0.0], [0.805, 0.80]], "stroke": "#068AF3", "stroke_w": 0.004},
+    {"t": "line", "points": [[0.195, 0.095], [0.805, 0.095]], "stroke": "#068AF3", "stroke_w": 0.003},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#15171C", "fill2": "#1A1B20", "dir": "v"},
+    {"t": "dial", "box": [0.893, 0.823, 0.078, 0.154], "fill": "#15171C", "color": "#FFFFFF"},
+
+    {"t": "text", "box": [0.215, 0.028, 0.570, 0.042], "s": "{HN} vs {AN}", "font": "din_cond", "color": "#7EC2FF", "align": "c"},
+    {"t": "text", "box": [0.818, 0.055, 0.170, 0.185], "s": "{AC}", "font": "impact", "color": "#068AF3", "align": "c", "stretch": 0.78},
+    {"t": "crest", "side": "home", "box": [0.118, 0.305, 0.146, 0.220]},
+    {"t": "text", "box": [0.272, 0.145, 0.432, 0.510], "s": "{HS}:{AS}", "font": "club_schalke", "color": "#FFFFFF", "align": "c"},
+    {"t": "crest", "side": "away", "box": [0.740, 0.258, 0.144, 0.216]},
+
+    {"t": "crest", "side": "home", "box": [0.025, 0.828, 0.095, 0.142]},
+    {"t": "text", "box": [0.398, 0.862, 0.150, 0.076], "s": "{MM2}:{SS}", "font": "impact", "color": "#FFFFFF", "align": "r", "stretch": 0.82},
+    {"t": "text", "box": [0.562, 0.848, 0.068, 0.046], "s": "{ADD}", "font": "din_bold", "color": "#FFFFFF", "align": "l"}
   ]
 }

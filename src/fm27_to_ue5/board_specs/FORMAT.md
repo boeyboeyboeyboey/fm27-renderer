@@ -7,7 +7,11 @@ One file per stadium: `board_specs/<stadium id>.json`. It redraws the real board
 PYTHONPATH=src python -m fm27_to_ue5.stadium_boards preview <id> --photo <reference image> --out <sheet.jpg>
 ```
 
-The sheet shows the photo, the normal state and the goal state side by side.
+For multi-state specs (up to 5 states), pass `--photos-dir` to build a 2-column vertical comparison sheet (reference photo on left, rendered state on right, with `[REPLICA]`/`[EXTRAPOLATION]`/`[FRESH]` badges), and optionally `--dump-dir` to save full-resolution per-state PNGs:
+
+```
+PYTHONPATH=src python -m fm27_to_ue5.stadium_boards preview <id> --photos-dir recordings/reference_photos/board_states/<id> --out recordings/board_previews/<id>.jpg --dump-dir recordings/board_previews/_states/<id>
+```
 
 ## Top-level fields
 
@@ -24,8 +28,14 @@ The sheet shows the photo, the normal state and the goal state side by side.
 | `away_word` | Shown when the away club's name is unknown: the real board's word, for example `Gast`, `Visitante`, `Ospiti`, `Away` |
 | `away_code_word` | Optional short version, for example `GAS` |
 | `sample` | Values for the preview: `home_name` (shared grounds only), `away_name`, `away_code`, `hs`, `as`, `min`, `sec`, `add`. Copy the photo's values |
+| `sample_states` | Optional per-state overrides for `sample` (for example `{"full_time": {"hs": 3, "as": 1, "min": 90, "sec": 0}}`) so each preview row matches its reference photo |
+| `state_source` | Optional dict mapping any state name (`normal`, `goal`, `goal_away`, `half_time`, `full_time`) to `replica`, `extrapolation`, or `fresh` |
+| `state_photos` | Optional dict mapping any state name to the reference filename (or list of filenames) inside the ground's photo folder |
 | `normal` | Layers for normal play. Must show `{HS}` and `{AS}` |
 | `goal` | Layers for about 10 seconds after a home goal |
+| `goal_away` | Optional layers after an away goal |
+| `half_time` | Optional layers for half-time |
+| `full_time` | Optional layers for full-time |
 
 ## Layers
 

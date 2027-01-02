@@ -5,13 +5,23 @@
   "confidence": "high",
   "sources": [
     "https://www.alamy.com (Jay Patel, Chelsea 0-1 Arsenal, 24 Jan 2026, id 716735341) saved as 630/ref_inplay.jpg",
-    "https://media.gettyimages.com/id/2181366403 (Serena Taylor, Chelsea 2-1 Newcastle United, Premier League, 27 Oct 2024) saved as 630/ref_pl.jpg (FULL TIME state)"
+    "https://www.alamy.com/london-uk-02nd-apr-2022-general-view-of-the-scoreboard-showing-result-after-the-match-premier-league-match-chelsea-v-brentford-at-stamford-bridge-in-london-on-saturday-2nd-april-2022-this-image-may-only-be-used-for-editorial-purposes-editorial-use-only-license-required-for-commercial-use-no-use-in-betting-games-or-a-single-clubleagueplayer-publications-pic-by-steffan-bowenandrew-orchard-sports-photographyalamy-live-news-credit-andrew-orchard-sports-photographyalamy-live-news-2J2K2YR.jpg (Chelsea 1-4 Brentford, 2 Apr 2022, Premier League) saved as board_states/630/full_time_1.jpg"
   ],
-  "notes": "1-to-1 rebuild from Stamford Bridge's live in-play scoreboard (630/ref_inplay.jpg, 24 Jan 2026): full-bleed Chelsea royal blue, no horizontal divider line between rows, left half two-row stacked monochrome white crests + classic serif numerals (times_bold), right half clean classic serif live clock '54:47' (MM:SS) centered vertically beside the scores, plus Premier League No room for racism mark cleanly at bottom-right.",
+  "notes": "5-state Stamford Bridge spec (Chelsea). normal (replica): preserves the existing 2025/26 domestic Premier League live in-play layout from ref_inplay.jpg (24 Jan 2026) — full-bleed Chelsea royal blue (#1137B5 to #08227E), stacked monochrome white crests + times_bold scores left, serif live clock right, No room for racism bottom-right; live_1.jpg and live_2.jpg in board_states/630/ are UEFA competition feeds and were deliberately excluded. full_time (replica): redrawn from board_states/630/full_time_1.jpg (Chelsea 1-4 Brentford, 2 Apr 2022, domestic league) — dark-blue slanted top-left corner wedge (#282F7F) with diagonal accent lines, centered FULL TIME header above a thin horizontal rule, two crisp off-white team bands (#ECEBF6) with coloured crests, dark navy team names and scores, royal-blue accent strips directly below each white band (kept plain because live data has no scorer names), subtle diagonal blue graphic lines bottom-right, and deep blue LED exposure-corrected background. half_time (extrapolation): built from the same Chelsea domestic white-band/royal-blue family as full_time_1.jpg with a HALF TIME header and serif styling (UEFA half_time_1.jpg ignored). goal (extrapolation): clean Chelsea royal-blue GOAL! celebration extrapolated from normal for 2026/27 (goal_home_1.jpg is a low-res 2011/12 scorer portrait card requiring player name/shirt number unavailable in live data; UEFA goal_home_2.jpg ignored). goal_away (extrapolation): normal live layout with a subtle muted slate-blue highlight on the away row and no celebration.",
   "size": [1024, 640],
   "home_name": "Chelsea",
   "home_code": "CHE",
   "away_word": "Away",
+  "state_source": {
+    "normal": "replica",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "replica"
+  },
+  "state_photos": {
+    "full_time": "full_time_1.jpg"
+  },
   "sample": {
     "away_id": 602,
     "away_name": "Arsenal",
@@ -21,6 +31,12 @@
     "min": 54,
     "sec": 47,
     "add": 0
+  },
+  "sample_states": {
+    "goal": {"hs": 1, "as": 0, "min": 31, "sec": 12, "add": 0},
+    "goal_away": {"hs": 1, "as": 1, "min": 67, "sec": 44, "add": 0},
+    "half_time": {"hs": 1, "as": 0, "min": 45, "sec": 0, "add": 0},
+    "full_time": {"hs": 1, "as": 4, "min": 90, "sec": 0, "add": 0}
   },
   "normal": [
     {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1137B5", "fill2": "#08227E", "dir": "d"},
@@ -38,10 +54,83 @@
     {"t": "text", "box": [0.600, 0.635, 0.255, 0.080], "s": "{ADD}", "font": "times", "color": "#A6CCFF", "align": "c"}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1137B5", "fill2": "#08227E", "dir": "d"},
-    {"t": "ellipse", "box": [0.10, -0.10, 0.80, 0.80], "fill": "#2258F5", "alpha": 0.30, "blur": 0.16},
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1137B5", "fill2": "#061B66", "dir": "d"},
+    {"t": "poly", "points": [[0, 0], [0.34, 0], [0, 0.36]], "fill": "#0B247F", "alpha": 0.72},
+    {"t": "line", "points": [[0, 0.26], [0.25, 0]], "stroke": "#4B7BFF", "stroke_w": 0.012, "alpha": 0.48},
+    {"t": "line", "points": [[0, 0.33], [0.31, 0]], "stroke": "#8CB2FF", "stroke_w": 0.005, "alpha": 0.52},
+    {"t": "ellipse", "box": [0.08, -0.05, 0.84, 0.86], "fill": "#2258F5", "alpha": 0.34, "blur": 0.16},
+    {"t": "rect", "box": [0, 0.80, 1, 0.20], "fill": "#071C63", "alpha": 0.70},
+    {"t": "rect", "box": [0.06, 0.79, 0.88, 0.005], "fill": "#7AA8FF", "alpha": 0.65},
     {"t": "text", "box": [0.06, 0.06, 0.24, 0.032], "s": "PREMIER LEAGUE", "font": "din_semi", "color": "#DDE8FF", "align": "l", "stretch": 0.96},
-    {"t": "text", "box": [0.08, 0.24, 0.84, 0.36], "s": "GOAL!", "font": "times_bold", "color": "#FFFFFF", "stretch": 1.05},
-    {"t": "text", "box": [0.18, 0.68, 0.64, 0.12], "s": "{HN} {HS}-{AS}", "font": "times_bold", "color": "#FFFFFF", "stretch": 1.04}
+    {"t": "text", "box": [0.255, 0.20, 0.685, 0.34], "s": "GOAL!", "font": "times_bold", "color": "#FFFFFF", "align": "c", "stretch": 1.04, "shadow": {"dx": 0.0, "dy": 0.012, "blur": 0.025, "color": "#030D36", "alpha": 0.55}},
+    {"t": "image", "box": [0.76, 0.835, 0.18, 0.125], "src": "pl_no_room_for_racism.png", "alpha": 0.90},
+
+    {"t": "crest", "side": "home", "box": [0.055, 0.220, 0.175, 0.285], "mono": true},
+    {"t": "text", "box": [0.24, 0.585, 0.52, 0.095], "s": "{HN}", "font": "times_bold", "color": "#DCE8FF", "align": "c", "stretch": 1.04},
+    {"t": "text", "box": [0.065, 0.835, 0.58, 0.095], "s": "{HC}  {HS} - {AS}  {AC}", "font": "times_bold", "color": "#FFFFFF", "align": "l", "stretch": 1.02}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1137B5", "fill2": "#08227E", "dir": "d"},
+    {"t": "ellipse", "box": [0.15, -0.10, 0.70, 0.80], "fill": "#1E4EE6", "alpha": 0.18, "blur": 0.16},
+    {"t": "rect", "box": [0.045, 0.530, 0.430, 0.335], "fill": "#06164D", "alpha": 0.52, "radius": 0.015},
+    {"t": "rect", "box": [0.045, 0.530, 0.010, 0.335], "fill": "#7FA4E6", "alpha": 0.85},
+    {"t": "text", "box": [0.06, 0.06, 0.24, 0.032], "s": "PREMIER LEAGUE", "font": "din_semi", "color": "#DDE8FF", "align": "l", "stretch": 0.96},
+    {"t": "image", "box": [0.76, 0.81, 0.18, 0.13], "src": "pl_no_room_for_racism.png", "alpha": 0.90},
+
+    {"t": "crest", "side": "home", "box": [0.075, 0.165, 0.195, 0.275], "mono": true},
+    {"t": "text", "box": [0.295, 0.175, 0.145, 0.265], "s": "{HS}", "font": "times_bold", "color": "#DCE6FF", "align": "c", "stretch": 1.00},
+
+    {"t": "crest", "side": "away", "box": [0.075, 0.560, 0.195, 0.275], "mono": true},
+    {"t": "text", "box": [0.295, 0.570, 0.145, 0.265], "s": "{AS}", "font": "times_bold", "color": "#FFFFFF", "align": "c", "stretch": 1.00},
+
+    {"t": "text", "box": [0.505, 0.390, 0.435, 0.215], "s": "{MM2}:{SS}", "font": "times", "color": "#FFFFFF", "align": "c", "stretch": 1.02},
+    {"t": "text", "box": [0.600, 0.635, 0.255, 0.080], "s": "{ADD}", "font": "times", "color": "#A6CCFF", "align": "c"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#1435A6", "fill2": "#0A206E", "dir": "d"},
+    {"t": "poly", "points": [[0, 0], [0.32, 0], [0, 0.24]], "fill": "#091B5E", "alpha": 0.90},
+    {"t": "line", "points": [[0, 0.17], [0.24, 0]], "stroke": "#4D7EFF", "stroke_w": 0.011, "alpha": 0.55},
+    {"t": "line", "points": [[0, 0.22], [0.30, 0]], "stroke": "#9CB8FF", "stroke_w": 0.004, "alpha": 0.65},
+    {"t": "stripes", "box": [0.48, 0.68, 0.51, 0.31], "clip_poly": [[0.48, 0.98], [0.99, 0.68], [0.99, 0.99], [0.48, 0.99]], "color": "#4F7CFF", "angle": -32, "pitch": 0.045, "width": 0.34, "alpha": 0.42},
+    {"t": "rect", "box": [0.025, 0.185, 0.950, 0.005], "fill": "#DCE6FF", "alpha": 0.85},
+    {"t": "text", "box": [0.24, 0.055, 0.52, 0.095], "s": "HALF TIME", "font": "times_bold", "color": "#FFFFFF", "align": "c", "stretch": 1.04},
+
+    {"t": "rect", "box": [0.025, 0.285, 0.950, 0.185], "fill": "#EEF1FA"},
+    {"t": "rect", "box": [0.025, 0.470, 0.950, 0.058], "fill": "#2D52D8"},
+
+    {"t": "rect", "box": [0.025, 0.605, 0.950, 0.185], "fill": "#EEF1FA"},
+    {"t": "rect", "box": [0.025, 0.790, 0.950, 0.058], "fill": "#2D52D8"},
+
+    {"t": "crest", "side": "home", "box": [0.140, 0.308, 0.095, 0.140]},
+    {"t": "text", "box": [0.270, 0.332, 0.480, 0.095], "s": "{HN}", "font": "times_bold", "color": "#0F225C", "align": "l", "stretch": 1.02},
+    {"t": "text", "box": [0.765, 0.318, 0.130, 0.122], "s": "{HS}", "font": "times_bold", "color": "#0F225C", "align": "c", "stretch": 1.00},
+
+    {"t": "crest", "side": "away", "box": [0.140, 0.628, 0.095, 0.140]},
+    {"t": "text", "box": [0.270, 0.652, 0.480, 0.095], "s": "{AN}", "font": "times_bold", "color": "#0F225C", "align": "l", "stretch": 1.02},
+    {"t": "text", "box": [0.765, 0.638, 0.130, 0.122], "s": "{AS}", "font": "times_bold", "color": "#0F225C", "align": "c", "stretch": 1.00}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#223478", "fill2": "#18265C", "dir": "v"},
+    {"t": "rect", "box": [0.012, 0.018, 0.976, 0.165], "fill": "#283B8A", "fill2": "#1F3174", "dir": "h"},
+    {"t": "poly", "points": [[0.012, 0.018], [0.335, 0.018], [0.012, 0.255]], "fill": "#13226B"},
+    {"t": "line", "points": [[0.012, 0.185], [0.265, 0.018]], "stroke": "#4B75E8", "stroke_w": 0.020, "alpha": 0.95},
+    {"t": "line", "points": [[0.012, 0.228], [0.315, 0.018]], "stroke": "#A6BDF5", "stroke_w": 0.005, "alpha": 0.85},
+    {"t": "stripes", "box": [0.45, 0.58, 0.54, 0.40], "clip_poly": [[0.45, 0.98], [0.99, 0.58], [0.99, 0.98], [0.45, 0.98]], "color": "#5C7BFF", "angle": -35, "pitch": 0.036, "width": 0.34, "alpha": 0.48},
+    {"t": "rect", "box": [0.012, 0.180, 0.976, 0.006], "fill": "#ECEBF6", "alpha": 0.95},
+    {"t": "text", "box": [0.24, 0.056, 0.52, 0.092], "s": "FULL TIME", "font": "gothic_bold", "color": "#F2F4FC", "align": "c", "stretch": 1.04},
+
+    {"t": "rect", "box": [0.012, 0.305, 0.976, 0.172], "fill": "#ECEBF6"},
+    {"t": "rect", "box": [0.012, 0.477, 0.976, 0.062], "fill": "#4F60E8"},
+
+    {"t": "rect", "box": [0.012, 0.625, 0.976, 0.172], "fill": "#ECEBF6"},
+    {"t": "rect", "box": [0.012, 0.797, 0.976, 0.062], "fill": "#4F60E8"},
+
+    {"t": "crest", "side": "home", "box": [0.135, 0.320, 0.090, 0.140]},
+    {"t": "text", "box": [0.258, 0.344, 0.460, 0.094], "s": "{HN}", "font": "gothic_bold", "color": "#283058", "align": "l", "stretch": 1.00},
+    {"t": "text", "box": [0.742, 0.336, 0.120, 0.112], "s": "{HS}", "font": "gothic_bold", "color": "#283058", "align": "c", "stretch": 1.00},
+
+    {"t": "crest", "side": "away", "box": [0.135, 0.640, 0.090, 0.140]},
+    {"t": "text", "box": [0.258, 0.664, 0.460, 0.094], "s": "{AN}", "font": "gothic_bold", "color": "#283058", "align": "l", "stretch": 1.00},
+    {"t": "text", "box": [0.742, 0.656, 0.120, 0.112], "s": "{AS}", "font": "gothic_bold", "color": "#283058", "align": "c", "stretch": 1.00}
   ]
 }

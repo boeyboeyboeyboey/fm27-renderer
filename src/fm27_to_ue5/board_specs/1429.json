@@ -1,10 +1,12 @@
 {
  "id": "1429",
  "stadium": "Kras Stadion",
- "evidence": "none",
- "confidence": "low",
- "sources": [],
- "notes": "No photo found; orange board with black score boxes is a guess from club colours.",
+ "evidence": "match_photo",
+ "confidence": "medium",
+ "sources": [
+  "https://www.youtube.com/watch?v=JWQ5HsPZ9Fk&t=440s"
+ ],
+ "notes": "Upgraded to 5-state spec for the twin 7.2x4.6m (1.56:1) Kras Stadion screens (size kept at 1024x656). normal replicates live_2.jpg (2026/27 pre-season friendly, FC Volendam 1-3 Ajax, 2 Aug 2026, 46:26): red/orange-red LED board, small black GASSAN top sponsor box (plain serif text, no logo), FC Volendam crest left, large crisp white/pale-cream score and match clock underneath (photo's lilac tint is camera LED white-balance/colour cast, normalized to #FAF7F4 for clean contrast), white knockout away crest right (mono: true), thin dark horizontal seam, and bottom orange-red promo strip with white 'DOWNLOAD DE VERNIEUWDE FC VOLENDAM APP' text and a minimal dark tilted phone silhouette (info.json refers to a 'white strip', while the visible pixels in live_2.jpg show white letters over red-orange LED beneath the dark seam). Guest exclusion: live_1.jpg (24 May 2026 Eredivisie play-off final, AFC Ajax 1-1 FC Utrecht) was hosted by Ajax using Ajax's own dark Hublot/Ziggo/adidas board design and was deliberately NOT copied (flagged in info.json). other_1.jpg is an orange VAR sign of uncertain ground and was not used. No reference photos exist for goals, half-time, or full-time, so goal (FC Volendam orange #F36C21 / black / white DOELPUNT!), goal_away (restrained dark charcoal DOELPUNT with away name), half_time (darker red-orange RUST / 45:00 retaining the GASSAN box and bottom strip), and full_time (black and Volendam orange EINDE / 90:00 with {HN} - {AN} footer) are extrapolations.",
  "size": [
   1024,
   656
@@ -12,175 +14,743 @@
  "home_name": "FC Volendam",
  "home_code": "VOL",
  "away_word": "Gast",
+ "away_code_word": "GAS",
  "sample": {
-  "away_name": "Heerenveen",
-  "away_code": "HEE",
-  "hs": 1,
-  "as": 0,
-  "min": 23,
-  "sec": 10,
+  "away_id": 992,
+  "away_name": "Ajax",
+  "away_code": "AJA",
+  "hs": 0,
+  "as": 2,
+  "min": 46,
+  "sec": 26,
   "add": 0
+ },
+ "sample_states": {
+  "normal": {
+   "away_id": 992,
+   "away_name": "Ajax",
+   "away_code": "AJA",
+   "hs": 0,
+   "as": 2,
+   "min": 46,
+   "sec": 26,
+   "add": 0
+  },
+  "goal": {
+   "away_id": 992,
+   "away_name": "Ajax",
+   "away_code": "AJA",
+   "hs": 1,
+   "as": 2,
+   "min": 58,
+   "sec": 14,
+   "add": 0
+  },
+  "goal_away": {
+   "away_id": 992,
+   "away_name": "Ajax",
+   "away_code": "AJA",
+   "hs": 0,
+   "as": 2,
+   "min": 39,
+   "sec": 42,
+   "add": 0
+  },
+  "half_time": {
+   "away_id": 992,
+   "away_name": "Ajax",
+   "away_code": "AJA",
+   "hs": 0,
+   "as": 1,
+   "min": 45,
+   "sec": 0,
+   "add": 0
+  },
+  "full_time": {
+   "away_id": 992,
+   "away_name": "Ajax",
+   "away_code": "AJA",
+   "hs": 1,
+   "as": 3,
+   "min": 90,
+   "sec": 0,
+   "add": 0
+  }
+ },
+ "state_source": {
+  "normal": "replica",
+  "goal": "extrapolation",
+  "goal_away": "extrapolation",
+  "half_time": "extrapolation",
+  "full_time": "extrapolation"
+ },
+ "state_photos": {
+  "normal": "live_2.jpg"
  },
  "normal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
+   "box": [0, 0, 1, 1],
+   "stops": [
+    [0.0, "#CE361F"],
+    [0.52, "#D83D22"],
+    [0.84, "#C22E1A"],
+    [1.0, "#B42715"]
    ],
-   "fill": "#F26A1B",
-   "fill2": "#C74F0A"
+   "dir": "v"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.16, 0.08, 0.68, 0.72],
+   "fill": "#E8522A",
+   "alpha": 0.34,
+   "blur": 0.16
   },
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    0.16
-   ],
-   "fill": "#000000"
+   "box": [0, 0, 1, 0.04],
+   "fill": "#9A1E10",
+   "alpha": 0.22,
+   "blur": 0.03
   },
   {
    "t": "rect",
-   "box": [
-    0.3,
-    0.26,
-    0.17,
-    0.4
-   ],
-   "fill": "#000000",
-   "radius": 0.02
+   "box": [0.345, 0.048, 0.31, 0.112],
+   "fill": "#141112",
+   "alpha": 0.40,
+   "blur": 0.012,
+   "radius": 0.004
   },
   {
    "t": "rect",
-   "box": [
-    0.53,
-    0.26,
-    0.17,
-    0.4
-   ],
-   "fill": "#000000",
-   "radius": 0.02
+   "box": [0.345, 0.045, 0.31, 0.11],
+   "fill": "#1E1A1B",
+   "stroke": "#120F10",
+   "stroke_w": 0.004,
+   "radius": 0.003
   },
   {
    "t": "text",
-   "box": [
-    0.3,
-    0.03,
-    0.4,
-    0.1
-   ],
-   "s": "{MM2}:{SS}",
+   "box": [0.365, 0.065, 0.27, 0.07],
+   "s": "GASSAN",
+   "font": "baskerville",
+   "color": "#EFEBED",
+   "stretch": 1.12
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.838, 1, 0.022],
+   "fill": "#2E1512",
+   "alpha": 0.82
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.86, 1, 0.14],
+   "fill": "#D23920",
+   "fill2": "#BD2D18",
+   "dir": "v"
+  },
+  {
+   "t": "text",
+   "box": [0.17, 0.882, 0.66, 0.038],
+   "s": "DOWNLOAD DE VERNIEUWDE",
    "font": "din_bold",
-   "color": "#F26A1B"
+   "color": "#FAF7F4",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.17, 0.935, 0.66, 0.038],
+   "s": "FC VOLENDAM APP",
+   "font": "din_bold",
+   "color": "#FAF7F4",
+   "align": "c"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.868, 0.872],
+    [0.922, 0.892],
+    [0.902, 0.996],
+    [0.848, 0.976]
+   ],
+   "fill": "#1F1B1C",
+   "stroke": "#F2ECEA",
+   "stroke_w": 0.003
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.872, 0.894],
+    [0.912, 0.909],
+    [0.896, 0.986],
+    [0.856, 0.971]
+   ],
+   "fill": "#3B3133"
+  },
+  {
+   "t": "line",
+   "points": [
+    [0.885, 0.892],
+    [0.901, 0.898]
+   ],
+   "stroke": "#B8AEB0",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "ellipse",
+   "box": [0.876, 0.918, 0.022, 0.034],
+   "fill": "#F36C21",
+   "alpha": 0.92
   },
   {
    "t": "crest",
    "side": "home",
-   "box": [
-    0.05,
-    0.28,
-    0.2051,
-    0.32
-   ]
+   "box": [0.042, 0.215, 0.244, 0.38]
   },
   {
    "t": "crest",
    "side": "away",
-   "box": [
-    0.7448717948717949,
-    0.28,
-    0.2051,
-    0.32
-   ]
+   "box": [0.714, 0.215, 0.244, 0.38],
+   "mono": true
   },
   {
    "t": "text",
-   "box": [
-    0.3,
-    0.32,
-    0.17,
-    0.28
-   ],
-   "s": "{HS}",
+   "box": [0.305, 0.26, 0.39, 0.29],
+   "s": "{HS}-{AS}",
+   "font": "arial_black",
+   "color": "#FAF7F4",
+   "stretch": 1.06
+  },
+  {
+   "t": "text",
+   "box": [0.30, 0.625, 0.40, 0.13],
+   "s": "{MM2}:{SS}{ADD}",
    "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.53,
-    0.32,
-    0.17,
-    0.28
-   ],
-   "s": "{AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.78,
-    0.9,
-    0.1
-   ],
-   "s": "{HN}",
-   "font": "din_bold",
-   "color": "#000000"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.9,
-    0.9,
-    0.06
-   ],
-   "s": "{AN}",
-   "font": "din_semi",
-   "color": "#000000"
+   "color": "#FAF7F4"
   }
  ],
  "goal": [
   {
    "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
+   "box": [0, 0, 1, 1],
+   "stops": [
+    [0.0, "#F36C21"],
+    [0.5, "#E85B14"],
+    [1.0, "#C9430B"]
    ],
-   "fill": "#000000",
-   "fill2": "#F26A1B"
+   "dir": "v"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.12, 0.12, 0.76, 0.62],
+   "fill": "#FFA04D",
+   "alpha": 0.38,
+   "blur": 0.16
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "angle": -22,
+   "pitch": 0.085,
+   "width": 0.36,
+   "color": "#0F0E0E",
+   "alpha": 0.075
+  },
+  {
+   "t": "text_pattern",
+   "box": [0, 0, 1, 1],
+   "s": "VOLENDAM",
+   "font": "arial_black",
+   "color": "#FFFFFF",
+   "size": 0.09,
+   "angle": -16,
+   "step_x": 0.38,
+   "step_y": 0.21,
+   "stagger": 0.5,
+   "alpha": 0.055
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0, 0],
+    [0.2, 0],
+    [0, 0.2]
+   ],
+   "fill": "#111113"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [1, 0.8],
+    [1, 1],
+    [0.8, 1]
+   ],
+   "fill": "#111113"
+  },
+  {
+   "t": "rect",
+   "box": [0.365, 0.038, 0.27, 0.09],
+   "fill": "#161415",
+   "stroke": "#FAF7F4",
+   "stroke_w": 0.003,
+   "radius": 0.003
   },
   {
    "t": "text",
-   "box": [
-    0.05,
-    0.14,
-    0.9,
-    0.4
+   "box": [0.385, 0.055, 0.23, 0.056],
+   "s": "GASSAN",
+   "font": "baskerville",
+   "color": "#EFEBED",
+   "stretch": 1.12
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0, 0.215],
+    [1, 0.165],
+    [1, 0.495],
+    [0, 0.545]
    ],
+   "fill": "#111113"
+  },
+  {
+   "t": "line",
+   "points": [
+    [0, 0.215],
+    [1, 0.165]
+   ],
+   "stroke": "#FAF7F4",
+   "stroke_w": 0.009
+  },
+  {
+   "t": "line",
+   "points": [
+    [0, 0.545],
+    [1, 0.495]
+   ],
+   "stroke": "#FAF7F4",
+   "stroke_w": 0.009
+  },
+  {
+   "t": "text",
+   "box": [0.04, 0.248, 0.92, 0.215],
    "s": "DOELPUNT!",
-   "font": "din_bold",
-   "color": "#FFFFFF"
+   "font": "arial_black",
+   "color": "#FAF7F4",
+   "angle": 1.84,
+   "shadow": {
+    "dx": 0.008,
+    "dy": 0.012,
+    "blur": 0.012,
+    "color": "#000000",
+    "alpha": 0.55
+   }
+  },
+  {
+   "t": "rect",
+   "box": [0.29, 0.60, 0.42, 0.24],
+   "fill": "#111113",
+   "stroke": "#FAF7F4",
+   "stroke_w": 0.005,
+   "radius": 0.016
+  },
+  {
+   "t": "rect",
+   "box": [0.38, 0.878, 0.24, 0.075],
+   "fill": "#111113",
+   "radius": 0.012
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.06, 0.585, 0.175, 0.273]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.765, 0.585, 0.175, 0.273]
   },
   {
    "t": "text",
-   "box": [
-    0.1,
-    0.68,
-    0.8,
-    0.14
-   ],
+   "box": [0.31, 0.635, 0.38, 0.17],
    "s": "{HS} - {AS}",
+   "font": "arial_black",
+   "color": "#F36C21"
+  },
+  {
+   "t": "text",
+   "box": [0.395, 0.892, 0.21, 0.048],
+   "s": "{MM2}:{SS}{ADD}",
    "font": "din_bold",
-   "color": "#FFFFFF"
+   "color": "#FAF7F4"
+  }
+ ],
+ "goal_away": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "stops": [
+    [0.0, "#101114"],
+    [0.5, "#191B20"],
+    [1.0, "#0D0E10"]
+   ],
+   "dir": "v"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.22, 0.14, 0.56, 0.62],
+   "fill": "#40211D",
+   "alpha": 0.35,
+   "blur": 0.18
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "angle": -22,
+   "pitch": 0.08,
+   "width": 0.34,
+   "color": "#FFFFFF",
+   "alpha": 0.025
+  },
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 0.012],
+   "fill": "#A83A22"
+  },
+  {
+   "t": "rect",
+   "box": [0.365, 0.045, 0.27, 0.092],
+   "fill": "#1A191B",
+   "stroke": "#2E2C30",
+   "stroke_w": 0.003,
+   "radius": 0.003
+  },
+  {
+   "t": "text",
+   "box": [0.385, 0.062, 0.23, 0.058],
+   "s": "GASSAN",
+   "font": "baskerville",
+   "color": "#D4D2D6",
+   "stretch": 1.12
+  },
+  {
+   "t": "text",
+   "box": [0.25, 0.188, 0.5, 0.062],
+   "s": "DOELPUNT",
+   "font": "din_bold",
+   "color": "#C4C6CC"
+  },
+  {
+   "t": "rect",
+   "box": [0.28, 0.275, 0.44, 0.004],
+   "fill": "#8A3422",
+   "alpha": 0.85
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.865, 1, 0.135],
+   "fill": "#0B0C0E"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.865, 1, 0.005],
+   "fill": "#2A2B30"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.06, 0.315, 0.218, 0.34]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.722, 0.315, 0.218, 0.34]
+  },
+  {
+   "t": "text",
+   "box": [0.30, 0.355, 0.40, 0.25],
+   "s": "{HS}-{AS}",
+   "font": "arial_black",
+   "color": "#EAE8E6",
+   "stretch": 1.04
+  },
+  {
+   "t": "text",
+   "box": [0.12, 0.695, 0.76, 0.062],
+   "s": "{AN}",
+   "font": "din_semi",
+   "color": "#D4D5DA"
+  },
+  {
+   "t": "text",
+   "box": [0.36, 0.78, 0.28, 0.056],
+   "s": "{MM2}:{SS}{ADD}",
+   "font": "din_bold",
+   "color": "#9B9DA4"
+  },
+  {
+   "t": "text",
+   "box": [0.08, 0.908, 0.84, 0.048],
+   "s": "{HN} - {AN}",
+   "font": "din_semi",
+   "color": "#80828A"
+  }
+ ],
+ "half_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "stops": [
+    [0.0, "#A92B19"],
+    [0.52, "#BC321D"],
+    [0.84, "#9A2313"],
+    [1.0, "#8B1E10"]
+   ],
+   "dir": "v"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.16, 0.14, 0.68, 0.66],
+   "fill": "#DF4A26",
+   "alpha": 0.30,
+   "blur": 0.18
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "angle": -22,
+   "pitch": 0.09,
+   "width": 0.35,
+   "color": "#FFFFFF",
+   "alpha": 0.03
+  },
+  {
+   "t": "rect",
+   "box": [0.355, 0.042, 0.29, 0.10],
+   "fill": "#1A1718",
+   "stroke": "#100D0E",
+   "stroke_w": 0.004,
+   "radius": 0.003
+  },
+  {
+   "t": "text",
+   "box": [0.375, 0.06, 0.25, 0.064],
+   "s": "GASSAN",
+   "font": "baskerville",
+   "color": "#EFEBED",
+   "stretch": 1.12
+  },
+  {
+   "t": "rect",
+   "box": [0.355, 0.185, 0.29, 0.095],
+   "fill": "#141112",
+   "stroke": "#F36C21",
+   "stroke_w": 0.005,
+   "radius": 0.012
+  },
+  {
+   "t": "text",
+   "box": [0.375, 0.205, 0.25, 0.056],
+   "s": "RUST",
+   "font": "din_bold",
+   "color": "#FAF7F4"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.838, 1, 0.022],
+   "fill": "#2E1512",
+   "alpha": 0.82
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.86, 1, 0.14],
+   "fill": "#C5341D",
+   "fill2": "#A82614",
+   "dir": "v"
+  },
+  {
+   "t": "text",
+   "box": [0.17, 0.882, 0.66, 0.038],
+   "s": "DOWNLOAD DE VERNIEUWDE",
+   "font": "din_bold",
+   "color": "#FAF7F4",
+   "align": "c"
+  },
+  {
+   "t": "text",
+   "box": [0.17, 0.935, 0.66, 0.038],
+   "s": "FC VOLENDAM APP",
+   "font": "din_bold",
+   "color": "#FAF7F4",
+   "align": "c"
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.868, 0.872],
+    [0.922, 0.892],
+    [0.902, 0.996],
+    [0.848, 0.976]
+   ],
+   "fill": "#1F1B1C",
+   "stroke": "#F2ECEA",
+   "stroke_w": 0.003
+  },
+  {
+   "t": "poly",
+   "points": [
+    [0.872, 0.894],
+    [0.912, 0.909],
+    [0.896, 0.986],
+    [0.856, 0.971]
+   ],
+   "fill": "#3B3133"
+  },
+  {
+   "t": "line",
+   "points": [
+    [0.885, 0.892],
+    [0.901, 0.898]
+   ],
+   "stroke": "#B8AEB0",
+   "stroke_w": 0.004
+  },
+  {
+   "t": "ellipse",
+   "box": [0.876, 0.918, 0.022, 0.034],
+   "fill": "#F36C21",
+   "alpha": 0.92
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.05, 0.305, 0.23, 0.358]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.72, 0.305, 0.23, 0.358],
+   "mono": true
+  },
+  {
+   "t": "text",
+   "box": [0.305, 0.34, 0.39, 0.265],
+   "s": "{HS}-{AS}",
+   "font": "arial_black",
+   "color": "#FAF7F4",
+   "stretch": 1.06
+  },
+  {
+   "t": "text",
+   "box": [0.33, 0.66, 0.34, 0.11],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#FAF7F4"
+  }
+ ],
+ "full_time": [
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 1],
+   "stops": [
+    [0.0, "#100F11"],
+    [0.52, "#1C1513"],
+    [1.0, "#0D0C0E"]
+   ],
+   "dir": "v"
+  },
+  {
+   "t": "ellipse",
+   "box": [0.16, 0.16, 0.68, 0.60],
+   "fill": "#F36C21",
+   "alpha": 0.24,
+   "blur": 0.18
+  },
+  {
+   "t": "stripes",
+   "box": [0, 0, 1, 1],
+   "angle": -22,
+   "pitch": 0.08,
+   "width": 0.35,
+   "color": "#F36C21",
+   "alpha": 0.045
+  },
+  {
+   "t": "rect",
+   "box": [0, 0, 1, 0.022],
+   "fill": "#F36C21"
+  },
+  {
+   "t": "rect",
+   "box": [0.355, 0.052, 0.29, 0.098],
+   "fill": "#1A1718",
+   "stroke": "#332E30",
+   "stroke_w": 0.003,
+   "radius": 0.003
+  },
+  {
+   "t": "text",
+   "box": [0.375, 0.07, 0.25, 0.062],
+   "s": "GASSAN",
+   "font": "baskerville",
+   "color": "#EFEBED",
+   "stretch": 1.12
+  },
+  {
+   "t": "rect",
+   "box": [0.345, 0.19, 0.31, 0.098],
+   "fill": "#F36C21",
+   "radius": 0.012
+  },
+  {
+   "t": "text",
+   "box": [0.365, 0.21, 0.27, 0.058],
+   "s": "EINDE",
+   "font": "din_bold",
+   "color": "#111113"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.855, 1, 0.01],
+   "fill": "#F36C21"
+  },
+  {
+   "t": "rect",
+   "box": [0, 0.865, 1, 0.135],
+   "fill": "#171414"
+  },
+  {
+   "t": "crest",
+   "side": "home",
+   "box": [0.055, 0.315, 0.228, 0.356]
+  },
+  {
+   "t": "crest",
+   "side": "away",
+   "box": [0.717, 0.315, 0.228, 0.356]
+  },
+  {
+   "t": "text",
+   "box": [0.30, 0.345, 0.40, 0.27],
+   "s": "{HS}-{AS}",
+   "font": "arial_black",
+   "color": "#FAF7F4",
+   "stretch": 1.06
+  },
+  {
+   "t": "text",
+   "box": [0.34, 0.67, 0.32, 0.10],
+   "s": "{MM2}:{SS}",
+   "font": "din_bold",
+   "color": "#F36C21"
+  },
+  {
+   "t": "text",
+   "box": [0.08, 0.905, 0.84, 0.055],
+   "s": "{HN} - {AN}",
+   "font": "din_bold",
+   "color": "#FAF7F4"
   }
  ]
 }

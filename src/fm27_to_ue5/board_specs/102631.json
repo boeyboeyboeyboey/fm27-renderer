@@ -1,24 +1,106 @@
 {
-  "id": "102631", "stadium": "Tynecastle Park",
-  "evidence": "match_photo", "confidence": "medium",
-  "sources": ["https://duckduckgo.com/?q=Tynecastle+scoreboard+Hearts+full+time+score&iax=images&ia=images (Hearts v Celtic, VAR check graphic, 0-1 at 44:35)"],
-  "notes": "Seen large: near-black navy board, home crest + score + away crest in a small row top right, maroon panel on the right with big white clock 44:35, blue strip along the bottom, message text on the left (VAR, not drawable). Photo is a wide 2.4:1 board; refitted to the 1.58 screen: score row on top, clock panel below. Exact score size on the real board is smaller than here.",
+  "id": "102631",
+  "stadium": "Tynecastle Park",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.youtube.com/watch?v=HyW4xN0scAE&t=172s (2026/27 league, Hearts 3-1 Aberdeen, live_1.jpg)",
+    "https://www.gettyimages.com/detail/2048561086 (2023/24 cinch Premiership, Hearts 2-0 Celtic, full_time_1.jpg)",
+    "https://www.gettyimages.com/detail/1248025314 (2022/23 Scottish Cup QF, Hearts 0-3 Celtic, goal_away_1.jpg)"
+  ],
+  "notes": "Domestic Tynecastle Park boards only (UEFA Conference League photos full_time_2.jpg and half_time_1.jpg excluded as guest competition designs). normal is a 1:1 vector replica of the 2026/27 league scoreboard panel in live_1.jpg (fitted full-frame since there is no live pitch camera feed; Aberdeen's two red European stars above their crest are omitted so they do not appear on every opponent). full_time is a 1:1 vector replica of full_time_1.jpg (2023/24 cinch Premiership): dark wine/magenta diagonal lettering left with large Hearts crest, darker maroon right panel with small crests, score, blue loveholidays plain-text tag, and 90:00 clock. goal is an extrapolation in the club's domestic maroon/magenta/plum diagonal lettering style from full_time_1.jpg and live_1.jpg (goal_home_1.jpg is a UECL play-off match labeled UEFA in info.json, so not marked replica). goal_away is an extrapolation adapted from goal_away_1.jpg (2022/23 Scottish Cup QF): navy left panel adapted from the VAR decision panel to an away-goal display in the same yellow/white palette, dark maroon right panel with crests, score, plain-text sponsor line (no Mercedes logo), and 81:13 clock. half_time is a fresh design in the 2026/27 Hearts domestic maroon palette because no domestic half-time photo exists.",
   "size": [1024, 648],
-  "home_name": "Hearts", "home_code": "HEA", "away_word": "Away",
-  "sample": {"away_name": "Celtic", "away_code": "CEL", "hs": 0, "as": 1, "min": 44, "sec": 35, "add": 0},
+  "home_name": "Hearts",
+  "home_code": "HEA",
+  "away_word": "Away",
+  "sample": {"away_name": "Aberdeen", "away_code": "ABE", "hs": 3, "as": 1, "min": 45, "sec": 37, "add": 0},
+  "sample_states": {
+    "normal": {"away_name": "Aberdeen", "away_code": "ABE", "hs": 3, "as": 1, "min": 45, "sec": 37, "add": 0},
+    "goal": {"away_name": "Aberdeen", "away_code": "ABE", "hs": 3, "as": 1, "min": 62, "sec": 14, "add": 0},
+    "goal_away": {"away_name": "Celtic", "away_code": "CEL", "hs": 0, "as": 3, "min": 81, "sec": 13, "add": 0},
+    "half_time": {"away_name": "Aberdeen", "away_code": "ABE", "hs": 2, "as": 1, "min": 45, "sec": 0, "add": 0},
+    "full_time": {"away_name": "Celtic", "away_code": "CEL", "hs": 2, "as": 0, "min": 90, "sec": 0, "add": 0}
+  },
+  "state_source": {
+    "normal": "replica",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "fresh",
+    "full_time": "replica"
+  },
+  "state_photos": {
+    "normal": "live_1.jpg",
+    "goal_away": "goal_away_1.jpg",
+    "full_time": "full_time_1.jpg"
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A1238"},
-    {"t": "rect", "box": [0, 0.78, 1, 0.22], "fill": "#1B3A9C"},
-    {"t": "rect", "box": [0.06, 0.5, 0.88, 0.24], "fill": "#8E1838", "radius": 0.02},
-    {"t": "crest", "side": "home", "box": [0.07, 0.1, 0.2, 0.32]},
-    {"t": "crest", "side": "away", "box": [0.73, 0.1, 0.2, 0.32]},
-    {"t": "text", "box": [0.32, 0.11, 0.36, 0.3], "s": "{HS}-{AS}", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.25, 0.55, 0.5, 0.14], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.06, 0.84, 0.88, 0.09], "s": "{HN}  -  {AN}", "font": "din_semi", "color": "#FFFFFF"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#902040", "fill2": "#4C1226", "dir": "d"},
+    {"t": "ellipse", "box": [-0.22, 0.18, 0.90, 1.38], "fill": "#28111A", "alpha": 0.46},
+    {"t": "text_pattern", "box": [0, 0, 1, 1], "s": "HMFC", "font": "impact", "color": "#260F18", "size": 0.58, "angle": -22, "step_x": 0.95, "step_y": 0.62, "alpha": 0.28},
+    {"t": "text", "box": [0.11, 0.795, 0.22, 0.092], "s": "ASC", "font": "impact", "color": "#F5EFF6", "align": "l", "stretch": 0.9},
+    {"t": "text", "box": [0.11, 0.90, 0.24, 0.025], "s": "EDINBURGH LIMITED", "font": "din_semi", "color": "#E6D8DF", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.16, 0.072, 0.215, 0.34]},
+    {"t": "crest", "side": "away", "box": [0.16, 0.432, 0.215, 0.34]},
+    {"t": "text", "box": [0.50, 0.10, 0.30, 0.285], "s": "{HS}", "font": "impact", "color": "#F7F2F8", "align": "c", "stretch": 1.12},
+    {"t": "text", "box": [0.50, 0.46, 0.30, 0.285], "s": "{AS}", "font": "impact", "color": "#F7F2F8", "align": "c", "stretch": 1.12},
+    {"t": "text", "box": [0.35, 0.795, 0.54, 0.132], "s": "{MM2}:{SS}", "font": "segoe_black_italic", "color": "#F7F2F8", "align": "r"}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#8E1838", "fill2": "#4C0C20"},
-    {"t": "text", "box": [0.05, 0.2, 0.9, 0.42], "s": "GOAL!", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.2, 0.74, 0.6, 0.12], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#FFFFFF"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#6E1336", "fill2": "#240815", "dir": "d"},
+    {"t": "poly", "points": [[0, 0], [0.44, 0], [0.22, 1], [0, 1]], "fill": "#8E1D4B", "alpha": 0.48},
+    {"t": "poly", "points": [[0.58, 0], [1, 0], [1, 0.72], [0.76, 1]], "fill": "#9A1C35", "alpha": 0.36},
+    {"t": "text_pattern", "box": [0, 0, 1, 1], "s": "HEARTS", "font": "impact", "color": "#4B1332", "size": 0.46, "angle": -20, "step_x": 0.88, "step_y": 0.44, "stagger": 0.44, "alpha": 0.55},
+    {"t": "text_pattern", "box": [0, 0, 1, 1], "s": "1874", "font": "din_bold", "color": "#C2608D", "size": 0.26, "angle": 16, "step_x": 0.62, "step_y": 0.46, "alpha": 0.16},
+    {"t": "rect", "box": [0, 0.76, 1, 0.24], "fill": "#1F0712", "alpha": 0.72},
+    {"t": "rect", "box": [0, 0.76, 1, 0.008], "fill": "#B52D58", "alpha": 0.85},
+    {"t": "text", "box": [0.06, 0.22, 0.88, 0.40], "s": "GOAL", "font": "segoe_black_italic", "color": "#FFFFFF", "align": "c", "shadow": {"dx": 0.008, "dy": 0.016, "blur": 0.018, "color": "#1A040E", "alpha": 0.75}},
+    {"t": "crest", "side": "home", "box": [0.08, 0.805, 0.095, 0.15]},
+    {"t": "crest", "side": "away", "box": [0.825, 0.805, 0.095, 0.15]},
+    {"t": "text", "box": [0.20, 0.825, 0.60, 0.11], "s": "{HN}  {HS}-{AS}  {AN}", "font": "din_bold", "color": "#F7F2F8", "align": "c"}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 0.61, 1], "fill": "#0E1720", "fill2": "#0A111A", "dir": "v"},
+    {"t": "rect", "box": [0.61, 0, 0.39, 1], "fill": "#3A1627", "fill2": "#220C17", "dir": "v"},
+    {"t": "text_pattern", "box": [0.61, 0, 0.39, 1], "s": "HEARTS", "font": "impact", "color": "#521E37", "size": 0.28, "angle": -18, "step_x": 0.56, "step_y": 0.30, "alpha": 0.30},
+    {"t": "rect", "box": [0.61, 0, 0.003, 1], "fill": "#55233B", "alpha": 0.55},
+    {"t": "rect", "box": [0.16, 0.12, 0.29, 0.15], "stroke": "#C8D0D8", "stroke_w": 0.005, "radius": 0.008},
+    {"t": "text", "box": [0.18, 0.155, 0.25, 0.08], "s": "AWAY", "font": "din_cond", "color": "#E2E8EE", "align": "c"},
+    {"t": "text", "box": [0.06, 0.34, 0.49, 0.23], "s": "GOAL", "font": "din_cond", "color": "#E0D766", "align": "c"},
+    {"t": "rect", "box": [0.64, 0.41, 0.33, 0.175], "fill": "#11090E", "alpha": 0.88},
+    {"t": "text", "box": [0.66, 0.448, 0.29, 0.03], "s": "BROUGHT TO YOU BY", "font": "din_semi", "color": "#B8AEB4", "align": "c"},
+    {"t": "text", "box": [0.66, 0.50, 0.29, 0.044], "s": "TYNECASTLE PARK", "font": "din", "color": "#D4CDD1", "align": "c"},
+    {"t": "text", "box": [0.05, 0.68, 0.51, 0.095], "s": "{AN}", "font": "din_semi", "color": "#E8EEF2", "align": "c"},
+    {"t": "crest", "side": "home", "box": [0.635, 0.15, 0.088, 0.139]},
+    {"t": "text", "box": [0.733, 0.16, 0.144, 0.12], "s": "{HS}-{AS}", "font": "din_bold", "color": "#F3EDF2", "align": "c"},
+    {"t": "crest", "side": "away", "box": [0.887, 0.15, 0.088, 0.139]},
+    {"t": "text", "box": [0.635, 0.67, 0.34, 0.148], "s": "{MM2}:{SS}", "font": "segoe_black", "color": "#F3EDF2", "align": "c"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#821E3B", "fill2": "#3B1020", "dir": "d"},
+    {"t": "text_pattern", "box": [0, 0, 1, 1], "s": "HMFC", "font": "impact", "color": "#2A0D18", "size": 0.48, "angle": -18, "step_x": 0.90, "step_y": 0.54, "alpha": 0.24},
+    {"t": "rect", "box": [0, 0, 1, 0.155], "fill": "#2D0B17", "alpha": 0.72},
+    {"t": "text", "box": [0.20, 0.042, 0.60, 0.072], "s": "HALF TIME", "font": "din_bold", "color": "#F7F2F8", "align": "c"},
+    {"t": "rect", "box": [0, 0.77, 1, 0.23], "fill": "#260914", "alpha": 0.85},
+    {"t": "rect", "box": [0, 0.77, 1, 0.008], "fill": "#A8284E", "alpha": 0.80},
+    {"t": "crest", "side": "home", "box": [0.135, 0.23, 0.20, 0.316]},
+    {"t": "crest", "side": "away", "box": [0.665, 0.23, 0.20, 0.316]},
+    {"t": "text", "box": [0.355, 0.295, 0.29, 0.20], "s": "{HS} - {AS}", "font": "impact", "color": "#F7F2F8", "align": "c"},
+    {"t": "text", "box": [0.06, 0.60, 0.35, 0.075], "s": "{HN}", "font": "din_semi", "color": "#F2E9F0", "align": "c"},
+    {"t": "text", "box": [0.59, 0.60, 0.35, 0.075], "s": "{AN}", "font": "din_semi", "color": "#F2E9F0", "align": "c"},
+    {"t": "text", "box": [0.32, 0.83, 0.36, 0.115], "s": "{MM2}:{SS}{ADD}", "font": "segoe_black_italic", "color": "#F7F2F8", "align": "c"}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#280918", "fill2": "#481430", "dir": "d"},
+    {"t": "text_pattern", "box": [0, 0, 0.65, 1], "s": "HEARTS", "font": "impact", "color": "#732A60", "size": 0.44, "angle": -22, "step_x": 0.78, "step_y": 0.42, "stagger": 0.38, "alpha": 0.72},
+    {"t": "text_pattern", "box": [0, 0, 0.65, 1], "s": "HMFC", "font": "din_bold", "color": "#4E1B42", "size": 0.30, "angle": 18, "step_x": 0.55, "step_y": 0.44, "alpha": 0.48},
+    {"t": "rect", "box": [0.65, 0, 0.35, 1], "fill": "#420926", "fill2": "#240615", "dir": "v"},
+    {"t": "rect", "box": [0.65, 0, 0.003, 1], "fill": "#631A3E", "alpha": 0.55},
+    {"t": "rect", "box": [0.71, 0.525, 0.23, 0.145], "fill": "#568FF0", "radius": 0.006},
+    {"t": "text", "box": [0.72, 0.59, 0.21, 0.048], "s": "loveholidays", "font": "din_semi", "color": "#FFFFFF", "align": "c", "upper": false},
+    {"t": "crest", "side": "home", "box": [0.18, 0.22, 0.29, 0.458]},
+    {"t": "crest", "side": "home", "box": [0.682, 0.075, 0.115, 0.182]},
+    {"t": "crest", "side": "away", "box": [0.853, 0.075, 0.115, 0.182]},
+    {"t": "text", "box": [0.67, 0.34, 0.31, 0.135], "s": "{HS}-{AS}", "font": "segoe_black", "color": "#F5F5FA", "align": "c"},
+    {"t": "text", "box": [0.658, 0.715, 0.334, 0.14], "s": "{MM2}:{SS}", "font": "segoe_black", "color": "#F5F5FA", "align": "c"}
   ]
 }

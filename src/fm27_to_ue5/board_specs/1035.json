@@ -1,158 +1,806 @@
 {
- "id": "1035",
- "stadium": "Estadio de Riazor",
- "evidence": "match_photo",
- "confidence": "medium",
- "sources": [
-  "https://duckduckgo.com/ image search 'Riazor videomarcador Depor' (Deportivo 2-0 Celta B, Segunda division, about 2018, final whistle frame)"
- ],
- "notes": "Seen: long blue ribbon, one row: DEPOR in white bold at the left, home crest, score as 2 dot 0, away crest, then the away club name at the right (here 1906, the opponent's tag). Small line above the score with matchday and competition, small line below with the clock '90:00 FINALIZADO' and the time of day. Season 2018; current board may differ. Away name placement is my reading of the photo.",
- "size": [
-  2048,
-  445
- ],
- "home_name": "DEPOR",
- "home_code": "DEP",
- "away_word": "VISITANTE",
- "sample": {
-  "away_name": "Celta B",
-  "away_code": "CEL",
-  "hs": 2,
-  "as": 0,
-  "min": 90,
-  "sec": 0,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#1A44C8",
-   "fill2": "#0C2A8E"
+  "id": "1035",
+  "stadium": "Estadio de Riazor",
+  "evidence": "match_photo",
+  "confidence": "medium",
+  "sources": [
+    "https://www.youtube.com/watch?v=YgQSrUjm0GM&t=575s (Deportivo vs AD Ceuta FC 2-1, 2025/26, videomarcador score change at 76:53)",
+    "https://www.youtube.com/watch?v=uUKaIqn6dIo&t=230s (Trofeo Teresa Herrera FEM, Deportivo vs D. Alaves 2-0, 2023/24, videomarcador 90:00 FINALIZADO)",
+    "https://www.youtube.com/watch?v=uUKaIqn6dIo&t=470s (Trofeo Teresa Herrera FEM, 2023/24, home goal GOOOL animation on main board)",
+    "https://www.youtube.com/watch?v=tS-RW56ill8&t=560s (RC Deportivo vs Sevilla FC 0-1, 2026/27, separate narrow fascia LED ribbon — not used as main 4.6:1 board layout)"
+  ],
+  "notes": "Main end videomarcador (2389x520 in screens.json, ratio 4.6:1). Real photos show a live pitch-camera feed occupying the left ~40% of the LED wall and the blue diagonal-sash scoreboard graphic on the right ~60%; since live pitch video is unavailable at runtime, the blue diagonal-sash graphic is extended cleanly full-width across the 2048x445 canvas. Normal and goal_away replicate goal_away_1.jpg (2025/26): deep royal/navy blue flanks with subtle diagonal mesh stripes, slanted bright ice-blue center sash, thin white-outlined top competition box, large white digits separated by a centered dot, crests with club names directly underneath, and a frosted bottom clock pill. Full-time replicates full_time_1.jpg (2023/24) adding bold italic FINALIZADO beside the 90:00 pill; half-time extrapolates that same layout with DESCANSO beside 45:00. Goal replicates goal_home_1.jpg (2023/24) with huge white GOOOL across electric Deportivo blue (omitting player number/name per live-data limits) and a subtle bottom score strip. live_1.jpg is a separate ~10:1 fascia LED ribbon between stands (white center, blue end blocks, DEPOR 0-1 SEVILLA, 53:41) and is not applied to the 4.6:1 main screen.",
+  "size": [
+    2048,
+    445
+  ],
+  "home_name": "DÉPOR",
+  "home_code": "DEP",
+  "away_word": "VISITANTE",
+  "away_code_word": "VIS",
+  "sample": {
+    "away_name": "AD Ceuta FC",
+    "away_code": "CEU",
+    "hs": 2,
+    "as": 1,
+    "min": 76,
+    "sec": 53,
+    "add": 0
   },
-  {
-   "t": "text",
-   "box": [
-    0.3,
-    0.07,
-    0.4,
-    0.09
-   ],
-   "s": "LIGA",
-   "font": "din",
-   "color": "#DCE6FF"
+  "sample_states": {
+    "normal": {
+      "away_name": "AD Ceuta FC",
+      "away_code": "CEU",
+      "hs": 2,
+      "as": 1,
+      "min": 76,
+      "sec": 53,
+      "add": 0
+    },
+    "goal": {
+      "away_name": "AD Ceuta FC",
+      "away_code": "CEU",
+      "hs": 1,
+      "as": 0,
+      "min": 28,
+      "sec": 14,
+      "add": 0
+    },
+    "goal_away": {
+      "away_name": "AD Ceuta FC",
+      "away_code": "CEU",
+      "hs": 2,
+      "as": 1,
+      "min": 76,
+      "sec": 53,
+      "add": 0
+    },
+    "half_time": {
+      "away_name": "AD Ceuta FC",
+      "away_code": "CEU",
+      "hs": 1,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "full_time": {
+      "away_name": "D. Alavés",
+      "away_code": "ALA",
+      "hs": 2,
+      "as": 0,
+      "min": 90,
+      "sec": 0,
+      "add": 0
+    }
   },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.3,
-    0.2,
-    0.1,
-    0.5
-   ]
+  "state_source": {
+    "normal": "replica",
+    "goal": "replica",
+    "goal_away": "replica",
+    "half_time": "extrapolation",
+    "full_time": "replica"
   },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.6,
-    0.2,
-    0.1,
-    0.5
-   ]
+  "state_photos": {
+    "normal": "goal_away_1.jpg",
+    "goal": "goal_home_1.jpg",
+    "goal_away": "goal_away_1.jpg",
+    "full_time": "full_time_1.jpg"
   },
-  {
-   "t": "text",
-   "box": [
-    0.03,
-    0.3,
-    0.26,
-    0.3
-   ],
-   "s": "{HN}",
-   "font": "din_bold",
-   "color": "#FFFFFF",
-   "align": "l"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.71,
-    0.3,
-    0.26,
-    0.3
-   ],
-   "s": "{AN}",
-   "font": "din_bold",
-   "color": "#FFFFFF",
-   "align": "r"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.42,
-    0.24,
-    0.16,
-    0.46
-   ],
-   "s": "{HS}-{AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.4,
-    0.78,
-    0.2,
-    0.12
-   ],
-   "s": "{MM2}:{SS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#1A44C8",
-   "fill2": "#0C2A8E"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.2,
-    0.12,
-    0.6,
-    0.55
-   ],
-   "s": "GOOOL!",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.35,
-    0.76,
-    0.3,
-    0.14
-   ],
-   "s": "{HN} {HS}-{AS}",
-   "font": "din_bold",
-   "color": "#DCE6FF"
-  }
- ]
+  "normal": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#033EC8",
+      "fill2": "#061A4A",
+      "dir": "h"
+    },
+    {
+      "t": "poly",
+      "points": [[0, 0], [0.18, 0], [0.26, 1], [0, 1]],
+      "fill": "#051946",
+      "fill2": "#02309E",
+      "dir": "h",
+      "alpha": 0.90
+    },
+    {
+      "t": "poly",
+      "points": [[0.12, 0], [0.33, 0], [0.42, 1], [0.21, 1]],
+      "fill": "#0244CE",
+      "fill2": "#0135B0",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.65, 0], [0.85, 0], [0.94, 1], [0.74, 1]],
+      "fill": "#0345C4",
+      "fill2": "#0A286E",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.84, 0], [1, 0], [1, 1], [0.93, 1]],
+      "fill": "#041336",
+      "fill2": "#0B2258",
+      "dir": "v"
+    },
+    {
+      "t": "stripes",
+      "box": [0, 0, 0.43, 1],
+      "color": "#021852",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.30
+    },
+    {
+      "t": "stripes",
+      "box": [0.61, 0, 0.39, 1],
+      "color": "#021138",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.35
+    },
+    {
+      "t": "poly",
+      "points": [[0.32, 0], [0.63, 0], [0.72, 1], [0.41, 1]],
+      "fill": "#6486DE",
+      "fill2": "#3B66C8",
+      "dir": "v",
+      "alpha": 0.90
+    },
+    {
+      "t": "line",
+      "points": [[0.32, 0], [0.41, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "line",
+      "points": [[0.63, 0], [0.72, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.34, 0.04, 0.32, 0.10],
+      "fill": "#082978",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.003,
+      "alpha": 0.72
+    },
+    {
+      "t": "text",
+      "box": [0.35, 0.058, 0.30, 0.064],
+      "s": "LIGA",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "ellipse",
+      "box": [0.489, 0.398, 0.022, 0.098],
+      "fill": "#FFFFFF"
+    },
+    {
+      "t": "rect",
+      "box": [0.435, 0.77, 0.13, 0.155],
+      "fill": "#5F7AB8",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.0025,
+      "radius": 0.012,
+      "alpha": 0.82
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.115, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.775, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "text",
+      "box": [0.05, 0.735, 0.24, 0.10],
+      "s": "{HN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.71, 0.735, 0.24, 0.10],
+      "s": "{AN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.325, 0.195, 0.14, 0.50],
+      "s": "{HS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r"
+    },
+    {
+      "t": "text",
+      "box": [0.535, 0.195, 0.14, 0.50],
+      "s": "{AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.443, 0.798, 0.114, 0.10],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    }
+  ],
+  "goal": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#0157E0",
+      "fill2": "#0A3A9C",
+      "dir": "h"
+    },
+    {
+      "t": "ellipse",
+      "box": [0.12, -0.35, 0.76, 1.50],
+      "fill": "#1976FF",
+      "alpha": 0.45,
+      "blur": 0.08
+    },
+    {
+      "t": "stripes",
+      "box": [0, 0, 1, 1],
+      "color": "#022B86",
+      "angle": 32,
+      "pitch": 0.07,
+      "width": 0.30,
+      "alpha": 0.18
+    },
+    {
+      "t": "text",
+      "box": [0.06, 0.05, 0.88, 0.68],
+      "s": "GOOOL",
+      "font": "segoe_black",
+      "color": "#FFFFFF",
+      "shadow": {
+        "dx": 0.005,
+        "dy": 0.015,
+        "blur": 0.018,
+        "color": "#041A54",
+        "alpha": 0.55
+      }
+    },
+    {
+      "t": "rect",
+      "box": [0, 0.80, 1, 0.20],
+      "fill": "#041E68",
+      "alpha": 0.85
+    },
+    {
+      "t": "rect",
+      "box": [0, 0.796, 1, 0.006],
+      "fill": "#FFFFFF",
+      "alpha": 0.70
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.22, 0.825, 0.035, 0.15]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.745, 0.825, 0.035, 0.15]
+    },
+    {
+      "t": "text",
+      "box": [0.265, 0.852, 0.145, 0.092],
+      "s": "{HN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF",
+      "align": "c"
+    },
+    {
+      "t": "text",
+      "box": [0.43, 0.838, 0.14, 0.12],
+      "s": "{HS} - {AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.59, 0.852, 0.145, 0.092],
+      "s": "{AN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF",
+      "align": "c"
+    }
+  ],
+  "goal_away": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#033EC8",
+      "fill2": "#061A4A",
+      "dir": "h"
+    },
+    {
+      "t": "poly",
+      "points": [[0, 0], [0.18, 0], [0.26, 1], [0, 1]],
+      "fill": "#051946",
+      "fill2": "#02309E",
+      "dir": "h",
+      "alpha": 0.90
+    },
+    {
+      "t": "poly",
+      "points": [[0.12, 0], [0.33, 0], [0.42, 1], [0.21, 1]],
+      "fill": "#0244CE",
+      "fill2": "#0135B0",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.65, 0], [0.85, 0], [0.94, 1], [0.74, 1]],
+      "fill": "#0345C4",
+      "fill2": "#0A286E",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.84, 0], [1, 0], [1, 1], [0.93, 1]],
+      "fill": "#041336",
+      "fill2": "#0B2258",
+      "dir": "v"
+    },
+    {
+      "t": "stripes",
+      "box": [0, 0, 0.43, 1],
+      "color": "#021852",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.30
+    },
+    {
+      "t": "stripes",
+      "box": [0.61, 0, 0.39, 1],
+      "color": "#021138",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.35
+    },
+    {
+      "t": "poly",
+      "points": [[0.32, 0], [0.63, 0], [0.72, 1], [0.41, 1]],
+      "fill": "#6486DE",
+      "fill2": "#3B66C8",
+      "dir": "v",
+      "alpha": 0.90
+    },
+    {
+      "t": "line",
+      "points": [[0.32, 0], [0.41, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "line",
+      "points": [[0.63, 0], [0.72, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.34, 0.04, 0.32, 0.10],
+      "fill": "#082978",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.003,
+      "alpha": 0.72
+    },
+    {
+      "t": "text",
+      "box": [0.35, 0.058, 0.30, 0.064],
+      "s": "GOL VISITANTE",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "ellipse",
+      "box": [0.489, 0.398, 0.022, 0.098],
+      "fill": "#FFFFFF"
+    },
+    {
+      "t": "rect",
+      "box": [0.435, 0.77, 0.13, 0.155],
+      "fill": "#5F7AB8",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.0025,
+      "radius": 0.012,
+      "alpha": 0.82
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.115, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.775, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "text",
+      "box": [0.05, 0.735, 0.24, 0.10],
+      "s": "{HN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.71, 0.735, 0.24, 0.10],
+      "s": "{AN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.325, 0.195, 0.14, 0.50],
+      "s": "{HS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r"
+    },
+    {
+      "t": "text",
+      "box": [0.535, 0.195, 0.14, 0.50],
+      "s": "{AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.443, 0.798, 0.114, 0.10],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    }
+  ],
+  "half_time": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#033EC8",
+      "fill2": "#061A4A",
+      "dir": "h"
+    },
+    {
+      "t": "poly",
+      "points": [[0, 0], [0.18, 0], [0.26, 1], [0, 1]],
+      "fill": "#051946",
+      "fill2": "#02309E",
+      "dir": "h",
+      "alpha": 0.90
+    },
+    {
+      "t": "poly",
+      "points": [[0.12, 0], [0.33, 0], [0.42, 1], [0.21, 1]],
+      "fill": "#0244CE",
+      "fill2": "#0135B0",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.65, 0], [0.85, 0], [0.94, 1], [0.74, 1]],
+      "fill": "#0345C4",
+      "fill2": "#0A286E",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.84, 0], [1, 0], [1, 1], [0.93, 1]],
+      "fill": "#041336",
+      "fill2": "#0B2258",
+      "dir": "v"
+    },
+    {
+      "t": "stripes",
+      "box": [0, 0, 0.43, 1],
+      "color": "#021852",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.30
+    },
+    {
+      "t": "stripes",
+      "box": [0.61, 0, 0.39, 1],
+      "color": "#021138",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.35
+    },
+    {
+      "t": "poly",
+      "points": [[0.32, 0], [0.63, 0], [0.72, 1], [0.41, 1]],
+      "fill": "#6486DE",
+      "fill2": "#3B66C8",
+      "dir": "v",
+      "alpha": 0.90
+    },
+    {
+      "t": "line",
+      "points": [[0.32, 0], [0.41, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "line",
+      "points": [[0.63, 0], [0.72, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.34, 0.04, 0.32, 0.10],
+      "fill": "#082978",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.003,
+      "alpha": 0.72
+    },
+    {
+      "t": "text",
+      "box": [0.35, 0.058, 0.30, 0.064],
+      "s": "LIGA",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "ellipse",
+      "box": [0.489, 0.398, 0.022, 0.098],
+      "fill": "#FFFFFF"
+    },
+    {
+      "t": "rect",
+      "box": [0.345, 0.77, 0.112, 0.155],
+      "fill": "#103284",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.003,
+      "radius": 0.008,
+      "alpha": 0.85
+    },
+    {
+      "t": "text",
+      "box": [0.476, 0.798, 0.18, 0.098],
+      "s": "DESCANSO",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF",
+      "align": "l"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.115, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.775, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "text",
+      "box": [0.05, 0.735, 0.24, 0.10],
+      "s": "{HN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.71, 0.735, 0.24, 0.10],
+      "s": "{AN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.325, 0.195, 0.14, 0.50],
+      "s": "{HS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r"
+    },
+    {
+      "t": "text",
+      "box": [0.535, 0.195, 0.14, 0.50],
+      "s": "{AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.352, 0.798, 0.098, 0.10],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    }
+  ],
+  "full_time": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#033EC8",
+      "fill2": "#061A4A",
+      "dir": "h"
+    },
+    {
+      "t": "poly",
+      "points": [[0, 0], [0.18, 0], [0.26, 1], [0, 1]],
+      "fill": "#051946",
+      "fill2": "#02309E",
+      "dir": "h",
+      "alpha": 0.90
+    },
+    {
+      "t": "poly",
+      "points": [[0.12, 0], [0.33, 0], [0.42, 1], [0.21, 1]],
+      "fill": "#0244CE",
+      "fill2": "#0135B0",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.65, 0], [0.85, 0], [0.94, 1], [0.74, 1]],
+      "fill": "#0345C4",
+      "fill2": "#0A286E",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.84, 0], [1, 0], [1, 1], [0.93, 1]],
+      "fill": "#041336",
+      "fill2": "#0B2258",
+      "dir": "v"
+    },
+    {
+      "t": "stripes",
+      "box": [0, 0, 0.43, 1],
+      "color": "#021852",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.30
+    },
+    {
+      "t": "stripes",
+      "box": [0.61, 0, 0.39, 1],
+      "color": "#021138",
+      "angle": 32,
+      "pitch": 0.065,
+      "width": 0.36,
+      "alpha": 0.35
+    },
+    {
+      "t": "poly",
+      "points": [[0.32, 0], [0.63, 0], [0.72, 1], [0.41, 1]],
+      "fill": "#6486DE",
+      "fill2": "#3B66C8",
+      "dir": "v",
+      "alpha": 0.90
+    },
+    {
+      "t": "line",
+      "points": [[0.32, 0], [0.41, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "line",
+      "points": [[0.63, 0], [0.72, 1]],
+      "stroke": "#DCE6FF",
+      "stroke_w": 0.003,
+      "alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.34, 0.04, 0.32, 0.10],
+      "fill": "#082978",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.003,
+      "alpha": 0.72
+    },
+    {
+      "t": "text",
+      "box": [0.35, 0.058, 0.30, 0.064],
+      "s": "LIGA",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "ellipse",
+      "box": [0.489, 0.398, 0.022, 0.098],
+      "fill": "#FFFFFF"
+    },
+    {
+      "t": "rect",
+      "box": [0.34, 0.77, 0.112, 0.155],
+      "fill": "#103284",
+      "stroke": "#FFFFFF",
+      "stroke_w": 0.003,
+      "radius": 0.008,
+      "alpha": 0.85
+    },
+    {
+      "t": "text",
+      "box": [0.471, 0.798, 0.19, 0.098],
+      "s": "FINALIZADO",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF",
+      "align": "l"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.115, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.775, 0.18, 0.11, 0.50]
+    },
+    {
+      "t": "text",
+      "box": [0.05, 0.735, 0.24, 0.10],
+      "s": "{HN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.71, 0.735, 0.24, 0.10],
+      "s": "{AN}",
+      "font": "arial_bold_italic",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.325, 0.195, 0.14, 0.50],
+      "s": "{HS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r"
+    },
+    {
+      "t": "text",
+      "box": [0.535, 0.195, 0.14, 0.50],
+      "s": "{AS}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.347, 0.798, 0.098, 0.10],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    }
+  ]
 }

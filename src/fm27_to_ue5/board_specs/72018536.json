@@ -1,179 +1,1168 @@
 {
- "id": "72018536",
- "stadium": "AT&T Stadium",
- "evidence": "nonmatch_photo",
- "confidence": "low",
- "sources": [
-  "https://www.bing.com/images/search?q=AT%26T+Stadium+Copa+America+scoreboard"
- ],
- "notes": "Searched twice; the only photo of the board found (DuckDuckGo, 'AT&T Stadium' feature photo) shows the two centre-hung screens running full-frame live video with a blue AT&T tab and 'AT&T STADIUM' sign, no score graphic. Score layout is a guess: navy field with a blue strip along the bottom third holding crests, score and clock.",
- "size": [
-  1024,
-  457
- ],
- "home_name": "",
- "home_code": "",
- "away_word": "Away",
- "sample": {
-  "home_name": "United States",
-  "away_name": "Mexico",
-  "away_code": "MEX",
-  "hs": 2,
-  "as": 1,
-  "min": 58,
-  "sec": 30,
-  "add": 0
- },
- "normal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#050B1E",
-   "fill2": "#0B1D45",
-   "dir": "v"
+  "id": "72018536",
+  "stadium": "AT&T Stadium",
+  "evidence": "nonmatch_photo",
+  "confidence": "low",
+  "sources": [
+    "https://www.bing.com/images/search?q=AT%26T+Stadium+Copa+America+scoreboard",
+    "recordings/reference_photos/board_states/72018536/info.json (live_1.jpg, full_time_1.jpg, goal_home_1.jpg, half_time_1.jpg — all FIFA World Cup 2026, competition: 'cup', excluded as guest designs)"
+  ],
+  "notes": "Shared neutral venue (home_name and home_code left empty for live home club, matching Wembley 102969 and La Cartuja 67). All 4 reference photos in recordings/reference_photos/board_states/72018536/ (live_1.jpg, full_time_1.jpg, goal_home_1.jpg, half_time_1.jpg) are FIFA World Cup 2026 tournament graphics (competition: 'cup') and are excluded under the guest-design rule: NO FIFA World Cup 2026 badges or emblems, NO Hisense sponsor overlays, NO player cutouts, NO orange/teal tournament tiles, and NO flag splits are copied. All 5 states are fresh neutral stadium designs built for AT&T Stadium's dual 56.4x25.2m (2.24:1) suspended videoboards, using deep midnight slate (#0B1018 / #162030), brushed silver (#C8D0DC), crisp white (#FFFFFF), and a restrained cool-blue accent (#3B82C4) with bold horizontal typography.",
+  "size": [
+    1024,
+    457
+  ],
+  "home_name": "",
+  "home_code": "",
+  "away_word": "Away",
+  "away_code_word": "AWY",
+  "state_source": {
+    "normal": "fresh",
+    "goal": "fresh",
+    "goal_away": "fresh",
+    "half_time": "fresh",
+    "full_time": "fresh"
   },
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0.56,
-    1,
-    0.44
-   ],
-   "fill": "#0A1330"
+  "sample": {
+    "home_name": "FC Dallas",
+    "home_code": "DAL",
+    "away_id": 1908,
+    "hs": 2,
+    "as": 1,
+    "min": 67,
+    "sec": 42,
+    "add": 0
   },
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0.56,
-    1,
-    0.012
-   ],
-   "fill": "#2F7BE0"
+  "sample_states": {
+    "normal": {
+      "home_name": "FC Dallas",
+      "home_code": "DAL",
+      "away_id": 1908,
+      "hs": 2,
+      "as": 1,
+      "min": 67,
+      "sec": 42,
+      "add": 0
+    },
+    "goal": {
+      "home_name": "FC Dallas",
+      "home_code": "DAL",
+      "away_id": 1908,
+      "hs": 2,
+      "as": 1,
+      "min": 74,
+      "sec": 18,
+      "add": 0
+    },
+    "goal_away": {
+      "home_name": "FC Dallas",
+      "home_code": "DAL",
+      "away_id": 1903,
+      "hs": 1,
+      "as": 1,
+      "min": 81,
+      "sec": 5,
+      "add": 0
+    },
+    "half_time": {
+      "home_name": "FC Dallas",
+      "home_code": "DAL",
+      "away_id": 1909,
+      "hs": 1,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 2
+    },
+    "full_time": {
+      "home_name": "FC Dallas",
+      "home_code": "DAL",
+      "away_id": 1908,
+      "hs": 3,
+      "as": 1,
+      "min": 90,
+      "sec": 0,
+      "add": 4
+    }
   },
-  {
-   "t": "crest",
-   "side": "home",
-   "box": [
-    0.04,
-    0.62,
-    0.18,
-    0.32
-   ]
-  },
-  {
-   "t": "crest",
-   "side": "away",
-   "box": [
-    0.78,
-    0.62,
-    0.18,
-    0.32
-   ]
-  },
-  {
-   "t": "text",
-   "box": [
-    0.25,
-    0.62,
-    0.12,
-    0.3
-   ],
-   "s": "{HS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.63,
-    0.62,
-    0.12,
-    0.3
-   ],
-   "s": "{AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.4,
-    0.64,
-    0.2,
-    0.1
-   ],
-   "s": "{MM}'",
-   "font": "din_bold",
-   "color": "#2F7BE0"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.38,
-    0.8,
-    0.24,
-    0.1
-   ],
-   "s": "{HC}-{AC}",
-   "font": "din_semi",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.08,
-    0.9,
-    0.3
-   ],
-   "s": "{HN}  vs  {AN}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  }
- ],
- "goal": [
-  {
-   "t": "rect",
-   "box": [
-    0,
-    0,
-    1,
-    1
-   ],
-   "fill": "#0B3FAE",
-   "fill2": "#050B1E",
-   "dir": "v"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.05,
-    0.18,
-    0.9,
-    0.46
-   ],
-   "s": "GOAL!",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  },
-  {
-   "t": "text",
-   "box": [
-    0.15,
-    0.74,
-    0.7,
-    0.12
-   ],
-   "s": "{HN} {HS}-{AS}",
-   "font": "din_bold",
-   "color": "#FFFFFF"
-  }
- ]
+  "normal": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#070B12",
+      "fill2": "#101826",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.0, 0.0], [0.22, 0.0], [0.09, 1.0], [0.0, 1.0]],
+      "fill": "#131D2D",
+      "alpha": 0.65
+    },
+    {
+      "t": "poly",
+      "points": [[0.78, 0.0], [1.0, 0.0], [1.0, 1.0], [0.91, 1.0]],
+      "fill": "#131D2D",
+      "alpha": 0.65
+    },
+    {
+      "t": "stripes",
+      "box": [0.0, 0.0, 1.0, 1.0],
+      "color": "#C8D0DC",
+      "angle": -22,
+      "pitch": 0.14,
+      "width": 0.08,
+      "alpha": 0.03
+    },
+    {
+      "t": "ellipse",
+      "box": [0.22, -0.05, 0.56, 0.85],
+      "fill": "#3B82C4",
+      "alpha": 0.14,
+      "blur": 0.16
+    },
+    {
+      "t": "rect",
+      "box": [0.016, 0.028, 0.968, 0.944],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "radius": 0.012,
+      "alpha": 0.3
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.0, 1.0, 0.012],
+      "fill": "#3B82C4",
+      "alpha": 0.95
+    },
+    {
+      "t": "line",
+      "points": [[0.04, 0.092], [0.39, 0.092]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "alpha": 0.36
+    },
+    {
+      "t": "line",
+      "points": [[0.61, 0.092], [0.96, 0.092]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "alpha": 0.36
+    },
+    {
+      "t": "rect",
+      "box": [0.43, 0.136, 0.14, 0.007],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "text",
+      "box": [0.4, 0.066, 0.2, 0.048],
+      "s": "AT&T STADIUM",
+      "font": "din_semi",
+      "color": "#C8D0DC",
+      "alpha": 0.92
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.175, 0.20, 0.445],
+      "fill": "#0E1624",
+      "fill2": "#162030",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "stroke_alpha": 0.28
+    },
+    {
+      "t": "rect",
+      "box": [0.76, 0.175, 0.20, 0.445],
+      "fill": "#0E1624",
+      "fill2": "#162030",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "stroke_alpha": 0.28
+    },
+    {
+      "t": "rect",
+      "box": [0.258, 0.175, 0.484, 0.445],
+      "fill": "#101827",
+      "fill2": "#182438",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "stroke_alpha": 0.34
+    },
+    {
+      "t": "rect",
+      "box": [0.258, 0.175, 0.484, 0.011],
+      "fill": "#3B82C4",
+      "alpha": 0.95
+    },
+    {
+      "t": "rect",
+      "box": [0.262, 0.396, 0.476, 0.003],
+      "fill": "#C8D0DC",
+      "alpha": 0.09
+    },
+    {
+      "t": "line",
+      "points": [[0.5, 0.225], [0.5, 0.575]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [0.486, 0.3895, 0.028, 0.016],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.65, 0.445, 0.118],
+      "fill": "#121C2C",
+      "fill2": "#172336",
+      "dir": "h",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0022,
+      "stroke_alpha": 0.24
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.65, 0.007, 0.118],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.515, 0.65, 0.445, 0.118],
+      "fill": "#172336",
+      "fill2": "#121C2C",
+      "dir": "h",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0022,
+      "stroke_alpha": 0.24
+    },
+    {
+      "t": "rect",
+      "box": [0.953, 0.65, 0.007, 0.118],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "line",
+      "points": [[0.04, 0.873], [0.305, 0.873]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "alpha": 0.22
+    },
+    {
+      "t": "line",
+      "points": [[0.695, 0.873], [0.96, 0.873]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "alpha": 0.22
+    },
+    {
+      "t": "rect",
+      "box": [0.39, 0.808, 0.22, 0.13],
+      "fill": "#0B1018",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0035,
+      "stroke_alpha": 0.85
+    },
+    {
+      "t": "rect",
+      "box": [0.39, 0.808, 0.22, 0.011],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.064, 0.225, 0.152, 0.345]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.784, 0.225, 0.152, 0.345]
+    },
+    {
+      "t": "text",
+      "box": [0.29, 0.215, 0.175, 0.365],
+      "s": "{HS}",
+      "font": "din_cond",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.535, 0.215, 0.175, 0.365],
+      "s": "{AS}",
+      "font": "din_cond",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.065, 0.676, 0.335, 0.066],
+      "s": "{HN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.408, 0.684, 0.062, 0.05],
+      "s": "{HC}",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "r"
+    },
+    {
+      "t": "text",
+      "box": [0.53, 0.684, 0.062, 0.05],
+      "s": "{AC}",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.6, 0.676, 0.335, 0.066],
+      "s": "{AN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.408, 0.836, 0.184, 0.078],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.622, 0.844, 0.065, 0.064],
+      "s": "{ADD}",
+      "font": "din_bold",
+      "color": "#5CA4E8",
+      "align": "l"
+    }
+  ],
+  "goal": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#091322",
+      "fill2": "#060B12",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.0, 0.0], [0.76, 0.0], [0.62, 0.76], [0.0, 0.76]],
+      "fill": "#1D4F85",
+      "fill2": "#102847",
+      "dir": "d"
+    },
+    {
+      "t": "stripes",
+      "box": [0.0, 0.0, 0.76, 0.76],
+      "clip_poly": [[0.0, 0.0], [0.76, 0.0], [0.62, 0.76], [0.0, 0.76]],
+      "color": "#C8D0DC",
+      "angle": -24,
+      "pitch": 0.12,
+      "width": 0.12,
+      "alpha": 0.07
+    },
+    {
+      "t": "poly",
+      "points": [[0.76, 0.0], [0.805, 0.0], [0.665, 0.76], [0.62, 0.76]],
+      "fill": "#3B82C4",
+      "alpha": 0.88
+    },
+    {
+      "t": "poly",
+      "points": [[0.812, 0.0], [0.822, 0.0], [0.682, 0.76], [0.672, 0.76]],
+      "fill": "#C8D0DC",
+      "alpha": 0.65
+    },
+    {
+      "t": "ellipse",
+      "box": [0.22, -0.04, 0.6, 0.82],
+      "fill": "#3B82C4",
+      "alpha": 0.24,
+      "blur": 0.16
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.0, 1.0, 0.018],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.76, 1.0, 0.24],
+      "fill": "#090E16"
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.756, 1.0, 0.006],
+      "fill": "#C8D0DC",
+      "alpha": 0.75
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.982, 1.0, 0.018],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.045, 0.135, 0.225, 0.545],
+      "fill": "#0B1422",
+      "fill2": "#132033",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0035,
+      "stroke_alpha": 0.65
+    },
+    {
+      "t": "rect",
+      "box": [0.305, 0.538, 0.635, 0.138],
+      "fill": "#1A4573",
+      "fill2": "#0F2B4C",
+      "dir": "h",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "stroke_alpha": 0.55
+    },
+    {
+      "t": "rect",
+      "box": [0.305, 0.538, 0.01, 0.138],
+      "fill": "#72B4F5"
+    },
+    {
+      "t": "line",
+      "points": [[0.56, 0.805], [0.56, 0.935]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0028,
+      "alpha": 0.4
+    },
+    {
+      "t": "text",
+      "box": [0.818, 0.055, 0.145, 0.036],
+      "s": "AT&T STADIUM",
+      "font": "din_semi",
+      "color": "#C8D0DC",
+      "align": "r",
+      "alpha": 0.85
+    },
+    {
+      "t": "text",
+      "box": [0.305, 0.142, 0.63, 0.355],
+      "s": "GOAL!",
+      "font": "din_cond",
+      "color": "#FFFFFF",
+      "align": "l",
+      "shadow": {
+        "dx": 0.004,
+        "dy": 0.012,
+        "blur": 0.014,
+        "color": "#04080F",
+        "alpha": 0.6
+      }
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.072, 0.195, 0.171, 0.425]
+    },
+    {
+      "t": "text",
+      "box": [0.335, 0.57, 0.575, 0.076],
+      "s": "{HN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.055, 0.822, 0.47, 0.095],
+      "s": "{HC}   {HS} - {AS}   {AC}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.595, 0.826, 0.195, 0.086],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#6AB0F3",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.81, 0.834, 0.11, 0.07],
+      "s": "{ADD}",
+      "font": "din_bold",
+      "color": "#C8D0DC",
+      "align": "l"
+    }
+  ],
+  "goal_away": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#070B11",
+      "fill2": "#0D1420",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.24, 0.0], [1.0, 0.0], [1.0, 0.76], [0.36, 0.76]],
+      "fill": "#131D2D",
+      "alpha": 0.75
+    },
+    {
+      "t": "poly",
+      "points": [[0.23, 0.0], [0.242, 0.0], [0.362, 0.76], [0.35, 0.76]],
+      "fill": "#8B98AB",
+      "alpha": 0.35
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.0, 1.0, 0.012],
+      "fill": "#6E7F96",
+      "alpha": 0.85
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.76, 1.0, 0.24],
+      "fill": "#06090F"
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.756, 1.0, 0.005],
+      "fill": "#8B98AB",
+      "alpha": 0.5
+    },
+    {
+      "t": "rect",
+      "box": [0.73, 0.135, 0.225, 0.545],
+      "fill": "#111A28",
+      "fill2": "#0B111B",
+      "dir": "v",
+      "stroke": "#8B98AB",
+      "stroke_w": 0.003,
+      "stroke_alpha": 0.5
+    },
+    {
+      "t": "rect",
+      "box": [0.06, 0.538, 0.635, 0.138],
+      "fill": "#162030",
+      "fill2": "#0F1724",
+      "dir": "h",
+      "stroke": "#8B98AB",
+      "stroke_w": 0.0025,
+      "stroke_alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.685, 0.538, 0.01, 0.138],
+      "fill": "#C8D0DC",
+      "alpha": 0.85
+    },
+    {
+      "t": "line",
+      "points": [[0.56, 0.805], [0.56, 0.935]],
+      "stroke": "#8B98AB",
+      "stroke_w": 0.0025,
+      "alpha": 0.35
+    },
+    {
+      "t": "text",
+      "box": [0.042, 0.055, 0.16, 0.036],
+      "s": "AT&T STADIUM",
+      "font": "din_semi",
+      "color": "#8B98AB",
+      "align": "l",
+      "alpha": 0.9
+    },
+    {
+      "t": "text",
+      "box": [0.06, 0.145, 0.635, 0.35],
+      "s": "GOAL",
+      "font": "din_cond",
+      "color": "#E6ECF4",
+      "align": "r"
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.757, 0.195, 0.171, 0.425]
+    },
+    {
+      "t": "text",
+      "box": [0.09, 0.57, 0.575, 0.076],
+      "s": "{AN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.055, 0.822, 0.47, 0.095],
+      "s": "{HC}   {HS} - {AS}   {AC}",
+      "font": "din_bold",
+      "color": "#E6ECF4",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.595, 0.826, 0.195, 0.086],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#C8D0DC",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.81, 0.834, 0.11, 0.07],
+      "s": "{ADD}",
+      "font": "din_bold",
+      "color": "#8B98AB",
+      "align": "l"
+    }
+  ],
+  "half_time": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#080D15",
+      "fill2": "#121B29",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.0, 0.0], [0.22, 0.0], [0.09, 1.0], [0.0, 1.0]],
+      "fill": "#131D2D",
+      "alpha": 0.65
+    },
+    {
+      "t": "poly",
+      "points": [[0.78, 0.0], [1.0, 0.0], [1.0, 1.0], [0.91, 1.0]],
+      "fill": "#131D2D",
+      "alpha": 0.65
+    },
+    {
+      "t": "stripes",
+      "box": [0.0, 0.0, 1.0, 1.0],
+      "color": "#C8D0DC",
+      "angle": -22,
+      "pitch": 0.14,
+      "width": 0.08,
+      "alpha": 0.028
+    },
+    {
+      "t": "ellipse",
+      "box": [0.24, -0.04, 0.52, 0.8],
+      "fill": "#3B82C4",
+      "alpha": 0.1,
+      "blur": 0.15
+    },
+    {
+      "t": "rect",
+      "box": [0.016, 0.028, 0.968, 0.944],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "radius": 0.012,
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.0, 1.0, 0.012],
+      "fill": "#3B82C4",
+      "alpha": 0.88
+    },
+    {
+      "t": "line",
+      "points": [[0.04, 0.098], [0.305, 0.098]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0028,
+      "alpha": 0.42
+    },
+    {
+      "t": "line",
+      "points": [[0.695, 0.098], [0.96, 0.098]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0028,
+      "alpha": 0.42
+    },
+    {
+      "t": "rect",
+      "box": [0.325, 0.046, 0.35, 0.104],
+      "fill": "#162234",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "stroke_alpha": 0.65
+    },
+    {
+      "t": "rect",
+      "box": [0.325, 0.141, 0.35, 0.01],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "text",
+      "box": [0.35, 0.068, 0.3, 0.06],
+      "s": "HALF TIME",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.185, 0.20, 0.435],
+      "fill": "#0E1624",
+      "fill2": "#162030",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "stroke_alpha": 0.28
+    },
+    {
+      "t": "rect",
+      "box": [0.76, 0.185, 0.20, 0.435],
+      "fill": "#0E1624",
+      "fill2": "#162030",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "stroke_alpha": 0.28
+    },
+    {
+      "t": "rect",
+      "box": [0.258, 0.185, 0.484, 0.435],
+      "fill": "#101827",
+      "fill2": "#182438",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "stroke_alpha": 0.34
+    },
+    {
+      "t": "rect",
+      "box": [0.262, 0.401, 0.476, 0.003],
+      "fill": "#C8D0DC",
+      "alpha": 0.09
+    },
+    {
+      "t": "line",
+      "points": [[0.5, 0.23], [0.5, 0.575]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "alpha": 0.32
+    },
+    {
+      "t": "rect",
+      "box": [0.486, 0.3945, 0.028, 0.016],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.65, 0.445, 0.118],
+      "fill": "#121C2C",
+      "fill2": "#172336",
+      "dir": "h",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0022,
+      "stroke_alpha": 0.24
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.65, 0.007, 0.118],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.515, 0.65, 0.445, 0.118],
+      "fill": "#172336",
+      "fill2": "#121C2C",
+      "dir": "h",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0022,
+      "stroke_alpha": 0.24
+    },
+    {
+      "t": "rect",
+      "box": [0.953, 0.65, 0.007, 0.118],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.39, 0.808, 0.22, 0.13],
+      "fill": "#0B1018",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0032,
+      "stroke_alpha": 0.72
+    },
+    {
+      "t": "text",
+      "box": [0.04, 0.848, 0.22, 0.048],
+      "s": "AT&T STADIUM",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "l",
+      "alpha": 0.8
+    },
+    {
+      "t": "text",
+      "box": [0.74, 0.848, 0.22, 0.048],
+      "s": "INTERVAL",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "r",
+      "alpha": 0.8
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.064, 0.232, 0.152, 0.34]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.784, 0.232, 0.152, 0.34]
+    },
+    {
+      "t": "text",
+      "box": [0.29, 0.222, 0.175, 0.358],
+      "s": "{HS}",
+      "font": "din_cond",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.535, 0.222, 0.175, 0.358],
+      "s": "{AS}",
+      "font": "din_cond",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.065, 0.676, 0.335, 0.066],
+      "s": "{HN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.408, 0.684, 0.062, 0.05],
+      "s": "{HC}",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "r"
+    },
+    {
+      "t": "text",
+      "box": [0.53, 0.684, 0.062, 0.05],
+      "s": "{AC}",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.6, 0.676, 0.335, 0.066],
+      "s": "{AN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.408, 0.836, 0.184, 0.078],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.622, 0.844, 0.065, 0.064],
+      "s": "{ADD}",
+      "font": "din_bold",
+      "color": "#5CA4E8",
+      "align": "l"
+    }
+  ],
+  "full_time": [
+    {
+      "t": "rect",
+      "box": [0, 0, 1, 1],
+      "fill": "#050910",
+      "fill2": "#0E1726",
+      "dir": "v"
+    },
+    {
+      "t": "poly",
+      "points": [[0.0, 0.0], [0.24, 0.0], [0.10, 1.0], [0.0, 1.0]],
+      "fill": "#141F32",
+      "alpha": 0.72
+    },
+    {
+      "t": "poly",
+      "points": [[0.76, 0.0], [1.0, 0.0], [1.0, 1.0], [0.90, 1.0]],
+      "fill": "#141F32",
+      "alpha": 0.72
+    },
+    {
+      "t": "stripes",
+      "box": [0.0, 0.0, 1.0, 1.0],
+      "color": "#C8D0DC",
+      "angle": -22,
+      "pitch": 0.14,
+      "width": 0.08,
+      "alpha": 0.032
+    },
+    {
+      "t": "ellipse",
+      "box": [0.20, -0.04, 0.60, 0.84],
+      "fill": "#3B82C4",
+      "alpha": 0.16,
+      "blur": 0.16
+    },
+    {
+      "t": "rect",
+      "box": [0.014, 0.024, 0.972, 0.952],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0038,
+      "radius": 0.012,
+      "alpha": 0.5
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.0, 1.0, 0.014],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "rect",
+      "box": [0.0, 0.986, 1.0, 0.014],
+      "fill": "#3B82C4"
+    },
+    {
+      "t": "line",
+      "points": [[0.04, 0.098], [0.285, 0.098]],
+      "stroke": "#3B82C4",
+      "stroke_w": 0.004,
+      "alpha": 0.9
+    },
+    {
+      "t": "line",
+      "points": [[0.715, 0.098], [0.96, 0.098]],
+      "stroke": "#3B82C4",
+      "stroke_w": 0.004,
+      "alpha": 0.9
+    },
+    {
+      "t": "rect",
+      "box": [0.305, 0.042, 0.39, 0.112],
+      "fill": "#EEF2F7",
+      "fill2": "#C8D0DC",
+      "dir": "v"
+    },
+    {
+      "t": "text",
+      "box": [0.335, 0.066, 0.33, 0.064],
+      "s": "FULL TIME",
+      "font": "din_bold",
+      "color": "#0B1018"
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.185, 0.20, 0.435],
+      "fill": "#0E1624",
+      "fill2": "#162030",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "stroke_alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.76, 0.185, 0.20, 0.435],
+      "fill": "#0E1624",
+      "fill2": "#162030",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.003,
+      "stroke_alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.258, 0.185, 0.484, 0.435],
+      "fill": "#101827",
+      "fill2": "#1A273C",
+      "dir": "v",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0038,
+      "stroke_alpha": 0.62
+    },
+    {
+      "t": "rect",
+      "box": [0.258, 0.185, 0.484, 0.012],
+      "fill": "#C8D0DC"
+    },
+    {
+      "t": "rect",
+      "box": [0.262, 0.401, 0.476, 0.003],
+      "fill": "#C8D0DC",
+      "alpha": 0.1
+    },
+    {
+      "t": "line",
+      "points": [[0.5, 0.23], [0.5, 0.575]],
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0035,
+      "alpha": 0.45
+    },
+    {
+      "t": "rect",
+      "box": [0.486, 0.3945, 0.028, 0.016],
+      "fill": "#C8D0DC"
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.65, 0.445, 0.118],
+      "fill": "#121C2C",
+      "fill2": "#18253A",
+      "dir": "h",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "stroke_alpha": 0.38
+    },
+    {
+      "t": "rect",
+      "box": [0.04, 0.65, 0.008, 0.118],
+      "fill": "#C8D0DC"
+    },
+    {
+      "t": "rect",
+      "box": [0.515, 0.65, 0.445, 0.118],
+      "fill": "#18253A",
+      "fill2": "#121C2C",
+      "dir": "h",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0025,
+      "stroke_alpha": 0.38
+    },
+    {
+      "t": "rect",
+      "box": [0.952, 0.65, 0.008, 0.118],
+      "fill": "#C8D0DC"
+    },
+    {
+      "t": "rect",
+      "box": [0.39, 0.808, 0.22, 0.13],
+      "fill": "#0B1018",
+      "stroke": "#C8D0DC",
+      "stroke_w": 0.0035,
+      "stroke_alpha": 0.85
+    },
+    {
+      "t": "rect",
+      "box": [0.39, 0.808, 0.22, 0.011],
+      "fill": "#C8D0DC"
+    },
+    {
+      "t": "text",
+      "box": [0.04, 0.848, 0.22, 0.048],
+      "s": "FINAL RESULT",
+      "font": "din_semi",
+      "color": "#C8D0DC",
+      "align": "l",
+      "alpha": 0.85
+    },
+    {
+      "t": "text",
+      "box": [0.74, 0.848, 0.22, 0.048],
+      "s": "AT&T STADIUM",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "r",
+      "alpha": 0.85
+    },
+    {
+      "t": "crest",
+      "side": "home",
+      "box": [0.064, 0.232, 0.152, 0.34]
+    },
+    {
+      "t": "crest",
+      "side": "away",
+      "box": [0.784, 0.232, 0.152, 0.34]
+    },
+    {
+      "t": "text",
+      "box": [0.29, 0.222, 0.175, 0.358],
+      "s": "{HS}",
+      "font": "din_cond",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.535, 0.222, 0.175, 0.358],
+      "s": "{AS}",
+      "font": "din_cond",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.065, 0.676, 0.335, 0.066],
+      "s": "{HN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "l",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.408, 0.684, 0.062, 0.05],
+      "s": "{HC}",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "r"
+    },
+    {
+      "t": "text",
+      "box": [0.53, 0.684, 0.062, 0.05],
+      "s": "{AC}",
+      "font": "din_semi",
+      "color": "#8E9CB0",
+      "align": "l"
+    },
+    {
+      "t": "text",
+      "box": [0.6, 0.676, 0.335, 0.066],
+      "s": "{AN}",
+      "font": "din_bold",
+      "color": "#FFFFFF",
+      "align": "r",
+      "upper": true
+    },
+    {
+      "t": "text",
+      "box": [0.408, 0.836, 0.184, 0.078],
+      "s": "{MM2}:{SS}",
+      "font": "din_bold",
+      "color": "#FFFFFF"
+    },
+    {
+      "t": "text",
+      "box": [0.622, 0.844, 0.065, 0.064],
+      "s": "{ADD}",
+      "font": "din_bold",
+      "color": "#5CA4E8",
+      "align": "l"
+    }
+  ]
 }

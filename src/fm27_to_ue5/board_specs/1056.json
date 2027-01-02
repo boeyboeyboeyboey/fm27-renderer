@@ -2,53 +2,194 @@
   "id": "1056",
   "stadium": "Santiago Bernabeu",
   "evidence": "match_photo",
-  "confidence": "medium",
+  "confidence": "high",
   "sources": [
-    "https://duckduckgo.com/ image search 'Bernabeu pantalla 360 marcador' (two press photos of the 360 videomarcador: 0-0 at 45:00 and Real Madrid 0-4 Barcelona at 88:50)"
+    "https://www.gettyimages.com/detail/2207516256 (live_2.jpg, Copa del Rey 2024/25 semi-final, 4-4 at 116:11)",
+    "https://www.youtube.com/watch?v=7uy2qi3X3Jc&t=570s (goal_home_1.jpg, La Liga El Clasico 26 Oct 2025, 2-1)",
+    "https://www.youtube.com/watch?v=3QGvBFAU5Y4&t=645s (goal_away_1.jpg, La Liga vs Valencia 2024/25, 1-2 at 94:30+6)",
+    "https://www.youtube.com/watch?v=3QGvBFAU5Y4&t=682s (full_time_1.jpg, La Liga vs Valencia 2024/25, 1-2 at 90:00)"
   ],
-  "notes": "1-to-1 rebuild from Bernabeu 360 videomarcador ref.jpg: deep midnight-blue halo background with soft glowing royal-blue light sweeps, slanted score wings with smooth multi-stop lilac-white -> royal-blue -> deep-navy gradients and luminous edge lines, crest on the bright side and crisp white digit on the blue side, dark navy center clock strip with soft ambient glow.",
+  "notes": "Rebuilt from domestic 360 videomarcador photos only (UEFA guest photos excluded). normal replicates live_2.jpg (Copa del Rey) diagonal lavender-white crest plates, electric-blue sheen facets, royal-blue/deep-navy score wedges, and diagonal-striped midnight-blue ring background. goal replicates goal_home_1.jpg (La Liga El Clasico) solid royal-blue wing panels flanking a dark-blue center with bold white GOOOOOOL and stacked ghost echo rows (live video feed omitted because live data has no video). goal_away extrapolates from goal_away_1.jpg (score-change strip only, no dedicated away-goal celebration exists in the reference set) with a highlighted away wing and restrained center away-name/clock strip. half_time has no photo and extrapolates the normal wings with Spanish label DESCANSO. full_time replicates full_time_1.jpg (La Liga vs Valencia, stopped clock 90:00; subtle FINAL caption added below the clock to distinguish the state from normal play).",
   "size": [2048, 433],
   "home_name": "REAL MADRID",
   "home_code": "RMA",
   "away_word": "VISITANTE",
+  "state_source": {
+    "normal": "replica",
+    "goal": "replica",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "replica"
+  },
+  "state_photos": {
+    "normal": ["live_2.jpg"],
+    "goal": ["goal_home_1.jpg"],
+    "goal_away": ["goal_away_1.jpg"],
+    "half_time": [],
+    "full_time": ["full_time_1.jpg"]
+  },
   "sample": {
     "away_id": 1668,
     "away_name": "FC Barcelona",
     "away_code": "FCB",
-    "hs": 0,
+    "hs": 4,
     "as": 4,
-    "min": 88,
-    "sec": 50,
+    "min": 116,
+    "sec": 11,
     "add": 0
   },
+  "sample_states": {
+    "normal": {"hs": 4, "as": 4, "min": 116, "sec": 11, "add": 0},
+    "goal": {"hs": 2, "as": 1, "min": 43, "sec": 0, "add": 0},
+    "goal_away": {"hs": 1, "as": 2, "min": 94, "sec": 30, "add": 6},
+    "half_time": {"hs": 1, "as": 0, "min": 45, "sec": 0, "add": 0},
+    "full_time": {"hs": 1, "as": 2, "min": 90, "sec": 0, "add": 0}
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#040A2B"], [0.5, "#0A1E6B"], [1.0, "#040A2B"]], "dir": "h"},
-    {"t": "ellipse", "box": [0.35, -0.30, 0.30, 1.60], "fill": "#2252D6", "alpha": 0.25, "blur": 0.14},
-    {"t": "line", "points": [[0.0, 0.04], [1.0, 0.04]], "stroke": "#3E72FF", "stroke_w": 0.008, "alpha": 0.32, "blur": 0.015},
-    {"t": "line", "points": [[0.0, 0.96], [1.0, 0.96]], "stroke": "#3E72FF", "stroke_w": 0.008, "alpha": 0.32, "blur": 0.015},
+    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#030824"], [0.5, "#06146E"], [1.0, "#030824"]], "dir": "h"},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#0F38D6", "angle": -32, "pitch": 0.24, "width": 0.34, "alpha": 0.22},
+    {"t": "ellipse", "box": [0.34, -0.35, 0.32, 1.70], "fill": "#1948E8", "alpha": 0.22, "blur": 0.14},
+    {"t": "line", "points": [[0.0, 0.015], [1.0, 0.015]], "stroke": "#3E76FF", "stroke_w": 0.008, "alpha": 0.38},
+    {"t": "line", "points": [[0.0, 0.985], [1.0, 0.985]], "stroke": "#3E76FF", "stroke_w": 0.008, "alpha": 0.38},
 
-    {"t": "poly", "points": [[0.032, 0.02], [0.415, 0.02], [0.382, 0.98], [0.000, 0.98]], "stops": [[0.0, "#EEF2FD"], [0.24, "#DFE6FA"], [0.34, "#4A74E8"], [0.70, "#1D49C8"], [1.0, "#091B62"]], "angle": 0},
-    {"t": "line", "points": [[0.032, 0.02], [0.000, 0.98]], "stroke": "#FFFFFF", "stroke_w": 0.009, "alpha": 0.85},
-    {"t": "line", "points": [[0.415, 0.02], [0.382, 0.98]], "stroke": "#5688FF", "stroke_w": 0.006, "alpha": 0.55},
+    {"t": "poly", "points": [[0.055, 0.00], [0.405, 0.00], [0.365, 1.00], [0.000, 1.00]], "stops": [[0.0, "#020B38"], [0.48, "#021B9C"], [0.85, "#043EE0"], [1.0, "#0954FA"]], "angle": -18},
+    {"t": "poly", "points": [[0.145, 0.00], [0.382, 0.00], [0.245, 0.64], [0.115, 0.28]], "stops": [[0.0, "#6BA6FF"], [0.45, "#1E5CF0"], [1.0, "#0322B8"]], "angle": 35, "alpha": 0.86},
+    {"t": "poly", "points": [[0.045, 0.00], [0.188, 0.00], [0.140, 1.00], [0.000, 1.00]], "stops": [[0.0, "#F5F6FF"], [0.55, "#ECECFE"], [1.0, "#D6D8FA"]], "angle": 20},
+    {"t": "poly", "points": [[0.188, 0.00], [0.212, 0.00], [0.164, 1.00], [0.140, 1.00]], "stops": [[0.0, "#9DC2FF"], [0.45, "#4E8CFF"], [1.0, "#0D44DC"]], "angle": 12, "alpha": 0.85},
+    {"t": "poly", "points": [[0.000, 0.00], [0.045, 0.00], [0.000, 1.00]], "fill": "#03092B"},
+    {"t": "poly", "points": [[0.365, 1.00], [0.405, 0.00], [0.416, 0.00], [0.376, 1.00]], "fill": "#01061E", "alpha": 0.85},
+    {"t": "line", "points": [[0.045, 0.00], [0.000, 1.00]], "stroke": "#C6D9FF", "stroke_w": 0.007, "alpha": 0.72},
+    {"t": "line", "points": [[0.188, 0.00], [0.140, 1.00]], "stroke": "#FFFFFF", "stroke_w": 0.006, "alpha": 0.80},
+    {"t": "line", "points": [[0.405, 0.00], [0.365, 1.00]], "stroke": "#4B86FF", "stroke_w": 0.006, "alpha": 0.55},
 
-    {"t": "poly", "points": [[0.585, 0.02], [0.968, 0.02], [1.000, 0.98], [0.618, 0.98]], "stops": [[0.0, "#091B62"], [0.30, "#1D49C8"], [0.66, "#4A74E8"], [0.76, "#DFE6FA"], [1.0, "#EEF2FD"]], "angle": 0},
-    {"t": "line", "points": [[0.968, 0.02], [1.000, 0.98]], "stroke": "#FFFFFF", "stroke_w": 0.009, "alpha": 0.85},
-    {"t": "line", "points": [[0.585, 0.02], [0.618, 0.98]], "stroke": "#5688FF", "stroke_w": 0.006, "alpha": 0.55},
+    {"t": "poly", "points": [[0.595, 0.00], [0.945, 0.00], [1.000, 1.00], [0.635, 1.00]], "stops": [[0.0, "#0954FA"], [0.15, "#043EE0"], [0.52, "#021B9C"], [1.0, "#020B38"]], "angle": 18},
+    {"t": "poly", "points": [[0.618, 0.00], [0.855, 0.00], [0.885, 0.28], [0.755, 0.64]], "stops": [[0.0, "#0322B8"], [0.55, "#1E5CF0"], [1.0, "#6BA6FF"]], "angle": -35, "alpha": 0.86},
+    {"t": "poly", "points": [[0.812, 0.00], [0.955, 0.00], [1.000, 1.00], [0.860, 1.00]], "stops": [[0.0, "#F5F6FF"], [0.55, "#ECECFE"], [1.0, "#D6D8FA"]], "angle": -20},
+    {"t": "poly", "points": [[0.788, 0.00], [0.812, 0.00], [0.860, 1.00], [0.836, 1.00]], "stops": [[0.0, "#0D44DC"], [0.55, "#4E8CFF"], [1.0, "#9DC2FF"]], "angle": -12, "alpha": 0.85},
+    {"t": "poly", "points": [[0.955, 0.00], [1.000, 0.00], [1.000, 1.00]], "fill": "#03092B"},
+    {"t": "poly", "points": [[0.584, 0.00], [0.595, 0.00], [0.635, 1.00], [0.624, 1.00]], "fill": "#01061E", "alpha": 0.85},
+    {"t": "line", "points": [[0.955, 0.00], [1.000, 1.00]], "stroke": "#C6D9FF", "stroke_w": 0.007, "alpha": 0.72},
+    {"t": "line", "points": [[0.812, 0.00], [0.860, 1.00]], "stroke": "#FFFFFF", "stroke_w": 0.006, "alpha": 0.80},
+    {"t": "line", "points": [[0.595, 0.00], [0.635, 1.00]], "stroke": "#4B86FF", "stroke_w": 0.006, "alpha": 0.55},
 
-    {"t": "rect", "box": [0.415, 0.28, 0.17, 0.44], "fill": "#1434A6", "alpha": 0.30, "blur": 0.06},
+    {"t": "rect", "box": [0.422, 0.25, 0.156, 0.50], "fill": "#0C2BA8", "alpha": 0.28, "blur": 0.06},
 
-    {"t": "crest", "side": "home", "box": [0.045, 0.14, 0.095, 0.72]},
-    {"t": "crest", "side": "away", "box": [0.860, 0.14, 0.095, 0.72]},
-    {"t": "text", "box": [0.225, 0.17, 0.125, 0.66], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.06},
-    {"t": "text", "box": [0.650, 0.17, 0.125, 0.66], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.06},
-    {"t": "text", "box": [0.425, 0.35, 0.150, 0.30], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#F5F8FF", "stretch": 1.05}
+    {"t": "crest", "side": "home", "box": [0.044, 0.14, 0.094, 0.72]},
+    {"t": "crest", "side": "away", "box": [0.862, 0.14, 0.094, 0.72]},
+    {"t": "text", "box": [0.222, 0.17, 0.126, 0.66], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "text", "box": [0.652, 0.17, 0.126, 0.66], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "text", "box": [0.420, 0.34, 0.160, 0.31], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.03},
+    {"t": "text", "box": [0.455, 0.70, 0.090, 0.12], "s": "{ADD}", "font": "din_bold", "color": "#B8D4FF", "stretch": 1.05}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#050D36"], [0.5, "#1E4FD9"], [1.0, "#050D36"]], "dir": "h"},
-    {"t": "ellipse", "box": [0.20, -0.4, 0.60, 1.8], "fill": "#4B7EFF", "alpha": 0.35, "blur": 0.18},
-    {"t": "line", "points": [[0.0, 0.05], [1.0, 0.05]], "stroke": "#DDE6FF", "stroke_w": 0.012, "alpha": 0.75},
-    {"t": "line", "points": [[0.0, 0.95], [1.0, 0.95]], "stroke": "#DDE6FF", "stroke_w": 0.012, "alpha": 0.75},
-    {"t": "text", "box": [0.20, 0.12, 0.60, 0.54], "s": "¡GOOOL!", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.15},
-    {"t": "text", "box": [0.30, 0.73, 0.40, 0.15], "s": "{HN} {HS}-{AS}", "font": "din_bold", "color": "#E2EAFF", "stretch": 1.08}
+    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#020829"], [0.5, "#061A7D"], [1.0, "#020829"]], "dir": "h"},
+    {"t": "stripes", "box": [0.29, 0.0, 0.42, 1.0], "color": "#1140EA", "angle": -32, "pitch": 0.26, "width": 0.32, "alpha": 0.16},
+    {"t": "ellipse", "box": [0.24, -0.35, 0.52, 1.70], "fill": "#1A54FF", "alpha": 0.30, "blur": 0.16},
+
+    {"t": "rect", "box": [0.00, 0.00, 0.292, 1.00], "stops": [[0.0, "#093DFF"], [0.26, "#0616A8"], [0.78, "#06128F"], [1.0, "#0830F5"]], "dir": "h"},
+    {"t": "rect", "box": [0.708, 0.00, 0.292, 1.00], "stops": [[0.0, "#0830F5"], [0.22, "#06128F"], [0.74, "#0616A8"], [1.0, "#093DFF"]], "dir": "h"},
+    {"t": "line", "points": [[0.292, 0.0], [0.292, 1.0]], "stroke": "#5E96FF", "stroke_w": 0.008, "alpha": 0.72},
+    {"t": "line", "points": [[0.708, 0.0], [0.708, 1.0]], "stroke": "#5E96FF", "stroke_w": 0.008, "alpha": 0.72},
+
+    {"t": "text", "box": [0.316, 0.09, 0.368, 0.21], "s": "GOOOOOOL", "font": "segoe_black", "color": "#244DC4", "stretch": 1.06},
+    {"t": "text", "box": [0.316, 0.70, 0.368, 0.21], "s": "GOOOOOOL", "font": "segoe_black", "color": "#244DC4", "stretch": 1.06},
+    {"t": "text", "box": [0.310, 0.35, 0.380, 0.30], "s": "GOOOOOOL", "font": "segoe_black", "color": "#FFFFFF", "stretch": 1.08},
+
+    {"t": "crest", "side": "home", "box": [0.028, 0.13, 0.095, 0.74]},
+    {"t": "text", "box": [0.148, 0.15, 0.120, 0.70], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "text", "box": [0.732, 0.15, 0.120, 0.70], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "crest", "side": "away", "box": [0.877, 0.13, 0.095, 0.74]}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#020720"], [0.5, "#05146B"], [1.0, "#030B3D"]], "dir": "h"},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#0F38D6", "angle": -32, "pitch": 0.24, "width": 0.34, "alpha": 0.20},
+    {"t": "ellipse", "box": [0.60, -0.35, 0.42, 1.70], "fill": "#2D6BFF", "alpha": 0.26, "blur": 0.14},
+
+    {"t": "poly", "points": [[0.045, 0.00], [0.380, 0.00], [0.342, 1.00], [0.000, 1.00]], "stops": [[0.0, "#020A33"], [0.55, "#03187A"], [1.0, "#052BB8"]], "angle": -16},
+    {"t": "poly", "points": [[0.040, 0.00], [0.165, 0.00], [0.120, 1.00], [0.000, 1.00]], "stops": [[0.0, "#E4E6F6"], [1.0, "#C7CBE8"]], "angle": 18, "alpha": 0.90},
+    {"t": "line", "points": [[0.165, 0.00], [0.120, 1.00]], "stroke": "#8CB8FF", "stroke_w": 0.006, "alpha": 0.65},
+    {"t": "line", "points": [[0.380, 0.00], [0.342, 1.00]], "stroke": "#3E74FF", "stroke_w": 0.006, "alpha": 0.45},
+
+    {"t": "poly", "points": [[0.605, 0.00], [0.955, 0.00], [1.000, 1.00], [0.642, 1.00]], "stops": [[0.0, "#0D5BFF"], [0.22, "#0742F2"], [0.60, "#031EB0"], [1.0, "#020D47"]], "angle": 18},
+    {"t": "poly", "points": [[0.650, 0.00], [0.855, 0.00], [0.885, 0.30], [0.775, 0.60]], "stops": [[0.0, "#1D66FF"], [0.55, "#689EFF"], [1.0, "#C9DEFF"]], "angle": -35, "alpha": 0.90},
+    {"t": "poly", "points": [[0.818, 0.00], [0.960, 0.00], [1.000, 1.00], [0.862, 1.00]], "stops": [[0.0, "#FFFFFF"], [0.55, "#ECEEFF"], [1.0, "#D4DAFF"]], "angle": -20},
+    {"t": "line", "points": [[0.605, 0.00], [0.642, 1.00]], "stroke": "#C6DEFF", "stroke_w": 0.008, "alpha": 0.85},
+    {"t": "line", "points": [[0.818, 0.00], [0.862, 1.00]], "stroke": "#FFFFFF", "stroke_w": 0.007, "alpha": 0.90},
+    {"t": "line", "points": [[0.00, 0.015], [1.00, 0.015]], "stroke": "#5690FF", "stroke_w": 0.008, "alpha": 0.45},
+    {"t": "line", "points": [[0.00, 0.985], [1.00, 0.985]], "stroke": "#5690FF", "stroke_w": 0.008, "alpha": 0.45},
+
+    {"t": "crest", "side": "home", "box": [0.042, 0.16, 0.084, 0.68]},
+    {"t": "crest", "side": "away", "box": [0.862, 0.13, 0.094, 0.74]},
+    {"t": "text", "box": [0.198, 0.18, 0.118, 0.64], "s": "{HS}", "font": "din_bold", "color": "#E6ECFF", "stretch": 1.04},
+    {"t": "text", "box": [0.658, 0.14, 0.134, 0.72], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.05},
+    {"t": "text", "box": [0.390, 0.22, 0.200, 0.15], "s": "{AN}", "font": "din_bold", "color": "#C4DAFF", "stretch": 1.04},
+    {"t": "text", "box": [0.392, 0.46, 0.150, 0.28], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.03},
+    {"t": "text", "box": [0.544, 0.57, 0.044, 0.13], "s": "{ADD}", "font": "din_bold", "color": "#B8D4FF", "stretch": 1.04}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#030824"], [0.5, "#06146E"], [1.0, "#030824"]], "dir": "h"},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#0F38D6", "angle": -32, "pitch": 0.24, "width": 0.34, "alpha": 0.22},
+    {"t": "ellipse", "box": [0.34, -0.35, 0.32, 1.70], "fill": "#1948E8", "alpha": 0.22, "blur": 0.14},
+    {"t": "line", "points": [[0.0, 0.015], [1.0, 0.015]], "stroke": "#3E76FF", "stroke_w": 0.008, "alpha": 0.38},
+    {"t": "line", "points": [[0.0, 0.985], [1.0, 0.985]], "stroke": "#3E76FF", "stroke_w": 0.008, "alpha": 0.38},
+
+    {"t": "poly", "points": [[0.055, 0.00], [0.405, 0.00], [0.365, 1.00], [0.000, 1.00]], "stops": [[0.0, "#020B38"], [0.48, "#021B9C"], [0.85, "#043EE0"], [1.0, "#0954FA"]], "angle": -18},
+    {"t": "poly", "points": [[0.145, 0.00], [0.382, 0.00], [0.245, 0.64], [0.115, 0.28]], "stops": [[0.0, "#6BA6FF"], [0.45, "#1E5CF0"], [1.0, "#0322B8"]], "angle": 35, "alpha": 0.86},
+    {"t": "poly", "points": [[0.045, 0.00], [0.188, 0.00], [0.140, 1.00], [0.000, 1.00]], "stops": [[0.0, "#F5F6FF"], [0.55, "#ECECFE"], [1.0, "#D6D8FA"]], "angle": 20},
+    {"t": "poly", "points": [[0.188, 0.00], [0.212, 0.00], [0.164, 1.00], [0.140, 1.00]], "stops": [[0.0, "#9DC2FF"], [0.45, "#4E8CFF"], [1.0, "#0D44DC"]], "angle": 12, "alpha": 0.85},
+    {"t": "poly", "points": [[0.000, 0.00], [0.045, 0.00], [0.000, 1.00]], "fill": "#03092B"},
+    {"t": "line", "points": [[0.045, 0.00], [0.000, 1.00]], "stroke": "#C6D9FF", "stroke_w": 0.007, "alpha": 0.72},
+    {"t": "line", "points": [[0.188, 0.00], [0.140, 1.00]], "stroke": "#FFFFFF", "stroke_w": 0.006, "alpha": 0.80},
+    {"t": "line", "points": [[0.405, 0.00], [0.365, 1.00]], "stroke": "#4B86FF", "stroke_w": 0.006, "alpha": 0.55},
+
+    {"t": "poly", "points": [[0.595, 0.00], [0.945, 0.00], [1.000, 1.00], [0.635, 1.00]], "stops": [[0.0, "#0954FA"], [0.15, "#043EE0"], [0.52, "#021B9C"], [1.0, "#020B38"]], "angle": 18},
+    {"t": "poly", "points": [[0.618, 0.00], [0.855, 0.00], [0.885, 0.28], [0.755, 0.64]], "stops": [[0.0, "#0322B8"], [0.55, "#1E5CF0"], [1.0, "#6BA6FF"]], "angle": -35, "alpha": 0.86},
+    {"t": "poly", "points": [[0.812, 0.00], [0.955, 0.00], [1.000, 1.00], [0.860, 1.00]], "stops": [[0.0, "#F5F6FF"], [0.55, "#ECECFE"], [1.0, "#D6D8FA"]], "angle": -20},
+    {"t": "poly", "points": [[0.788, 0.00], [0.812, 0.00], [0.860, 1.00], [0.836, 1.00]], "stops": [[0.0, "#0D44DC"], [0.55, "#4E8CFF"], [1.0, "#9DC2FF"]], "angle": -12, "alpha": 0.85},
+    {"t": "poly", "points": [[0.955, 0.00], [1.000, 0.00], [1.000, 1.00]], "fill": "#03092B"},
+    {"t": "line", "points": [[0.955, 0.00], [1.000, 1.00]], "stroke": "#C6D9FF", "stroke_w": 0.007, "alpha": 0.72},
+    {"t": "line", "points": [[0.812, 0.00], [0.860, 1.00]], "stroke": "#FFFFFF", "stroke_w": 0.006, "alpha": 0.80},
+    {"t": "line", "points": [[0.595, 0.00], [0.635, 1.00]], "stroke": "#4B86FF", "stroke_w": 0.006, "alpha": 0.55},
+
+    {"t": "text", "box": [0.415, 0.27, 0.170, 0.16], "s": "DESCANSO", "font": "din_bold", "color": "#C4DAFF", "stretch": 1.05},
+
+    {"t": "crest", "side": "home", "box": [0.044, 0.14, 0.094, 0.72]},
+    {"t": "crest", "side": "away", "box": [0.862, 0.14, 0.094, 0.72]},
+    {"t": "text", "box": [0.222, 0.17, 0.126, 0.66], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "text", "box": [0.652, 0.17, 0.126, 0.66], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "text", "box": [0.425, 0.52, 0.150, 0.25], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.03}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "stops": [[0.0, "#030824"], [0.5, "#06146E"], [1.0, "#030824"]], "dir": "h"},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#0F38D6", "angle": -32, "pitch": 0.24, "width": 0.34, "alpha": 0.22},
+    {"t": "ellipse", "box": [0.34, -0.35, 0.32, 1.70], "fill": "#1948E8", "alpha": 0.22, "blur": 0.14},
+    {"t": "line", "points": [[0.0, 0.015], [1.0, 0.015]], "stroke": "#3E76FF", "stroke_w": 0.008, "alpha": 0.38},
+    {"t": "line", "points": [[0.0, 0.985], [1.0, 0.985]], "stroke": "#3E76FF", "stroke_w": 0.008, "alpha": 0.38},
+
+    {"t": "poly", "points": [[0.055, 0.00], [0.405, 0.00], [0.365, 1.00], [0.000, 1.00]], "stops": [[0.0, "#020B38"], [0.48, "#021B9C"], [0.85, "#043EE0"], [1.0, "#0954FA"]], "angle": -18},
+    {"t": "poly", "points": [[0.145, 0.00], [0.382, 0.00], [0.245, 0.64], [0.115, 0.28]], "stops": [[0.0, "#6BA6FF"], [0.45, "#1E5CF0"], [1.0, "#0322B8"]], "angle": 35, "alpha": 0.86},
+    {"t": "poly", "points": [[0.045, 0.00], [0.188, 0.00], [0.140, 1.00], [0.000, 1.00]], "stops": [[0.0, "#F5F6FF"], [0.55, "#ECECFE"], [1.0, "#D6D8FA"]], "angle": 20},
+    {"t": "poly", "points": [[0.188, 0.00], [0.212, 0.00], [0.164, 1.00], [0.140, 1.00]], "stops": [[0.0, "#9DC2FF"], [0.45, "#4E8CFF"], [1.0, "#0D44DC"]], "angle": 12, "alpha": 0.85},
+    {"t": "poly", "points": [[0.000, 0.00], [0.045, 0.00], [0.000, 1.00]], "fill": "#03092B"},
+    {"t": "line", "points": [[0.045, 0.00], [0.000, 1.00]], "stroke": "#C6D9FF", "stroke_w": 0.007, "alpha": 0.72},
+    {"t": "line", "points": [[0.188, 0.00], [0.140, 1.00]], "stroke": "#FFFFFF", "stroke_w": 0.006, "alpha": 0.80},
+    {"t": "line", "points": [[0.405, 0.00], [0.365, 1.00]], "stroke": "#4B86FF", "stroke_w": 0.006, "alpha": 0.55},
+
+    {"t": "poly", "points": [[0.595, 0.00], [0.945, 0.00], [1.000, 1.00], [0.635, 1.00]], "stops": [[0.0, "#0954FA"], [0.15, "#043EE0"], [0.52, "#021B9C"], [1.0, "#020B38"]], "angle": 18},
+    {"t": "poly", "points": [[0.618, 0.00], [0.855, 0.00], [0.885, 0.28], [0.755, 0.64]], "stops": [[0.0, "#0322B8"], [0.55, "#1E5CF0"], [1.0, "#6BA6FF"]], "angle": -35, "alpha": 0.86},
+    {"t": "poly", "points": [[0.812, 0.00], [0.955, 0.00], [1.000, 1.00], [0.860, 1.00]], "stops": [[0.0, "#F5F6FF"], [0.55, "#ECECFE"], [1.0, "#D6D8FA"]], "angle": -20},
+    {"t": "poly", "points": [[0.788, 0.00], [0.812, 0.00], [0.860, 1.00], [0.836, 1.00]], "stops": [[0.0, "#0D44DC"], [0.55, "#4E8CFF"], [1.0, "#9DC2FF"]], "angle": -12, "alpha": 0.85},
+    {"t": "poly", "points": [[0.955, 0.00], [1.000, 0.00], [1.000, 1.00]], "fill": "#03092B"},
+    {"t": "line", "points": [[0.955, 0.00], [1.000, 1.00]], "stroke": "#C6D9FF", "stroke_w": 0.007, "alpha": 0.72},
+    {"t": "line", "points": [[0.812, 0.00], [0.860, 1.00]], "stroke": "#FFFFFF", "stroke_w": 0.006, "alpha": 0.80},
+    {"t": "line", "points": [[0.595, 0.00], [0.635, 1.00]], "stroke": "#4B86FF", "stroke_w": 0.006, "alpha": 0.55},
+
+    {"t": "text", "box": [0.440, 0.68, 0.120, 0.13], "s": "FINAL", "font": "din_bold", "color": "#8EB8FF", "stretch": 1.06},
+
+    {"t": "crest", "side": "home", "box": [0.044, 0.14, 0.094, 0.72]},
+    {"t": "crest", "side": "away", "box": [0.862, 0.14, 0.094, 0.72]},
+    {"t": "text", "box": [0.222, 0.17, 0.126, 0.66], "s": "{HS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "text", "box": [0.652, 0.17, 0.126, 0.66], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.04},
+    {"t": "text", "box": [0.420, 0.30, 0.160, 0.31], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF", "stretch": 1.03}
   ]
 }

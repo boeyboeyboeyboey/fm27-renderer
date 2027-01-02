@@ -1,24 +1,146 @@
 {
-  "id": "912", "stadium": "Energi Viborg Arena",
-  "evidence": "nonmatch_photo", "confidence": "low",
-  "sources": ["https://duckduckgo.com/?q=Viborg+FF+stadion+storsk%C3%A6rm+stilling+scoreboard+Energi+Viborg+Arena&iax=images&ia=images (Alamy, VAR check graphic 'Tjek af mål'; second search: player graphic with a match clock 51:01 at the bottom left)"],
-  "notes": "Saw the screen only with a VAR graphic and a player graphic: near-black blue background, thin white sans text centred, a small match clock at the bottom left, white frame with a sponsor ribbon above. The score layout itself was not seen. SCORE LAYOUT IS A GUESS: dark body as seen, Viborg green accents, crests both sides, score centred, clock bottom left.",
+  "id": "912",
+  "stadium": "Energi Viborg Arena",
+  "evidence": "match_photo",
+  "confidence": "medium",
+  "sources": [
+    "https://www.youtube.com/watch?v=DazzSr8U3QQ&t=599s",
+    "https://www.youtube.com/watch?v=DazzSr8U3QQ&t=655s",
+    "https://www.youtube.com/watch?v=rkxl-t58HVE&t=92s"
+  ],
+  "notes": "Upgraded from 4 non-UEFA reference photos (live_1.jpg and full_time_1.jpg: July 2026 friendly vs Notts County, clear; goal_home_1.jpg and goal_home_2.jpg: Dec 2025 league vs FC Midtjylland, clear=false). The physical white Facebook-style frame ('Synes godt om / Kommenter / Del') and top sponsor ribbon around the LED matrix are omitted. normal replicates live_1.jpg: matte dark charcoal panel, bold italic condensed white club tagline ('VORES KLUB. TIL ALLERSIDSTE FLØJT') centred at top, large crests left and right with no team names, large white score digits beneath each crest and smaller white MM:SS clock centred between them, plus a subtle {ADD} slot below the clock that stays blank when add=0. goal replicates goal_home_1.jpg: iconic Viborg dark-green (#0B4A2D) canvas, large warm-cream tall serif 'MÅÅÅL' with a subtle soft shadow and restrained celebratory dots above, and bright green bottom strip with italic white clock left and white crest/score/crest right (goal_home_2.jpg shows an inverted cream-background / dark-green-text flash frame of the same animation). full_time is marked extrapolation because full_time_1.jpg shows a 2-0 score with the clock still running at 95:31 and no FT label; it adds a restrained 'SLUT' label above '90:00' inside normal's layout. half_time ('PAUSE' / 45:00 + {ADD}) and goal_away (restrained dark charcoal panel with 'MÅL - {AN}') are extrapolated from the same house layout because no reference photos exist for them.",
   "size": [1024, 572],
-  "home_name": "Viborg FF", "home_code": "VIB", "away_word": "Gæster",
-  "sample": {"away_name": "Brøndby IF", "away_code": "BIF", "hs": 2, "as": 1, "min": 51, "sec": 1, "add": 0},
+  "home_name": "Viborg FF",
+  "home_code": "VFF",
+  "away_word": "Gæster",
+  "away_code_word": "GÆS",
+  "sample": {
+    "away_id": 526,
+    "hs": 0,
+    "as": 0,
+    "min": 14,
+    "sec": 48,
+    "add": 0
+  },
+  "sample_states": {
+    "normal": {
+      "away_id": 526,
+      "hs": 0,
+      "as": 0,
+      "min": 14,
+      "sec": 48,
+      "add": 0
+    },
+    "goal": {
+      "away_id": 526,
+      "hs": 2,
+      "as": 0,
+      "min": 36,
+      "sec": 47,
+      "add": 0
+    },
+    "goal_away": {
+      "away_id": 526,
+      "hs": 1,
+      "as": 2,
+      "min": 68,
+      "sec": 12,
+      "add": 0
+    },
+    "half_time": {
+      "away_id": 526,
+      "hs": 1,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 4
+    },
+    "full_time": {
+      "away_id": 526,
+      "hs": 2,
+      "as": 0,
+      "min": 90,
+      "sec": 0,
+      "add": 0
+    }
+  },
+  "state_source": {
+    "normal": "replica",
+    "goal": "replica",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "extrapolation"
+  },
+  "state_photos": {
+    "normal": "live_1.jpg",
+    "goal": "goal_home_1.jpg",
+    "full_time": "full_time_1.jpg"
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A0D24", "fill2": "#141A3D"},
-    {"t": "rect", "box": [0, 0, 1, 0.04], "fill": "#0E8B42"},
-    {"t": "text", "box": [0.2, 0.1, 0.6, 0.07], "s": "{HN}  -  {AN}", "font": "din", "color": "#E8ECFF"},
-    {"t": "crest", "side": "home", "box": [0.06, 0.28, 0.17, 0.3]},
-    {"t": "crest", "side": "away", "box": [0.77, 0.28, 0.17, 0.3]},
-    {"t": "text", "box": [0.3, 0.28, 0.4, 0.3], "s": "{HS} - {AS}", "font": "din_semi", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.04, 0.84, 0.2, 0.08], "s": "{MM2}:{SS}", "font": "din", "color": "#FFFFFF", "align": "l"},
-    {"t": "text", "box": [0.26, 0.84, 0.1, 0.08], "s": "{ADD}", "font": "din", "color": "#6FD99A", "align": "l"}
+    {"t": "rect", "box": [0, 0, 1, 1], "dir": "v", "stops": [[0.0, "#151716"], [0.45, "#1E211F"], [1.0, "#171A18"]]},
+    {"t": "ellipse", "box": [0.22, 0.14, 0.56, 0.72], "fill": "#282D2A", "alpha": 0.25, "blur": 0.09},
+    {"t": "text", "box": [0.08, 0.048, 0.84, 0.056], "s": "VORES KLUB. TIL ALLERSIDSTE FLØJT", "font": "din_bold", "color": "#F0F2F0", "slant": 0.17, "stretch": 0.84},
+    {"t": "crest", "side": "home", "box": [0.115, 0.170, 0.225, 0.402]},
+    {"t": "crest", "side": "away", "box": [0.660, 0.170, 0.225, 0.402]},
+    {"t": "text", "box": [0.115, 0.625, 0.225, 0.255], "s": "{HS}", "font": "din_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.660, 0.625, 0.225, 0.255], "s": "{AS}", "font": "din_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.345, 0.695, 0.310, 0.112], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.425, 0.840, 0.150, 0.052], "s": "{ADD}", "font": "din_bold", "color": "#58C882"}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#0A0D24", "fill2": "#0B3A22"},
-    {"t": "text", "box": [0.05, 0.22, 0.9, 0.38], "s": "MÅL!", "font": "din_semi", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.2, 0.72, 0.6, 0.1], "s": "{HN} {HS} - {AS}", "font": "din", "color": "#6FD99A"}
+    {"t": "rect", "box": [0, 0, 1, 1], "dir": "v", "stops": [[0.0, "#083620"], [0.45, "#0B4A2D"], [0.82, "#093E25"]]},
+    {"t": "ellipse", "box": [0.12, 0.16, 0.76, 0.60], "fill": "#146B42", "alpha": 0.34, "blur": 0.10},
+    {"t": "ellipse", "box": [0.130, 0.255, 0.011, 0.020], "fill": "#F7F1DF", "alpha": 0.72, "blur": 0.004},
+    {"t": "ellipse", "box": [0.195, 0.228, 0.008, 0.014], "fill": "#D8EEDB", "alpha": 0.58, "blur": 0.003},
+    {"t": "ellipse", "box": [0.275, 0.265, 0.009, 0.016], "fill": "#F7F1DF", "alpha": 0.62, "blur": 0.003},
+    {"t": "ellipse", "box": [0.382, 0.205, 0.008, 0.014], "fill": "#A9E8BF", "alpha": 0.60, "blur": 0.003},
+    {"t": "ellipse", "box": [0.495, 0.198, 0.010, 0.018], "fill": "#F7F1DF", "alpha": 0.68, "blur": 0.004},
+    {"t": "ellipse", "box": [0.610, 0.205, 0.008, 0.014], "fill": "#A9E8BF", "alpha": 0.60, "blur": 0.003},
+    {"t": "ellipse", "box": [0.718, 0.262, 0.009, 0.016], "fill": "#F7F1DF", "alpha": 0.64, "blur": 0.003},
+    {"t": "ellipse", "box": [0.798, 0.228, 0.008, 0.014], "fill": "#D8EEDB", "alpha": 0.58, "blur": 0.003},
+    {"t": "ellipse", "box": [0.862, 0.255, 0.011, 0.020], "fill": "#F7F1DF", "alpha": 0.72, "blur": 0.004},
+    {"t": "text", "box": [0.050, 0.375, 0.900, 0.300], "s": "MÅÅÅL", "font": "baskerville", "color": "#F7F1DF", "shadow": {"dx": 0.0, "dy": 0.008, "blur": 0.014, "color": "#031A0F", "alpha": 0.52}},
+    {"t": "rect", "box": [0, 0.822, 1, 0.178], "dir": "v", "stops": [[0.0, "#0E8F47"], [1.0, "#0D8341"]]},
+    {"t": "rect", "box": [0, 0.818, 1, 0.005], "fill": "#5CE295", "alpha": 0.62},
+    {"t": "text", "box": [0.032, 0.862, 0.205, 0.098], "s": "{MM2}:{SS}", "font": "arial_bold_italic", "color": "#FFFFFF", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.635, 0.836, 0.082, 0.147]},
+    {"t": "text", "box": [0.721, 0.860, 0.140, 0.100], "s": "{HS}-{AS}", "font": "arial_bold_italic", "color": "#FFFFFF"},
+    {"t": "crest", "side": "away", "box": [0.870, 0.836, 0.082, 0.147]}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "dir": "v", "stops": [[0.0, "#111312"], [0.5, "#191C1B"], [1.0, "#121413"]]},
+    {"t": "rect", "box": [0, 0, 1, 0.125], "fill": "#0D0F0E"},
+    {"t": "rect", "box": [0, 0.125, 1, 0.006], "fill": "#48524D"},
+    {"t": "text", "box": [0.08, 0.040, 0.84, 0.052], "s": "MÅL - {AN}", "font": "din_bold", "color": "#DCE2DE", "slant": 0.15, "stretch": 0.84},
+    {"t": "crest", "side": "home", "box": [0.115, 0.195, 0.225, 0.402]},
+    {"t": "crest", "side": "away", "box": [0.660, 0.195, 0.225, 0.402]},
+    {"t": "text", "box": [0.115, 0.632, 0.225, 0.250], "s": "{HS}", "font": "din_bold", "color": "#CFD5D1"},
+    {"t": "text", "box": [0.660, 0.632, 0.225, 0.250], "s": "{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.345, 0.703, 0.310, 0.108], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#DCE2DE"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "dir": "v", "stops": [[0.0, "#151716"], [0.45, "#1E211F"], [1.0, "#171A18"]]},
+    {"t": "ellipse", "box": [0.22, 0.14, 0.56, 0.72], "fill": "#282D2A", "alpha": 0.25, "blur": 0.09},
+    {"t": "rect", "box": [0, 0, 1, 0.012], "fill": "#0E8B42"},
+    {"t": "text", "box": [0.08, 0.048, 0.84, 0.056], "s": "VORES KLUB. TIL ALLERSIDSTE FLØJT", "font": "din_bold", "color": "#F0F2F0", "slant": 0.17, "stretch": 0.84},
+    {"t": "text", "box": [0.36, 0.646, 0.28, 0.062], "s": "PAUSE", "font": "din_bold", "color": "#58C882", "slant": 0.15, "stretch": 0.88},
+    {"t": "crest", "side": "home", "box": [0.115, 0.170, 0.225, 0.402]},
+    {"t": "crest", "side": "away", "box": [0.660, 0.170, 0.225, 0.402]},
+    {"t": "text", "box": [0.115, 0.625, 0.225, 0.255], "s": "{HS}", "font": "din_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.660, 0.625, 0.225, 0.255], "s": "{AS}", "font": "din_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.355, 0.735, 0.290, 0.096], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.425, 0.852, 0.150, 0.052], "s": "{ADD}", "font": "din_bold", "color": "#58C882"}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "dir": "v", "stops": [[0.0, "#151716"], [0.45, "#1E211F"], [1.0, "#171A18"]]},
+    {"t": "ellipse", "box": [0.22, 0.14, 0.56, 0.72], "fill": "#282D2A", "alpha": 0.25, "blur": 0.09},
+    {"t": "rect", "box": [0, 0, 1, 0.012], "fill": "#0E8B42"},
+    {"t": "text", "box": [0.08, 0.048, 0.84, 0.056], "s": "VORES KLUB. TIL ALLERSIDSTE FLØJT", "font": "din_bold", "color": "#F0F2F0", "slant": 0.17, "stretch": 0.84},
+    {"t": "text", "box": [0.36, 0.660, 0.28, 0.068], "s": "SLUT", "font": "din_bold", "color": "#58C882", "slant": 0.15, "stretch": 0.88},
+    {"t": "crest", "side": "home", "box": [0.115, 0.170, 0.225, 0.402]},
+    {"t": "crest", "side": "away", "box": [0.660, 0.170, 0.225, 0.402]},
+    {"t": "text", "box": [0.115, 0.625, 0.225, 0.255], "s": "{HS}", "font": "din_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.660, 0.625, 0.225, 0.255], "s": "{AS}", "font": "din_bold", "color": "#F3F5F3"},
+    {"t": "text", "box": [0.355, 0.758, 0.290, 0.098], "s": "{MM2}:{SS}", "font": "tahoma_bold", "color": "#F3F5F3"}
   ]
 }

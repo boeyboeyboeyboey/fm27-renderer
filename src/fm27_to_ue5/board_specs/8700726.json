@@ -1,24 +1,152 @@
 {
-  "id": "8700726", "stadium": "Allianz Arena",
-  "evidence": "match_photo", "confidence": "high",
-  "sources": ["https://www.alamy.com/fussball-herren-bundesliga-saison-20252026-fc-bayern-mnchen-hamburger-sv-allianz-arena-endstand-50-auf-der-anzeigetafel-dfb-dfl-regulations-prohibit-any-use-of-photographs-as-image-sequences-andor-quasi-video-image700685943.html"],
-  "notes": "2024-2026 photos: red screen, pale blue clock strip on top with added time on the right, crest 5:0 crest in white. The real board lists the scorers or line-up below; the stream has no player names.",
+  "id": "8700726",
+  "stadium": "Allianz Arena",
+  "evidence": "match_photo",
+  "confidence": "high",
+  "sources": [
+    "https://www.gettyimages.com/detail/2300687363",
+    "https://www.alamy.com/scoreboard-stadium-sold-out-75-000-spectators-number-of-spectators-allianz-arena-munich-bavaria-germany-image552955711.html",
+    "https://www.alamy.com/munich-deutschland-23rd-oct-2021-for-the-first-time-in-front-of-60000-fans-football-fans-in-the-stadium-video-wall-scoreboard-full-stands-soccer-1st-bundesliga-season-20212022-9th-matchday-matchday09-fc-bayern-munich-tsg-1899-hoffenheim-4-0-on-october-23rd-2021-allianzarena-muenchen-credit-dpaalamy-live-news-image449218954.html",
+    "https://www.gettyimages.com/detail/2302874893",
+    "https://www.gettyimages.com/detail/2307733839"
+  ],
+  "notes": "Domestic Bundesliga photos (live_4.jpg 2026/27, live_2.jpg 2022/23, live_1.jpg 2021/22, goal_home_1.jpg 2026/27) show a red match panel topped by a light-blue clock strip (#739CF4-#84AAF6 in 2026/27; royal blue #023FAF-#0443BA with diagonal cut in 2021-2023), white crests and score, and club/line-up below. Live TV feed and attendance count are unavailable in the stream, so the scoreboard panel fills the 1024x436 canvas cleanly without empty dead space or fake attendance figures. UEFA photos (other_1.jpg, goal_away_1.jpg, full_time_1.jpg) were excluded. No domestic GOAL animation, HT, or FT card photo was captured, so goal, goal_away, half_time, and full_time are extrapolated from the domestic palette and typography.",
   "size": [1024, 436],
-  "home_name": "FC Bayern München", "home_code": "FCB", "away_word": "Gast",
-  "sample": {"away_name": "Hamburger SV", "away_code": "HSV", "hs": 5, "as": 0, "min": 90, "sec": 0, "add": 2},
+  "home_name": "FC Bayern München",
+  "home_code": "FCB",
+  "away_word": "Gast",
+  "away_code_word": "GAS",
+  "sample": {
+    "away_name": "RB Leipzig",
+    "away_code": "RBL",
+    "hs": 6,
+    "as": 1,
+    "min": 90,
+    "sec": 0,
+    "add": 3
+  },
+  "sample_states": {
+    "normal": {
+      "away_name": "RB Leipzig",
+      "away_code": "RBL",
+      "hs": 6,
+      "as": 1,
+      "min": 90,
+      "sec": 0,
+      "add": 3
+    },
+    "goal": {
+      "away_name": "Borussia Dortmund",
+      "away_code": "BVB",
+      "hs": 1,
+      "as": 0,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "goal_away": {
+      "away_name": "RB Leipzig",
+      "away_code": "RBL",
+      "hs": 0,
+      "as": 1,
+      "min": 23,
+      "sec": 14,
+      "add": 0
+    },
+    "half_time": {
+      "away_name": "Hertha BSC",
+      "away_code": "BSC",
+      "hs": 3,
+      "as": 1,
+      "min": 45,
+      "sec": 0,
+      "add": 0
+    },
+    "full_time": {
+      "away_name": "Hamburger SV",
+      "away_code": "HSV",
+      "hs": 5,
+      "as": 0,
+      "min": 90,
+      "sec": 0,
+      "add": 0
+    }
+  },
+  "state_source": {
+    "normal": "replica",
+    "goal": "extrapolation",
+    "goal_away": "extrapolation",
+    "half_time": "extrapolation",
+    "full_time": "extrapolation"
+  },
+  "state_photos": {
+    "normal": "live_4.jpg",
+    "goal": "goal_home_1.jpg"
+  },
   "normal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D4122E", "fill2": "#A80C24"},
-    {"t": "rect", "box": [0, 0, 1, 0.19], "fill": "#7FB2E8"},
-    {"t": "text", "box": [0.37, 0.05, 0.26, 0.1], "s": "{MM2}:{SS}", "font": "din", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.66, 0.05, 0.1, 0.1], "s": "{ADD}", "font": "din", "color": "#FFFFFF", "align": "l"},
-    {"t": "crest", "side": "home", "box": [0.08, 0.27, 0.24, 0.46]},
-    {"t": "crest", "side": "away", "box": [0.68, 0.27, 0.24, 0.46]},
-    {"t": "text", "box": [0.35, 0.34, 0.3, 0.32], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.06, 0.83, 0.88, 0.09], "s": "{HN}  -  {AN}", "font": "din_bold", "color": "#FFFFFF"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#EB1132", "fill2": "#B50722", "dir": "v"},
+    {"t": "stripes", "box": [0, 0.185, 1, 0.585], "color": "#FFFFFF", "angle": -32, "pitch": 0.16, "width": 0.22, "alpha": 0.04},
+    {"t": "rect", "box": [0, 0.77, 1, 0.23], "fill": "#A3061F", "fill2": "#840317", "dir": "v"},
+    {"t": "rect", "box": [0, 0.768, 1, 0.005], "fill": "#FF647A", "alpha": 0.28},
+    {"t": "rect", "box": [0, 0, 1, 0.185], "fill": "#3F70D6", "fill2": "#5382E0", "dir": "h"},
+    {"t": "text", "box": [0.33, 0.042, 0.34, 0.1], "s": "{MM2}:{SS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.69, 0.048, 0.13, 0.088], "s": "{ADD}", "font": "din_semi", "color": "#FFFFFF", "align": "l"},
+    {"t": "crest", "side": "home", "box": [0.09, 0.255, 0.22, 0.445]},
+    {"t": "crest", "side": "away", "box": [0.69, 0.255, 0.22, 0.445]},
+    {"t": "text", "box": [0.34, 0.315, 0.32, 0.32], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.06, 0.84, 0.88, 0.085], "s": "{HN}  -  {AN}", "font": "din_bold", "color": "#FFFFFF"}
   ],
   "goal": [
-    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#D4122E", "fill2": "#A80C24"},
-    {"t": "text", "box": [0.05, 0.18, 0.9, 0.46], "s": "TOOOR!", "font": "din_bold", "color": "#FFFFFF"},
-    {"t": "text", "box": [0.2, 0.76, 0.6, 0.13], "s": "{HN} {HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"}
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#F01233", "fill2": "#B00620", "dir": "v"},
+    {"t": "stripes", "box": [0, 0, 1, 1], "color": "#FFFFFF", "angle": -28, "pitch": 0.18, "width": 0.25, "alpha": 0.055},
+    {"t": "poly", "points": [[0, 0], [0.13, 0], [0.04, 0.72], [0, 0.72]], "fill": "#739CF4", "fill2": "#0340B4", "dir": "v", "alpha": 0.9},
+    {"t": "poly", "points": [[0.96, 0], [1, 0], [1, 0.72], [0.87, 0.72]], "fill": "#0340B4", "fill2": "#739CF4", "dir": "v", "alpha": 0.9},
+    {"t": "poly", "points": [[0.145, 0], [0.175, 0], [0.085, 0.72], [0.055, 0.72]], "fill": "#FFFFFF", "alpha": 0.12},
+    {"t": "poly", "points": [[0.915, 0], [0.945, 0], [0.855, 0.72], [0.825, 0.72]], "fill": "#FFFFFF", "alpha": 0.12},
+    {"t": "rect", "box": [0, 0.72, 1, 0.28], "fill": "#8A0318", "fill2": "#6B0212", "dir": "v"},
+    {"t": "rect", "box": [0, 0.716, 1, 0.008], "fill": "#88AEF8"},
+    {"t": "text", "box": [0.17, 0.18, 0.66, 0.36], "s": "TOOOR!", "font": "din_bold", "color": "#FFFFFF", "shadow": {"dx": 0.006, "dy": 0.016, "blur": 0.018, "color": "#4A010B", "alpha": 0.55}},
+    {"t": "crest", "side": "home", "box": [0.22, 0.76, 0.095, 0.195]},
+    {"t": "crest", "side": "away", "box": [0.685, 0.76, 0.095, 0.195]},
+    {"t": "text", "box": [0.34, 0.79, 0.32, 0.14], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.04, 0.82, 0.16, 0.075], "s": "{HC}", "font": "din_semi", "color": "#BBD4FF", "align": "r"},
+    {"t": "text", "box": [0.8, 0.82, 0.16, 0.075], "s": "{AC}", "font": "din_semi", "color": "#BBD4FF", "align": "l"}
+  ],
+  "goal_away": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#8B0B20", "fill2": "#480510", "dir": "v"},
+    {"t": "rect", "box": [0, 0, 1, 0.18], "fill": "#5A7FC4", "fill2": "#6E92D6", "dir": "h"},
+    {"t": "rect", "box": [0, 0.77, 1, 0.23], "fill": "#3B040D", "fill2": "#2A0309", "dir": "v"},
+    {"t": "rect", "box": [0, 0.768, 1, 0.004], "fill": "#8DAFE8", "alpha": 0.45},
+    {"t": "text", "box": [0.1, 0.046, 0.8, 0.088], "s": "TOR GAST", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "crest", "side": "home", "box": [0.09, 0.255, 0.22, 0.445]},
+    {"t": "crest", "side": "away", "box": [0.69, 0.255, 0.22, 0.445]},
+    {"t": "text", "box": [0.34, 0.315, 0.32, 0.32], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.06, 0.84, 0.88, 0.085], "s": "{AN}", "font": "din_bold", "color": "#E6EEF8"}
+  ],
+  "half_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#EB1132", "fill2": "#B50722", "dir": "v"},
+    {"t": "stripes", "box": [0, 0.185, 1, 0.585], "color": "#FFFFFF", "angle": -32, "pitch": 0.16, "width": 0.22, "alpha": 0.04},
+    {"t": "rect", "box": [0, 0.77, 1, 0.23], "fill": "#A3061F", "fill2": "#840317", "dir": "v"},
+    {"t": "rect", "box": [0, 0.768, 1, 0.005], "fill": "#FF647A", "alpha": 0.28},
+    {"t": "rect", "box": [0, 0, 1, 0.185], "fill": "#3F70D6", "fill2": "#5382E0", "dir": "h"},
+    {"t": "text", "box": [0.22, 0.046, 0.56, 0.092], "s": "HALBZEIT", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "crest", "side": "home", "box": [0.09, 0.255, 0.22, 0.445]},
+    {"t": "crest", "side": "away", "box": [0.69, 0.255, 0.22, 0.445]},
+    {"t": "text", "box": [0.34, 0.315, 0.32, 0.32], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.06, 0.84, 0.88, 0.085], "s": "{HN}  -  {AN}", "font": "din_bold", "color": "#FFFFFF"}
+  ],
+  "full_time": [
+    {"t": "rect", "box": [0, 0, 1, 1], "fill": "#DC0A2B", "fill2": "#9E061D", "dir": "v"},
+    {"t": "stripes", "box": [0, 0.185, 1, 0.585], "color": "#FFFFFF", "angle": -32, "pitch": 0.16, "width": 0.22, "alpha": 0.04},
+    {"t": "rect", "box": [0, 0.77, 1, 0.23], "fill": "#8A0318", "fill2": "#6B0212", "dir": "v"},
+    {"t": "rect", "box": [0, 0.768, 1, 0.005], "fill": "#88AEF8", "alpha": 0.45},
+    {"t": "rect", "box": [0, 0, 1, 0.185], "fill": "#023FAF", "fill2": "#0650CF", "dir": "h"},
+    {"t": "poly", "points": [[0, 0], [0.16, 0], [0.125, 0.185], [0, 0.185]], "fill": "#6F9AF0", "fill2": "#88AEF8", "dir": "h"},
+    {"t": "poly", "points": [[0.875, 0], [1, 0], [1, 0.185], [0.84, 0.185]], "fill": "#88AEF8", "fill2": "#6F9AF0", "dir": "h"},
+    {"t": "text", "box": [0.22, 0.046, 0.56, 0.092], "s": "ENDSTAND", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "crest", "side": "home", "box": [0.09, 0.255, 0.22, 0.445]},
+    {"t": "crest", "side": "away", "box": [0.69, 0.255, 0.22, 0.445]},
+    {"t": "text", "box": [0.34, 0.315, 0.32, 0.32], "s": "{HS}:{AS}", "font": "din_bold", "color": "#FFFFFF"},
+    {"t": "text", "box": [0.06, 0.84, 0.88, 0.085], "s": "{HN}  -  {AN}", "font": "din_bold", "color": "#FFFFFF"}
   ]
 }
