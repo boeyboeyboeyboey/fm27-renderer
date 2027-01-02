@@ -3,6 +3,7 @@
 The V4 pack has no marker for the lit part of a screen: the same material often covers the housing,
 the truss and the screen. This tool groups coplanar triangles of screen-named meshes into rectangles,
 picks one per physical screen, and checks by ray cast that nothing covers it from the pitch side.
+Where no part has a screen's name it looks for panels that look like one (stadium_screen_look).
 Output: board_specs/screens.json, {stadium id: [{"c","n","w","h"}]} in UE centimetres.
 """
 
@@ -20,7 +21,10 @@ from PIL import Image
 
 from . import stadium_pack_checks as checks
 from .stadium_boards import SCREENS_FILE, SPEC_DIR, STADIUMS_DIR
+from .stadium_screen_look import unnamed_screens
 
+# Fixed list for grounds whose model alone does not tell: a board with a picture on it or inside an advert, a curved
+# board, a cube over the centre spot, windows that look like a board ([] = no screen). Measured from the models.
 OVERRIDES_FILE = SPEC_DIR / "screen_overrides.json"
 NAME = re.compile(r"elbd|scoreb|scoreclock|score\b|scorescreen|jumbotron|telao|marcador|infinityscreen|palovideowall|tvsc|tv000|tv_black|"
                   r"tv_normal|tv_clock|screen|standtv|adboarddigital|st\d+_cncr001_black|\bled_scoreboard|(?<![a-z])tv(?![a-z])", re.I)
@@ -198,31 +202,46 @@ def coverage(glb, yaw: np.ndarray, offset: np.ndarray, screens: list[dict]) -> N
         s.pop("_o"), s.pop("_r")
 
 
+def _move_clear(glb, yaw: np.ndarray, offset: np.ndarray, screens: list[dict]) -> list[dict]:
+    """Set "covered", pushing a covered screen forward in small steps as long as a push at least halves what covers it or saves the screen.
+
+    A thin railing in front is no reason to leave the wall: a board far from its frame is the worse sight.
+    """
+    coverage(glb, yaw, offset, screens)
+    best = [(s["covered"], s["c"]) for s in screens]
+    for push in PUSHES_CM:
+        blocked = [i for i, (covered, _) in enumerate(best) if covered > 0.01]
+        if not blocked:
+            break
+        for i in blocked:
+            screens[i]["c"] = screens[i]["c"] + screens[i]["n"] * push
+            screens[i]["pushed"] = screens[i].get("pushed", 0.0) + push
+        coverage(glb, yaw, offset, [screens[i] for i in blocked])
+        for i in blocked:
+            covered = screens[i]["covered"]
+            if covered < min(best[i][0] - 0.01, best[i][0] * 0.5) or covered <= MAX_COVERED < best[i][0]:
+                best[i] = (screens[i]["covered"], screens[i]["c"])
+    for s, (covered, centre) in zip(screens, best):
+        s["covered"], s["c"] = covered, centre
+    return screens
+
+
 def find_screens(stadium_id: str, keep_covered: bool = False) -> list[dict]:
     folder = STADIUMS_DIR / stadium_id
     yaw, offset = checks._spec_transform(json.loads((folder / "stadium.json").read_text(encoding="utf-8")))
     path = folder / "stadium.glb"
+    override = json.loads(OVERRIDES_FILE.read_text(encoding="utf-8")).get(stadium_id) if OVERRIDES_FILE.is_file() else None
     with open(path, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
         glb = checks._GlbGeometry(data, len(data), path)
-        screens = pick_screens(candidate_faces(glb, yaw, offset))
-        override = json.loads(OVERRIDES_FILE.read_text(encoding="utf-8")).get(stadium_id) if OVERRIDES_FILE.is_file() else None
         if override is not None:
             screens = [dict(s, c=np.asarray(s["c"], float), n=np.asarray(s["n"], float), label="override", plain=True) for s in override]
-        coverage(glb, yaw, offset, screens)
-        best = [(s["covered"], s["c"]) for s in screens]
-        for push in PUSHES_CM:
-            blocked = [i for i, (covered, _) in enumerate(best) if covered > 0.01]
-            if not blocked:
-                break
-            for i in blocked:
-                screens[i]["c"] = screens[i]["c"] + screens[i]["n"] * push
-                screens[i]["pushed"] = screens[i].get("pushed", 0.0) + push
-            coverage(glb, yaw, offset, [screens[i] for i in blocked])
-            for i in blocked:
-                if screens[i]["covered"] < best[i][0] - 0.01:
-                    best[i] = (screens[i]["covered"], screens[i]["c"])
-        for s, (covered, centre) in zip(screens, best):
-            s["covered"], s["c"] = covered, centre
+            # the coverage rays take a net or a cut-out texture for solid, so a board seen through one is marked in the list and stays where it is
+            clear = [dict(s, covered=0.0) for s in screens if s.get("seen_through")]
+            screens = clear + _move_clear(glb, yaw, offset, [s for s in screens if not s.get("seen_through")])
+        else:
+            screens = _move_clear(glb, yaw, offset, pick_screens(candidate_faces(glb, yaw, offset)))
+            if not any(s["covered"] <= MAX_COVERED for s in screens):
+                screens += _move_clear(glb, yaw, offset, pick_screens(unnamed_screens(glb, yaw, offset)))
     if not keep_covered:
         screens = [s for s in screens if s["covered"] <= MAX_COVERED]
     return screens
