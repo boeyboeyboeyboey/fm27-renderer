@@ -26,10 +26,14 @@
 #include "Serialization/JsonSerializer.h"
 #include "TextureResource.h"
 
+static TAutoConsoleVariable<int32> CVarFM27BoardStates(
+	TEXT("r.FM27.BoardStates"), 1,
+	TEXT("1 = stadium boards have their own pictures for an away goal, half-time and full time where the club's design has them, 0 = only normal play and a home goal. Can be changed during a match."));
+
 namespace FM27Bridge_Boards
 {
-	// A goal reaction lasts GoalReactionSec. The board shows the goal graphic for the first part of a home goal;
-	// real home boards do not celebrate an away goal, so there only the new score blinks.
+	// A goal reaction lasts GoalReactionSec. The board shows the goal graphic for the first part of a home goal.
+	// Real home boards do not celebrate an away goal: a sober picture if the design has one, otherwise only the new score blinks.
 	static constexpr float GoalReactionSec = 15.0f;
 	static constexpr float GoalGraphicSec = 10.0f;
 	static constexpr float AwayScoreBlinkSec = 6.0f;
@@ -39,6 +43,7 @@ namespace FM27Bridge_Boards
 	// InjuryTime is an int from FM27 whose unit we have not seen in a live match. Anything that cannot be
 	// added minutes is left off the board rather than shown as "+300".
 	static constexpr int32 MaxAddedMin = 20;
+	static constexpr int32 RestartClockSteps = 3;	// so often the clock has to move until a break is over
 	static constexpr float MinCondense = 0.6f; // same value as MIN_CONDENSE in stadium_boards.py
 
 	static bool DecodePng(const FString& Path, TArray<FColor>& OutPixels, FIntPoint& OutSize)
@@ -316,6 +321,8 @@ void AFM27LiveBridgeActor::LoadStadiumBoard()
 	DestroyStadiumScreens();
 	StadiumBoard.Reset();
 	LastBoardKey = 0;
+	BoardBreak = 0;				// not the full time of the match before, the next match frame decides
+	BreakPeriod = INDEX_NONE;
 	UWorld* World = GetWorld();
 	if (!World || ActiveStadiumDir.IsEmpty())
 	{
@@ -376,13 +383,24 @@ void AFM27LiveBridgeActor::LoadStadiumBoard()
 	}
 
 	const TSharedPtr<FJsonObject> States = Doc->GetObjectField(TEXT("states"));
-	for (int32 s = 0; s < 2; ++s)
+	static const TCHAR* const StateNames[BoardStateCount] = { TEXT("normal"), TEXT("goal"), TEXT("goal_away"), TEXT("half_time"), TEXT("full_time") };
+	for (int32 s = 0; s < BoardStateCount; ++s)
 	{
-		const TSharedPtr<FJsonObject> State = States.IsValid() ? States->GetObjectField(s == 0 ? TEXT("normal") : TEXT("goal")) : nullptr;
+		const TSharedPtr<FJsonObject>* Found = nullptr;
+		const TSharedPtr<FJsonObject> State = States.IsValid() && States->TryGetObjectField(StateNames[s], Found) ? *Found : nullptr;
+		if (!State.IsValid() && s > BoardGoal)
+		{
+			continue; // the design does not have this picture
+		}
 		FIntPoint BgSize;
 		if (!State.IsValid() || !DecodePng(FPaths::Combine(BoardDir, State->GetStringField(TEXT("bg"))), Board->Background[s], BgSize) || BgSize != Board->Size)
 		{
-			UE_LOG(LogFM27LiveBridge, Warning, TEXT("Stadium board %s: background %d is missing or has the wrong size"), *BoardDir, s);
+			UE_LOG(LogFM27LiveBridge, Warning, TEXT("Stadium board %s: background %s is missing or has the wrong size"), *BoardDir, StateNames[s]);
+			if (s > BoardGoal)
+			{
+				Board->Background[s].Reset();
+				continue;
+			}
 			return;
 		}
 		for (const TSharedPtr<FJsonValue>& Value : State->GetArrayField(TEXT("dynamic")))
@@ -538,6 +556,54 @@ const FFM27ClubCrest* AFM27LiveBridgeActor::FindClubCrest(int32 TeamId)
 	return Crest.Get();
 }
 
+int32 AFM27LiveBridgeActor::PickBoardState(bool& bOutBlinkOff) const
+{
+	const FFM27StadiumBoard& Board = *StadiumBoard;
+	const bool bAllStates = CVarFM27BoardStates.GetValueOnGameThread() != 0;
+	const auto Has = [&Board, bAllStates](int32 State) { return bAllStates && Board.Background[State].Num() > 0; };
+	bOutBlinkOff = false;
+	if (ActiveBoardEventMode == 1)
+	{
+		const bool bGraphic = !bGoalReactionActive || ActiveBoardEventTimer < GoalGraphicSec;
+		if (bGraphic && (BoardEventSide == 0 || Has(BoardGoalAway)))
+		{
+			return BoardEventSide == 0 ? BoardGoal : BoardGoalAway;
+		}
+		bOutBlinkOff = BoardEventSide == 1 && !Has(BoardGoalAway) && ActiveBoardEventTimer < AwayScoreBlinkSec && FMath::Frac(ActiveBoardEventTimer) >= 0.5f;
+	}
+	return BoardBreak > 0 && Has(BoardBreak) ? BoardBreak : BoardNormal;
+}
+
+/** Once per match frame of live play. Nobody has seen yet whether FM27 keeps sending "half-time" after the restart, so a running clock ends the break as well. */
+void AFM27LiveBridgeActor::WatchBoardBreak(int32 Period, int64 Generation)
+{
+	constexpr int32 HalfTime = 1, ExtraTimeHalfTime = 3, FullTime = 5;	// SI.Match.MatchPeriod
+	if (Period < 0)
+	{
+		return;		// FM27 had no match at hand for this frame
+	}
+	const FIntPoint Clock(BoardClockMin, BoardClockSec);
+	if (Period != BreakPeriod || Generation != BreakGeneration)
+	{
+		BreakPeriod = Period;
+		BreakGeneration = Generation;
+		BreakClockSteps = 0;
+	}
+	else if (Clock != BreakClock)
+	{
+		++BreakClockSteps;
+	}
+	BreakClock = Clock;
+	const int32 Before = BoardBreak;
+	BoardBreak = Period == FullTime ? BoardFullTime
+		: (Period == HalfTime || Period == ExtraTimeHalfTime) && BreakClockSteps < RestartClockSteps ? BoardHalfTime : 0;
+	if (BoardBreak != Before)
+	{
+		UE_LOG(LogFM27LiveBridge, Log, TEXT("Stadium board: %s at %d:%02d, period %d"),
+			BoardBreak == BoardFullTime ? TEXT("full time") : BoardBreak == BoardHalfTime ? TEXT("half-time") : TEXT("match on"), BoardClockMin, BoardClockSec, Period);
+	}
+}
+
 void AFM27LiveBridgeActor::RenderStadiumBoard()
 {
 	if (!StadiumBoard.IsValid() || !IsValid(JumbotronMid))
@@ -551,9 +617,8 @@ void AFM27LiveBridgeActor::RenderStadiumBoard()
 	const TPair<FString, FString>* Home = ClubNames.IsValid() ? ClubNames->Names.Find(HomeId) : nullptr;
 	const TPair<FString, FString>* Away = ClubNames.IsValid() ? ClubNames->Names.Find(BoardAwayTeamId) : nullptr;
 	const bool bUsualHomeClub = !Board.HomeName.IsEmpty() && ((Board.ClubId <= 0) || (HomeId == Board.ClubId)); // no name: shared ground
-	const bool bGoalGraphic = ActiveBoardEventMode == 1 && BoardEventSide == 0 && (!bGoalReactionActive || ActiveBoardEventTimer < GoalGraphicSec);
-	const bool bBlinkOff = ActiveBoardEventMode == 1 && BoardEventSide == 1 && ActiveBoardEventTimer < AwayScoreBlinkSec
-		&& FMath::Frac(ActiveBoardEventTimer) >= 0.5f;
+	bool bBlinkOff = false;
+	const int32 State = PickBoardState(bBlinkOff);
 
 	TArray<TPair<FString, FString>, TInlineAllocator<11>> Tokens;
 	Tokens.Emplace(TEXT("{HN}"), bUsualHomeClub ? Board.HomeName : (Home ? Home->Key : FString(TEXT("HOME"))));
@@ -568,8 +633,8 @@ void AFM27LiveBridgeActor::RenderStadiumBoard()
 	Tokens.Emplace(TEXT("{ADD}"), (BoardAddedMin > 0) ? FString::Printf(TEXT("+%d"), BoardAddedMin) : FString());
 	Tokens.Emplace(TEXT("{P}"), FString::FromInt(BoardClockMin < 45 ? 1 : 2));
 
-	TArray<FColor> Canvas = Board.Background[bGoalGraphic ? 1 : 0];
-	for (const FFM27BoardItem& Item : Board.Items[bGoalGraphic ? 1 : 0])
+	TArray<FColor> Canvas = Board.Background[State];
+	for (const FFM27BoardItem& Item : Board.Items[State])
 	{
 		if (Item.CrestSide >= 0)
 		{
@@ -737,10 +802,9 @@ void AFM27LiveBridgeActor::UpdateStadiumBoard(float DeltaTime)
 	{
 		return;
 	}
-	const int32 Phase = (ActiveBoardEventMode != 1) ? 0 : ((BoardEventSide == 0)
-		? ((!bGoalReactionActive || ActiveBoardEventTimer < GoalGraphicSec) ? 1 : 0)
-		: ((ActiveBoardEventTimer < AwayScoreBlinkSec && FMath::Frac(ActiveBoardEventTimer) >= 0.5f) ? 2 : 0));
-	uint32 Key = GetTypeHash(Phase + 1);
+	bool bBlinkOff = false;
+	const int32 State = PickBoardState(bBlinkOff);
+	uint32 Key = GetTypeHash(State * 2 + (bBlinkOff ? 1 : 0) + 1);
 	for (const int32 V : { BoardHomeScore, BoardAwayScore, BoardClockMin, StadiumBoard->bShowsSeconds ? BoardClockSec : 0, BoardAddedMin, BoardHomeTeamId, BoardAwayTeamId })
 	{
 		Key = HashCombine(Key, GetTypeHash(V));

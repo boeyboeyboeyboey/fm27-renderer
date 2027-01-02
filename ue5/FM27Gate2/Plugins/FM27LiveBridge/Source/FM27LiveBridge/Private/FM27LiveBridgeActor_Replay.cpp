@@ -325,6 +325,7 @@ void AFM27LiveBridgeActor::ReadStands(FFM27Stands& Out) const
 	Out.Minute = BoardClockMin;
 	Out.Second = BoardClockSec;
 	Out.Added = BoardAddedMin;
+	Out.Break = BoardBreak;
 }
 
 void AFM27LiveBridgeActor::SetStands(const FFM27Stands& In)
@@ -343,6 +344,7 @@ void AFM27LiveBridgeActor::SetStands(const FFM27Stands& In)
 	BoardClockMin = In.Minute;
 	BoardClockSec = In.Second;
 	BoardAddedMin = In.Added;
+	BoardBreak = In.Break;
 }
 
 /** Rain, fans and boards go as slowly as the replay and show its moment. Those of the match are put back afterwards and go on unseen.

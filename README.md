@@ -1,4 +1,4 @@
-# FM27 Live Unreal Engine 5 Renderer
+# Boey's FM27 3D Graphics Pack
 
 A real-time companion renderer that streams live 3D match state out of Football Manager 27 (Unity) over Windows shared memory and renders the match in Unreal Engine 5.8.
 

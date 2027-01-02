@@ -118,6 +118,10 @@ void AFM27LiveBridgeActor::WatchMatchPeriod(const FFM27FrameSlot& Slot, int64 Ge
 {
 	FFM27MatchTitles& M = GetMatchTitles();
 	const int32 Period = Slot.MatchPeriod;
+	if (!bReplay)
+	{
+		WatchBoardBreak(Period, Generation);
+	}
 	if (M.Generation != Generation)
 	{
 		M.Generation = Generation;

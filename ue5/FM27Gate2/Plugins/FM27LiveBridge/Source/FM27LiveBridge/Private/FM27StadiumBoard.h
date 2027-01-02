@@ -22,7 +22,10 @@ struct FFM27BoardItem
 	FColor Color = FColor::White;
 };
 
-/** A club's board design, loaded from stadiums/<id>/board. Index 0 is normal play, 1 the goal graphic. */
+/** The pictures of a board. Every board has the first two. */
+enum EFM27BoardState : int32 { BoardNormal = 0, BoardGoal, BoardGoalAway, BoardHalfTime, BoardFullTime, BoardStateCount };
+
+/** A club's board design, loaded from stadiums/<id>/board. A picture the club's design does not have is empty. */
 struct FFM27StadiumBoard
 {
 	FIntPoint Size = FIntPoint::ZeroValue;
@@ -32,8 +35,8 @@ struct FFM27StadiumBoard
 	TArray<uint8> Atlas;
 	FIntPoint AtlasSize = FIntPoint::ZeroValue;
 	TArray<TMap<int32, FFM27BoardGlyph>> GlyphSets;
-	TArray<FColor> Background[2];
-	TArray<FFM27BoardItem> Items[2];
+	TArray<FColor> Background[BoardStateCount];
+	TArray<FFM27BoardItem> Items[BoardStateCount];
 	bool bShowsSeconds = false; // no {SS} anywhere: one redraw a minute is enough
 };
 

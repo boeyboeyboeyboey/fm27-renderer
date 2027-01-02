@@ -925,6 +925,8 @@ private:
 	void TakeBackGoals();
 	FString GetMinuteText();
 	void WatchMatchPeriod(const FFM27FrameSlot& Slot, int64 Generation, bool bReplay);
+	void WatchBoardBreak(int32 Period, int64 Generation);
+	int32 PickBoardState(bool& bOutBlinkOff) const;
 	bool AreMatchTitlesOn() const;
 	void ShowMatchTitle(const FString& Heading, double WaitSec, double LongestSec);
 	void EndMatchTitle();
@@ -1907,6 +1909,11 @@ private:
 	int32 BoardHomeTeamId = 0;
 	int32 BoardAwayTeamId = 0;
 	int32 BoardEventSide = 0; // side that scored: 0 home, 1 away
+	int32 BoardBreak = 0; // EFM27BoardState for half-time or full time, 0 while the match is on
+	FIntPoint BreakClock = FIntPoint::ZeroValue;
+	int32 BreakPeriod = INDEX_NONE;
+	int32 BreakClockSteps = 0;
+	int64 BreakGeneration = -1;
 	TSharedPtr<struct FFM27StadiumBoard> StadiumBoard;
 	TSharedPtr<struct FFM27ClubNames> ClubNames;
 	FString ActiveStadiumDir;

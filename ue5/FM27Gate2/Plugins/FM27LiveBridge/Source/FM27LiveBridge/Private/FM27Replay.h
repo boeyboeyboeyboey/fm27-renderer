@@ -83,6 +83,7 @@ struct FFM27Stands
 	int32     Minute = 0;
 	int32     Second = 0;
 	int32     Added = 0;
+	int32     Break = 0;			// the board's picture for half-time or full time
 };
 
 /** What the photo mode has been set to */
